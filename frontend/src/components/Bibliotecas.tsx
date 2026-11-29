@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { URL_PLANTILLA } from '../api';
 import type { BibliotecaOut } from '../types';
+import { EquivalenciasRecursos } from './EquivalenciasRecursos';
 
 interface Props {
   bibliotecas: BibliotecaOut[];
@@ -40,6 +41,7 @@ export function Bibliotecas({ bibliotecas, onImportar, onBorrar, onCrear, onAbri
           ))}
         </ul>
       )}
+      <EquivalenciasRecursos />
     </section>
   );
 }

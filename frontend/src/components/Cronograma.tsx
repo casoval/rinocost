@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { api, descargar, mensajeDe, nombreArchivo } from '../api';
-import type { ActividadCronoOut, CronogramaIn, CronogramaOut, ObjetivoCrono, ProyectoOut, Secuencia, TipoPlazo } from '../types';
+import type { ActividadCronoOut, CronogramaIn, CronogramaOut, ObjetivoCrono, ProyectoOut, Secuencia, TipoCalendario, TipoPlazo } from '../types';
 import './cronograma.css';
 
 const SECUENCIAS: { valor: Secuencia; titulo: string }[] = [
@@ -38,6 +38,13 @@ function repartoDe(m: Metodo): { tu: string[]; auto: string[]; no: string[] } {
   return r;
 }
 
+/** Días de la semana (0 = lunes … 6 = domingo) y jornadas habituales en obra. */
+const SEMANA = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+const JORNADAS: { horas: string; titulo: string }[] = [
+  { horas: '8', titulo: 'Normal' }, { horas: '10', titulo: 'Con horas extra' },
+  { horas: '12', titulo: 'Extendida' }, { horas: '16', titulo: 'Doble turno' },
+];
+
 const dmy = (s: string | null) => (s ? s.split('-').reverse().join('/') : '—');
 const ms = (s: string) => Date.parse(`${s}T00:00:00Z`);
 const dias = (a: string, b: string) => Math.round((ms(b) - ms(a)) / 86400000);
@@ -55,7 +62,8 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
   const [inicio, setInicio] = useState(hoy());
   const [horas, setHoras] = useState('8');
   const [personasDef, setPersonasDef] = useState('2');
-  const [sabados, setSabados] = useState(false);
+  const [calendario, setCalendario] = useState<TipoCalendario>('habiles');
+  const [diasLab, setDiasLab] = useState<number[]>([0, 1, 2, 3, 4]);
   const [secuencia, setSecuencia] = useState<Secuencia>('logica_constructiva');
   const [feriados, setFeriados] = useState('');
   const [personas, setPersonas] = useState<Record<number, number>>({});
@@ -86,6 +94,7 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
     const seq = m.secuencia === 'auto' ? 'logica_constructiva' : (cambios?.secuencia ?? secuencia);
     const nFrentes = cambios?.frentes ?? Math.floor(numero(frentes));
     if (seq === 'frentes_de_trabajo' && !(nFrentes >= 1)) throw new Error('El número de frentes debe ser al menos 1.');
+    if (calendario === 'habiles' && diasLab.length === 0) throw new Error('Marca al menos un día laboral de la semana.');
     const plazoNum = plazo.trim() === '' ? null : Number(plazo.replace(',', '.'));
     if (plazoNum !== null && !(Number.isInteger(plazoNum) && plazoNum >= 1)) throw new Error('El plazo máximo debe ser un número entero de días (1 o más), o déjalo vacío.');
     const tope = m.tope === 'tu' ? Math.floor(numero(maxPersonas)) : 30;
@@ -97,7 +106,7 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
     if (obj === 'menor_costo' && !(cDia > 0)) throw new Error('Para el método «Por costo» escribe el costo por día de obra (gastos generales diarios).');
     return {
       plazo_maximo: plazoNum,
-      tipo_plazo: tipoPlazo,
+      tipo_plazo: calendario === 'corridos' ? 'calendario' : tipoPlazo,  // con todos los días, calendario y días de trabajo coinciden
       objetivo: obj,
       max_personas: tope,
       costo_indirecto_dia: cDia,
@@ -105,8 +114,10 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
       fecha_inicio: inicio,
       horas_jornada: h,
       personas_por_defecto: p,
-      trabaja_sabados: sabados,
-      feriados: feriados.split(/[\s,;]+/).filter((t) => /^\d{4}-\d{2}-\d{2}$/.test(t)),
+      trabaja_sabados: diasLab.includes(5),
+      calendario,
+      dias_laborales: [...diasLab].sort((a, b) => a - b),
+      feriados: calendario === 'corridos' ? [] : feriados.split(/[\s,;]+/).filter((t) => /^\d{4}-\d{2}-\d{2}$/.test(t)),
       secuencia: seq,
       frentes: nFrentes >= 1 ? nFrentes : 1,
       personas: auto ? {} : (cambios?.personas ?? personas),
@@ -234,13 +245,13 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
           <span>Plazo máximo de la obra <small>({metodo.plazo === 'requerido' ? 'días, obligatorio' : 'días, opcional: solo avisa si cumple'})</small></span>
           <input inputMode="numeric" value={plazo} placeholder="Ej.: 33" onChange={(e) => setPlazo(e.target.value)} />
         </label>
-        <label className="crono-campo">
+        {calendario === 'habiles' && <label className="crono-campo">
           <span>Los días del plazo son</span>
           <select value={tipoPlazo} onChange={(e) => setTipoPlazo(e.target.value as TipoPlazo)}>
             <option value="calendario">Días calendario (corridos)</option>
             <option value="habiles">Días hábiles (de trabajo)</option>
           </select>
-        </label>
+        </label>}
         <label className={metodo.personas === 'auto' ? 'crono-campo bloqueado' : 'crono-campo'}>
           <span>Personas por actividad{metodo.personas === 'auto' && <span className="crono-auto">automático</span>}
             {metodo.personas === 'tu' && metodo.valor !== 'manual' && <small> (punto de partida)</small>}</span>
@@ -296,28 +307,61 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
         )}
       </fieldset>
 
-      <fieldset className="crono-params" disabled={ocupado}>
-        <legend>3 · Datos generales de la obra</legend>
+      <fieldset className="crono-params crono-metodos" disabled={ocupado}>
+        <legend>3 · Calendario y jornada de trabajo</legend>
+        <label className={calendario === 'corridos' ? 'crono-metodo sel' : 'crono-metodo'}>
+          <input type="radio" name="calendario-crono" checked={calendario === 'corridos'} onChange={() => setCalendario('corridos')} />
+          <strong>Días calendario</strong>
+          <span>Se trabaja todos los días, sin excepción: sábados, domingos y feriados cuentan. El plazo se mide en días corridos.</span>
+        </label>
+        <label className={calendario === 'habiles' ? 'crono-metodo sel' : 'crono-metodo'}>
+          <input type="radio" name="calendario-crono" checked={calendario === 'habiles'} onChange={() => setCalendario('habiles')} />
+          <strong>Días hábiles</strong>
+          <span>Tú eliges qué días de la semana se trabaja y los feriados que se descansan.</span>
+        </label>
+        {calendario === 'habiles' && (
+          <div className="crono-campo crono-ancho-total">
+            <span>Días laborales de la semana</span>
+            <div className="crono-dias">
+              {SEMANA.map((nombre, d) => (
+                <label key={d} className={diasLab.includes(d) ? 'crono-dia sel' : 'crono-dia'}>
+                  <input type="checkbox" checked={diasLab.includes(d)}
+                         onChange={(e) => setDiasLab(e.target.checked ? [...diasLab, d] : diasLab.filter((x) => x !== d))} />
+                  {nombre}
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
         <label className="crono-campo">
           <span>Inicio de obra</span>
           <input type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} />
         </label>
-        <label className="crono-campo">
-          <span>Horas de jornada</span>
+        <div className="crono-campo">
+          <span>Horas de trabajo por día <small>(normal: 8; edítalo si hay horas extra o turnos)</small></span>
           <input inputMode="decimal" value={horas} onChange={(e) => setHoras(e.target.value)} />
-        </label>
-        <label className="crono-campo crono-casilla">
-          <input type="checkbox" checked={sabados} onChange={(e) => setSabados(e.target.checked)} />
-          <span>Se trabaja los sábados</span>
-        </label>
-        <label className="crono-campo crono-ancho">
-          <span>Feriados <small>(AAAA-MM-DD, separados por coma o espacio)</small></span>
-          <input value={feriados} placeholder="2026-12-25, 2027-01-01" onChange={(e) => setFeriados(e.target.value)} />
-        </label>
+          <div className="crono-dias">
+            {JORNADAS.map((j) => (
+              <button key={j.horas} type="button" className={horas === j.horas ? 'crono-dia sel' : 'crono-dia'} onClick={() => setHoras(j.horas)}>
+                {j.horas} h · {j.titulo}
+              </button>
+            ))}
+          </div>
+        </div>
+        {calendario === 'habiles' && (
+          <label className="crono-campo crono-ancho">
+            <span>Feriados <small>(AAAA-MM-DD, separados por coma o espacio)</small></span>
+            <input value={feriados} placeholder="2026-12-25, 2027-01-01" onChange={(e) => setFeriados(e.target.value)} />
+          </label>
+        )}
         <label className="crono-campo crono-ancho">
           <span>Contratista <small>(se imprime en el PDF)</small></span>
           <input value={empresa} placeholder="Nombre de tu empresa" onChange={(e) => setEmpresa(e.target.value)} />
         </label>
+        <p className="crono-nota crono-ancho-total">
+          Las horas por día valen para los dos calendarios: la duración de cada ítem es horas-hombre ÷ (personas × horas por día).
+          Más horas por día (extras o doble turno) acortan los días, pero no cambian las horas-hombre del APU.
+        </p>
       </fieldset>
 
       <div className="crono-acciones">
@@ -344,7 +388,8 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
             <div className="crono-resumen">
               <div><span>Inicio</span><strong>{dmy(resultado.fecha_inicio)}</strong></div>
               <div><span>Fin</span><strong>{dmy(resultado.fecha_fin)}</strong></div>
-              <div><span>Duración</span><strong>{resultado.dias_calendario} días calendario</strong><small>{resultado.dias_habiles} días hábiles</small></div>
+              <div><span>Duración</span><strong>{resultado.dias_calendario} días calendario</strong>
+                <small>{resultado.calendario === 'corridos' ? 'todos los días' : `${resultado.dias_habiles} días hábiles`} · {resultado.horas_jornada} h por día</small></div>
               {resultado.frentes > 0 && (
                 <div><span>Personal necesario</span><strong>{resultado.personal_total} personas</strong>
                   <small>{resultado.frentes} {resultado.frentes === 1 ? 'frente' : 'frentes'}</small></div>

@@ -15,6 +15,9 @@ const ORIGENES_RENDIMIENTO: [string, string][] = [
   ['manual', 'Manual'], ['medido', 'Medido en obra'], ['calculado', 'Calculado'], ['similar', 'De un ítem similar'],
   ['referencial', 'Referencial'], ['biblioteca', 'Mi biblioteca'], ['pendiente', 'Pendiente'],
 ];
+// Lo que armó el método automático: exacto (el mismo recurso), equivalente (equivalencia que confirmaste) o suposición.
+const CONFIANZA_ROTULO = { exacta: 'exacto', equivalente: 'equivalente', supuesta: 'suposición' } as const;
+const CONFIANZA_CLASE = { exacta: 'alta', equivalente: 'media', supuesta: 'baja' } as const;
 const ESTADO_APU = { completo: 'completo', incompleto: 'incompleto', vacio: 'vacío' } as const;
 const DATOS: Record<string, string> = {
   dosificacion: 'Dosificación', espesor: 'Espesor', cemento_minimo: 'Cemento mínimo',
@@ -175,6 +178,12 @@ export function DetalleItem({ item, modo, bibliotecaIds, onActualizar }: Props) 
                     Subtotal Bs {bs(hoja?.subtotal_por_tipo[tipo] ?? null)}
                   </span>
                 </div>
+                {lineas.some((l) => l.confianza === 'supuesta' || l.confianza === 'equivalente') && (
+                  <p className="tenue nota">
+                    «Suposición» y «equivalente» son datos que el método automático sacó de tu biblioteca por parecido o por una
+                    equivalencia: revísalos. Al escribir tú una cantidad o un precio, la marca desaparece.
+                  </p>
+                )}
                 {lineas.length === 0 ? (
                   <p className="tenue cat-vacia">Sin recursos de este tipo.</p>
                 ) : (
@@ -197,7 +206,15 @@ export function DetalleItem({ item, modo, bibliotecaIds, onActualizar }: Props) 
                           <td>
                             {l.descripcion}
                             {l.requerido_por_pliego && <span className="chip req"> pliego</span>}
+                            {l.confianza && (
+                              <span className={`chip ${CONFIANZA_CLASE[l.confianza]}`} title={l.fuente ?? undefined}>
+                                {CONFIANZA_ROTULO[l.confianza]}
+                              </span>
+                            )}
                             <div className="tenue origen-dato">{ORIGEN[l.origen_dato] ?? l.origen_dato}</div>
+                            {(l.confianza === 'supuesta' || l.confianza === 'equivalente') && l.fuente && (
+                              <div className="tenue origen-dato">{l.fuente}</div>
+                            )}
                           </td>
                           <td>
                             <CeldaTexto valor={l.unidad} etiqueta={`Unidad de ${l.descripcion}`}

@@ -118,3 +118,9 @@
 .crono-reparto b { color:var(--tinta, #17252E); font-size:.82rem; text-transform:uppercase; letter-spacing:.04em; }
 .crono-costos-op summary { cursor:pointer; font-size:.88rem; color:var(--tinta-2, #51636E); }
 .crono-params-int { display:grid; gap:14px 16px; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); margin-top:10px; }
+
+.crono-dias { display:flex; flex-wrap:wrap; gap:6px; margin-top:4px; }
+.crono-dia { display:inline-flex; align-items:center; gap:6px; padding:5px 10px; border:1px solid var(--linea, #D3DCE1); border-radius:999px; background:var(--papel, #F5F7F8); color:var(--tinta-2, #51636E); font-size:.82rem; cursor:pointer; font-family:inherit; }
+.crono-dia input { position:absolute; opacity:0; pointer-events:none; }
+.crono-dia.sel { border-color:var(--plano, #1D4F91); background:var(--plano-suave, #E4ECF6); color:var(--tinta, #17252E); font-weight:600; }
+.crono-dia:focus-within { outline:2px solid var(--plano, #1D4F91); outline-offset:2px; }

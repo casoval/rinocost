@@ -1,6 +1,6 @@
 import type {
   BibliotecaOut, CandidatoOut, Confianza, CronogramaIn, CronogramaOut, CronogramaPdfIn, ImportacionBibliotecaOut, ModoRecursos, ProyectoOut, ProyectoResumen,
-  ModeloCostos, VincularAutoOut, UnidadOut, GrupoOut, ApuResumenOut, RecursoBibOut, ApuBibDetalleOut, LineaNueva, TipoRecurso, HojaB2Out,
+  ModeloCostos, VincularAutoOut, UnidadOut, EquivalenciaRecursoOut, GrupoOut, ApuResumenOut, RecursoBibOut, ApuBibDetalleOut, LineaNueva, TipoRecurso, HojaB2Out,
 } from './types';
 
 const BASE = '/api';
@@ -81,6 +81,11 @@ export const api = {
   rutaPdfItem: (itemId: number) => `/proyectos/items/${itemId}/pdf-b2`,
   rutaPdf: (proyectoId: number, formulario: Formulario) => `/proyectos/${proyectoId}/pdf/${formulario}`,
   hojaB2: (itemId: number) => pedir<HojaB2Out>(`/proyectos/items/${itemId}/hoja-b2`),
+  // --- equivalencias de recursos (Plomero = Plomero certificado)
+  equivalencias: () => pedir<EquivalenciaRecursoOut[]>('/equivalencias-recursos'),
+  agregarEquivalencia: (c: { tipo: TipoRecurso; nombre_a: string; nombre_b: string }) =>
+    pedir<EquivalenciaRecursoOut>('/equivalencias-recursos', J('POST', c)),
+  borrarEquivalencia: (id: number) => pedir<void>(`/equivalencias-recursos/${id}`, J('DELETE')),
   // --- editor de bibliotecas
   edUnidades: () => pedir<UnidadOut[]>('/unidades'),
   edCrearBiblioteca: (nombre: string) => pedir<BibliotecaOut>('/bibliotecas', J('POST', { nombre })),
@@ -185,7 +190,7 @@ export const api = {
     pedir<ProyectoOut>(`/proyectos/items/${itemId}/vincular`, {
       method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(cuerpo),
     }),
-  vincularAuto: (proyectoId: number, cuerpo: { modo: ModoRecursos; biblioteca_ids: number[] | null }) =>
+  vincularAuto: (proyectoId: number, cuerpo: { modo: ModoRecursos; biblioteca_ids: number[] | null; minimo_confianza?: 'alta' | 'media' }) =>
     pedir<VincularAutoOut>(`/proyectos/${proyectoId}/vincular-auto`, {
       method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(cuerpo),
     }),

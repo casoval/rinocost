@@ -8,6 +8,8 @@ const TIPOS: { id: TipoRecurso; plural: string; singular: string }[] = [
   { id: 'equipo', plural: 'Equipo', singular: 'equipo' },
 ];
 const ORIGENES = ['manual', 'medido', 'calculado', 'similar', 'comunitario', 'referencial', 'biblioteca'];
+const LOTE_ITEMS = 300;
+const LOTE_RECURSOS = 400;
 const bs = (t: string | null) => (t == null ? '—' : Number(t).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
 /** Campo de texto/número que guarda al salir (blur) solo si cambió. */
@@ -31,9 +33,11 @@ function Ventana({ titulo, posicion, onCerrar, onAnterior, onSiguiente, children
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
+    // Solo se abre. NO se cierra en la limpieza: con StrictMode React ejecuta el efecto, la limpieza y el efecto otra vez, y
+    // d.close() dispara el evento «close» (onClose → onCerrar) que cerraba la ventana en cuanto se abría. Al desmontarse,
+    // el <dialog> sale del documento y el navegador libera el modo modal solo.
     const d = ref.current;
     if (d && !d.open) d.showModal();
-    return () => { if (d?.open) d.close(); };
   }, []);
   return (
     <dialog ref={ref} className="ventana" aria-label={titulo} onClose={onCerrar}
@@ -66,6 +70,7 @@ export function EditorBiblioteca({ biblioteca, onVolver, onCambio }: Props) {
   const [detalles, setDetalles] = useState<Record<number, ApuBibDetalleOut>>({});  // una sola copia por ítem: fila y ventana siempre coinciden
   const [buscar, setBuscar] = useState('');
   const [soloSinUnidad, setSoloSinUnidad] = useState(false);
+  const [limite, setLimite] = useState(LOTE_ITEMS);  // cuántos ítems se dibujan; «Mostrar más» los amplía
   const [msg, setMsg] = useState<{ texto: string; error: boolean }>({ texto: '', error: false });
 
   const avisar = (texto: string, error = false) => setMsg({ texto, error });
@@ -108,6 +113,8 @@ export function EditorBiblioteca({ biblioteca, onVolver, onCambio }: Props) {
   const visibles = apus.filter((a) =>
     (grupoSel === 'todos' || (grupoSel === 'sin' ? a.grupo_id == null : a.grupo_id === grupoSel)) &&
     (!soloSinUnidad || !a.unidad) && (!q || a.nombre.toLowerCase().includes(q) || (a.codigo ?? '').toLowerCase().includes(q)));
+
+  useEffect(() => setLimite(LOTE_ITEMS), [buscar, grupoSel, soloSinUnidad]);  // al cambiar el filtro se vuelve al primer lote
 
   const alternar = (id: number) => setAbiertos((a) => (a.includes(id) ? a.filter((x) => x !== id) : [...a, id]));
   const cerrarItem = (id: number) => { setAbiertos((a) => a.filter((x) => x !== id)); setVentanaId((v) => (v === id ? null : v)); };
@@ -186,7 +193,7 @@ export function EditorBiblioteca({ biblioteca, onVolver, onCambio }: Props) {
             </p>
             <ul className="lista-items">
               {visibles.length === 0 && <li className="tenue">No hay ítems aquí. Crea uno con «Nuevo ítem».</li>}
-              {visibles.slice(0, 300).map((a) => {
+              {visibles.slice(0, limite).map((a) => {
                 const abierto = abiertos.includes(a.id);
                 return (
                   <li key={a.id} className={abierto ? 'item-fila abierto' : 'item-fila'}>
@@ -204,7 +211,13 @@ export function EditorBiblioteca({ biblioteca, onVolver, onCambio }: Props) {
                   </li>
                 );
               })}
-              {visibles.length > 300 && <li className="tenue">Se muestran 300 de {visibles.length}; usa el buscador para acotar.</li>}
+              {visibles.length > limite && (
+                <li className="tenue">
+                  Se muestran {limite} de {visibles.length}.{' '}
+                  <button type="button" className="boton chico" onClick={() => setLimite((l) => l + LOTE_ITEMS)}>Mostrar {Math.min(LOTE_ITEMS, visibles.length - limite)} más</button>{' '}
+                  <button type="button" className="boton chico" onClick={() => setLimite(visibles.length)}>Mostrar todos</button>
+                </li>
+              )}
             </ul>
             {abiertos.length > 1 && <p><button type="button" className="boton chico" onClick={() => setAbiertos([])}>Cerrar los {abiertos.length} desplegados</button></p>}
           </div>
@@ -336,6 +349,8 @@ function PestanaRecursos({ bid, tipo, recursos, unidades, onCambio, onMensaje, o
   const [q, setQ] = useState('');
   const [otras, setOtras] = useState<RecursoBibOut[]>([]);
   const [filtro, setFiltro] = useState('');
+  const [limite, setLimite] = useState(LOTE_RECURSOS);
+  useEffect(() => setLimite(LOTE_RECURSOS), [filtro]);
   void unidades;
   const ok = async (f: Promise<unknown>, texto?: string) => { try { await f; onCambio(); if (texto) onMensaje(texto); } catch (e) { onError(e); } };
   async function buscarOtras(v: string) {
@@ -361,7 +376,7 @@ function PestanaRecursos({ bid, tipo, recursos, unidades, onCambio, onMensaje, o
         <thead><tr><th>Nombre</th><th>Unidad</th><th className="num">Precio ref.</th><th className="num">Usos</th><th /></tr></thead>
         <tbody>
           {lista.length === 0 && <tr><td colSpan={5} className="tenue">Aún no hay {t.plural.toLowerCase()} aquí.</td></tr>}
-          {lista.slice(0, 400).map((r) => (
+          {lista.slice(0, limite).map((r) => (
             <tr key={r.id}>
               <td><Campo valor={r.nombre} etiqueta={`Nombre de ${r.nombre}`} ancho="100%" onGuardar={(v) => v && void ok(api.edCambiarRecurso(r.id, { nombre: v }))} /></td>
               <td><Campo valor={r.unidad} etiqueta={`Unidad de ${r.nombre}`} lista={`u-${tipo}`} ancho="8em" onGuardar={(v) => v && void ok(api.edCambiarRecurso(r.id, { unidad: v }))} /></td>
@@ -374,7 +389,13 @@ function PestanaRecursos({ bid, tipo, recursos, unidades, onCambio, onMensaje, o
           ))}
         </tbody>
       </table></div>
-      {lista.length > 400 && <p className="tenue">Se muestran 400 de {lista.length}; usa el filtro.</p>}
+      {lista.length > limite && (
+        <p className="tenue">
+          Se muestran {limite} de {lista.length}.{' '}
+          <button type="button" className="boton chico" onClick={() => setLimite((l) => l + LOTE_RECURSOS)}>Mostrar {Math.min(LOTE_RECURSOS, lista.length - limite)} más</button>{' '}
+          <button type="button" className="boton chico" onClick={() => setLimite(lista.length)}>Mostrar todos</button>
+        </p>
+      )}
       <h3>Traer de tus otras bibliotecas</h3>
       <p><input className="campo" aria-label="Buscar en otras bibliotecas" placeholder={`Buscar ${t.singular} en otras bibliotecas…`} value={q} onChange={(e) => void buscarOtras(e.target.value)} /></p>
       {otras.length > 0 && (

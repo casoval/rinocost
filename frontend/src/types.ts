@@ -1,5 +1,9 @@
 export type ModoRecursos = 'pliego' | 'biblioteca' | 'hibrido';
 export type Confianza = 'alta' | 'media' | 'baja';
+/** Qué tan confiable es el dato de una línea que armó el método automático (vacío: lo puso la persona o está pendiente). */
+export type ConfianzaLinea = 'exacta' | 'equivalente' | 'supuesta';
+
+export interface EquivalenciaRecursoOut { id: number; tipo: TipoRecurso; nombre_a: string; nombre_b: string }
 
 export interface LineaApuOut {
   id: number;
@@ -13,6 +17,7 @@ export interface LineaApuOut {
   requerido_por_pliego: boolean;
   estado: 'completo' | 'pendiente';
   fuente: string | null;
+  confianza: ConfianzaLinea | null;
 }
 
 export interface ApuProyectoOut {
@@ -159,6 +164,7 @@ export interface VincularAutoOut {
   solo_pliego: number;
   por_revisar: number;
   sin_candidato: number;
+  omitidos: number;
   proyecto: ProyectoOut;
 }
 

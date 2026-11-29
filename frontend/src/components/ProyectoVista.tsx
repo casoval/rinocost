@@ -42,6 +42,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   const [ocupado, setOcupado] = useState(false);
   const [modo, setModo] = useState<ModoRecursos>(proyecto.modo_recursos);
   const [bibliotecaSel, setBibliotecaSel] = useState<number | 'todas'>('todas');
+  const [confianzaMin, setConfianzaMin] = useState<'alta' | 'media'>('alta');
   const entradaEsp = useRef<HTMLInputElement>(null);
 
   const bibliotecaIds = bibliotecaSel === 'todas' ? bibliotecas.map((b) => b.id) : [bibliotecaSel];
@@ -99,12 +100,15 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
 
   const vincularAuto = () =>
     ejecutar(async () => {
-      const r = await api.vincularAuto(proyecto.id, { modo, biblioteca_ids: bibliotecaIds.length ? bibliotecaIds : null });
+      const r = await api.vincularAuto(proyecto.id, {
+        modo, biblioteca_ids: bibliotecaIds.length ? bibliotecaIds : null, minimo_confianza: confianzaMin,
+      });
       onActualizar(r.proyecto);
       setInfo(
-        `Vinculados con confianza alta: ${r.vinculados}` +
+        `Vinculados con tu biblioteca (${confianzaMin === 'alta' ? 'solo confianza alta' : 'confianza alta y media'}): ${r.vinculados}` +
           (r.solo_pliego ? ` · solo con el pliego: ${r.solo_pliego}` : '') +
-          ` · por revisar: ${r.por_revisar} · sin candidato: ${r.sin_candidato}.`,
+          ` · por revisar: ${r.por_revisar} · sin candidato: ${r.sin_candidato}` +
+          (r.omitidos ? ` · ya tenían APU con datos (no se tocaron): ${r.omitidos}` : '') + '.',
       );
     });
 
@@ -309,13 +313,22 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                   {bibliotecas.map((b) => <option key={b.id} value={b.id}>{b.nombre}</option>)}
                 </select>
               </label>
+              <label className="campo">Coincidencias a aplicar
+                <select value={confianzaMin} onChange={(e) => setConfianzaMin(e.target.value === 'media' ? 'media' : 'alta')}>
+                  <option value="alta">Solo las seguras (confianza alta)</option>
+                  <option value="media">Seguras y probables (alta y media)</option>
+                </select>
+              </label>
               <button type="button" className="boton primario" onClick={() => void vincularAuto()} disabled={modo !== 'pliego' && bibliotecas.length === 0}>
                 Vincular automáticamente
               </button>
             </div>
             <p className="tenue nota">
-              Solo se aplican las coincidencias de confianza alta con la misma unidad del B-1. El resto lo eliges ítem por ítem en
-              «Ver detalle» de la pestaña Presupuesto. Un APU con líneas pendientes no da precio hasta completarse.
+              El método automático completa unidad, precio y cantidad desde tu biblioteca y marca cada dato como «exacto»,
+              «equivalente» (una equivalencia que confirmaste) o «suposición» (nombre parecido, o cantidad tomada de otro APU
+              parecido); cada suposición genera un aviso. Se aplican solo los APU de la confianza elegida y con la misma unidad del
+              B-1. Lo que ninguna parte de tu biblioteca trae queda pendiente: no se inventa. Un APU con líneas pendientes no da
+              precio hasta completarse.
               {bibliotecas.length === 0 && modo !== 'pliego' && ' Aún no tienes bibliotecas: créalas o impórtalas en el menú Bibliotecas.'}
             </p>
           </fieldset>
