@@ -1,6 +1,9 @@
 import unittest
 
-from app.matching import ApuRef, RecursoRef, clave_equivalencia, emparejar_recurso, preparar, puntaje, sugerir
+from app.matching import (
+    ApuRef, RecursoRef, buscar_recurso, clave_equivalencia, clave_nombre, emparejar_recurso, indice_equivalencias, peor_clase,
+    preparar, puntaje, sugerir,
+)
 from app.matching.texto import especificaciones_criticas, sin_tildes
 
 APUS = [
@@ -136,6 +139,112 @@ class TestRecursos(unittest.TestCase):
     def test_elige_el_mejor(self):
         self.assertEqual(self.emparejar("Arena común", "material", ("material", "Arena fina"), ("material", "Arena común")),
                          "Arena común")
+
+
+class TestBuscarRecurso(unittest.TestCase):
+    def refs(self, *nombres, tipo="mano_obra"):
+        return [RecursoRef(i, tipo, n) for i, n in enumerate(nombres)]
+
+    def test_el_mismo_recurso_es_exacto_aunque_cambien_tildes_y_mayusculas(self):
+        m = buscar_recurso("Peon", "mano_obra", self.refs("ALBAÑIL", "PEÓN"))
+        self.assertEqual((m.ref.nombre, m.clase, m.nota), ("PEÓN", "exacta", ""))
+
+    def test_equivalencia_confirmada_vale_en_los_dos_sentidos(self):
+        eq = indice_equivalencias([("mano_obra", clave_nombre("Plomero"), clave_nombre("Plomero certificado"))])
+        # hay dos candidatos igual de cercanos: sin la equivalencia confirmada no se adivina; con ella, se elige
+        candidatos = self.refs("PLOMERO CERTIFICADO", "ESPECIALISTA PLOMERO")
+        self.assertIsNone(buscar_recurso("Plomero", "mano_obra", candidatos))
+        m = buscar_recurso("Plomero", "mano_obra", candidatos, eq)
+        self.assertEqual((m.ref.nombre, m.clase), ("PLOMERO CERTIFICADO", "equivalente"))
+        self.assertIn("Equivalencia confirmada", m.nota)
+        # y al revés: el pliego dice «Plomero certificado» y la biblioteca tiene «PLOMERO»
+        m = buscar_recurso("Plomero certificado", "mano_obra", self.refs("PLOMERO", "PEÓN"), eq)
+        self.assertEqual((m.ref.nombre, m.clase), ("PLOMERO", "equivalente"))
+
+    def test_un_nombre_mas_completo_se_acepta_como_suposicion_si_no_hay_duda(self):
+        m = buscar_recurso("Plomero", "mano_obra", self.refs("PLOMERO CERTIFICADO", "PEÓN"))
+        self.assertEqual((m.ref.nombre, m.clase), ("PLOMERO CERTIFICADO", "supuesta"))
+        self.assertIn("nombre más completo", m.nota)
+
+    def test_una_equivalencia_es_por_tipo(self):
+        eq = indice_equivalencias([("mano_obra", clave_nombre("Plomero"), clave_nombre("Plomero certificado"))])
+        self.assertIsNone(buscar_recurso("Plomero", "material", self.refs("PLOMERO CERTIFICADO", tipo="material"), eq))
+
+    def test_lo_que_no_se_parece_no_se_empareja(self):
+        self.assertIsNone(buscar_recurso("Pintor", "mano_obra", self.refs("ALBAÑIL", "PEÓN", "PLOMERO CERTIFICADO")))
+
+    def test_peor_clase(self):
+        self.assertEqual(peor_clase("exacta", "supuesta"), "supuesta")
+        self.assertEqual(peor_clase("equivalente", "exacta"), "equivalente")
+        self.assertEqual(peor_clase(None, "exacta"), "exacta")
+        self.assertIsNone(peor_clase(None, None))
+
+
+class TestConocimientoDelRubro(unittest.TestCase):
+    def refs(self, tipo, *nombres):
+        return [RecursoRef(i, tipo, n) for i, n in enumerate(nombres)]
+
+    def test_sinonimos_del_rubro(self):
+        for tipo, pedido, biblioteca in (
+            ("equipo", "Hormigonera", "MEZCLADORA"),
+            ("material", "Acero estructural", "FIERRO CORRUGADO"),
+            ("material", "Pintura al Óleo", "PINTURA SINTETICA"),
+            ("material", "Cinta teflón de 12 mm", "TEFLON"),
+        ):
+            m = buscar_recurso(pedido, tipo, self.refs(tipo, "OTRA COSA", biblioteca))
+            self.assertEqual((m.ref.nombre, m.clase), (biblioteca, "equivalente"), pedido)
+            self.assertIn("Sinónimo del rubro", m.nota)
+
+    def test_los_sinonimos_son_por_nombre_completo_no_por_una_palabra(self):
+        # «cemento blanco» no es «cemento portland» aunque comparta una palabra
+        m = buscar_recurso("Cemento blanco", "material", self.refs("material", "CEMENTO PORTLAND", "ARENA COMUN"))
+        self.assertTrue(m is None or m.clase != "equivalente")
+
+    def test_un_oficio_que_la_biblioteca_no_trae_se_toma_del_nivel_especializado(self):
+        lib = self.refs("mano_obra", "ALBAÑIL", "PEÓN", "AYUDANTE", "ESPECIALISTA CALIFICADO", "ESPECIALISTA")
+        m = buscar_recurso("Pintor", "mano_obra", lib)
+        self.assertEqual((m.ref.nombre, m.clase), ("ESPECIALISTA", "supuesta"))  # el genérico preferido, no el de otro oficio
+        # sin ningún nivel especializado genérico no se inventa
+        self.assertIsNone(buscar_recurso("Pintor", "mano_obra", self.refs("mano_obra", "ALBAÑIL", "PEÓN", "AYUDANTE")))
+        # un ayudante no es un especialista
+        m = buscar_recurso("Ayudante de pintor", "mano_obra", lib)
+        self.assertEqual(m.ref.nombre, "AYUDANTE")
+
+    def test_si_la_biblioteca_trae_el_oficio_gana_sobre_el_nivel_generico(self):
+        lib = self.refs("mano_obra", "ESPECIALISTA", "ELECTRICISTA")
+        m = buscar_recurso("Especialista electricista", "mano_obra", lib)
+        self.assertEqual(m.ref.nombre, "ELECTRICISTA")
+        m = buscar_recurso("Pintor", "mano_obra", self.refs("mano_obra", "PINTOR OFICIAL", "ESPECIALISTA"))
+        self.assertIn(m.ref.nombre, ("PINTOR OFICIAL",))
+
+    def test_una_medida_distinta_no_se_toma_por_afin(self):
+        lib = self.refs("material", 'TUBO CONDUIT PVC 5/8"', 'TUBO CONDUIT PVC 3/4"')
+        m = buscar_recurso("Tubo corrugado d=3/4”", "material", lib)
+        self.assertEqual(m.ref.nombre, 'TUBO CONDUIT PVC 3/4"')
+        self.assertIsNone(buscar_recurso("Tubo corrugado d=1”", "material", lib))  # ninguno de 1": no se inventa
+        self.assertTrue(puntaje(preparar("tubo d=3/4"), preparar('tubo 5/8"')).conflictos)
+        self.assertEqual(puntaje(preparar("tubo d=3/4"), preparar('tubo 3/4"')).conflictos, [])
+
+    def test_recurso_afin_es_suposicion(self):
+        m = buscar_recurso("Tubo corrugado d=3/4", "material", self.refs("material", "TUBO CONDUIT", "ARENA"))
+        self.assertEqual((m.ref.nombre, m.clase), ("TUBO CONDUIT", "supuesta"))
+        self.assertIn("afín", m.nota)
+
+
+class TestConflictosDeSentido(unittest.TestCase):
+    def test_retirar_no_es_colocar(self):
+        p = puntaje(preparar("RETIRO DE PISO DE CERAMICA"), preparar("PISO DE CERAMICA NACIONAL"))
+        self.assertTrue(any("Acción" in c for c in p.conflictos))
+        c = sugerir("RETIRO DE PISO DE CERAMICA", "m2", [ApuRef(1, "PISO DE CERAMICA NACIONAL", "m2")])
+        self.assertTrue(not c or c[0].confianza == "baja")  # ya no se propone como «probable»
+        # retirar con retirar sí es lo mismo
+        self.assertEqual(puntaje(preparar("REMOCION DE PISO"), preparar("RETIRO DE PISO")).conflictos, [])
+
+    def test_manual_no_es_con_maquina(self):
+        p = puntaje(preparar("RELLENO Y COMPACTADO MANUAL"), preparar("RELLENO Y COMPACTADO CON MÁQUINA"))
+        self.assertTrue(any("Ejecución" in c for c in p.conflictos))
+        # si el candidato no dice nada, no hay conflicto
+        self.assertEqual(puntaje(preparar("RELLENO MANUAL"), preparar("RELLENO COMPACTADO")).conflictos, [])
 
 
 if __name__ == "__main__":

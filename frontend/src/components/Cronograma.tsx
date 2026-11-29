@@ -69,7 +69,6 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
   const [personas, setPersonas] = useState<Record<number, number>>({});
   const [hitos, setHitos] = useState<Record<number, string>>({});
   const [plazo, setPlazo] = useState('');
-  const [tipoPlazo, setTipoPlazo] = useState<TipoPlazo>('calendario');
   const [objetivo, setObjetivo] = useState<ObjetivoCrono>('manual');
   const [maxPersonas, setMaxPersonas] = useState('30');
   const [predecesoras, setPredecesoras] = useState<Record<number, number[]>>({});
@@ -82,6 +81,7 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
   const [ocupado, setOcupado] = useState(false);
 
   function cuerpo(cambios?: Cambios): CronogramaIn {
+    const tipoPlazo: TipoPlazo = calendario === 'corridos' ? 'calendario' : 'habiles';
     const h = numero(horas);
     const obj = cambios?.objetivo ?? objetivo;
     const m = METODOS.find((x) => x.valor === obj) ?? METODOS[3];
@@ -106,7 +106,7 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
     if (obj === 'menor_costo' && !(cDia > 0)) throw new Error('Para el método «Por costo» escribe el costo por día de obra (gastos generales diarios).');
     return {
       plazo_maximo: plazoNum,
-      tipo_plazo: calendario === 'corridos' ? 'calendario' : tipoPlazo,  // con todos los días, calendario y días de trabajo coinciden
+      tipo_plazo: tipoPlazo,  // el plazo se cuenta en los días del calendario elegido
       objetivo: obj,
       max_personas: tope,
       costo_indirecto_dia: cDia,
@@ -205,6 +205,7 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
     void calcular({ hitos: nuevo });
   }
 
+  const unidadPlazo = calendario === 'corridos' ? 'días calendario' : 'días hábiles';
   const metodo = METODOS.find((x) => x.valor === objetivo) ?? METODOS[3];
   const auto = metodo.personas === 'auto';
   const reparto = repartoDe(metodo);
@@ -242,16 +243,9 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
       <fieldset className="crono-params" disabled={ocupado}>
         <legend>2 · Datos del método «{metodo.titulo}»</legend>
         <label className="crono-campo">
-          <span>Plazo máximo de la obra <small>({metodo.plazo === 'requerido' ? 'días, obligatorio' : 'días, opcional: solo avisa si cumple'})</small></span>
+          <span>Plazo máximo de la obra <small>({unidadPlazo}, {metodo.plazo === 'requerido' ? 'obligatorio' : 'opcional: solo avisa si cumple'})</small></span>
           <input inputMode="numeric" value={plazo} placeholder="Ej.: 33" onChange={(e) => setPlazo(e.target.value)} />
         </label>
-        {calendario === 'habiles' && <label className="crono-campo">
-          <span>Los días del plazo son</span>
-          <select value={tipoPlazo} onChange={(e) => setTipoPlazo(e.target.value as TipoPlazo)}>
-            <option value="calendario">Días calendario (corridos)</option>
-            <option value="habiles">Días hábiles (de trabajo)</option>
-          </select>
-        </label>}
         <label className={metodo.personas === 'auto' ? 'crono-campo bloqueado' : 'crono-campo'}>
           <span>Personas por actividad{metodo.personas === 'auto' && <span className="crono-auto">automático</span>}
             {metodo.personas === 'tu' && metodo.valor !== 'manual' && <small> (punto de partida)</small>}</span>

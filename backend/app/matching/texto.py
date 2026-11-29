@@ -90,6 +90,8 @@ def especificaciones_criticas(base: str) -> dict[str, str]:
         out["voltaje"] = m.group(1)
     if m := re.search(r"\b(\d+(?:/\d+)?)\s*(?:plg|pulg)\b", base):
         out["pulgadas"] = m.group(1)
+    elif m := re.search(r"(?<![\w/])(\d+\s+\d+/\d+|\d+/\d+|\d+)\s*(?:\"|”|″|“|'')", base):  # 3/4", 1 1/2”, 4"
+        out["pulgadas"] = re.sub(r"\s+", " ", m.group(1))
     return out
 
 
@@ -160,6 +162,23 @@ class Puntaje:
     faltantes: list[str]
 
 
+_QUITAR = {"retiro", "demolicion", "picado", "desmontaje", "desmontado"}  # «remocion» ya se cuenta como «retiro»
+_EJECUCION = {"manual", "maquina"}
+
+
+def _conflictos_de_texto(a: "Texto", b: "Texto") -> list[str]:
+    """Diferencias de sentido que el parecido de palabras no ve: no es lo mismo retirar que colocar, ni a mano que a máquina."""
+    out: list[str] = []
+    quita_a, quita_b = any(t in _QUITAR for t in a.tokens), any(t in _QUITAR for t in b.tokens)
+    if quita_a != quita_b:
+        out.append("Acción: se pide retirar o demoler y el candidato no lo hace" if quita_a
+                   else "Acción: el candidato retira o demuele y no se pide")
+    ea, eb = _EJECUCION & set(a.tokens), _EJECUCION & set(b.tokens)
+    if ea and eb and ea != eb:
+        out.append(f"Ejecución: se pide {next(iter(ea))} y el candidato es {next(iter(eb))}")
+    return out
+
+
 ETIQUETAS = {"espesor": "Espesor", "dn": "Diámetro nominal (DN)", "diametro": "Diámetro", "awg": "Calibre AWG",
              "seccion": "Sección", "clase": "Clase", "psi": "Resistencia (psi)", "dosificacion": "Dosificación",
              "profundidad": "Profundidad", "hueco": "Tipo de ladrillo (huecos)", "medida": "Medidas",
@@ -172,6 +191,14 @@ def puntaje(a: Texto, b: Texto) -> Puntaje:
     conflictos = [f"{ETIQUETAS.get(k, k)}: se pide {sa[k]} y el candidato indica {sb[k]}"
                   for k in sa if k in sb and sa[k] != sb[k]]
     faltantes = [f"el candidato no indica {ETIQUETAS.get(k, k).lower()} ({sa[k]})" for k in sa if k not in sb]
+    # «D=3/4» y «3/4 plg» dicen lo mismo con distinta forma: se comparan como una sola medida (3/4 contra 5/8 es un conflicto)
+    claves_diametro = ("diametro", "pulgadas")
+    dim_a = {sa[k] for k in claves_diametro if k in sa}
+    dim_b = {sb[k] for k in claves_diametro if k in sb}
+    ya_contado = any(k in sa and k in sb and sa[k] != sb[k] for k in claves_diametro)
+    if dim_a and dim_b and not (dim_a & dim_b) and not ya_contado:
+        conflictos.append(f"Diámetro: se pide {sorted(dim_a)[0]} y el candidato indica {sorted(dim_b)[0]}")
+    conflictos += _conflictos_de_texto(a, b)
     if a.tokens == b.tokens and not conflictos:
         base = 1.0
     else:

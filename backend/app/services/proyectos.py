@@ -59,7 +59,7 @@ def _apu_out(apu) -> Optional[ApuProyectoOut]:
                 id=l.id, tipo=l.tipo, descripcion=l.descripcion, unidad=l.unidad, cantidad=_txt(l.cantidad),
                 precio_unitario=_txt(l.precio_unitario), origen_dato=l.origen_dato,
                 origen_rendimiento=l.origen_rendimiento, requerido_por_pliego=l.requerido_por_pliego,
-                estado=l.estado, fuente=l.fuente,
+                estado=l.estado, fuente=l.fuente, confianza=l.confianza,
             )
             for l in apu.lineas
         ],

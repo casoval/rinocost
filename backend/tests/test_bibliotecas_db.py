@@ -20,7 +20,9 @@ if HAY_DEPS:
     from app.importers.b1_parser import ItemB1, ModuloB1, ResultadoB1
     from app.importers.biblioteca_excel import crear_plantilla_bytes, leer_biblioteca_excel
     from app.importers.spec_parser import EspecItem, RecursoRequerido, ResultadoEspecificaciones
+    from app.matching import ApuSimilar
     from app.services import apu as apu_srv
+    from app.services import equivalencias as equivalencias_srv
     from app.services import costos as costos_srv
     from app.services import bibliotecas as bib_srv
     from app.services import proyectos as srv
@@ -163,13 +165,111 @@ class TestBibliotecasYVinculacion(unittest.TestCase):
 
     def test_vinculacion_automatica_solo_aplica_lo_seguro(self):
         r = apu_srv.vincular_automatico(self.db, self.p, "hibrido")
-        self.assertEqual(r, {"vinculados": 2, "solo_pliego": 0, "por_revisar": 0, "sin_candidato": 1})
+        self.assertEqual(r, {"vinculados": 2, "solo_pliego": 0, "por_revisar": 0, "sin_candidato": 1, "omitidos": 0})
         it = self.items[1]
         self.assertEqual((it.vinculo_confianza, it.vinculo_confirmado, it.modo_precio), ("alta", False, "apu"))
         self.assertEqual(self._contar(models.Equivalencia), 0)  # lo automático no se "aprende"
         self.assertIsNone(self.items[3].apu_id)
         # volver a correrlo no pisa lo ya vinculado
-        self.assertEqual(apu_srv.vincular_automatico(self.db, self.p, "hibrido")["vinculados"], 0)
+        otra = apu_srv.vincular_automatico(self.db, self.p, "hibrido")
+        self.assertEqual((otra["vinculados"], otra["omitidos"]), (0, 2))
+
+    def test_un_apu_solo_pliego_vacio_se_puede_rehacer_con_la_biblioteca(self):
+        # primero «Solo el pliego» sin biblioteca útil: el ítem 1 queda con un APU del pliego, sin cantidades ni precios
+        self._con_pliego(n1=[("material", "Yeso")])
+        apu_srv.vincular_item(self.db, self.items[1], None, "pliego", recordar=False, confirmado=False)
+        self.assertIsNone(self.items[1].apu.origen_apu_id)
+        # al volver a vincular con la biblioteca, ese ítem SÍ se rehace (antes quedaba bloqueado para siempre)
+        r = apu_srv.vincular_automatico(self.db, self.p, "hibrido")
+        self.assertEqual(r["vinculados"], 2)
+        self.assertEqual(self.items[1].apu.origen_apu_id, self.apu1.id)
+
+    def test_un_apu_del_pliego_con_trabajo_no_se_pisa(self):
+        self._con_pliego(n1=[("material", "Yeso")])
+        apu_srv.vincular_item(self.db, self.items[1], None, "pliego", recordar=False, confirmado=False)
+        apu_srv.editar_linea(self.db, self.items[1].apu.lineas[0].id, {"cantidad": "2"})
+        r = apu_srv.vincular_automatico(self.db, self.p, "hibrido")
+        self.assertEqual(r["omitidos"], 1)
+        self.assertIsNone(self.items[1].apu.origen_apu_id)
+
+    def test_la_biblioteca_importada_guarda_el_precio_de_referencia_de_sus_recursos(self):
+        recursos = self.db.scalars(select(models.Recurso).where(models.Recurso.biblioteca_id == self.bib.id)).all()
+        self.assertTrue(recursos)
+        for r in recursos:
+            precios = {l.precio_unitario for a in self.bib.apus for l in a.lineas if l.recurso_id == r.id and l.precio_unitario is not None}
+            if precios:
+                self.assertIn(Decimal(str(r.precio_referencia)), {Decimal(str(p)) for p in precios})
+
+    def test_el_pliego_toma_unidad_y_precio_del_catalogo_de_la_biblioteca_pero_no_la_cantidad(self):
+        # la biblioteca de la plantilla tiene el recurso «Albañil» (h, Bs 30): el pliego lo pide con otra mayúscula y sin unidad
+        (linea,) = self._apu_pliego(3, ("mano_obra", "albañil"))
+        fila = self.items[3].apu.lineas[0]
+        self.assertEqual((fila.unidad, Decimal(str(fila.precio_unitario))), ("h", Decimal("30")))
+        self.assertIsNotNone(fila.recurso_id)
+        self.assertEqual((fila.cantidad, fila.estado, fila.origen_rendimiento), (None, "pendiente", "pendiente"))
+        self.assertIsNone(self._salida(3).precio_unitario)  # sin cantidad no hay precio del ítem: no se inventa el rendimiento
+
+    # ---- confianza de los datos que arma el método automático ----
+    def _avisos_apu(self):
+        return [a.mensaje for a in self.p.alertas if a.origen == "apu"]
+
+    def test_una_equivalencia_confirmada_marca_la_linea_como_equivalente_y_avisa(self):
+        equivalencias_srv.agregar(self.db, "mano_obra", "Maestro albañil", "Albañil")
+        self._con_pliego(n3=[("mano_obra", "Maestro albañil")])
+        apu_srv.vincular_item(self.db, self.items[3], None, "pliego", recordar=False, confirmado=False)
+        l = self.items[3].apu.lineas[0]
+        self.assertEqual((l.confianza, l.unidad, Decimal(str(l.precio_unitario)), l.cantidad), ("equivalente", "h", Decimal("30"), None))
+        self.assertTrue(any("Equivalencia confirmada" in m for m in self._avisos_apu()))
+        self.assertEqual(self.items[3].vinculo_confianza, "media")  # la fila refleja lo menos confiable que se usó
+
+    def test_el_mismo_recurso_es_exacto_y_escribir_un_precio_quita_la_marca(self):
+        (linea,) = self._apu_pliego(3, ("mano_obra", "albañil"))
+        self.assertEqual(self.items[3].apu.lineas[0].confianza, "exacta")
+        apu_srv.editar_linea(self.db, linea.id, {"precio_unitario": "35"})
+        self.assertIsNone(self.items[3].apu.lineas[0].confianza)  # ya lo puso la persona
+
+    def test_la_cantidad_que_falta_se_toma_de_un_apu_similar_como_suposicion(self):
+        self._con_pliego(n2=[("mano_obra", "Peón")])
+        donante = ApuSimilar(self.apu1.nombre, 0.6, apu_srv._lineas_biblioteca(self.apu1))  # el APU 1 trae Peón (0,8 h)
+        apu_srv.vincular_item(self.db, self.items[2], self.apu2.id, "hibrido", recordar=False, confianza="alta",
+                              confirmado=False, similares=[donante])
+        peon = [l for l in self.items[2].apu.lineas if l.descripcion == "Peón"][0]
+        self.assertEqual((Decimal(str(peon.cantidad)), peon.origen_rendimiento, peon.confianza, peon.estado),
+                         (Decimal("0.8"), "similar", "supuesta", "completo"))
+        self.assertTrue(any("suposición" in m for m in self._avisos_apu()))
+        self.assertEqual(self._salida(2).apu.estado, "completo")
+
+    def test_el_apu_del_pliego_armado_automaticamente_se_rehace_pero_no_si_lo_editaste(self):
+        self._con_pliego(n3=[("mano_obra", "Albañil")])
+        r1 = apu_srv.vincular_automatico(self.db, self.p, "hibrido")
+        self.assertEqual((r1["vinculados"], r1["solo_pliego"]), (2, 1))  # sin APU confiable: se arma con el pliego + biblioteca
+        self.assertEqual(Decimal(str(self.items[3].apu.lineas[0].precio_unitario)), Decimal("30"))  # precio del catálogo
+        r2 = apu_srv.vincular_automatico(self.db, self.p, "hibrido")
+        self.assertEqual((r2["vinculados"], r2["solo_pliego"], r2["omitidos"]), (0, 1, 2))
+        apu_srv.editar_linea(self.db, self.items[3].apu.lineas[0].id, {"precio_unitario": "35"})
+        r3 = apu_srv.vincular_automatico(self.db, self.p, "hibrido")
+        self.assertEqual((r3["solo_pliego"], r3["omitidos"]), (0, 3))
+
+    def test_equivalencias_de_recursos(self):
+        e = equivalencias_srv.agregar(self.db, "mano_obra", "Plomero", "Plomero certificado")
+        with self.assertRaises(ValueError):  # el mismo par al revés
+            equivalencias_srv.agregar(self.db, "mano_obra", "PLOMERO CERTIFICADO", "plomero")
+        with self.assertRaises(ValueError):  # el mismo nombre
+            equivalencias_srv.agregar(self.db, "mano_obra", "Peón", "PEON")
+        with self.assertRaises(ValueError):
+            equivalencias_srv.agregar(self.db, "otro", "a", "b")
+        indice = equivalencias_srv.indice(self.db)
+        self.assertEqual(len(indice), 2)  # vale en los dos sentidos
+        equivalencias_srv.borrar(self.db, e.id)
+        self.assertEqual(equivalencias_srv.listar(self.db), [])
+        with self.assertRaises(LookupError):
+            equivalencias_srv.borrar(self.db, e.id)
+
+    def test_agregar_mano_de_obra_sin_unidad_pone_horas(self):
+        apu_srv.agregar_linea(self.db, self.items[1], "mano_obra", "Albañil")
+        apu_srv.agregar_linea(self.db, self.items[1], "material", "Yeso", unidad="kg")
+        por = {l.descripcion: l.unidad for l in self.items[1].apu.lineas}
+        self.assertEqual((por["Albañil"], por["Yeso"]), ("Hr", "kg"))
 
     def test_vinculacion_automatica_en_modo_pliego_cubre_lo_que_la_biblioteca_no_tiene(self):
         self._con_pliego(n3=[("material", "Cerámica esmaltada")])

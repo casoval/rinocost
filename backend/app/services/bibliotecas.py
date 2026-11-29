@@ -1,4 +1,5 @@
 """Bibliotecas de APU: importación desde Excel y consulta."""
+from collections import Counter
 from decimal import Decimal
 from typing import Optional
 
@@ -8,6 +9,7 @@ from sqlalchemy.orm import Session
 from ..db.models import Apu, ApuLinea, Biblioteca, Recurso
 from ..importers.biblioteca_excel import ResultadoBiblioteca
 from ..matching import LineaApuNueva, costo_unitario, preparar
+from ..matching.apu_modos import unidad_por_defecto
 from ..schemas import ApuResumenOut, BibliotecaOut
 from . import unidades
 
@@ -16,33 +18,48 @@ def _nombre_normalizado(texto: str) -> str:
     return " ".join(preparar(texto).tokens)
 
 
+def precio_mas_usado(precios) -> Optional[Decimal]:
+    """El precio que más se repite entre las líneas de un recurso (en empate, el primero que apareció). None si no hay."""
+    validos = [Decimal(str(p)) for p in precios if p is not None]
+    if not validos:
+        return None
+    return Counter(validos).most_common(1)[0][0]  # most_common conserva el orden de aparición en los empates
+
+
 def crear_desde_excel(db: Session, nombre: str, resultado: ResultadoBiblioteca) -> Biblioteca:
-    """Crea la biblioteca con sus APU y un catálogo de recursos sin duplicados (por tipo y nombre normalizado)."""
+    """Crea la biblioteca con sus APU y un catálogo de recursos sin duplicados (por tipo y nombre normalizado).
+    El precio de referencia de cada recurso es el que más se repite en sus líneas (así se ve en las pestañas de
+    Materiales, Mano de obra y Equipo)."""
     bib = Biblioteca(nombre=nombre)
     catalogo: dict[tuple[str, str], Recurso] = {}
+    precios_vistos: dict[tuple[str, str], list] = {}
     for a in resultado.apus:
         apu = Apu(
             codigo=a.codigo, nombre=a.nombre, nombre_normalizado=_nombre_normalizado(a.nombre),
             unidad=a.unidad, unidad_normalizada=a.unidad_normalizada,
         )
         for l in a.lineas:
+            unidad_l = l.unidad or unidad_por_defecto(l.tipo)  # mano de obra y equipo sin unidad: horas
             clave = (l.tipo, _nombre_normalizado(l.recurso) or l.recurso.lower())
             recurso = catalogo.get(clave)
             if recurso is None:
-                recurso = Recurso(tipo=l.tipo, nombre=l.recurso, nombre_normalizado=clave[1], unidad=l.unidad)
+                recurso = Recurso(tipo=l.tipo, nombre=l.recurso, nombre_normalizado=clave[1], unidad=unidad_l)
                 catalogo[clave] = recurso
                 bib.recursos.append(recurso)
+            precios_vistos.setdefault(clave, []).append(l.precio_unitario)
             apu.lineas.append(ApuLinea(
-                tipo=l.tipo, descripcion=l.recurso, unidad=l.unidad, cantidad=l.cantidad,
+                tipo=l.tipo, descripcion=l.recurso, unidad=unidad_l, cantidad=l.cantidad,
                 precio_unitario=l.precio_unitario, origen_dato="biblioteca", origen_rendimiento=l.origen_rendimiento,
                 estado="completo" if l.cantidad is not None and l.precio_unitario is not None else "pendiente",
                 recurso=recurso,
             ))
         bib.apus.append(apu)
+    for clave, recurso in catalogo.items():
+        recurso.precio_referencia = precio_mas_usado(precios_vistos.get(clave, []))
     for a in resultado.apus:  # las unidades nuevas quedan disponibles al elegir; el texto importado no se cambia
         unidades.registrar(db, "item", a.unidad)
         for l in a.lineas:
-            unidades.registrar(db, l.tipo, l.unidad)
+            unidades.registrar(db, l.tipo, l.unidad or unidad_por_defecto(l.tipo))
     db.add(bib)
     db.commit()
     db.refresh(bib)

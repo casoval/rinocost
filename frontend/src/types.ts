@@ -171,6 +171,8 @@ export interface VincularAutoOut {
 export type Secuencia = 'modulos_en_serie' | 'todo_en_serie' | 'todo_en_paralelo' | 'frentes_de_trabajo' | 'logica_constructiva';
 
 export type TipoPlazo = 'calendario' | 'habiles';
+/** Calendario de trabajo: «corridos» = todos los días sin excepción; «habiles» = solo los días laborales que se eligen. */
+export type TipoCalendario = 'corridos' | 'habiles';
 export type ObjetivoCrono = 'manual' | 'cumplir_plazo' | 'mas_rapido' | 'menor_costo';
 
 export interface CronogramaIn {
@@ -179,6 +181,8 @@ export interface CronogramaIn {
   personas_por_defecto: number;
   trabaja_sabados: boolean;
   feriados: string[];
+  calendario: TipoCalendario;
+  dias_laborales: number[];  // 0 = lunes … 6 = domingo (solo con calendario «habiles»)
   secuencia: Secuencia;
   personas: Record<number, number>;
   predecesoras: Record<number, number[]>;
@@ -271,6 +275,9 @@ export interface CronogramaOut {
   dias_calendario: number;
   plazo_maximo: number | null;
   tipo_plazo: TipoPlazo;
+  calendario: TipoCalendario;
+  dias_laborales: number[];
+  horas_jornada: number;
   cumple_plazo: boolean | null;
   objetivo: ObjetivoCrono;
   pico_personas: number;

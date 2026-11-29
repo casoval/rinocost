@@ -14,7 +14,7 @@ from __future__ import annotations
 import io
 import math
 from datetime import date, timedelta
-from typing import Optional
+from typing import Iterable, Optional
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import landscape, letter
@@ -114,12 +114,12 @@ def _armar_filas(crono: dict) -> tuple[list[_Fila], int]:
     return filas, total
 
 
-def _no_laborables(inicio: date, total: int, sabados: bool, feriados: set[date]) -> set[int]:
-    limite = 6 if sabados else 5
+def _no_laborables(inicio: date, total: int, sabados: bool, feriados: set[date], dias_laborales: Optional[Iterable[int]] = None) -> set[int]:
+    semana = set(dias_laborales) if dias_laborales is not None else set(range(6 if sabados else 5))
     out = set()
     for i in range(total):
         d = inicio + timedelta(days=i)
-        if d.weekday() >= limite or d in feriados:
+        if d.weekday() not in semana or d in feriados:
             out.add(i + 1)
     return out
 
@@ -141,7 +141,7 @@ def _ruta_critica(crono: dict, flecha: str, ancho: float, fuente: str, tam: floa
 
 def exportar_cronograma_pdf(
     proyecto: dict, crono: dict, empresa: Optional[str] = None, trabaja_sabados: bool = False,
-    feriados: Optional[list] = None, tipo_plazo: Optional[str] = None,
+    feriados: Optional[list] = None, tipo_plazo: Optional[str] = None, dias_laborales: Optional[Iterable[int]] = None,
 ) -> bytes:
     normal, negrita, cursiva, unicode_ok = _fuentes()
     flecha = "→" if unicode_ok else ">"
@@ -151,7 +151,7 @@ def exportar_cronograma_pdf(
     plazo_txt = (f"{crono['dias_habiles']} DÍAS HÁBILES" if tipo == "habiles" else f"{total} DÍAS CALENDARIO")
     if not crono.get("actividades"):
         plazo_txt = "SIN ACTIVIDADES PROGRAMABLES"
-    nolab = _no_laborables(inicio, total, trabaja_sabados, {_a_fecha(f) for f in (feriados or [])})
+    nolab = _no_laborables(inicio, total, trabaja_sabados, {_a_fecha(f) for f in (feriados or [])}, dias_laborales)
     dpx = ANCHO_GANTT / max(total, 1)
     modo_dias = dpx >= 6.0
 

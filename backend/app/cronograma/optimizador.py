@@ -192,7 +192,7 @@ class Optimizador:
         """Cuadrilla inicial de cada frente: todas sus actividades con la misma gente, la justa para entrar en el plazo
         (horas-hombre del frente ÷ (días disponibles × jornada)). Después se repara y se recorta con el cálculo real."""
         personas = dict(self.base)
-        sem = 6 if self.p.trabaja_sabados else 5
+        sem = len(self.p.semana)
         total = self.plazo.maximo or 1
         habiles = total if self.plazo.tipo == "habiles" else max(1, (total * sem) // 7)
         orden = [a for m in self.orden for a in sorted((x for x in self.acts if x.modulo == m), key=lambda x: x.numero)]

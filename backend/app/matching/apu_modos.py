@@ -10,11 +10,20 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Optional, Sequence
+from typing import Mapping, Optional, Sequence
 
-from .motor import RecursoRef, emparejar_recurso
+from . import conocimiento
+from .motor import Coincidencia, RecursoRef, _puntaje_recurso, buscar_recurso, peor_clase
+from .texto import preparar
 
 MODOS = ("pliego", "biblioteca", "hibrido")
+
+# La especificación casi nunca dice la unidad de la mano de obra ni del equipo: se mide en horas.
+UNIDAD_POR_DEFECTO = {"mano_obra": "Hr", "equipo": "Hr"}
+
+
+def unidad_por_defecto(tipo: str) -> str:
+    return UNIDAD_POR_DEFECTO.get(tipo, "")
 
 
 @dataclass
@@ -24,6 +33,24 @@ class RequisitoRef:
     unidad: Optional[str]
     pagina: int
     detalle: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class RecursoCat:
+    """Un recurso del catálogo de la biblioteca (Peón, Albañil, Cemento portland…) con su unidad y precio de referencia."""
+    id: int
+    tipo: str
+    nombre: str
+    unidad: str
+    precio: Optional[Decimal]
+
+
+@dataclass(frozen=True)
+class ApuSimilar:
+    """Otro APU de la biblioteca parecido al ítem. Se consulta para tomar la cantidad de un recurso que el APU elegido no trae."""
+    nombre: str
+    puntaje: float
+    lineas: Sequence["LineaBib"]
 
 
 @dataclass
@@ -50,6 +77,7 @@ class LineaApuNueva:
     estado: str  # completo | pendiente
     fuente: Optional[str] = None
     recurso_id: Optional[int] = None
+    confianza: Optional[str] = None  # exacta | equivalente | supuesta | None (pendiente o puesta a mano)
 
 
 @dataclass
@@ -82,23 +110,49 @@ def costos_directos(lineas: Sequence[LineaApuNueva]) -> Optional[dict[str, Decim
     return out
 
 
-def _linea_de_requisito(r: RequisitoRef, bib: Optional[LineaBib]) -> LineaApuNueva:
-    return LineaApuNueva(
-        tipo=r.tipo, descripcion=r.nombre, unidad=(bib.unidad if bib else None) or r.unidad or "",
-        cantidad=bib.cantidad if bib else None, precio_unitario=bib.precio_unitario if bib else None,
-        origen_dato="pliego", origen_rendimiento=(bib.origen_rendimiento if bib else "pendiente"),
-        requerido_por_pliego=True, estado=_estado(bib.cantidad if bib else None, bib.precio_unitario if bib else None),
-        fuente=f"Especificaciones, p. {r.pagina}", recurso_id=bib.recurso_id if bib else None,
-    )
+def _fuente(pagina: Optional[int], notas: Sequence[str]) -> Optional[str]:
+    base = f"Especificaciones, p. {pagina}" if pagina is not None else None
+    texto = " · ".join(([base] if base else []) + list(notas))
+    return texto[:300] or None
 
 
-def _linea_de_biblioteca(b: LineaBib, requerida: bool, fuente: Optional[str]) -> LineaApuNueva:
-    return LineaApuNueva(
-        tipo=b.tipo, descripcion=b.descripcion, unidad=b.unidad, cantidad=b.cantidad, precio_unitario=b.precio_unitario,
-        origen_dato="ambos" if requerida else "biblioteca", origen_rendimiento=b.origen_rendimiento,
-        requerido_por_pliego=requerida, estado=_estado(b.cantidad, b.precio_unitario), fuente=fuente,
-        recurso_id=b.recurso_id,
-    )
+def _emparejar_sobrantes(
+    requisitos: Sequence[RequisitoRef], bib: Sequence[LineaBib], pareja: dict[int, Coincidencia], usadas: set[int],
+    nombre_apu: Optional[str],
+) -> None:
+    """Segunda pasada, con CONTEXTO: lo que el pliego pide y no se emparejó, contra lo que el APU trae y nadie pidió, del mismo
+    tipo. Si en un APU de pintura sobra un «Especialista» y el pliego pide un «Pintor», es el pintor. Solo se empareja si hay
+    una opción clara; todo queda como suposición."""
+    donde = f"el APU «{nombre_apu}»" if nombre_apu else "el APU"
+    for tipo in ("mano_obra", "equipo", "material"):
+        libres = [j for j, b in enumerate(bib) if j not in usadas and b.tipo == tipo]
+        for i, r in enumerate(requisitos):
+            if not libres:
+                break
+            if i in pareja or r.tipo != tipo:
+                continue
+            elegido: Optional[tuple[int, float]] = None
+            if tipo == "mano_obra" and conocimiento.es_oficio(r.nombre):
+                genericos = sorted((j for j in libres if conocimiento.es_nivel_generico(bib[j].descripcion)),
+                                   key=lambda j: (conocimiento.prioridad_nivel(bib[j].descripcion), j))
+                if genericos:
+                    elegido = (genericos[0], 0.60)
+            if elegido is None:
+                a = preparar(r.nombre)
+                puntos = sorted(((v, j) for j in libres
+                                 if (v := _puntaje_recurso(a, preparar(bib[j].descripcion), tipo == "material")) is not None and v >= 0.35),
+                                reverse=True)
+                if puntos and (len(puntos) == 1 or puntos[0][0] - puntos[1][0] >= 0.15):
+                    elegido = (puntos[0][1], puntos[0][0])
+            if elegido is None:
+                continue
+            j, v = elegido
+            pareja[i] = Coincidencia(
+                RecursoRef(j, tipo, bib[j].descripcion), v, "supuesta",
+                f"Por contexto: {donde} trae «{bib[j].descripcion}» y el pliego pide «{r.nombre}»; se tomaron como lo mismo.",
+            )
+            usadas.add(j)
+            libres.remove(j)
 
 
 def armar_lineas(
@@ -106,21 +160,110 @@ def armar_lineas(
     requisitos: Sequence[RequisitoRef],
     lineas_biblioteca: Optional[Sequence[LineaBib]],
     tomar_de_biblioteca: bool = True,
+    catalogo: Optional[Sequence[RecursoCat]] = None,
+    equivalencias: Optional[Mapping[tuple[str, str], frozenset[str]]] = None,
+    similares: Optional[Sequence[ApuSimilar]] = None,
+    confianza_apu: str = "exacta",
+    nombre_apu: Optional[str] = None,
 ) -> ResultadoModo:
+    """Arma las líneas del APU. Todo dato que sale de la biblioteca lleva su `confianza`:
+    - exacta:      el mismo recurso (en el APU elegido o en el catálogo de la biblioteca).
+    - equivalente: la persona confirmó que dos nombres son lo mismo.
+    - supuesta:    nombre solo parecido, cantidad tomada de OTRO APU similar, o APU elegido con confianza no alta.
+    `confianza_apu` es la confianza del vínculo con el APU elegido. La cantidad de un recurso que el APU elegido no trae se
+    toma de los `similares`; si tampoco está ahí, queda pendiente (no se inventa). Cada cosa no exacta genera un aviso."""
     if modo not in MODOS:
         raise ValueError(f"Modo de recursos no válido: {modo!r}. Usa uno de {MODOS}.")
     res = ResultadoModo(modo=modo)
     bib = list(lineas_biblioteca or [])
 
-    # Emparejar cada requisito del pliego con a lo sumo una línea de la biblioteca.
+    # Emparejar cada requisito del pliego con a lo sumo una línea del APU de la biblioteca.
     refs = [RecursoRef(i, l.tipo, l.descripcion) for i, l in enumerate(bib)]
     usadas: set[int] = set()
-    pareja: dict[int, int] = {}
+    pareja: dict[int, Coincidencia] = {}
     for idx, r in enumerate(requisitos):
-        m = emparejar_recurso(r.nombre, r.tipo, refs, excluidos=frozenset(usadas))
+        m = buscar_recurso(r.nombre, r.tipo, refs, equivalencias, excluidos=frozenset(usadas))
         if m:
-            pareja[idx] = m[0].clave
-            usadas.add(m[0].clave)
+            pareja[idx] = m
+            usadas.add(m.ref.clave)
+    if bib and tomar_de_biblioteca:
+        _emparejar_sobrantes(requisitos, bib, pareja, usadas, nombre_apu)
+
+    cat = list(catalogo or []) if tomar_de_biblioteca else []
+    cat_refs = [RecursoRef(i, c.tipo, c.nombre) for i, c in enumerate(cat)]
+    donantes = [(s, [RecursoRef(i, l.tipo, l.descripcion) for i, l in enumerate(s.lineas)])
+                for s in (similares or [])] if tomar_de_biblioteca else []
+
+    def del_catalogo(r: RequisitoRef) -> Optional[tuple[RecursoCat, Coincidencia]]:
+        m = buscar_recurso(r.nombre, r.tipo, cat_refs, equivalencias)
+        return (cat[m.ref.clave], m) if m else None
+
+    def de_similares(r: RequisitoRef) -> Optional[tuple[LineaBib, ApuSimilar]]:
+        for s, srefs in donantes:
+            m = buscar_recurso(r.nombre, r.tipo, srefs, equivalencias)
+            if m and s.lineas[m.ref.clave].cantidad is not None:
+                return s.lineas[m.ref.clave], s
+        return None
+
+    def avisar(r: RequisitoRef, clase: Optional[str], notas: Sequence[str]) -> None:
+        if clase in ("equivalente", "supuesta") and notas:
+            res.avisos.append(f"{_rotulo(r.tipo).capitalize()} «{r.nombre}» (p. {r.pagina}): {' '.join(notas)}")
+
+    def linea_de_pliego(r: RequisitoRef, m_bib: Optional[Coincidencia]) -> LineaApuNueva:
+        """Un recurso que pide el pliego: sus datos salen del APU de la biblioteca si lo trae; lo que falte (unidad, precio) del
+        catálogo de la biblioteca; y la cantidad, de un APU similar (como suposición). Si nada la trae: pendiente."""
+        notas: list[str] = []
+        clase: Optional[str] = None
+        cantidad: Optional[Decimal] = None
+        precio: Optional[Decimal] = None
+        unidad, recurso_id, origen_rend = "", None, "pendiente"
+        if m_bib is not None:
+            b = bib[m_bib.ref.clave]
+            cantidad, precio, unidad = b.cantidad, b.precio_unitario, b.unidad
+            recurso_id, origen_rend = b.recurso_id, b.origen_rendimiento
+            clase = peor_clase(m_bib.clase, confianza_apu)
+            if m_bib.nota and m_bib.clase != "exacta":
+                notas.append(m_bib.nota)
+        if precio is None or not unidad:
+            c = del_catalogo(r)
+            if c is not None:
+                rc, mc = c
+                if precio is None and rc.precio is not None:
+                    precio, recurso_id = rc.precio, recurso_id or rc.id
+                    clase = peor_clase(clase, mc.clase)
+                    if mc.nota and mc.clase != "exacta":
+                        notas.append(mc.nota)
+                unidad = unidad or rc.unidad
+        if cantidad is None:
+            d = de_similares(r)
+            if d is not None:
+                dl, ds = d
+                cantidad, origen_rend, clase = dl.cantidad, "similar", "supuesta"
+                notas.append(f"Cantidad tomada del APU «{ds.nombre}» de tu biblioteca: es una suposición, revísala.")
+                if precio is None and dl.precio_unitario is not None:
+                    precio = dl.precio_unitario
+                unidad = unidad or dl.unidad
+                recurso_id = recurso_id or dl.recurso_id
+        avisar(r, clase, notas)
+        return LineaApuNueva(
+            tipo=r.tipo, descripcion=r.nombre, unidad=unidad or r.unidad or unidad_por_defecto(r.tipo),
+            cantidad=cantidad, precio_unitario=precio, origen_dato="pliego", origen_rendimiento=origen_rend,
+            requerido_por_pliego=True, estado=_estado(cantidad, precio), fuente=_fuente(r.pagina, notas),
+            recurso_id=recurso_id, confianza=clase,
+        )
+
+    def linea_de_biblioteca(b: LineaBib, r: Optional[RequisitoRef], m: Optional[Coincidencia]) -> LineaApuNueva:
+        clase = peor_clase(m.clase, confianza_apu) if m else confianza_apu
+        notas = [m.nota] if (m and m.nota and m.clase != "exacta") else []
+        if r is not None:
+            avisar(r, clase, notas)
+        return LineaApuNueva(
+            tipo=b.tipo, descripcion=b.descripcion, unidad=b.unidad or unidad_por_defecto(b.tipo), cantidad=b.cantidad,
+            precio_unitario=b.precio_unitario, origen_dato="ambos" if r is not None else "biblioteca",
+            origen_rendimiento=b.origen_rendimiento, requerido_por_pliego=r is not None,
+            estado=_estado(b.cantidad, b.precio_unitario), fuente=_fuente(r.pagina if r else None, notas),
+            recurso_id=b.recurso_id, confianza=clase,
+        )
 
     sin_apu = lineas_biblioteca is None
     if sin_apu and modo != "pliego":
@@ -133,19 +276,19 @@ def armar_lineas(
 
     if modo_efectivo == "pliego":
         for idx, r in enumerate(requisitos):
-            origen = bib[pareja[idx]] if (idx in pareja and tomar_de_biblioteca) else None
-            res.lineas.append(_linea_de_requisito(r, origen))
+            res.lineas.append(linea_de_pliego(r, pareja.get(idx) if tomar_de_biblioteca else None))
         return res
 
-    pliego_de = {pareja[i]: requisitos[i] for i in pareja}
+    pliego_de = {m.ref.clave: (requisitos[i], m) for i, m in pareja.items()}
     for j, b in enumerate(bib):
-        r = pliego_de.get(j)
-        res.lineas.append(_linea_de_biblioteca(b, r is not None, f"Especificaciones, p. {r.pagina}" if r else None))
+        r, m = pliego_de.get(j, (None, None))
+        res.lineas.append(linea_de_biblioteca(b, r, m))
 
-    faltantes = [r for i, r in enumerate(requisitos) if i not in pareja]
-    for r in faltantes:
+    for i, r in enumerate(requisitos):
+        if i in pareja:
+            continue
         if modo_efectivo == "hibrido":
-            res.lineas.append(_linea_de_requisito(r, None))
+            res.lineas.append(linea_de_pliego(r, None))
         else:  # biblioteca: solo se informa, no se agrega nada
             res.avisos.append(
                 f"El pliego pide {_rotulo(r.tipo)} '{r.nombre}' (p. {r.pagina}) y el APU de tu biblioteca no lo incluye."

@@ -9,8 +9,9 @@ Reglas acordadas:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Mapping, Optional, Sequence
+from typing import Iterable, Mapping, Optional, Sequence
 
+from . import conocimiento
 from .texto import Texto, preparar, puntaje
 
 UMBRAL_ALTA, UMBRAL_MEDIA, UMBRAL_BAJA = 0.88, 0.62, 0.40
@@ -129,3 +130,146 @@ def emparejar_recurso(
         if v is not None and v >= umbral and (mejor is None or v > mejor[1]):
             mejor = (c, v)
     return mejor
+
+
+# ---- búsqueda de recursos con grado de confianza ---------------------------------------------------
+
+CLASES = {"supuesta": 0, "equivalente": 1, "exacta": 2}  # de menos a más confiable
+
+
+def peor_clase(a: Optional[str], b: Optional[str]) -> Optional[str]:
+    """La menos confiable de dos clases (None = sin dato: no cuenta)."""
+    if a is None:
+        return b
+    if b is None:
+        return a
+    return a if CLASES[a] <= CLASES[b] else b
+
+
+def clave_nombre(nombre: str) -> str:
+    """Nombre normalizado (sin tildes, mayúsculas ni palabras vacías): «Peón» y «PEON» dan la misma clave."""
+    return " ".join(preparar(nombre).tokens)
+
+
+def indice_equivalencias(pares: Iterable[tuple[str, str, str]]) -> dict[tuple[str, str], frozenset[str]]:
+    """[(tipo, clave_a, clave_b)] -> {(tipo, clave): claves equivalentes}. Vale en los dos sentidos."""
+    idx: dict[tuple[str, str], set[str]] = {}
+    for tipo, a, b in pares:
+        idx.setdefault((tipo, a), set()).add(b)
+        idx.setdefault((tipo, b), set()).add(a)
+    return {k: frozenset(v) for k, v in idx.items()}
+
+
+@dataclass(frozen=True)
+class Coincidencia:
+    ref: RecursoRef
+    puntaje: float
+    clase: str  # exacta | equivalente | supuesta
+    nota: str = ""  # qué se hizo, para avisarlo a la persona
+
+
+def _por_conocimiento(
+    nombre: str, tipo: str, q: str, buscado: Texto, pool: Sequence[RecursoRef], afin: bool,
+) -> Optional[tuple[RecursoRef, bool, bool]]:
+    """Busca en `pool` un recurso que el conocimiento del rubro da por lo mismo (o por afín) que `nombre`.
+    Devuelve (recurso, el pedido es miembro exacto del grupo, el recurso es solo una variante del miembro). Nunca devuelve
+    un candidato con especificaciones en conflicto (medidas, diámetros…). Si dos candidatos distintos empatan, no elige."""
+    g = conocimiento.grupo(tipo, nombre, afin)
+    if g is None:
+        return None
+    claves, pedido_exacto = g
+    es_material = tipo == "material"
+    for k in claves:  # 1) un miembro del grupo, tal cual
+        if k == q:
+            continue
+        for c in pool:
+            if clave_nombre(c.nombre) == k and _puntaje_recurso(buscado, preparar(c.nombre), es_material) is not None:
+                return c, pedido_exacto, False
+    variantes = []  # 2) una variante de un miembro: hasta una palabra de más
+    for c in pool:
+        extra = conocimiento.palabras_de_mas(set(preparar(c.nombre).tokens), claves)
+        if extra is not None and extra <= 1 and clave_nombre(c.nombre) != q \
+                and _puntaje_recurso(buscado, preparar(c.nombre), es_material) is not None:
+            variantes.append((extra, clave_nombre(c.nombre), c))
+    if variantes:
+        variantes.sort(key=lambda x: (x[0], x[1]))
+        empatados = {k for e, k, _ in variantes if e == variantes[0][0]}
+        if len(empatados) == 1:
+            return variantes[0][2], pedido_exacto, True
+    return None
+
+
+def buscar_recurso(
+    nombre: str, tipo: str, candidatos: Sequence[RecursoRef],
+    equivalencias: Optional[Mapping[tuple[str, str], frozenset[str]]] = None,
+    excluidos: frozenset[int] = frozenset(), umbral: float = 0.70,
+) -> Optional[Coincidencia]:
+    """El recurso de `candidatos` que corresponde a `nombre`, diciendo con qué seguridad:
+    - exacta:      el mismo recurso (mismo nombre, o con una errata).
+    - equivalente: la persona confirmó que son lo mismo (p. ej. «Plomero» = «Plomero certificado»).
+    - equivalente también: sinónimos del rubro (hormigonera = mezcladora; ver conocimiento.py).
+    - supuesta:    solo se parecen: nombre parecido, uno es el otro con más palabras (mano de obra y equipo), recurso de la misma
+                   familia, o un oficio que la biblioteca no trae tomado de su nivel (Pintor → Especialista). Hay que revisarla.
+    Si varios candidatos servirían por igual, no elige ninguno (no adivina)."""
+    q = clave_nombre(nombre)
+    buscado = preparar(nombre)
+    pool = [c for c in candidatos if c.tipo == tipo and c.clave not in excluidos]
+    if not q or not pool:
+        return None
+
+    mejor: Optional[tuple[RecursoRef, float]] = None
+    for c in pool:
+        v = _puntaje_recurso(buscado, preparar(c.nombre), tipo == "material")
+        if v is None:
+            continue
+        if clave_nombre(c.nombre) == q:
+            v = 1.0
+        if mejor is None or v > mejor[1]:
+            mejor = (c, v)
+    if mejor and mejor[1] >= UMBRAL_ALTA:
+        return Coincidencia(mejor[0], mejor[1], "exacta")
+
+    iguales = (equivalencias or {}).get((tipo, q), frozenset())
+    if iguales:
+        for c in pool:
+            if clave_nombre(c.nombre) in iguales:
+                return Coincidencia(c, 1.0, "equivalente", f"Equivalencia confirmada: «{nombre}» = «{c.nombre}».")
+
+    c_sin = _por_conocimiento(nombre, tipo, q, buscado, pool, afin=False)
+    if c_sin is not None:
+        c, pedido_exacto, variante = c_sin
+        if pedido_exacto and not variante:
+            return Coincidencia(c, 0.95, "equivalente", f"Sinónimo del rubro: «{nombre}» = «{c.nombre}».")
+        return Coincidencia(c, 0.85, "supuesta", f"Variante de un sinónimo del rubro: «{nombre}» ≈ «{c.nombre}».")
+
+    if mejor and mejor[1] >= umbral:
+        return Coincidencia(mejor[0], mejor[1], "supuesta", f"Nombre parecido: «{nombre}» ≈ «{mejor[0].nombre}».")
+
+    if tipo in ("mano_obra", "equipo"):
+        a = set(buscado.tokens)
+        contenidos = []
+        for c in pool:
+            b = set(preparar(c.nombre).tokens)
+            if a and b and (a < b or b < a):
+                contenidos.append((abs(len(a) - len(b)), clave_nombre(c.nombre), c))
+        if contenidos:
+            contenidos.sort(key=lambda x: (x[0], x[1]))
+            empatados = [x for x in contenidos if x[0] == contenidos[0][0]]
+            if len({k for _, k, _ in empatados}) > 1:  # empate: gana el único que nombra un oficio («Electricista» sobre «Especialista»)
+                empatados = [x for x in empatados if conocimiento.oficios_en(preparar(x[2].nombre).tokens)] or empatados
+            if len({k for _, k, _ in empatados}) == 1:  # si sigue el empate («Plomero certificado» y «Especialista plomero») no se adivina
+                c = empatados[0][2]
+                return Coincidencia(c, 0.75, "supuesta", f"«{nombre}» se tomó como «{c.nombre}» (nombre más completo).")
+
+    c_afin = _por_conocimiento(nombre, tipo, q, buscado, pool, afin=True)
+    if c_afin is not None:
+        return Coincidencia(c_afin[0], 0.60, "supuesta", f"Recurso afín (misma familia): «{nombre}» ≈ «{c_afin[0].nombre}».")
+
+    if tipo == "mano_obra" and conocimiento.es_oficio(nombre):
+        genericos = sorted((c for c in pool if conocimiento.es_nivel_generico(c.nombre)),
+                           key=lambda c: (conocimiento.prioridad_nivel(c.nombre), clave_nombre(c.nombre)))
+        if genericos:
+            c = genericos[0]
+            return Coincidencia(c, 0.55, "supuesta",
+                                f"No hay «{nombre}» en la biblioteca: se tomó «{c.nombre}» (oficial especializado, mismo nivel).")
+    return None

@@ -2,7 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class RequisitoOut(BaseModel):
@@ -35,6 +35,7 @@ class LineaApuOut(BaseModel):
     requerido_por_pliego: bool
     estado: str
     fuente: Optional[str]
+    confianza: Optional[str] = None  # exacta | equivalente | supuesta (lo armó el método automático) | None
 
 
 class DesgloseOut(BaseModel):
@@ -281,6 +282,19 @@ class VincularIn(BaseModel):
     confianza: Optional[str] = None  # la del candidato elegido, si la interfaz la conoce
 
 
+class EquivalenciaRecursoIn(BaseModel):
+    tipo: str
+    nombre_a: str
+    nombre_b: str
+
+
+class EquivalenciaRecursoOut(BaseModel):
+    id: int
+    tipo: str
+    nombre_a: str
+    nombre_b: str
+
+
 class VincularAutoIn(BaseModel):
     modo: str = "hibrido"
     biblioteca_ids: Optional[list[int]] = None
@@ -292,6 +306,7 @@ class VincularAutoOut(BaseModel):
     solo_pliego: int
     por_revisar: int
     sin_candidato: int
+    omitidos: int = 0  # ya tenían un APU con trabajo y no se tocaron
     proyecto: ProyectoOut
 
 
@@ -322,8 +337,12 @@ class CronogramaIn(BaseModel):
     fecha_inicio: date
     horas_jornada: float = Field(8, gt=0, le=24)
     personas_por_defecto: int = Field(2, ge=1, le=500)
-    trabaja_sabados: bool = False
-    feriados: list[date] = []
+    trabaja_sabados: bool = False  # solo si no viene `dias_laborales`: lunes-sábado en lugar de lunes-viernes
+    feriados: list[date] = []  # solo con calendario «habiles»
+    # Calendario: «corridos» = se trabaja todos los días sin excepción (7 por semana, sin feriados);
+    # «habiles» = solo los días laborales que elige el usuario (`dias_laborales`) y sin los feriados.
+    calendario: Literal["corridos", "habiles"] = "habiles"
+    dias_laborales: Optional[list[int]] = None  # con «habiles»: días de la semana trabajados (0 = lunes … 6 = domingo); None = lunes-viernes
     secuencia: str = "modulos_en_serie"  # modulos_en_serie | todo_en_serie | todo_en_paralelo | frentes_de_trabajo | logica_constructiva
     predecesoras: dict[int, list[int]] = {}  # «logica_constructiva»: id del ítem -> ids de sus predecesoras (reemplazan a las propuestas)
     personas: dict[int, int] = {}  # id del ítem -> personas (anula el valor por defecto)
@@ -336,6 +355,16 @@ class CronogramaIn(BaseModel):
     frentes: int = Field(1, ge=1, le=500)  # con secuencia «frentes_de_trabajo»: cuántos frentes en paralelo
     costo_indirecto_dia: float = Field(0, ge=0)  # Bs por día calendario de obra (para «menor costo»)
     costo_por_persona: float = Field(0, ge=0)  # Bs por persona adicional incorporada (para «menor costo»)
+
+
+    @field_validator("dias_laborales")
+    @classmethod
+    def _dias_validos(cls, v: Optional[list[int]]) -> Optional[list[int]]:
+        if v is None:
+            return v
+        if not v or any(d < 0 or d > 6 for d in v):
+            raise ValueError("Elige al menos un día laboral (0 = lunes … 6 = domingo).")
+        return sorted(set(v))
 
 
 class ActividadCronoOut(BaseModel):
@@ -413,6 +442,9 @@ class CronogramaOut(BaseModel):
     dias_calendario: int = 0
     plazo_maximo: Optional[int] = None
     tipo_plazo: str = "calendario"
+    calendario: str = "habiles"  # «corridos» (todos los días) | «habiles» (días laborales elegidos)
+    dias_laborales: list[int] = [0, 1, 2, 3, 4]  # días de la semana trabajados (0 = lunes … 6 = domingo)
+    horas_jornada: float = 8  # horas de trabajo por día con las que se calculó
     cumple_plazo: Optional[bool] = None
     objetivo: str = "manual"
     pico_personas: int = 0

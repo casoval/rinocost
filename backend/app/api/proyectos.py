@@ -195,9 +195,10 @@ def cronograma_pdf(proyecto_id: int, datos: CronogramaPdfIn, db: Session = Depen
     """PDF del cronograma con diseño tipo MS Project (tabla + Gantt, ruta crítica en rojo); se abre en la pestaña."""
     proyecto = _o_404(db, proyecto_id)
     crono = _convertir_errores(lambda: crono_srv.calcular_cronograma(proyecto, datos)).model_dump(mode="json")
+    semana, feriados = crono_srv.calendario_de(datos)
     contenido = exportar_cronograma_pdf(
         {"nombre": proyecto.nombre, "entidad": proyecto.entidad}, crono, datos.empresa, datos.trabaja_sabados,
-        [f.isoformat() for f in datos.feriados], datos.tipo_plazo)
+        [f.isoformat() for f in sorted(feriados)], datos.tipo_plazo, sorted(semana))
     return Response(
         content=contenido, media_type="application/pdf",
         headers={"Content-Disposition": f'inline; filename="cronograma-{_nombre_seguro(proyecto.nombre)}.pdf"'},

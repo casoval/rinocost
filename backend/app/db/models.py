@@ -258,9 +258,26 @@ class ApuLinea(Base):
     estado: Mapped[str] = mapped_column(String(20), default="completo")  # completo | pendiente
     formula: Mapped[Optional[str]] = mapped_column(Text)
     fuente: Mapped[Optional[str]] = mapped_column(String(300))  # p. ej. página del pliego
+    # Qué tan confiable es el dato que armó el método automático: exacta (el mismo recurso) | equivalente (equivalencia
+    # confirmada) | supuesta (nombre parecido, o cantidad tomada de otro APU similar). Vacío: lo puso la persona o está pendiente.
+    confianza: Mapped[Optional[str]] = mapped_column(String(12))
 
     apu: Mapped["Apu"] = relationship(back_populates="lineas")
     recurso: Mapped[Optional["Recurso"]] = relationship()
+
+
+class EquivalenciaRecurso(Base):
+    """Dos nombres de recurso que son lo mismo (p. ej. «Plomero» y «Plomero certificado»). Vale en los dos sentidos."""
+
+    __tablename__ = "equivalencia_recurso"
+    __table_args__ = (UniqueConstraint("tipo", "clave_a", "clave_b", name="uq_equivalencia_recurso"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tipo: Mapped[str] = mapped_column(String(20))  # material | mano_obra | equipo
+    nombre_a: Mapped[str] = mapped_column(String(200))
+    nombre_b: Mapped[str] = mapped_column(String(200))
+    clave_a: Mapped[str] = mapped_column(String(200), index=True)  # nombre normalizado (sin tildes ni mayúsculas)
+    clave_b: Mapped[str] = mapped_column(String(200), index=True)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
 
 
 class Equivalencia(Base):

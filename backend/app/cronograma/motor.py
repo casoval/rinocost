@@ -24,6 +24,14 @@ class Parametros:
     feriados: frozenset = frozenset()
     secuencia: str = "modulos_en_serie"
     frentes: int = 1  # solo con secuencia «frentes_de_trabajo»: cuántos frentes trabajan en paralelo
+    dias_laborales: Optional[frozenset] = None  # días de la semana que se trabaja (0 = lunes … 6 = domingo); None = lunes a viernes (o a sábado)
+
+    @property
+    def semana(self) -> frozenset:
+        """Días de la semana que se trabajan: los indicados, o lunes-viernes (lunes-sábado con `trabaja_sabados`)."""
+        if self.dias_laborales is not None:
+            return frozenset(self.dias_laborales)
+        return frozenset(range(6 if self.trabaja_sabados else 5))
 
 
 @dataclass
@@ -81,12 +89,13 @@ class Calendario:
 
     def __init__(self, p: Parametros) -> None:
         self.p = p
-        self.dias_semana = 6 if p.trabaja_sabados else 5
+        self.semana = p.semana
+        self.dias_semana = len(self.semana)
         self._dias: list[date] = []
         self._cursor = p.fecha_inicio - timedelta(days=1)
 
     def es_habil(self, d: date) -> bool:
-        return d.weekday() < self.dias_semana and d not in self.p.feriados
+        return d.weekday() in self.semana and d not in self.p.feriados
 
     def fecha(self, indice: int) -> date:
         if indice < 0:
@@ -189,6 +198,8 @@ def calcular(
         raise ValueError(f"Secuencia no válida: {p.secuencia!r}. Usa una de {SECUENCIAS}.")
     if p.horas_jornada <= 0:
         raise ValueError("Las horas de jornada deben ser positivas.")
+    if not p.semana or not p.semana <= frozenset(range(7)):
+        raise ValueError("Elige al menos un día laboral de la semana (0 = lunes … 6 = domingo).")
     cal = Calendario(p)
     por_modulo: dict[int, list[Actividad]] = {}
     for a in actividades:

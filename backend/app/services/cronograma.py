@@ -25,6 +25,18 @@ def _bs(d: Decimal) -> str:
     return f"{d:.2f}"
 
 
+def calendario_de(datos: CronogramaIn) -> tuple[frozenset, frozenset]:
+    """(días de la semana trabajados, feriados) según el tipo de calendario.
+
+    «corridos»: todos los días, sin excepción (los feriados no cuentan). «habiles»: los días laborales elegidos
+    (por defecto lunes a viernes, o a sábado con `trabaja_sabados`) menos los feriados."""
+    if datos.calendario == "corridos":
+        return frozenset(range(7)), frozenset()
+    if datos.dias_laborales is not None:
+        return frozenset(datos.dias_laborales), frozenset(datos.feriados)
+    return frozenset(range(6 if datos.trabaja_sabados else 5)), frozenset(datos.feriados)
+
+
 def _unidad(tipo: str) -> str:
     return "días calendario" if tipo == "calendario" else "días hábiles"
 
@@ -74,7 +86,8 @@ def calcular_cronograma(proyecto: Proyecto, datos: CronogramaIn) -> CronogramaOu
     manuales = {i: list(v) for i, v in datos.predecesoras.items()}
     # Plan del usuario: sus personas, su tope y su secuencia (si la secuencia es la constructiva, con sus predecesoras)
     actividades, sin = actividades_del_proyecto(proyecto, datos.personas_por_defecto, {} if auto else datos.personas, horas)
-    params = Parametros(datos.fecha_inicio, horas, datos.trabaja_sabados, frozenset(datos.feriados), datos.secuencia, datos.frentes)
+    semana, feriados = calendario_de(datos)
+    params = Parametros(datos.fecha_inicio, horas, datos.trabaja_sabados, feriados, datos.secuencia, datos.frentes, semana)
     opt = Optimizador(
         actividades, modulos_orden, params, datos.hitos, {a.id: a.personas for a in actividades}, datos.max_personas,
         plazo, costos, manuales if datos.secuencia == "logica_constructiva" else None,
@@ -170,6 +183,7 @@ def calcular_cronograma(proyecto: Proyecto, datos: CronogramaIn) -> CronogramaOu
     return CronogramaOut(
         fecha_inicio=datos.fecha_inicio, fecha_fin=res.fecha_fin, dias_habiles=res.dias_habiles,
         dias_calendario=elegido.dias_calendario, plazo_maximo=datos.plazo_maximo, tipo_plazo=datos.tipo_plazo,
+        calendario=datos.calendario, dias_laborales=sorted(semana), horas_jornada=float(horas),
         cumple_plazo=cumple(elegido), objetivo=datos.objetivo if datos.objetivo in escenarios else "manual",
         pico_personas=elegido.pico_personas, secuencia_usada=elegido.secuencia, frentes=elegido.frentes,
         automatico=es_auto, max_personas_usado=tope_usado, personal_total=elegido.personal_total, frentes_detalle=detalle,
