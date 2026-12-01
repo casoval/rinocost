@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, mensajeDe } from '../api';
 import type { ModeloCostos, PasoModelo, ProyectoOut } from '../types';
+import { BotonRestablecer } from './BotonRestablecer';
 
 interface Props {
   proyecto: ProyectoOut;
@@ -61,6 +62,11 @@ export function ModeloProyecto({ proyecto, modelos, onActualizar, onModelosCambi
   }
 
   const pasos = modelo?.secciones.flatMap((s) => s.pasos) ?? [];
+  // Valores por defecto de cada paso: los del perfil del que se partió o, si no, los del modelo base de la aplicación.
+  const referencia = modelo
+    ? (perfilId !== null ? modelos.find((m) => m.propio && m.id === perfilId) : modelos.find((m) => !m.propio && m.codigo === modelo.codigo))
+    : undefined;
+  const porDefecto = new Map((referencia?.secciones.flatMap((s) => s.pasos) ?? []).map((p) => [p.codigo, p]));
   return (
     <div className="panel">
       <h3>{modelo ? modelo.nombre : 'Solo costo directo (sin modelo)'}</h3>
@@ -78,20 +84,37 @@ export function ModeloProyecto({ proyecto, modelos, onActualizar, onModelosCambi
         <table className="tabla-modelo">
           <thead><tr><th>Incluir</th><th>Concepto</th><th className="num">%</th></tr></thead>
           <tbody>
-            {pasos.map((p) => (
+            {pasos.map((p) => {
+              const d = porDefecto.get(p.codigo);
+              const activoCambiado = d !== undefined && d.activo !== p.activo;
+              const pctCambiado = d !== undefined && num(d.porcentaje) !== num(p.porcentaje);
+              return (
               <tr key={p.codigo}>
-                <td><input type="checkbox" aria-label={`Incluir ${p.codigo}`} checked={p.activo} onChange={(e) => cambiarPaso(p.codigo, { activo: e.target.checked })} /></td>
+                <td>
+                  <input type="checkbox" aria-label={`Incluir ${p.codigo}`} checked={p.activo} onChange={(e) => cambiarPaso(p.codigo, { activo: e.target.checked })} />
+                  {activoCambiado && (
+                    <BotonRestablecer titulo={`Volver al valor por defecto: ${d.activo ? 'incluido' : 'no incluido'}`}
+                                      onClick={() => cambiarPaso(p.codigo, { activo: d.activo })} />
+                  )}
+                </td>
                 <td>
                   {p.etiqueta.replace('{pct}', fmt(p.porcentaje))}
                   {p.ayuda && <div className="tenue">{p.ayuda}</div>}
                   {aviso(p) && <div className="aviso-rango" role="status">{aviso(p)}</div>}
                 </td>
                 <td className="num">
-                  <input className="pct" inputMode="decimal" aria-label={`Porcentaje de ${p.codigo}`} value={p.porcentaje}
-                    onChange={(e) => cambiarPaso(p.codigo, { porcentaje: e.target.value.replace(',', '.') })} />
+                  <span className="celda-restablecible">
+                    <input className="pct" inputMode="decimal" aria-label={`Porcentaje de ${p.codigo}`} value={p.porcentaje}
+                      onChange={(e) => cambiarPaso(p.codigo, { porcentaje: e.target.value.replace(',', '.') })} />
+                    {pctCambiado && (
+                      <BotonRestablecer titulo={`Volver al valor por defecto: ${fmt(d.porcentaje)} %`}
+                                        onClick={() => cambiarPaso(p.codigo, { porcentaje: d.porcentaje })} />
+                    )}
+                  </span>
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       )}

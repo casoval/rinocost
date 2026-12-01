@@ -1,4 +1,5 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
+import { BotonRestablecer } from './BotonRestablecer';
 
 interface Props {
   valor: string | null; // "10.50" tal como lo devuelve la API
@@ -6,12 +7,15 @@ interface Props {
   etiqueta?: string;
   grupo?: string; // Enter y las flechas arriba/abajo se mueven entre las celdas del mismo grupo
   ancho?: number;
+  /** Valor por defecto (biblioteca, pliego o método automático) cuando la persona lo cambió: muestra la flecha circular para volver a él. */
+  valorBase?: string | null;
+  onRestablecer?: () => Promise<void>;
 }
 
 const aTexto = (v: string | null) => (v == null ? '' : v.replace('.', ','));
 
 /** Celda numérica editable: guarda al salir o con Enter; Esc deshace. Coma o punto decimal. */
-export function CeldaPrecio({ valor, onGuardar, etiqueta = 'Precio unitario en bolivianos', grupo = 'precio', ancho }: Props) {
+export function CeldaPrecio({ valor, onGuardar, etiqueta = 'Precio unitario en bolivianos', grupo = 'precio', ancho, valorBase, onRestablecer }: Props) {
   const [texto, setTexto] = useState(aTexto(valor));
   useEffect(() => setTexto(aTexto(valor)), [valor]);
 
@@ -40,7 +44,7 @@ export function CeldaPrecio({ valor, onGuardar, etiqueta = 'Precio unitario en b
     }
   }
 
-  return (
+  const campo = (
     <input
       data-grupo={grupo}
       className="precio"
@@ -54,5 +58,13 @@ export function CeldaPrecio({ valor, onGuardar, etiqueta = 'Precio unitario en b
       onKeyDown={teclas}
       onFocus={(e) => e.currentTarget.select()}
     />
+  );
+  if (valorBase == null || !onRestablecer) return campo;
+  return (
+    <span className="celda-restablecible">
+      {campo}
+      <BotonRestablecer titulo={`Volver al valor por defecto: ${aTexto(valorBase)}`}
+                        onClick={() => { onRestablecer().catch(() => undefined); }} />
+    </span>
   );
 }

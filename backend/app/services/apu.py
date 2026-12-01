@@ -426,6 +426,72 @@ def _dato_de_la_persona(linea: ApuLinea, campo: str) -> None:
         linea.confianza = None
 
 
+def _es_dato_de_la_app(linea: ApuLinea, campo: str) -> bool:
+    """¿El valor actual de «cantidad» o «precio» lo puso la aplicación (biblioteca, pliego, estimación) y no la persona?
+    Solo a esos se les guarda un valor por defecto al que poder volver."""
+    valor = linea.cantidad if campo == "cantidad" else linea.precio_unitario
+    if valor is None:
+        return False
+    if campo == "precio":
+        return not origen_mod.precio_de_la_persona(linea)
+    if campo in estimacion_mod.cargar(linea.estimacion):
+        return True
+    if linea.origen_rendimiento in ("biblioteca", "similar"):
+        return True
+    return linea.confianza is not None and linea.origen_rendimiento != "manual"
+
+
+def _guardar_base(linea: ApuLinea) -> None:
+    """Antes de que la persona cambie a mano la «cantidad» o el «precio», se anota el valor que tenía cada uno (y de dónde venía)
+    para poder restablecerlo. Se anotan los DOS a la vez porque, al editar uno, la línea pierde su marca de confianza y el otro
+    ya no se distingue de uno escrito por la persona. Solo se anota la primera vez: los cambios siguientes no pisan el original."""
+    base = origen_mod.cargar_base(linea)
+    est = estimacion_mod.cargar(linea.estimacion)
+    for campo in ("cantidad", "precio"):
+        if campo in base or not _es_dato_de_la_app(linea, campo):
+            continue
+        valor = linea.cantidad if campo == "cantidad" else linea.precio_unitario
+        base[campo] = {
+            "valor": str(Decimal(str(valor))), "confianza": linea.confianza, "estimacion": est.get(campo),
+            "origen_rendimiento": linea.origen_rendimiento if campo == "cantidad" else None,
+        }
+    linea.valores_base = estimacion_mod.guardar(base)
+
+
+def _restaurar_base(linea: ApuLinea, campo: str) -> bool:
+    """Devuelve a la línea el valor por defecto de «cantidad» o «precio», con su origen y su marca de confianza.
+    False si no había nada guardado."""
+    base = origen_mod.cargar_base(linea)
+    b = base.pop(campo, None)
+    if b is None:
+        return False
+    valor = None if b.get("valor") is None else Decimal(str(b["valor"]))
+    est = estimacion_mod.cargar(linea.estimacion)
+    est.pop(campo, None)
+    if b.get("estimacion"):
+        est[campo] = b["estimacion"]
+    if campo == "cantidad":
+        linea.cantidad = valor
+        linea.origen_rendimiento = b.get("origen_rendimiento") or "biblioteca"
+    else:
+        linea.precio_unitario = valor
+    linea.valores_base = estimacion_mod.guardar(base)
+    # Lo que ya está en su valor por defecto no necesita seguir anotado; lo que la persona sigue cambiando, sí.
+    for otro in [c for c in base if origen_mod.valor_base(linea, c) is None]:
+        base.pop(otro)
+    otra_sigue_cambiada = bool(base)
+    estimadas = {k: v for k, v in est.items() if k in ("cantidad", "precio")}
+    clase = b.get("confianza")
+    for v in estimadas.values():
+        clase = peor_clase(clase, v.get("clase"))
+    linea.confianza = clase
+    # Si la otra parte sigue escrita por la persona, la línea queda marcada como «editada» (igual que al editarla).
+    linea.estimacion = estimacion_mod.guardar({**estimadas, **({"editado": True} if otra_sigue_cambiada else {})})
+    linea.valores_base = estimacion_mod.guardar(base)
+    _estado_linea(linea)
+    return True
+
+
 def _estado_linea(linea: ApuLinea) -> None:
     linea.estado = "completo" if linea.cantidad is not None and linea.precio_unitario is not None else "pendiente"
 
@@ -481,6 +547,7 @@ def editar_linea(db: Session, linea_id: int, cambios: dict, aplicar_precio_a_rec
         linea.unidad = (cambios["unidad"] or "").strip()[:20]
     if "cantidad" in cambios:
         nueva = _num(cambios["cantidad"], _SEIS, "La cantidad")
+        _guardar_base(linea)
         linea.cantidad = nueva
         linea.origen_rendimiento = origen or ("manual" if nueva is not None else "pendiente")
     elif origen is not None:
@@ -492,6 +559,7 @@ def editar_linea(db: Session, linea_id: int, cambios: dict, aplicar_precio_a_rec
             clave = clave_recurso(linea.tipo, linea.descripcion)
             objetivo = [l for l in _lineas_del_proyecto(db, proyecto_id) if clave_recurso(l.tipo, l.descripcion) == clave]
         for l in objetivo:
+            _guardar_base(l)
             l.precio_unitario = nuevo
             _estado_linea(l)
             _dato_de_la_persona(l, "precio")
@@ -499,6 +567,36 @@ def editar_linea(db: Session, linea_id: int, cambios: dict, aplicar_precio_a_rec
     if "cantidad" in cambios:
         _dato_de_la_persona(linea, "cantidad")
     _estado_linea(linea)
+    _recalcular_apus(db, afectados)
+    db.commit()
+    return proyecto_id
+
+
+_CAMPOS_RESTABLECIBLES = {"cantidad": "cantidad", "precio_unitario": "precio"}
+
+
+def restablecer_linea(db: Session, linea_id: int, campos: Sequence[str], aplicar_precio_a_recurso: bool = True) -> int:
+    """Devuelve «cantidad» y/o «precio_unitario» de una línea al valor por defecto (el de la biblioteca, el pliego o el método
+    automático) que tenía antes de que la persona lo cambiara. Con aplicar_precio_a_recurso, el precio vuelve en todas las líneas
+    del mismo recurso del proyecto que tengan un valor por defecto guardado (cada una al suyo). Devuelve el id del proyecto."""
+    desconocidos = [c for c in campos if c not in _CAMPOS_RESTABLECIBLES]
+    if not campos or desconocidos:
+        raise ValueError("Indica qué restablecer: «cantidad» y/o «precio_unitario».")
+    linea = _linea_editable(db, linea_id)
+    proyecto_id = linea.apu.proyecto_id
+    afectados = {linea.apu_id}
+    pedidos = list(dict.fromkeys(_CAMPOS_RESTABLECIBLES[c] for c in campos))
+    if any(c not in origen_mod.cargar_base(linea) for c in pedidos):
+        raise ValueError("Este valor no tiene un valor por defecto guardado al que volver.")
+    for campo in pedidos:
+        objetivo = [linea]
+        if campo == "precio" and aplicar_precio_a_recurso:
+            clave = clave_recurso(linea.tipo, linea.descripcion)
+            objetivo = [l for l in _lineas_del_proyecto(db, proyecto_id)
+                        if clave_recurso(l.tipo, l.descripcion) == clave and (l.id == linea.id or "precio" in origen_mod.cargar_base(l))]
+        for l in objetivo:
+            _restaurar_base(l, campo)
+            afectados.add(l.apu_id)
     _recalcular_apus(db, afectados)
     db.commit()
     return proyecto_id
@@ -563,6 +661,7 @@ def fijar_precio_recurso(db: Session, proyecto: Proyecto, clave: str, texto: Opt
     if not lineas:
         raise LookupError("Ese recurso no está en los APU del proyecto.")
     for l in lineas:
+        _guardar_base(l)
         l.precio_unitario = precio
         _estado_linea(l)
         _dato_de_la_persona(l, "precio")

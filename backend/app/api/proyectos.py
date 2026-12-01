@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from ..db.models import Item, Proyecto
 from ..db.session import get_db
 from ..schemas import (
-    AgregarDesdeApuIn, AgregarOut, CompletarOut, OmitirIn, PreguntasOut, RespuestaIn, RespuestaOut, AgregarRecursoIn, ApuBusquedaOut, CandidatoOut, RecursoBusquedaOut, CronogramaIn, CronogramaOut, CronogramaPdfIn, ExportarIn, LineaEditIn, LineaNuevaIn, PrecioIn, PrecioRecursoIn, ProyectoOut, ProyectoResumen, VincularAutoIn,
+    AgregarDesdeApuIn, AgregarOut, CompletarOut, OmitirIn, PreguntasOut, RespuestaIn, RespuestaOut, AgregarRecursoIn, ApuBusquedaOut, CandidatoOut, RecursoBusquedaOut, CronogramaIn, CronogramaOut, CronogramaPdfIn, ExportarIn, LineaEditIn, LineaNuevaIn, LineaRestablecerIn, PrecioIn, PrecioRecursoIn, ProyectoOut, ProyectoResumen, VincularAutoIn,
     VincularAutoOut, VincularIn,
 )
 from ..exportadores.excel import exportar_xlsx
@@ -238,6 +238,13 @@ def editar_linea(linea_id: int, datos: LineaEditIn, db: Session = Depends(get_db
     cambios = datos.model_dump(exclude_unset=True)
     aplicar = cambios.pop("aplicar_precio_a_recurso", True)
     proyecto_id = _convertir_errores(lambda: apu_srv.editar_linea(db, linea_id, cambios, aplicar))
+    return _proyecto_actualizado(db, proyecto_id)
+
+
+@router.post("/apu-lineas/{linea_id}/restablecer", response_model=ProyectoOut)
+def restablecer_linea(linea_id: int, datos: LineaRestablecerIn, db: Session = Depends(get_db)):
+    """Devuelve la cantidad y/o el precio de una línea al valor por defecto (biblioteca, pliego o método automático)."""
+    proyecto_id = _convertir_errores(lambda: apu_srv.restablecer_linea(db, linea_id, datos.campos, datos.aplicar_precio_a_recurso))
     return _proyecto_actualizado(db, proyecto_id)
 
 
