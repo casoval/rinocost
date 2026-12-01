@@ -159,6 +159,8 @@ export const api = {
     pedir<ProyectoOut>(`/proyectos/${proyectoId}/precio-recurso`, {
       method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ clave, precio_unitario: precio }),
     }),
+  unificarRecursos: (proyectoId: number) =>
+    pedir<ProyectoOut>(`/proyectos/${proyectoId}/unificar-recursos`, { method: 'POST' }),
   cronograma: (proyectoId: number, cuerpo: CronogramaIn) =>
     pedir<CronogramaOut>(`/proyectos/${proyectoId}/cronograma`, {
       method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(cuerpo),

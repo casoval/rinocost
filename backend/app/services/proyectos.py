@@ -18,6 +18,7 @@ from ..schemas import (
 from .apu import recursos_del_proyecto
 from .bibliotecas import costo_apu
 from . import costos as costos_srv
+from . import origen as origen_mod
 from ..matching import LineaApuNueva, semaforo as semaforo_mod
 from ..matching import estimacion as estimacion_mod
 
@@ -40,6 +41,8 @@ def _txt(valor) -> Optional[str]:
 def _apu_out(apu) -> Optional[ApuProyectoOut]:
     if apu is None:
         return None
+    origen_apu = origen_mod.nombre_apu_origen(apu)
+    origen_bib = origen_mod.biblioteca_del_apu(apu)
     pendientes = sum(1 for l in apu.lineas if l.cantidad is None or l.precio_unitario is None)
     costo = costo_apu(apu)
     res = costos_srv.calcular_apu(
@@ -63,6 +66,7 @@ def _apu_out(apu) -> Optional[ApuProyectoOut]:
                 origen_rendimiento=l.origen_rendimiento, requerido_por_pliego=l.requerido_por_pliego,
                 estado=l.estado, fuente=l.fuente, confianza=l.confianza, semaforo=_semaforo_linea(l),
                 estimacion=estimacion_mod.cargar(l.estimacion) or None,
+                origen_cantidad=origen_mod.origen_cantidad(l, origen_apu, origen_bib), origen_precio=origen_mod.origen_precio(l, origen_apu, origen_bib),
             )
             for l in apu.lineas
         ],

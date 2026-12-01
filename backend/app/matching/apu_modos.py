@@ -45,6 +45,7 @@ class RecursoCat:
     nombre: str
     unidad: str
     precio: Optional[Decimal]
+    biblioteca: str = ""  # nombre de la biblioteca de donde viene (para decirle a la persona de dónde sale cada dato)
 
 
 @dataclass(frozen=True)
@@ -53,6 +54,7 @@ class ApuSimilar:
     nombre: str
     puntaje: float
     lineas: Sequence["LineaBib"]
+    biblioteca: str = ""
 
 
 @dataclass
@@ -300,7 +302,8 @@ def armar_lineas(
             if d is not None:
                 dl, ds = d
                 cantidad, origen_rend, clase = dl.cantidad, "similar", "supuesta"
-                notas.append(f"Cantidad tomada del APU «{ds.nombre}» de tu biblioteca: es una suposición, revísala.")
+                donde = f"de la biblioteca «{ds.biblioteca}»" if ds.biblioteca else "de tu biblioteca"
+                notas.append(f"Cantidad tomada del APU «{ds.nombre}» {donde}: es una suposición, revísala.")
                 if precio is None and dl.precio_unitario is not None:
                     precio = dl.precio_unitario
                 unidad = unidad or dl.unidad

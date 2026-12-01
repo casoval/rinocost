@@ -31,6 +31,9 @@ export interface LineaApuOut {
   confianza: ConfianzaLinea | null;
   semaforo: Semaforo | null;
   estimacion: EstimacionLinea | null;
+  /** De dónde sale la cantidad / el precio, en una frase (se muestra al pasar el mouse). */
+  origen_cantidad: string | null;
+  origen_precio: string | null;
 }
 
 export interface ApuProyectoOut {
@@ -69,6 +72,8 @@ export interface UsoRecursoOut {
   precio: string | null;
   importe: string | null;
   confianza: Semaforo | null;
+  origen_cantidad: string | null;
+  origen_precio: string | null;
 }
 
 export interface RequisitoOut {

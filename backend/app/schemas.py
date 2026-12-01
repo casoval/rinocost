@@ -38,6 +38,8 @@ class LineaApuOut(BaseModel):
     confianza: Optional[str] = None  # exacta | equivalente | supuesta | estimada | por_defecto (método automático) | None
     semaforo: Optional[str] = None  # verde | amarillo | naranja | rojo | None (pendiente)
     estimacion: Optional[dict] = None  # si el método automático estimó algo: {"cantidad": {...}, "precio": {...}} con rango y nota
+    origen_cantidad: Optional[str] = None  # frase: de dónde sale la cantidad (para mostrar al pasar el mouse)
+    origen_precio: Optional[str] = None  # frase: de dónde sale el precio
 
 
 class DesgloseOut(BaseModel):
@@ -71,6 +73,8 @@ class UsoRecursoOut(BaseModel):
     precio: Optional[str]
     importe: Optional[str]  # cantidad × precio de la línea, sin indirectos
     confianza: Optional[str]  # verde | amarillo | naranja | rojo; None si está pendiente
+    origen_cantidad: Optional[str] = None
+    origen_precio: Optional[str] = None
 
 
 class RecursoProyectoOut(BaseModel):

@@ -263,6 +263,15 @@ def precio_recurso(proyecto_id: int, datos: PrecioRecursoIn, db: Session = Depen
     return _proyecto_actualizado(db, proyecto_id)
 
 
+@router.post("/{proyecto_id}/unificar-recursos", response_model=ProyectoOut)
+def unificar_recursos(proyecto_id: int, db: Session = Depends(get_db)):
+    """Un recurso, un precio: iguala en todos los ítems el precio de los recursos que quedaron con precios distintos
+    (p. ej. «Plomero»). No rehace los APU ni toca precios escritos por la persona. Deja un aviso por cada recurso igualado."""
+    proyecto = _o_404(db, proyecto_id)
+    _convertir_errores(lambda: apu_srv.unificar_precios_recursos(db, proyecto))
+    return _proyecto_actualizado(db, proyecto_id)
+
+
 @router.post("/{proyecto_id}/cronograma", response_model=CronogramaOut)
 def cronograma(proyecto_id: int, datos: CronogramaIn, db: Session = Depends(get_db)):
     """Cronograma desde la mano de obra de los APU: personas, jornada, calendario, secuencia y hitos por módulo."""

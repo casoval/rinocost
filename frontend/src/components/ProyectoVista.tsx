@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useRef, useState } from 'react';
 import { api, descargar, mensajeDe, nombreArchivo } from '../api';
-import type { BibliotecaOut, ModoRecursos, ProyectoOut, ModeloCostos } from '../types';
+import type { BibliotecaOut, ModoRecursos, ProyectoOut, ModeloCostos, RecursoProyectoOut } from '../types';
 import { CeldaPrecio } from './CeldaPrecio';
 import { ModeloProyecto } from './ModeloProyecto';
 import { Cronograma } from './Cronograma';
@@ -40,6 +40,17 @@ interface Props {
   onModelosCambiaron: () => void;
   onActualizar: (p: ProyectoOut) => void;
   onBorrar: () => void;
+}
+
+/** Texto al pasar el mouse sobre el precio de un recurso: de dónde sale, o en qué ítems difiere. */
+function origenPrecioRecurso(r: RecursoProyectoOut): string {
+  if (r.estado === 'sin_precio') return 'Sin precio: escríbelo aquí y se aplica a todos los ítems que usan este recurso.';
+  if (r.estado === 'varios') {
+    const lineas = r.usado_en.map((u) => `Ítem ${u.item_numero}: ${u.precio == null ? 'sin precio' : formatoBs.format(Number(u.precio))}`);
+    return `Precios distintos o incompletos entre ítems (usa «Unificar precios…» o escribe uno aquí).\n${lineas.join('\n')}`;
+  }
+  const u = r.usado_en[0];
+  return `Un solo precio en ${r.usos} ${r.usos === 1 ? 'ítem' : 'ítems'}.${u?.origen_precio ? ` ${u.origen_precio}` : ''}`;
 }
 
 export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiaron, onActualizar, onBorrar }: Props) {
@@ -108,6 +119,19 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
       throw e;
     }
   }
+
+  const unificarRecursos = () =>
+    ejecutar(async () => {
+      const antes = proyecto.recursos.filter((r) => r.estado === 'varios').length;
+      const nuevo = await api.unificarRecursos(proyecto.id);
+      onActualizar(nuevo);
+      const despues = nuevo.recursos.filter((r) => r.estado === 'varios').length;
+      setInfo(
+        antes === 0
+          ? 'Ningún recurso tenía precios distintos; se revisó que cada uno use la línea de biblioteca de nombre más completo.'
+          : `Recursos con precios distintos: antes ${antes}, ahora ${despues}. El detalle de cada cambio está en los avisos del proyecto.`,
+      );
+    });
 
   const descargarExcel = () =>
     ejecutar(async () => {
@@ -403,6 +427,10 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
             <p className="tenue nota">
               Cada recurso se usa en varios ítems. Escribe su precio una sola vez (sin IVA) y se aplica en todos los APU del proyecto donde aparezca.
             </p>
+            <p className="nota">
+              <button type="button" className="boton" onClick={() => void unificarRecursos()}>Unificar precios de recursos repetidos</button>{' '}
+              <span className="tenue">Un mismo recurso (p. ej. «Plomero») toma una sola línea de tu biblioteca, la de nombre más completo, y su precio vale en todos los ítems. Lo que escribiste tú no se cambia.</span>
+            </p>
             {(['material', 'mano_obra', 'equipo'] as const).map((tipo) => {
               const grupo = proyecto.recursos.filter((r) => r.tipo === tipo);
               if (grupo.length === 0) return null;
@@ -427,7 +455,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                                     {abierto ? '▾' : '▸'} {r.usos} {r.usos === 1 ? 'ítem' : 'ítems'}
                                   </button>
                                 </td>
-                                <td className="num">
+                                <td className="num" title={origenPrecioRecurso(r)}>
                                   <CeldaPrecio valor={r.precio} grupo="recurso" ancho={104} etiqueta={`Precio de ${r.nombre}`}
                                                onGuardar={(v) => fijarPrecioRecurso(r.clave, v)} />
                                   {r.estado === 'varios' && <div className="tenue">precios distintos o incompletos</div>}
@@ -444,9 +472,9 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                                         {r.usado_en.map((u) => (
                                           <tr key={u.linea_id} className={u.importe == null ? 'pendiente' : ''}>
                                             <td><b>{u.item_numero}</b> {u.item_descripcion}</td>
-                                            <td className="num">{u.cantidad == null ? '—' : `${formatoNum.format(Number(u.cantidad))} ${u.unidad}`}</td>
-                                            <td className="num">{u.precio == null ? '—' : formatoBs.format(Number(u.precio))}</td>
-                                            <td className="num">{u.importe == null ? '—' : formatoBs.format(Number(u.importe))}</td>
+                                            <td className="num" title={u.origen_cantidad ? `Cantidad — ${u.origen_cantidad}` : undefined}>{u.cantidad == null ? '—' : `${formatoNum.format(Number(u.cantidad))} ${u.unidad}`}</td>
+                                            <td className="num" title={u.origen_precio ? `Precio — ${u.origen_precio}` : undefined}>{u.precio == null ? '—' : formatoBs.format(Number(u.precio))}</td>
+                                            <td className="num" title="Cantidad × precio de esta línea, sin indirectos.">{u.importe == null ? '—' : formatoBs.format(Number(u.importe))}</td>
                                             <td><ChipSemaforo valor={u.confianza} /></td>
                                           </tr>
                                         ))}

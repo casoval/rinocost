@@ -218,17 +218,17 @@ export function DetalleItem({ item, modo, bibliotecaIds, onActualizar }: Props) 
                             <CeldaTexto valor={l.unidad} etiqueta={`Unidad de ${l.descripcion}`}
                                         onGuardar={(v) => guardar(() => api.editarLinea(l.id, { unidad: v })).then(() => undefined)} />
                           </td>
-                          <td className="num">
+                          <td className="num" title={l.origen_cantidad ? `Cantidad — ${l.origen_cantidad}` : undefined}>
                             <CeldaPrecio valor={l.cantidad} grupo={`cant-${item.id}`} ancho={96}
                                          etiqueta={`Cantidad de ${l.descripcion} por unidad del ítem`}
                                          onGuardar={(v) => guardar(() => api.editarLinea(l.id, { cantidad: v })).then(() => undefined)} />
                           </td>
-                          <td className="num">
+                          <td className="num" title={l.origen_precio ? `Precio — ${l.origen_precio}` : undefined}>
                             <CeldaPrecio valor={l.precio_unitario} grupo={`prec-${item.id}`} ancho={96}
                                          etiqueta={`Precio de ${l.descripcion}`}
                                          onGuardar={(v) => guardar(() => api.editarLinea(l.id, { precio_unitario: v, aplicar_precio_a_recurso: aplicarPrecio })).then(() => undefined)} />
                           </td>
-                          <td className="num">{bs(costo.get(l.id) ?? null)}</td>
+                          <td className="num" title="Cantidad × precio de esta línea, sin indirectos.">{bs(costo.get(l.id) ?? null)}</td>
                           <td>
                             <select
                               className="mini"

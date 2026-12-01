@@ -1,0 +1,119 @@
+"""De dónde viene cada cantidad y cada precio de una línea del APU, en una frase para mostrar al pasar el mouse.
+
+Solo describe lo que la línea ya guarda (origen del rendimiento, confianza, estimación, notas de la fuente, recurso de la biblioteca);
+no calcula nada nuevo.
+"""
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Optional
+
+from sqlalchemy.orm import object_session
+
+from ..db.models import Apu, ApuLinea, Biblioteca
+from ..matching import estimacion as estimacion_mod
+
+_RENDIMIENTO = {
+    "manual": "La escribiste tú, o es una cantidad que confirmaste antes.",
+    "referencial": "Valor referencial (no medido en tu obra).",
+    "medido": "Medida en obra.",
+    "calculado": "Calculada por fórmula.",
+    "comunitario": "Dato de la comunidad.",
+}
+
+
+def precio_de_la_persona(l: ApuLinea) -> bool:
+    """Precio escrito a mano: tiene valor y ninguna marca de suposición (editarlo quita la marca; ver `_dato_de_la_persona`)."""
+    if l.precio_unitario is None or Decimal(str(l.precio_unitario)) == 0:
+        return False
+    est = estimacion_mod.cargar(l.estimacion)
+    if "precio" in est:
+        return False
+    return l.confianza is None or bool(est.get("editado"))
+
+
+def _notas(fuente: Optional[str]) -> list[str]:
+    return [t.strip() for t in (fuente or "").split(" · ") if t.strip()]
+
+
+def _pagina(fuente: Optional[str]) -> Optional[str]:
+    for t in _notas(fuente):
+        if t.startswith("Especificaciones, p."):
+            return t.replace("Especificaciones, ", "")
+    return None
+
+
+def _sesion(obj):
+    try:
+        return object_session(obj)
+    except Exception:  # noqa: BLE001 — un objeto que no está en la base (pruebas): sin biblioteca
+        return None
+
+
+def _bib(sesion, biblioteca_id: Optional[int]) -> Optional[str]:
+    if sesion is None or biblioteca_id is None:
+        return None
+    b = sesion.get(Biblioteca, biblioteca_id)
+    return b.nombre if b is not None else None
+
+
+def biblioteca_del_apu(apu) -> Optional[str]:
+    """Nombre de la biblioteca del APU del que se copió el APU del proyecto."""
+    if apu is None or apu.origen_apu_id is None:
+        return None
+    sesion = object_session(apu)
+    origen = sesion.get(Apu, apu.origen_apu_id) if sesion is not None else None
+    return _bib(sesion, origen.biblioteca_id) if origen is not None else None
+
+
+def _de(bib: Optional[str]) -> str:
+    return f" de la biblioteca «{bib}»" if bib else " de tu biblioteca"
+
+
+def origen_cantidad(l: ApuLinea, apu_origen: Optional[str] = None, bib_origen: Optional[str] = None) -> str:
+    if l.cantidad is None:
+        return "Sin dato: la cantidad queda pendiente. Escríbela o usa «Resolver el resto en automático»."
+    est = estimacion_mod.cargar(l.estimacion)
+    if "cantidad" in est:
+        return "Estimada por el método automático: " + str(est["cantidad"].get("nota") or "mediana de tus bibliotecas.")
+    if l.origen_rendimiento == "similar":
+        for t in _notas(l.fuente):
+            if t.startswith("Cantidad tomada"):
+                return t
+        return "Tomada de otro APU parecido de tu biblioteca: es una suposición, revísala."
+    if l.origen_rendimiento == "biblioteca":
+        return f"Del APU «{apu_origen}»{_de(bib_origen)}." if apu_origen else f"Del APU{_de(bib_origen)}."
+    return _RENDIMIENTO.get(l.origen_rendimiento, f"Origen: {l.origen_rendimiento}.")
+
+
+def origen_precio(l: ApuLinea, apu_origen: Optional[str] = None, bib_origen: Optional[str] = None) -> str:
+    if l.precio_unitario is None:
+        return "Sin precio: ponlo en la pestaña «Precios» y se aplica a todos los ítems que usan este recurso."
+    est = estimacion_mod.cargar(l.estimacion)
+    if "precio" in est:
+        return "Estimado por el método automático: " + str(est["precio"].get("nota") or "mediana de tus bibliotecas.")
+    if precio_de_la_persona(l):
+        return "Lo escribiste tú (o lo fijaste en «Precios»)."
+    notas = [t for t in _notas(l.fuente) if not t.startswith(("Especificaciones, p.", "Cantidad tomada"))]
+    recurso = getattr(l, "recurso", None)
+    if recurso is not None and recurso.nombre:
+        bib = _bib(_sesion(l), getattr(recurso, "biblioteca_id", None)) or bib_origen
+        base = f"Precio de «{recurso.nombre}»{_de(bib)}."
+    elif l.origen_dato in ("biblioteca", "ambos"):
+        base = f"Precio de la línea del APU «{apu_origen}»{_de(bib_origen)}." if apu_origen else f"Precio de la línea del APU{_de(bib_origen)}."
+    else:
+        base = f"Precio tomado{_de(bib_origen)}."
+    return " ".join([base, *[n if n.endswith((".", "»")) or n.endswith(")") else n + "." for n in notas]])
+
+
+def origen_importe(l: ApuLinea) -> str:
+    return "Cantidad × precio de esta línea, sin indirectos."
+
+
+def nombre_apu_origen(apu) -> Optional[str]:
+    """Nombre del APU de la biblioteca del que se copió el APU del proyecto (None si se armó solo con el pliego)."""
+    if apu is None or apu.origen_apu_id is None:
+        return None
+    sesion = object_session(apu)
+    origen = sesion.get(type(apu), apu.origen_apu_id) if sesion is not None else None
+    return origen.nombre if origen is not None else None

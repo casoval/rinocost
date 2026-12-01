@@ -4,7 +4,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Optional, Sequence
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from ..db.models import AlertaImportacion, Apu, ApuLinea, Biblioteca, Equivalencia, Item, Proyecto, Recurso
 from ..importers.b1_parser import parse_cantidad
@@ -20,8 +20,11 @@ from ..matching import semaforo as semaforo_mod
 from ..schemas import RecursoProyectoOut, UsoRecursoOut
 from . import costos as costos_srv
 from . import equivalencias as equivalencias_srv
+from . import origen as origen_mod
 from ..matching.apu_modos import unidad_por_defecto
-from ..matching.motor import ORDEN_CONFIANZA
+from ..matching.motor import ORDEN_CONFIANZA, RecursoRef, buscar_recurso
+from ..matching import conocimiento
+from ..matching.estimacion import normalizar_unidad
 
 
 log = logging.getLogger(__name__)
@@ -72,15 +75,15 @@ def _contexto_ranking(db: Session, apus: Sequence[Apu]):
 def _catalogo(db: Session, biblioteca_ids: Optional[Sequence[int]] = None) -> list[RecursoCat]:
     """Los recursos (materiales, mano de obra, equipo) de las bibliotecas, con su unidad y precio de referencia.
     Sirven para completar lo que el pliego pide y el APU no trae (p. ej. «Peón» → unidad Hr y su precio)."""
-    consulta = select(Recurso).join(Biblioteca, Recurso.biblioteca_id == Biblioteca.id).where(Recurso.biblioteca_id.is_not(None))
+    consulta = select(Recurso, Biblioteca.nombre).join(Biblioteca, Recurso.biblioteca_id == Biblioteca.id).where(Recurso.biblioteca_id.is_not(None))
     if biblioteca_ids:
         consulta = consulta.where(Recurso.biblioteca_id.in_(list(biblioteca_ids)))
     # Si el mismo recurso está en varias bibliotecas, el motor toma el primero: el de la biblioteca de menor prioridad.
     consulta = consulta.order_by(Biblioteca.prioridad, Recurso.biblioteca_id, Recurso.id)
     return [
         RecursoCat(r.id, r.tipo, r.nombre, r.unidad or unidad_por_defecto(r.tipo),
-                   None if r.precio_referencia is None else Decimal(str(r.precio_referencia)))
-        for r in db.scalars(consulta).all()
+                   None if r.precio_referencia is None else Decimal(str(r.precio_referencia)), nb or "")
+        for r, nb in db.execute(consulta).all()
     ]
 
 
@@ -235,7 +238,10 @@ def _donantes(cands: Sequence[Candidato], por_id: dict[int, Apu], excluir: Optio
     for c in cands:
         if c.apu_id == excluir or not c.compatible_unidad or c.puntaje < UMBRAL_DONANTE or c.apu_id not in por_id:
             continue
-        out.append(ApuSimilar(c.nombre, c.puntaje, _lineas_biblioteca(por_id[c.apu_id])))
+        a = por_id[c.apu_id]
+        sesion = object_session(a)
+        bib = sesion.get(Biblioteca, a.biblioteca_id) if sesion is not None and a.biblioteca_id is not None else None
+        out.append(ApuSimilar(c.nombre, c.puntaje, _lineas_biblioteca(a), bib.nombre if bib is not None else ""))
         if len(out) >= MAX_DONANTES:
             break
     return out
@@ -327,6 +333,14 @@ def vincular_automatico(
             log.exception("Falló la vinculación automática del ítem %s", numero)
             resumen["fallidos"] += 1
             resumen["errores"].append(f"Ítem {numero}: {type(e).__name__}: {e}"[:300])
+    proyecto = db.get(Proyecto, proyecto.id)
+    try:  # un recurso, un precio: se iguala al final, cuando todos los ítems ya tienen su APU
+        unif = unificar_precios_recursos(db, proyecto, biblioteca_ids)
+        resumen["unificados"], resumen["lineas_unificadas"] = unif["recursos"], unif["lineas"]
+    except Exception as e:  # noqa: BLE001 — unificar no debe tirar un lote que ya vinculó los ítems
+        db.rollback()
+        log.exception("Falló la unificación de precios")
+        resumen["errores"].append(f"Unificar precios: {type(e).__name__}: {e}"[:300])
     proyecto = db.get(Proyecto, proyecto.id)
     resumen["sin_precio"] = sum(1 for m in proyecto.modulos for it in m.items if it.precio_unitario is None)
     return resumen
@@ -556,6 +570,137 @@ def fijar_precio_recurso(db: Session, proyecto: Proyecto, clave: str, texto: Opt
     db.commit()
 
 
+# ======================================================================================================
+# Un recurso, un precio: «Plomero» cuesta lo mismo en todos los ítems del proyecto
+# ======================================================================================================
+
+_ORDEN_CLASE = {"exacta": 0, "equivalente": 1, "supuesta": 2, "estimada": 3, "por_defecto": 4}
+
+
+_precio_de_la_persona = origen_mod.precio_de_la_persona
+
+
+def _canonico_del_catalogo(nombre: str, tipo: str, cat: Sequence[RecursoCat], equivalencias: Optional[dict] = None) -> Optional[tuple[RecursoCat, str, str]]:
+    """La línea del catálogo que mejor representa a `nombre`: (recurso, clase, nota). Manda el NOMBRE: si el pliego dice «Plomero» y
+    la biblioteca trae «Especialista plomero» y «Plomero certificado», se elige UNA sola (la de nombre más completo; en un empate, la del
+    nivel preferido: «Especialista»), no una distinta en cada ítem. Una equivalencia que la persona confirmó (p. ej. «Plomero» = «Plomero certificado») manda sobre el parecido de nombres."""
+    refs = [RecursoRef(i, c.tipo, c.nombre) for i, c in enumerate(cat)]
+    m = buscar_recurso(nombre, tipo, refs, equivalencias)
+    if m is not None and m.clase in ("exacta", "equivalente"):  # el mismo nombre, una equivalencia que confirmaste o un sinónimo del rubro
+        return cat[m.ref.clave], m.clase, m.nota
+    if tipo in ("mano_obra", "equipo"):  # «Plomero» → la línea que lo contiene con menos palabras de más («Especialista plomero»)
+        a = set(preparar(nombre).tokens)
+        if a:
+            mayores = []
+            for c in cat:
+                b = set(preparar(c.nombre).tokens)
+                if c.tipo == tipo and a < b:
+                    extra = " ".join(sorted(b - a))
+                    mayores.append((len(b - a), conocimiento.prioridad_nivel(extra), " ".join(preparar(c.nombre).tokens), c))
+            if mayores:
+                mayores.sort(key=lambda x: x[:3])
+                c = mayores[0][3]
+                return c, "supuesta", f"«{nombre}» se tomó como «{c.nombre}» (nombre más completo)."
+    return (cat[m.ref.clave], m.clase, m.nota) if m is not None else None
+
+
+def unificar_precios_recursos(db: Session, proyecto: Proyecto, biblioteca_ids: Optional[Sequence[int]] = None) -> dict:
+    """Deja UN solo precio por recurso en todo el proyecto. Cada ítem arma su APU por separado y puede emparejar el mismo recurso
+    con líneas distintas de la biblioteca («Plomero» → «Especialista plomero» en un ítem, «Especialista» en otro, «Plomero certificado»
+    en un tercero): aquí se elige una sola línea y su precio vale para todos.
+    Orden de prioridad:
+      1. Un precio que la persona escribió manda (si hay dos distintos escritos por ella, no se toca nada y se avisa).
+      2. Si no, el de la línea del catálogo que la persona confirmó como equivalente; y si no hay, la que mejor lo representa por su nombre.
+      3. Si el catálogo no tiene nada parecido, el de la línea más confiable ya armada (exacta > equivalente > supuesta).
+    No cambia cantidades. No toca una línea cuya unidad no coincide con la del catálogo. Cada cambio queda avisado."""
+    for a in [a for a in proyecto.alertas if a.origen == "apu" and a.codigo == "recurso_unificado"]:
+        proyecto.alertas.remove(a)
+    cat = _catalogo(db, biblioteca_ids)
+    equivalencias = equivalencias_srv.indice(db)
+    grupos: dict[str, list[tuple[Item, ApuLinea]]] = {}
+    for m in proyecto.modulos:
+        for it in m.items:
+            if it.apu is None:
+                continue
+            for l in it.apu.lineas:
+                grupos.setdefault(clave_recurso(l.tipo, l.descripcion), []).append((it, l))
+
+    resumen = {"recursos": 0, "lineas": 0, "sin_cambio": 0, "sin_base": 0}
+    afectados: set[int] = set()
+    for clave, usos in grupos.items():
+        precios = {Decimal(str(l.precio_unitario)) for _, l in usos if l.precio_unitario is not None}
+        inconsistente = len(precios) > 1 or any(l.precio_unitario is None for _, l in usos)
+        tipo, nombre = usos[0][1].tipo, usos[0][1].descripcion
+        propios = {Decimal(str(l.precio_unitario)) for _, l in usos if _precio_de_la_persona(l)}
+        origen_txt, canon, clase = "", None, None
+        if len(propios) > 1:
+            resumen["sin_base"] += 1
+            proyecto.alertas.append(AlertaImportacion(
+                origen="apu", nivel="advertencia", codigo="recurso_unificado",
+                mensaje=f"«{nombre}» tiene precios que escribiste distintos ({', '.join(str(p.normalize()) for p in sorted(propios))}); "
+                        "no se unificó. Fija uno solo en «Precios»."))
+            continue
+        if propios:
+            if not inconsistente:
+                continue
+            precio, origen_txt = next(iter(propios)), "es el precio que escribiste"
+        else:
+            c = _canonico_del_catalogo(nombre, tipo, cat, equivalencias)
+            if c is not None and c[0].precio is not None:
+                canon, clase, nota = c
+                precio, origen_txt = c[0].precio, (f"es el de «{canon.nombre}», de la biblioteca «{canon.biblioteca}»" if canon.biblioteca else f"es el de «{canon.nombre}», de la biblioteca")
+            elif not inconsistente:
+                continue  # sin una línea mejor en el catálogo y con un solo precio: nada que unificar
+            else:
+                con_precio = [(_ORDEN_CLASE.get(l.confianza or "exacta", 5), l) for _, l in usos if l.precio_unitario is not None]
+                if not con_precio:
+                    resumen["sin_base"] += 1
+                    continue
+                mejor = min(o for o, _ in con_precio)
+                del_mejor = {Decimal(str(l.precio_unitario)) for o, l in con_precio if o == mejor}
+                if len(del_mejor) != 1:  # empate entre precios igual de confiables: no se adivina
+                    resumen["sin_base"] += 1
+                    proyecto.alertas.append(AlertaImportacion(
+                        origen="apu", nivel="advertencia", codigo="recurso_unificado",
+                        mensaje=f"«{nombre}» sigue con precios distintos y la biblioteca no tiene una línea con ese nombre: fija el precio en «Precios»."))
+                    continue
+                precio, origen_txt = next(iter(del_mejor)), "es el de la línea más confiable ya armada"
+        cambiados = []
+        for it, l in usos:
+            if _precio_de_la_persona(l):
+                continue
+            if canon is not None and l.unidad and canon.unidad and normalizar_unidad(l.unidad) != normalizar_unidad(canon.unidad):
+                continue  # otra unidad: el precio del catálogo no vale
+            if l.precio_unitario is not None and Decimal(str(l.precio_unitario)) == precio:
+                continue
+            l.precio_unitario = precio
+            notas = [t for t in (l.fuente or "").split(" · ") if t and not t.startswith("Precio unificado")]
+            nota = f"Precio unificado: {origen_txt.removeprefix('es ')}"
+            l.fuente = (" · ".join(notas)[: max(0, 300 - len(nota) - 3)] + " · " + nota).lstrip(" ·")[-300:]
+            if canon is not None:
+                l.recurso_id = canon.id
+                l.confianza = clase if clase != "exacta" else (l.confianza or "exacta")
+            est = estimacion_mod.cargar(l.estimacion)
+            if est.pop("precio", None) is not None:
+                l.estimacion = estimacion_mod.guardar(est) if est else None
+            _estado_linea(l)
+            afectados.add(l.apu_id)
+            cambiados.append(it.numero)
+        if cambiados:
+            resumen["recursos"] += 1
+            resumen["lineas"] += len(cambiados)
+            nums = ", ".join(str(n) for n in sorted(set(cambiados)))
+            proyecto.alertas.append(AlertaImportacion(
+                origen="apu", nivel="info", codigo="recurso_unificado",
+                mensaje=f"«{nombre}»: un solo precio ({precio.normalize():f}); {origen_txt}. Se igualó en los ítems {nums}."))
+        else:
+            resumen["sin_cambio"] += 1
+    _recalcular_apus(db, afectados)
+    db.commit()
+    return resumen
+
+
+
 def _txt_dec(v: Optional[Decimal]) -> Optional[str]:
     return None if v is None else format(v.normalize(), "f")
 
@@ -579,9 +724,12 @@ def recursos_del_proyecto(proyecto: Proyecto) -> list[RecursoProyectoOut]:
                 prec = None if l.precio_unitario is None else Decimal(l.precio_unitario)
                 importe = None if cant is None or prec is None else (cant * prec).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
                 color = None if importe is None else (semaforo_mod.de_clase(l.confianza) if l.confianza else semaforo_mod.VERDE)
+                origen_apu = origen_mod.nombre_apu_origen(it.apu)
+                origen_bib = origen_mod.biblioteca_del_apu(it.apu)
                 g["usos"].append(UsoRecursoOut(
                     item_id=it.id, item_numero=it.numero, item_descripcion=it.descripcion, item_unidad=it.unidad or "", linea_id=l.id,
-                    unidad=l.unidad or "", cantidad=_txt_dec(cant), precio=_txt_dec(prec), importe=_txt_dec(importe), confianza=color))
+                    unidad=l.unidad or "", cantidad=_txt_dec(cant), precio=_txt_dec(prec), importe=_txt_dec(importe), confianza=color,
+                    origen_cantidad=origen_mod.origen_cantidad(l, origen_apu, origen_bib), origen_precio=origen_mod.origen_precio(l, origen_apu, origen_bib)))
     salida = []
     for clave, g in grupos.items():
         distintos = {p for p in g["precios"] if p is not None}
