@@ -163,6 +163,9 @@ class Biblioteca(Base):
     publica: Mapped[bool] = mapped_column(Boolean, default=False)
     region_id: Mapped[Optional[int]] = mapped_column(ForeignKey("region.id"))
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+    # Número de prioridad: 1 = la primera que se consulta. Si un recurso o un ítem está en varias bibliotecas, gana el de la
+    # biblioteca con menor número (también desempata entre APU igual de parecidos y completos).
+    prioridad: Mapped[int] = mapped_column(Integer, default=100)
 
     apus: Mapped[list["Apu"]] = relationship(
         cascade="all, delete-orphan", foreign_keys="Apu.biblioteca_id", order_by="Apu.id"
@@ -261,6 +264,9 @@ class ApuLinea(Base):
     # Qué tan confiable es el dato que armó el método automático: exacta (el mismo recurso) | equivalente (equivalencia
     # confirmada) | supuesta (nombre parecido, o cantidad tomada de otro APU similar). Vacío: lo puso la persona o está pendiente.
     confianza: Mapped[Optional[str]] = mapped_column(String(12))
+    # exacta | equivalente | supuesta | estimada | por_defecto. El semáforo (verde, amarillo, naranja, rojo) sale de aquí.
+    # Qué campos estimó el modo automático, con su rango y su nota (JSON; ver matching/estimacion.py). Vacío = nada estimado.
+    estimacion: Mapped[Optional[str]] = mapped_column(Text)
 
     apu: Mapped["Apu"] = relationship(back_populates="lineas")
     recurso: Mapped[Optional["Recurso"]] = relationship()
@@ -288,6 +294,32 @@ class Equivalencia(Base):
     clave: Mapped[str] = mapped_column(String(400), unique=True, index=True)
     apu_id: Mapped[int] = mapped_column(ForeignKey("apu.id", ondelete="CASCADE"))
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+
+
+class Confirmacion(Base):
+    """Un precio o una cantidad que la persona confirmó. Vale para TODOS sus proyectos: la próxima vez que aparezca el mismo
+    recurso (y, para cantidades, un ítem igual) se usa como dato confiable (verde) y ya no se pregunta."""
+
+    __tablename__ = "confirmacion"
+    __table_args__ = (UniqueConstraint("dato", "clave", "contexto", name="uq_confirmacion"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    dato: Mapped[str] = mapped_column(String(10))  # precio | cantidad
+    clave: Mapped[str] = mapped_column(String(300), index=True)  # tipo|nombre normalizado del recurso
+    contexto: Mapped[str] = mapped_column(String(400), default="")  # cantidad: ítem normalizado; precio: vacío
+    valor: Mapped[float] = mapped_column(Numeric(18, 6))
+    unidad: Mapped[Optional[str]] = mapped_column(String(20))
+    nombre: Mapped[str] = mapped_column(String(200))  # cómo se llamaba el recurso, para mostrarlo
+    actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+
+
+class PreguntaOmitida(Base):
+    """Pregunta del modo semi que la persona decidió dejar para después (se puede volver a mostrar)."""
+
+    __tablename__ = "pregunta_omitida"
+    __table_args__ = (UniqueConstraint("proyecto_id", "clave", name="uq_pregunta_omitida"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    proyecto_id: Mapped[int] = mapped_column(ForeignKey("proyecto.id", ondelete="CASCADE"), index=True)
+    clave: Mapped[str] = mapped_column(String(400))
 
 
 class PerfilCostos(Base):

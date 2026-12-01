@@ -102,13 +102,13 @@ class TestBibliotecasYVinculacion(unittest.TestCase):
         self.assertEqual(len(self.apu1.lineas), 2)
 
     def test_apu_incompleto_no_pone_precio(self):
-        self._con_pliego(n2=[("material", "Cemento portland"), ("equipo", "Hormigonera")])
+        self._con_pliego(n2=[("material", "Cemento portland"), ("equipo", "Grúa torre")])
         apu_srv.vincular_item(self.db, self.items[2], self.apu2.id, "hibrido")
         it = self._salida(2)
         self.assertEqual((it.apu.estado, it.apu.pendientes, it.apu.costo, it.precio_unitario), ("incompleto", 1, None, None))
-        hormigonera = [l for l in it.apu.lineas if l.descripcion == "Hormigonera"][0]
-        self.assertEqual((hormigonera.origen_dato, hormigonera.estado, hormigonera.cantidad), ("pliego", "pendiente", None))
-        self.assertEqual(len(it.apu.lineas), 8)  # 7 de la biblioteca + la hormigonera pendiente
+        grua = [l for l in it.apu.lineas if l.descripcion == "Grúa torre"][0]
+        self.assertEqual((grua.origen_dato, grua.estado, grua.cantidad), ("pliego", "pendiente", None))
+        self.assertEqual(len(it.apu.lineas), 8)  # 7 de la biblioteca + la grúa pendiente
 
     def test_modo_pliego_y_modo_biblioteca(self):
         self._con_pliego(n1=[("mano_obra", "Peón"), ("equipo", "Hormigonera")])
@@ -165,7 +165,8 @@ class TestBibliotecasYVinculacion(unittest.TestCase):
 
     def test_vinculacion_automatica_solo_aplica_lo_seguro(self):
         r = apu_srv.vincular_automatico(self.db, self.p, "hibrido")
-        self.assertEqual(r, {"vinculados": 2, "solo_pliego": 0, "por_revisar": 0, "sin_candidato": 1, "omitidos": 0})
+        self.assertEqual({k: r[k] for k in ("vinculados", "solo_pliego", "por_revisar", "sin_candidato", "omitidos", "fallidos")},
+                         {"vinculados": 2, "solo_pliego": 0, "por_revisar": 0, "sin_candidato": 1, "omitidos": 0, "fallidos": 0})
         it = self.items[1]
         self.assertEqual((it.vinculo_confianza, it.vinculo_confirmado, it.modo_precio), ("alta", False, "apu"))
         self.assertEqual(self._contar(models.Equivalencia), 0)  # lo automático no se "aprende"

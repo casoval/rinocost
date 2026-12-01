@@ -160,7 +160,7 @@ def crear_vacia(datos: BibliotecaIn, db: Session = Depends(get_db)):
 @router.patch("/{biblioteca_id}", response_model=BibliotecaOut)
 def renombrar(biblioteca_id: int, datos: BibliotecaCambios, db: Session = Depends(get_db)):
     with _errores():
-        return srv.a_biblioteca_out(ed.actualizar_biblioteca(db, _o_404(db, biblioteca_id), datos.nombre, datos.descripcion))
+        return srv.a_biblioteca_out(ed.actualizar_biblioteca(db, _o_404(db, biblioteca_id), datos.nombre, datos.descripcion, datos.prioridad))
 
 
 # ---- grupos

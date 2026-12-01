@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, mensajeDe } from '../api';
-import type { CandidatoOut, HojaB2Out, ItemOut, LineaApuOut, ModoRecursos, ProyectoOut } from '../types';
+import type { HojaB2Out, ItemOut, LineaApuOut, ModoRecursos, ProyectoOut } from '../types';
+import { BuscadorApu } from './BuscadorApu';
+import { BuscadorRecurso } from './BuscadorRecurso';
+import { ChipSemaforo } from './Semaforo';
 import { CeldaPrecio } from './CeldaPrecio';
 import { HojaB2Modal } from './HojaB2Modal';
 import './hojab2.css';
+import './buscador.css';
 
 const formato = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const bs = (v: string | null) => (v == null ? '—' : formato.format(Number(v)));
@@ -15,9 +19,6 @@ const ORIGENES_RENDIMIENTO: [string, string][] = [
   ['manual', 'Manual'], ['medido', 'Medido en obra'], ['calculado', 'Calculado'], ['similar', 'De un ítem similar'],
   ['referencial', 'Referencial'], ['biblioteca', 'Mi biblioteca'], ['pendiente', 'Pendiente'],
 ];
-// Lo que armó el método automático: exacto (el mismo recurso), equivalente (equivalencia que confirmaste) o suposición.
-const CONFIANZA_ROTULO = { exacta: 'exacto', equivalente: 'equivalente', supuesta: 'suposición' } as const;
-const CONFIANZA_CLASE = { exacta: 'alta', equivalente: 'media', supuesta: 'baja' } as const;
 const ESTADO_APU = { completo: 'completo', incompleto: 'incompleto', vacio: 'vacío' } as const;
 const DATOS: Record<string, string> = {
   dosificacion: 'Dosificación', espesor: 'Espesor', cemento_minimo: 'Cemento mínimo',
@@ -59,7 +60,7 @@ function AgregarRecurso({ tipo, ocupado, onAgregar }: { tipo: LineaApuOut['tipo'
   if (!abierto) {
     return (
       <div className="cat-agregar">
-        <button type="button" className="enlace" onClick={() => setAbierto(true)}>+ Agregar {ROTULO_AGREGAR[tipo]}</button>
+        <button type="button" className="enlace" onClick={() => setAbierto(true)}>+ Escribir {ROTULO_AGREGAR[tipo]} propio</button>
       </div>
     );
   }
@@ -86,7 +87,7 @@ function AgregarRecurso({ tipo, ocupado, onAgregar }: { tipo: LineaApuOut['tipo'
 }
 
 export function DetalleItem({ item, modo, bibliotecaIds, onActualizar }: Props) {
-  const [candidatos, setCandidatos] = useState<CandidatoOut[] | null>(null);
+  const [buscando, setBuscando] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState('');
   const [aplicarPrecio, setAplicarPrecio] = useState(true);
@@ -125,12 +126,6 @@ export function DetalleItem({ item, modo, bibliotecaIds, onActualizar }: Props) 
     }
   }
 
-  const buscar = () => ejecutar(async () => setCandidatos(await api.candidatos(item.id, bibliotecaIds)));
-  const usar = (c: CandidatoOut) =>
-    ejecutar(async () => {
-      onActualizar(await api.vincular(item.id, { apu_id: c.apu_id, modo, recordar: true, confianza: c.confianza }));
-      setCandidatos(null);
-    });
   const soloPliego = () =>
     ejecutar(async () => onActualizar(await api.vincular(item.id, { apu_id: null, modo: 'pliego', recordar: false })));
   const quitar = (l: LineaApuOut) => {
@@ -178,10 +173,11 @@ export function DetalleItem({ item, modo, bibliotecaIds, onActualizar }: Props) 
                     Subtotal Bs {bs(hoja?.subtotal_por_tipo[tipo] ?? null)}
                   </span>
                 </div>
-                {lineas.some((l) => l.confianza === 'supuesta' || l.confianza === 'equivalente') && (
+                {lineas.some((l) => l.semaforo && l.semaforo !== 'verde') && (
                   <p className="tenue nota">
-                    «Suposición» y «equivalente» son datos que el método automático sacó de tu biblioteca por parecido o por una
-                    equivalencia: revísalos. Al escribir tú una cantidad o un precio, la marca desaparece.
+                    Los colores dicen cuánto confiar en cada dato del método automático: <em>amarillo</em> suposición (nombre o APU
+                    parecido), <em>naranja</em> estimación (mediana de tus APU, con rango), <em>rojo</em> sin respaldo (valor general:
+                    revísalo). Al escribir tú una cantidad o un precio, la marca desaparece.
                   </p>
                 )}
                 {lineas.length === 0 ? (
@@ -206,14 +202,16 @@ export function DetalleItem({ item, modo, bibliotecaIds, onActualizar }: Props) 
                           <td>
                             {l.descripcion}
                             {l.requerido_por_pliego && <span className="chip req"> pliego</span>}
-                            {l.confianza && (
-                              <span className={`chip ${CONFIANZA_CLASE[l.confianza]}`} title={l.fuente ?? undefined}>
-                                {CONFIANZA_ROTULO[l.confianza]}
-                              </span>
-                            )}
+                            <ChipSemaforo valor={l.confianza ? l.semaforo : null} titulo={l.fuente ?? undefined} />
                             <div className="tenue origen-dato">{ORIGEN[l.origen_dato] ?? l.origen_dato}</div>
-                            {(l.confianza === 'supuesta' || l.confianza === 'equivalente') && l.fuente && (
+                            {l.confianza && l.confianza !== 'exacta' && l.fuente && (
                               <div className="tenue origen-dato">{l.fuente}</div>
+                            )}
+                            {l.estimacion?.cantidad && (
+                              <div className="tenue estimacion-nota">Cantidad estimada: {l.estimacion.cantidad.nota}</div>
+                            )}
+                            {l.estimacion?.precio && (
+                              <div className="tenue estimacion-nota">Precio estimado: {l.estimacion.precio.nota}</div>
                             )}
                           </td>
                           <td>
@@ -253,7 +251,11 @@ export function DetalleItem({ item, modo, bibliotecaIds, onActualizar }: Props) 
                     </table>
                   </div>
                 )}
-                <AgregarRecurso tipo={tipo} ocupado={ocupado} onAgregar={(d) => agregarDe(tipo, d)} />
+                <div className="cat-agregar-fila">
+                  <BuscadorRecurso tipo={tipo} item={item} bibliotecaIds={bibliotecaIds} ocupado={ocupado} version={firma}
+                                   onActualizar={onActualizar} onError={setError} />
+                  <AgregarRecurso tipo={tipo} ocupado={ocupado} onAgregar={(d) => agregarDe(tipo, d)} />
+                </div>
               </section>
             );
           })}
@@ -273,12 +275,12 @@ export function DetalleItem({ item, modo, bibliotecaIds, onActualizar }: Props) 
             </p>
           </>
         ) : (
-          <p className="tenue">Este ítem todavía no tiene APU. Búscalo en tu biblioteca, usa los recursos del pliego o agrega tus propios recursos en cada categoría.</p>
+          <p className="tenue">Este ítem todavía no tiene APU. Búscalo en tus bibliotecas, usa los recursos del pliego o busca y agrega recursos en cada categoría.</p>
         )}
 
         <div className="acciones">
-          <button type="button" className="boton" disabled={ocupado || bibliotecaIds.length === 0} onClick={() => void buscar()}>
-            {item.apu ? 'Cambiar APU' : 'Buscar APU en mi biblioteca'}
+          <button type="button" className="boton" aria-expanded={buscando} disabled={ocupado || bibliotecaIds.length === 0} onClick={() => setBuscando(!buscando)}>
+            {item.apu ? 'Buscar un ítem parecido para completar o cambiar' : 'Buscar un ítem parecido en mis bibliotecas'}
           </button>
           {item.requisitos.length > 0 && (
             <button type="button" className="boton" disabled={ocupado} onClick={() => void soloPliego()}>
@@ -288,22 +290,9 @@ export function DetalleItem({ item, modo, bibliotecaIds, onActualizar }: Props) 
         </div>
         {bibliotecaIds.length === 0 && <p className="tenue">Importa una biblioteca (Excel) para buscar APU.</p>}
 
-        {candidatos && (
-          <ul className="candidatos">
-            {candidatos.length === 0 && <li className="tenue">No hay APU parecidos en la biblioteca.</li>}
-            {candidatos.map((c) => (
-              <li key={c.apu_id} className="candidato">
-                <div>
-                  <strong>{c.nombre}</strong>{' '}
-                  <span className={`chip ${c.confianza}`}>{c.confianza}</span>
-                  {c.motivo === 'equivalencia' && <span className="chip req"> ya confirmado antes</span>}
-                  <span className="tenue"> · {c.unidad || 'sin unidad'} · {Math.round(c.puntaje * 100)}%</span>
-                  {c.avisos.map((a, i) => <p key={i} className="aviso-candidato">{a}</p>)}
-                </div>
-                <button type="button" className="boton" disabled={ocupado} onClick={() => void usar(c)}>Usar este APU</button>
-              </li>
-            ))}
-          </ul>
+        {buscando && (
+          <BuscadorApu item={item} modo={modo} bibliotecaIds={bibliotecaIds} ocupado={ocupado} version={firma}
+                       onActualizar={onActualizar} onError={setError} onCerrar={() => setBuscando(false)} />
         )}
       </div>
 

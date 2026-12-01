@@ -1,5 +1,5 @@
 import type {
-  BibliotecaOut, CandidatoOut, Confianza, CronogramaIn, CronogramaOut, CronogramaPdfIn, ImportacionBibliotecaOut, ModoRecursos, ProyectoOut, ProyectoResumen,
+  AgregarOut, ApuBusquedaOut, CompletarOut, ConfirmacionOut, PreguntasOut, RespuestaOut, BibliotecaOut, CandidatoOut, RecursoBusquedaOut, Confianza, CronogramaIn, CronogramaOut, CronogramaPdfIn, ImportacionBibliotecaOut, ModoRecursos, ProyectoOut, ProyectoResumen,
   ModeloCostos, VincularAutoOut, UnidadOut, EquivalenciaRecursoOut, GrupoOut, ApuResumenOut, RecursoBibOut, ApuBibDetalleOut, LineaNueva, TipoRecurso, HojaB2Out,
 } from './types';
 
@@ -90,6 +90,7 @@ export const api = {
   edUnidades: () => pedir<UnidadOut[]>('/unidades'),
   edCrearBiblioteca: (nombre: string) => pedir<BibliotecaOut>('/bibliotecas', J('POST', { nombre })),
   edRenombrarBiblioteca: (id: number, nombre: string) => pedir<BibliotecaOut>(`/bibliotecas/${id}`, J('PATCH', { nombre })),
+  edPrioridadBiblioteca: (id: number, prioridad: number) => pedir<BibliotecaOut>(`/bibliotecas/${id}`, J('PATCH', { prioridad })),
   edGrupos: (bid: number) => pedir<GrupoOut[]>(`/bibliotecas/${bid}/grupos`),
   edCrearGrupo: (bid: number, nombre: string, padre_id: number | null) => pedir<GrupoOut>(`/bibliotecas/${bid}/grupos`, J('POST', { nombre, padre_id })),
   edCambiarGrupo: (gid: number, cambios: { nombre?: string }) => pedir<GrupoOut>(`/bibliotecas/grupos/${gid}`, J('PATCH', cambios)),
@@ -183,6 +184,37 @@ export const api = {
     const texto = q.toString();
     return pedir<CandidatoOut[]>(`/proyectos/items/${itemId}/candidatos${texto ? `?${texto}` : ''}`);
   },
+  preguntas: (proyectoId: number, bibliotecaIds: number[]) => {
+    const q = new URLSearchParams();
+    bibliotecaIds.forEach((id) => q.append('biblioteca_ids', String(id)));
+    return pedir<PreguntasOut>(`/proyectos/${proyectoId}/preguntas?${q.toString()}`);
+  },
+  responderPregunta: (proyectoId: number, cuerpo: {
+    id: string; opcion?: string | null; valor?: string | null; valores?: Record<number, string> | null; modo: string; biblioteca_ids: number[] | null;
+  }) => pedir<RespuestaOut>(`/proyectos/${proyectoId}/preguntas/responder`, J('POST', cuerpo)),
+  omitirPregunta: (proyectoId: number, id: string) => pedir<RespuestaOut>(`/proyectos/${proyectoId}/preguntas/omitir`, J('POST', { id })),
+  restaurarPreguntas: (proyectoId: number) => pedir<RespuestaOut>(`/proyectos/${proyectoId}/preguntas/restaurar`, J('POST')),
+  completarConEstimaciones: (proyectoId: number, bibliotecaIds: number[]) => {
+    const q = new URLSearchParams();
+    bibliotecaIds.forEach((id) => q.append('biblioteca_ids', String(id)));
+    return pedir<CompletarOut>(`/proyectos/${proyectoId}/completar-con-estimaciones?${q.toString()}`, J('POST'));
+  },
+  confirmaciones: () => pedir<ConfirmacionOut[]>('/confirmaciones'),
+  borrarConfirmacion: (id: number) => pedir<void>(`/confirmaciones/${id}`, J('DELETE')),
+  buscarApus: (itemId: number, texto: string, bibliotecaIds: number[]) => {
+    const q = new URLSearchParams({ q: texto });
+    bibliotecaIds.forEach((id) => q.append('biblioteca_ids', String(id)));
+    return pedir<ApuBusquedaOut[]>(`/proyectos/items/${itemId}/buscar-apus?${q.toString()}`);
+  },
+  buscarRecursos: (itemId: number, texto: string, tipo: string, bibliotecaIds: number[]) => {
+    const q = new URLSearchParams({ q: texto, tipo });
+    bibliotecaIds.forEach((id) => q.append('biblioteca_ids', String(id)));
+    return pedir<RecursoBusquedaOut[]>(`/proyectos/items/${itemId}/buscar-recursos?${q.toString()}`);
+  },
+  agregarDesdeApu: (itemId: number, cuerpo: { apu_id: number; linea_ids: number[] | null }) =>
+    pedir<AgregarOut>(`/proyectos/items/${itemId}/agregar-desde-apu`, J('POST', cuerpo)),
+  agregarRecursoBiblioteca: (itemId: number, cuerpo: { recurso_id: number; cantidad?: string | null; precio?: string | null }) =>
+    pedir<AgregarOut>(`/proyectos/items/${itemId}/agregar-recurso`, J('POST', cuerpo)),
   vincular: (
     itemId: number,
     cuerpo: { apu_id: number | null; modo: ModoRecursos; recordar?: boolean; confianza?: Confianza | null },
@@ -190,7 +222,7 @@ export const api = {
     pedir<ProyectoOut>(`/proyectos/items/${itemId}/vincular`, {
       method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(cuerpo),
     }),
-  vincularAuto: (proyectoId: number, cuerpo: { modo: ModoRecursos; biblioteca_ids: number[] | null; minimo_confianza?: 'alta' | 'media' }) =>
+  vincularAuto: (proyectoId: number, cuerpo: { modo: ModoRecursos; biblioteca_ids: number[] | null; minimo_confianza?: 'alta' | 'media'; estimar?: boolean }) =>
     pedir<VincularAutoOut>(`/proyectos/${proyectoId}/vincular-auto`, {
       method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(cuerpo),
     }),

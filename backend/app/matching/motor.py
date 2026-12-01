@@ -35,6 +35,14 @@ class Candidato:
     motivo: str  # equivalencia | texto
     compatible_unidad: bool
     avisos: list[str] = field(default_factory=list)
+    # Los rellena ranking.ordenar_candidatos: por qué este APU es mejor o peor que otro igual de parecido.
+    biblioteca_id: Optional[int] = None
+    prioridad: int = 100  # prioridad de su biblioteca (1 = la primera que se consulta)
+    cubiertos: int = 0  # recursos del pliego que el APU trae
+    pedidos: int = 0  # recursos que pide el pliego para el ítem
+    completitud: float = 0.0  # parte de sus líneas con cantidad y precio (0 a 1)
+    lineas: int = 0
+    criterios: list[str] = field(default_factory=list)
 
 
 def clave_equivalencia(nombre: str, unidad_normalizada: str) -> str:
@@ -134,7 +142,7 @@ def emparejar_recurso(
 
 # ---- búsqueda de recursos con grado de confianza ---------------------------------------------------
 
-CLASES = {"supuesta": 0, "equivalente": 1, "exacta": 2}  # de menos a más confiable
+CLASES = {"por_defecto": 0, "estimada": 1, "supuesta": 2, "equivalente": 3, "exacta": 4}  # de menos a más confiable
 
 
 def peor_clase(a: Optional[str], b: Optional[str]) -> Optional[str]:

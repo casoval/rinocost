@@ -16,7 +16,7 @@ from ..db.models import Apu, ApuLinea, Biblioteca, GrupoApu, Recurso
 from ..importers.b1_parser import normalizar_unidad
 from ..matching import LineaApuNueva, costo_unitario
 from . import unidades
-from .bibliotecas import _nombre_normalizado
+from .bibliotecas import _nombre_normalizado, siguiente_prioridad
 
 TIPOS_RECURSO = ("material", "mano_obra", "equipo")
 ORIGENES = ("biblioteca", "medido", "calculado", "similar", "comunitario", "referencial", "manual", "pendiente")
@@ -50,13 +50,19 @@ def _nn(texto: str) -> str:
 
 # ------------------------------------------------------------------ bibliotecas
 def crear_biblioteca(db: Session, nombre: str, descripcion: Optional[str] = None) -> Biblioteca:
-    b = Biblioteca(nombre=_texto(nombre, "el nombre de la biblioteca", 200), descripcion=(descripcion or "").strip() or None)
+    b = Biblioteca(nombre=_texto(nombre, "el nombre de la biblioteca", 200), descripcion=(descripcion or "").strip() or None,
+                   prioridad=siguiente_prioridad(db))
     db.add(b)
     db.commit()
     return b
 
 
-def actualizar_biblioteca(db: Session, b: Biblioteca, nombre: Optional[str], descripcion: Optional[str]) -> Biblioteca:
+def actualizar_biblioteca(db: Session, b: Biblioteca, nombre: Optional[str], descripcion: Optional[str],
+                          prioridad: Optional[int] = None) -> Biblioteca:
+    if prioridad is not None:
+        if prioridad < 1 or prioridad > 9999:
+            raise ValueError("La prioridad es un número entre 1 y 9999 (1 = la primera que se consulta).")
+        b.prioridad = prioridad
     if nombre is not None:
         b.nombre = _texto(nombre, "el nombre de la biblioteca", 200)
     if descripcion is not None:

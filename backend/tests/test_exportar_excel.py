@@ -84,7 +84,7 @@ def abrir(datos):
 class TestExcel(unittest.TestCase):
     def test_hojas(self):
         self.assertEqual(abrir(exportar_xlsx(proyecto())).sheetnames,
-                         ["Formulario B-1", "Resumen", "Análisis de precios", "Materiales y recursos"])
+                         ["Formulario B-1", "Resumen", "Análisis de precios", "Supuestos", "Materiales y recursos"])
         self.assertEqual(abrir(exportar_xlsx(proyecto(), cronograma())).sheetnames[-1], "Cronograma")
 
     def test_formulario_b1(self):

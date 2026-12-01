@@ -16,8 +16,9 @@ def _agregar_columnas_faltantes() -> None:
     nuevas = {
         "proyecto": [("modelo_costos", "JSON")],
         "apu": [("grupo_id", "INTEGER")],
+        "biblioteca": [("prioridad", "INTEGER DEFAULT 100")],
         "recurso": [("precio_referencia", "NUMERIC(18, 4)")],
-        "apu_linea": [("confianza", "VARCHAR(12)")],
+        "apu_linea": [("confianza", "VARCHAR(12)"), ("estimacion", "TEXT")],
     }
     with engine.begin() as con:
         for tabla, columnas in nuevas.items():

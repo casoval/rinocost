@@ -64,8 +64,13 @@ módulo. Idioma: español (la interfaz, los mensajes y el código están en espa
 - La especificación dice **qué** recursos pide un ítem, **no cuánto**: las cantidades quedan pendientes.
 - **Nunca se corrige nada en silencio.** Lo dudoso se reporta como alerta (error, advertencia, información) con su
   origen. Todo dato extraído de un PDF guarda su **página y fragmento original**.
-- **Nunca se inventa un rendimiento.** Lo que no tiene fuente queda `pendiente`. Un APU con líneas pendientes no da
-  precio al ítem hasta completarse.
+- **Nunca se inventa un rendimiento EN SILENCIO.** Hay tres modos de armar el presupuesto con la misma regla de fondo:
+  *nada de lo que no tiene fuente se hace pasar por dato real*.
+  - **Manual** y **semi** (la cola de preguntas del modo semi aún no existe): lo que no tiene fuente queda `pendiente`; un
+    APU con líneas pendientes no da precio al ítem hasta completarse.
+  - **Automático** (`estimar=true` en «Vincular automáticamente»): nada queda vacío si las bibliotecas dan alguna base. Lo que
+    falta se **estima** con medianas de tus APU y queda marcado con el **semáforo** (ver abajo), con su rango, sus muestras y una
+    nota que lo explica. Si no hay ninguna base (biblioteca vacía), sigue pendiente: no se inventa de la nada.
 - Cálculos en el **servidor** con `Decimal` (totales a 2 decimales, redondeo half-up). El navegador solo muestra.
 
 **Modelo de cálculo del precio (costos indirectos)**
@@ -122,6 +127,51 @@ módulo. Idioma: español (la interfaz, los mensajes y el código están en espa
 - Una **especificación crítica distinta** (espesor, DN, diámetro, AWG, dosificación…) impide la confianza «alta».
 - Solo la confianza **alta** se aplica sola; media y baja las confirma la persona.
 - Lo que la persona confirma a mano se **recuerda** (tabla `equivalencia`); lo automático **no** se recuerda.
+
+**Semáforo único de confianza** (`matching/semaforo.py`; reemplaza las dos escalas anteriores, alta/media/baja y
+exacta/equivalente/supuesta, que siguen existiendo internamente)
+- 🟢 **verde**: dato real (el mismo recurso, equivalencia confirmada, o lo escribió la persona).
+- 🟡 **amarillo**: suposición (nombre o APU parecido; cantidad tomada de otro APU de la biblioteca; precio de otras líneas del recurso).
+- 🟠 **naranja**: estimación estadística (mediana de tus APU con la misma unidad que el ítem; rango y nº de muestras guardados).
+- 🔴 **rojo**: sin respaldo (mediana con otra unidad o solo por tipo de recurso). Revisar.
+- El ítem hereda el color de su línea menos confiable. `resumen_confianza` del proyecto da ítems y monto por color; el Excel trae
+  la columna «Confianza» y la hoja «Supuestos». El cronograma avisa cuando usa horas de mano de obra estimadas.
+- Lo que la persona escribe nunca se pisa: al editar una cantidad o un precio desaparece su estimación; si la línea conserva otra
+  parte estimada, queda anotada como «editada» y «Vincular automáticamente» no la rehace.
+- Cada ítem se procesa aislado: si uno falla, se informa y los demás siguen.
+
+**Los tres modos de armar el presupuesto** (botones en «Armar APU»)
+- **Automático:** pone precio a todo; lo que no encuentra lo estima y lo marca con el semáforo.
+- **Semi:** vincula solo lo seguro y NO estima; todo lo que no es verde aparece como **pregunta**, de mayor a menor impacto
+  (`services/preguntas.py`). Las preguntas se calculan del estado actual del proyecto (no se guardan; solo las omitidas):
+  - *ítem*: ¿con qué ítem de tus bibliotecas se arma? (sin APU, o vinculado con confianza media o baja);
+  - *recurso*: ¿qué recurso de tu biblioteca es «Pintor»? Se responde una vez para todo el proyecto y se recuerda como equivalencia;
+  - *precio*: ¿cuánto cuesta «Hormigonera»? Una vez para todo el proyecto, con la propuesta estadística como opción;
+  - *cantidad*: una tarjeta por ítem con las cantidades que faltan o son suposición, con propuesta y rango.
+  Lo respondido queda verde y el automático no lo pisa. «Resolver el resto en automático» estima lo que siga pendiente sin tocar
+  lo respondido (`POST /proyectos/{id}/completar-con-estimaciones`).
+- **Manual:** el sistema no decide nada; se arma cada ítem con el buscador de «Ver detalle».
+- **Memoria de confirmaciones** (tabla `confirmacion`, para TODOS los proyectos): precios de recursos y cantidades de un recurso en
+  un ítem igual. Se usa como dato verde en cualquier modo y ya no se pregunta; se revisa y borra en «Bibliotecas → Lo que has
+  confirmado». Las equivalencias de recursos y de ítems ya eran globales.
+- Una línea sin cantidad o sin precio es **pendiente** y no tiene color (antes podía salir verde si tenía precio exacto).
+
+**Bibliotecas: prioridad, ranking y buscador**
+- Cada biblioteca tiene un **número de prioridad** (1 = la primera que se consulta; se edita en «Mis bibliotecas»). Si el mismo
+  recurso o ítem está en varias, gana la de menor número.
+- **Ranking por completitud** (`matching/ranking.py`): el nombre manda; solo entre APU que se parecen igual (misma confianza y a
+  menos de 0.10 puntos) gana, en este orden, el que trae más recursos del pliego, el que tiene más líneas con cantidad y precio,
+  la biblioteca de menor número y el nombre más parecido. Un vínculo confirmado antes nunca se reordena. Cada candidato explica
+  sus criterios.
+- **Modos de recursos:** *Solo el pliego* (los recursos del pliego; unidad, precio y cantidad salen de las bibliotecas),
+  *Híbrido* (el APU más parecido y completo + lo que el pliego pide y falta) y *Solo biblioteca* (solo lo de las bibliotecas).
+  En «Solo biblioteca», si no hay un ítem parecido, **el ítem queda sin vincular y se avisa** (también en modo automático): lo
+  decide la persona.
+- **Buscador en cada ítem** («Ver detalle»): (1) busca ítems parecidos en las bibliotecas mientras se escribe, muestra sus recursos
+  y deja elegir cuáles añadir o usarlo completo; (2) en cada categoría (material, mano de obra, equipo) busca recursos sueltos con
+  su precio, la biblioteca de origen y la cantidad típica por unidad del ítem (↑ ↓ Enter para añadir, Esc para cerrar).
+  Lo que se añade desde aquí es decisión de la persona (verde); si el ítem ya tenía ese recurso, se completa o se reemplaza su
+  estimación en lugar de duplicarlo.
 
 **Cronograma**
 - La duración sale de la **mano de obra del APU**; solo se programan ítems con toda su mano de obra con cantidad.

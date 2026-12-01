@@ -35,7 +35,9 @@ class LineaApuOut(BaseModel):
     requerido_por_pliego: bool
     estado: str
     fuente: Optional[str]
-    confianza: Optional[str] = None  # exacta | equivalente | supuesta (lo armó el método automático) | None
+    confianza: Optional[str] = None  # exacta | equivalente | supuesta | estimada | por_defecto (método automático) | None
+    semaforo: Optional[str] = None  # verde | amarillo | naranja | rojo | None (pendiente)
+    estimacion: Optional[dict] = None  # si el método automático estimó algo: {"cantidad": {...}, "precio": {...}} con rango y nota
 
 
 class DesgloseOut(BaseModel):
@@ -53,6 +55,7 @@ class ApuProyectoOut(BaseModel):
     costo: Optional[str]  # costo directo (materiales + mano de obra + equipo)
     precio: Optional[str] = None  # precio unitario según el modelo de cálculo del proyecto
     desglose: Optional[list[DesgloseOut]] = None
+    semaforo: Optional[str] = None  # la línea menos confiable
     lineas: list[LineaApuOut]
 
 
@@ -87,6 +90,7 @@ class ItemOut(BaseModel):
     apu: Optional[ApuProyectoOut] = None
     vinculo_confianza: Optional[str] = None
     vinculo_confirmado: bool = False
+    semaforo: Optional[str] = None  # confianza del precio del ítem (la de su línea menos confiable); None si no tiene precio
 
 
 class ModuloOut(BaseModel):
@@ -108,6 +112,12 @@ class AlertaOut(BaseModel):
     mensaje: str
 
 
+class ResumenConfianzaOut(BaseModel):
+    """Cuánto del presupuesto es sólido: ítems y monto (con el total del ítem) por color del semáforo."""
+    items: dict[str, int]  # verde | amarillo | naranja | rojo | sin_precio
+    montos: dict[str, str]  # verde | amarillo | naranja | rojo
+
+
 class ProyectoOut(BaseModel):
     id: int
     nombre: str
@@ -124,6 +134,7 @@ class ProyectoOut(BaseModel):
     modo_recursos: str = "hibrido"
     modelo_costos: Optional[dict] = None
     recursos: list[RecursoProyectoOut] = []
+    resumen_confianza: Optional[ResumenConfianzaOut] = None
 
 
 class ProyectoResumen(BaseModel):
@@ -145,6 +156,7 @@ class BibliotecaOut(BaseModel):
     nombre: str
     total_apus: int
     total_lineas: int
+    prioridad: int = 100  # 1 = la primera que se consulta
 
 
 class ApuResumenOut(BaseModel):
@@ -179,6 +191,7 @@ class BibliotecaIn(BaseModel):
 class BibliotecaCambios(BaseModel):
     nombre: Optional[str] = None
     descripcion: Optional[str] = None
+    prioridad: Optional[int] = None
 
 
 class GrupoOut(BaseModel):
@@ -273,6 +286,13 @@ class CandidatoOut(BaseModel):
     motivo: str
     compatible_unidad: bool
     avisos: list[str]
+    biblioteca_id: Optional[int] = None
+    prioridad: int = 100
+    cubiertos: int = 0  # recursos del pliego que trae el APU
+    pedidos: int = 0
+    completitud: float = 0.0  # parte de sus líneas con cantidad y precio
+    lineas: int = 0
+    criterios: list[str] = []  # por qué es mejor o peor que otro igual de parecido
 
 
 class VincularIn(BaseModel):
@@ -295,10 +315,162 @@ class EquivalenciaRecursoOut(BaseModel):
     nombre_b: str
 
 
+class LineaBibPrevistaOut(BaseModel):
+    """Una línea de un ítem de la biblioteca, para elegir cuáles añadir."""
+    id: int
+    tipo: str
+    descripcion: str
+    unidad: str
+    cantidad: Optional[str]
+    precio_unitario: Optional[str]
+    ya_en_item: bool  # el ítem ya tiene ese recurso
+
+
+class ApuBusquedaOut(BaseModel):
+    apu_id: int
+    nombre: str
+    unidad: str
+    codigo: Optional[str]
+    biblioteca_id: int
+    biblioteca: str
+    prioridad: int
+    puntaje: float
+    confianza: str
+    compatible_unidad: bool
+    cubiertos: int
+    pedidos: int
+    completitud: float
+    costo: Optional[str]
+    criterios: list[str]
+    lineas: list[LineaBibPrevistaOut]
+
+
+class RecursoBusquedaOut(BaseModel):
+    recurso_id: int
+    tipo: str
+    nombre: str
+    unidad: str
+    precio: Optional[str]
+    biblioteca_id: int
+    biblioteca: str
+    prioridad: int
+    otras_bibliotecas: int  # en cuántas bibliotecas más está (sale la de menor prioridad)
+    ya_en_item: bool
+    cantidad_tipica: Optional[str] = None  # mediana por unidad del ítem en tus APU con la misma unidad
+    cantidad_minima: Optional[str] = None
+    cantidad_maxima: Optional[str] = None
+    muestras: int = 0
+
+
+class AgregarDesdeApuIn(BaseModel):
+    apu_id: int
+    linea_ids: Optional[list[int]] = None  # None = todas las líneas del APU
+
+
+class AgregarRecursoIn(BaseModel):
+    recurso_id: int
+    cantidad: Optional[str] = None
+    precio: Optional[str] = None
+
+
+class AgregarOut(BaseModel):
+    agregadas: int
+    completadas: int  # líneas que el ítem ya tenía y se completaron o mejoraron
+    omitidas: int
+    avisos: list[str]
+    proyecto: ProyectoOut
+
+
+class OpcionPreguntaOut(BaseModel):
+    id: str  # apu:<id> | pliego | rec:<id> | estimado | aceptar
+    etiqueta: str
+    detalle: str = ""
+    semaforo: Optional[str] = None  # confianza de esta opción
+    recomendada: bool = False
+
+
+class LineaPreguntaOut(BaseModel):
+    """Una línea por completar en una pregunta de cantidades."""
+    linea_id: int
+    tipo: str
+    descripcion: str
+    unidad: str
+    actual: Optional[str] = None  # lo que tiene hoy (suposición o estimación)
+    propuesta: Optional[str] = None
+    minimo: Optional[str] = None
+    maximo: Optional[str] = None
+    semaforo: Optional[str] = None
+    nota: str = ""
+
+
+class ItemAfectadoOut(BaseModel):
+    id: int
+    numero: int
+    descripcion: str
+
+
+class PreguntaOut(BaseModel):
+    id: str  # apu:<item> | recurso:<clave> | precio:<clave> | cantidad:<item>
+    tipo: str  # apu | recurso | precio | cantidad
+    titulo: str
+    contexto: str = ""
+    recurso_tipo: Optional[str] = None  # material | mano_obra | equipo (para buscar otro recurso)
+    items: list[ItemAfectadoOut]  # los primeros ítems afectados
+    n_items: int
+    n_lineas: int
+    impacto: str  # Bs del presupuesto que dependen de esta respuesta (referencia para ordenar)
+    opciones: list[OpcionPreguntaOut]
+    lineas: list[LineaPreguntaOut] = []
+    pide_valor: Optional[str] = None  # «precio»: además se puede escribir un valor propio
+
+
+class PreguntasOut(BaseModel):
+    total: int  # pendientes (sin contar las omitidas)
+    omitidas: int
+    impacto_total: str
+    preguntas: list[PreguntaOut]
+
+
+class RespuestaIn(BaseModel):
+    id: str
+    opcion: Optional[str] = None
+    valor: Optional[str] = None  # precio escrito por la persona
+    valores: Optional[dict[int, str]] = None  # cantidades por línea (preguntas de cantidad)
+    modo: Literal["pliego", "biblioteca", "hibrido"] = "hibrido"
+    biblioteca_ids: Optional[list[int]] = None
+
+
+class OmitirIn(BaseModel):
+    id: str
+
+
+class RespuestaOut(BaseModel):
+    proyecto: ProyectoOut
+    restantes: int
+
+
+class CompletarOut(BaseModel):
+    lineas: int  # líneas a las que se les puso una estimación
+    items: int
+    sin_base: int  # líneas que siguen pendientes porque no hay base para estimarlas
+    sin_precio: int  # ítems que siguen sin precio
+    proyecto: ProyectoOut
+
+
+class ConfirmacionOut(BaseModel):
+    id: int
+    dato: str
+    nombre: str
+    contexto: str
+    valor: str
+    unidad: Optional[str]
+
+
 class VincularAutoIn(BaseModel):
     modo: str = "hibrido"
     biblioteca_ids: Optional[list[int]] = None
     minimo_confianza: str = "alta"
+    estimar: bool = True  # modo automático: completar con estimaciones (marcadas) lo que falte
 
 
 class VincularAutoOut(BaseModel):
@@ -307,6 +479,9 @@ class VincularAutoOut(BaseModel):
     por_revisar: int
     sin_candidato: int
     omitidos: int = 0  # ya tenían un APU con trabajo y no se tocaron
+    fallidos: int = 0  # ítems que dieron error (los demás siguieron)
+    errores: list[str] = []
+    sin_precio: int = 0  # ítems que, tras vincular, siguen sin precio
     proyecto: ProyectoOut
 
 

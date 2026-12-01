@@ -5,6 +5,7 @@ from decimal import Decimal
 from ..cronograma import FASES, Parametros, actividades_del_proyecto
 from ..cronograma.optimizador import Costos, Escenario, Optimizador, Plazo, dias_del_plazo, tope_automatico
 from ..db.models import Proyecto
+from ..matching import estimacion as estimacion_mod
 from ..schemas import (
     ActividadCronoOut, CronogramaIn, CronogramaOut, EscenarioCronoOut, FrenteCronoOut, ModuloCronoOut, SinProgramarOut,
 )
@@ -177,6 +178,12 @@ def calcular_cronograma(proyecto: Proyecto, datos: CronogramaIn) -> CronogramaOu
     if sin:
         avisos.append(f"{len(sin)} ítem(s) no se pudieron programar porque su APU no tiene toda la mano de obra "
                       "con cantidad (ver la lista).")
+    n_estimados = sum(
+        1 for m in proyecto.modulos for it in m.items if it.apu is not None and any(
+            l.tipo == "mano_obra" and "cantidad" in estimacion_mod.cargar(getattr(l, "estimacion", None)) for l in it.apu.lineas))
+    if n_estimados:
+        avisos.append(f"{n_estimados} ítem(s) usan horas de mano de obra ESTIMADAS por el modo automático: sus duraciones son "
+                      "aproximadas. Revísalas (colores naranja y rojo) en «Armar APU».")
     if not res.actividades:
         avisos.append("Todavía no hay ítems programables: carga las cantidades de mano de obra en los APU.")
 

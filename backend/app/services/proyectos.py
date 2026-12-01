@@ -13,12 +13,13 @@ from ..importers.b1_parser import ResultadoB1, parse_cantidad
 from ..importers.spec_parser import ResultadoEspecificaciones, cruzar_con_b1
 from ..schemas import (
     AlertaOut, ApuProyectoOut, DatoTecnicoOut, DesgloseOut, ItemOut, LineaApuOut, ModuloOut, ProyectoOut, ProyectoResumen,
-    RequisitoOut,
+    RequisitoOut, ResumenConfianzaOut,
 )
 from .apu import recursos_del_proyecto
 from .bibliotecas import costo_apu
 from . import costos as costos_srv
-from ..matching import LineaApuNueva
+from ..matching import LineaApuNueva, semaforo as semaforo_mod
+from ..matching import estimacion as estimacion_mod
 
 _DOS = Decimal("0.01")
 
@@ -54,12 +55,14 @@ def _apu_out(apu) -> Optional[ApuProyectoOut]:
         id=apu.id, origen_apu_id=apu.origen_apu_id, pendientes=pendientes, costo=_dos(costo),
         precio=None if res is None else _dos(res.precio), desglose=desglose,
         estado="vacio" if not apu.lineas else ("completo" if pendientes == 0 else "incompleto"),
+        semaforo=semaforo_mod.peor_de(_semaforo_linea(l) for l in apu.lineas),
         lineas=[
             LineaApuOut(
                 id=l.id, tipo=l.tipo, descripcion=l.descripcion, unidad=l.unidad, cantidad=_txt(l.cantidad),
                 precio_unitario=_txt(l.precio_unitario), origen_dato=l.origen_dato,
                 origen_rendimiento=l.origen_rendimiento, requerido_por_pliego=l.requerido_por_pliego,
-                estado=l.estado, fuente=l.fuente, confianza=l.confianza,
+                estado=l.estado, fuente=l.fuente, confianza=l.confianza, semaforo=_semaforo_linea(l),
+                estimacion=estimacion_mod.cargar(l.estimacion) or None,
             )
             for l in apu.lineas
         ],
@@ -95,6 +98,39 @@ def crear_desde_b1(
     db.commit()
     db.refresh(proyecto)
     return proyecto
+
+
+def _semaforo_linea(l) -> Optional[str]:
+    """Una línea pendiente (sin cantidad o sin precio) no tiene color. Completa: el de su confianza; verde si la completó la persona."""
+    if l.cantidad is None or l.precio_unitario is None:
+        return None
+    return semaforo_mod.de_clase(l.confianza) if l.confianza else semaforo_mod.VERDE
+
+
+def semaforo_item(item: Item) -> Optional[str]:
+    """Confianza del precio del ítem: la de su línea menos confiable. Un precio puesto a mano es verde."""
+    if item.precio_unitario is None:
+        return None
+    if item.apu is None:
+        return semaforo_mod.VERDE
+    return semaforo_mod.peor_de(_semaforo_linea(l) for l in item.apu.lineas) or semaforo_mod.VERDE
+
+
+def resumen_confianza(p: Proyecto) -> ResumenConfianzaOut:
+    items = {s: 0 for s in semaforo_mod.SEMAFOROS}
+    items["sin_precio"] = 0
+    montos = {s: Decimal("0") for s in semaforo_mod.SEMAFOROS}
+    for m in p.modulos:
+        for it in m.items:
+            s = semaforo_item(it)
+            if s is None:
+                items["sin_precio"] += 1
+                continue
+            items[s] += 1
+            t = total_item(it)
+            if t is not None:
+                montos[s] += t
+    return ResumenConfianzaOut(items=items, montos={s: _dos(v) or "0.00" for s, v in montos.items()})
 
 
 def total_item(item: Item) -> Optional[Decimal]:
@@ -133,7 +169,7 @@ def a_proyecto_out(p: Proyecto) -> ProyectoOut:
                         for d in it.datos_tecnicos
                     ],
                     apu=_apu_out(it.apu), vinculo_confianza=it.vinculo_confianza,
-                    vinculo_confirmado=it.vinculo_confirmado,
+                    vinculo_confirmado=it.vinculo_confirmado, semaforo=semaforo_item(it),
                 )
             )
         modulos.append(
@@ -152,7 +188,7 @@ def a_proyecto_out(p: Proyecto) -> ProyectoOut:
         items_con_especificacion=sum(1 for m in p.modulos for it in m.items if it.especificacion is not None),
         items_con_apu=sum(1 for m in p.modulos for it in m.items if it.apu_id is not None),
         modo_recursos=p.modo_recursos, modelo_costos=p.modelo_costos,
-        recursos=recursos_del_proyecto(p),
+        recursos=recursos_del_proyecto(p), resumen_confianza=resumen_confianza(p),
     )
 
 

@@ -4,7 +4,8 @@
               mismo recurso, se toma su cantidad y precio).
 - biblioteca: el APU del usuario tal cual; se avisa de lo que el pliego pide y el APU no incluye.
 - hibrido:    el APU del usuario + lo que el pliego pide y falta (pendiente).
-Nunca se inventa un rendimiento: lo que no tiene fuente queda 'pendiente'.
+Sin estimador (modos semi y manual) nunca se inventa un rendimiento: lo que no tiene fuente queda 'pendiente'.
+Con estimador (modo automático) lo que falta se completa con una estimación de tus bibliotecas, siempre marcada (ver estimacion.py).
 """
 from __future__ import annotations
 
@@ -13,6 +14,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Mapping, Optional, Sequence
 
 from . import conocimiento
+from .estimacion import Estimador
 from .motor import Coincidencia, RecursoRef, _puntaje_recurso, buscar_recurso, peor_clase
 from .texto import preparar
 
@@ -77,7 +79,8 @@ class LineaApuNueva:
     estado: str  # completo | pendiente
     fuente: Optional[str] = None
     recurso_id: Optional[int] = None
-    confianza: Optional[str] = None  # exacta | equivalente | supuesta | None (pendiente o puesta a mano)
+    confianza: Optional[str] = None  # exacta | equivalente | supuesta | estimada | por_defecto | None (pendiente o puesta a mano)
+    estimacion: Optional[dict] = None  # qué campos se estimaron: {"cantidad": {...}, "precio": {...}} (ver estimacion.py)
 
 
 @dataclass
@@ -155,6 +158,60 @@ def _emparejar_sobrantes(
             libres.remove(j)
 
 
+def completar_linea(l: LineaApuNueva, estimador: Estimador, unidad_item: str, clave_item: str = "") -> list[str]:
+    """Completa UNA línea con lo que la persona confirmó antes (verde) y, si el estimador estima, con medianas de la biblioteca
+    (naranja o rojo). Lo que ya tiene dato no se toca. Devuelve los avisos (vacío si no hubo nada que hacer)."""
+    if l.cantidad is not None and l.precio_unitario is not None:
+        return []
+    est: dict = dict(l.estimacion or {})
+    notas: list[str] = []
+    recordado: list[str] = []
+    if not l.unidad and not estimador.solo_confirmado:
+        l.unidad = estimador.unidad_de(l.tipo, l.descripcion) or unidad_por_defecto(l.tipo)
+    if l.cantidad is None:
+        d = estimador.cantidad(l.tipo, l.descripcion, l.recurso_id, l.unidad, unidad_item, clave_item)
+        if d is not None and d.clase == "exacta":
+            l.cantidad, l.origen_rendimiento = d.valor, "manual"
+            recordado.append("la cantidad")
+        elif d is not None:
+            l.cantidad, l.origen_rendimiento = d.valor, "referencial"
+            est["cantidad"] = d.a_dict()
+            l.confianza = peor_clase(l.confianza, d.clase)
+            notas.append(f"la cantidad: {d.nota}")
+    if l.precio_unitario is None:
+        d = estimador.precio(l.tipo, l.descripcion, l.recurso_id, l.unidad)
+        if d is not None and d.clase == "exacta":
+            l.precio_unitario = d.valor
+            recordado.append("el precio")
+        elif d is not None:
+            l.precio_unitario = d.valor
+            est["precio"] = d.a_dict()
+            l.confianza = peor_clase(l.confianza, d.clase)
+            notas.append(f"el precio: {d.nota}")
+    avisos: list[str] = []
+    rotulo = f"{_rotulo(l.tipo).capitalize()} «{l.descripcion}»"
+    if est:
+        l.estimacion = est
+    if est or recordado:
+        l.estado = _estado(l.cantidad, l.precio_unitario)
+    if recordado:
+        avisos.append(f"{rotulo}: usé {' y '.join(recordado)} que confirmaste antes.")
+    if notas:
+        avisos.append(f"{rotulo}: se estimó " + " Se estimó ".join(notas))
+    if not est and not recordado and not estimador.solo_confirmado and (l.cantidad is None or l.precio_unitario is None):
+        avisos.append(f"{rotulo}: no hay ninguna base en tus bibliotecas para estimarlo; queda pendiente.")
+    return avisos
+
+
+def _estimar_faltantes(res: ResultadoModo, estimador: Optional[Estimador], unidad_item: str, clave_item: str = "") -> None:
+    """Completa las líneas armadas: con lo confirmado antes y, en modo automático, con estimaciones marcadas.
+    Si el estimador no encuentra ninguna base (biblioteca vacía), la línea sigue pendiente."""
+    if estimador is None:
+        return
+    for l in res.lineas:
+        res.avisos.extend(completar_linea(l, estimador, unidad_item, clave_item))
+
+
 def armar_lineas(
     modo: str,
     requisitos: Sequence[RequisitoRef],
@@ -165,13 +222,17 @@ def armar_lineas(
     similares: Optional[Sequence[ApuSimilar]] = None,
     confianza_apu: str = "exacta",
     nombre_apu: Optional[str] = None,
+    estimador: Optional[Estimador] = None,
+    unidad_item: str = "",
+    clave_item: str = "",
 ) -> ResultadoModo:
     """Arma las líneas del APU. Todo dato que sale de la biblioteca lleva su `confianza`:
     - exacta:      el mismo recurso (en el APU elegido o en el catálogo de la biblioteca).
     - equivalente: la persona confirmó que dos nombres son lo mismo.
     - supuesta:    nombre solo parecido, cantidad tomada de OTRO APU similar, o APU elegido con confianza no alta.
     `confianza_apu` es la confianza del vínculo con el APU elegido. La cantidad de un recurso que el APU elegido no trae se
-    toma de los `similares`; si tampoco está ahí, queda pendiente (no se inventa). Cada cosa no exacta genera un aviso."""
+    toma de los `similares`; si tampoco está ahí, queda pendiente, salvo que haya `estimador` (modo automático): entonces se estima
+    con las medianas de la biblioteca y la línea queda marcada «estimada» o «por_defecto». Cada cosa no exacta genera un aviso."""
     if modo not in MODOS:
         raise ValueError(f"Modo de recursos no válido: {modo!r}. Usa uno de {MODOS}.")
     res = ResultadoModo(modo=modo)
@@ -277,6 +338,7 @@ def armar_lineas(
     if modo_efectivo == "pliego":
         for idx, r in enumerate(requisitos):
             res.lineas.append(linea_de_pliego(r, pareja.get(idx) if tomar_de_biblioteca else None))
+        _estimar_faltantes(res, estimador, unidad_item, clave_item)
         return res
 
     pliego_de = {m.ref.clave: (requisitos[i], m) for i, m in pareja.items()}
@@ -293,6 +355,7 @@ def armar_lineas(
             res.avisos.append(
                 f"El pliego pide {_rotulo(r.tipo)} '{r.nombre}' (p. {r.pagina}) y el APU de tu biblioteca no lo incluye."
             )
+    _estimar_faltantes(res, estimador, unidad_item, clave_item)
     return res
 
 

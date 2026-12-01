@@ -1,5 +1,6 @@
 """Exporta el proyecto a Excel: Formulario B-1 con precios y literal, resumen por módulo, análisis de precios
-unitarios, lista consolidada de recursos y (opcional) cronograma con diagrama de barras.
+unitarios (con el semáforo de confianza de cada línea), hoja de supuestos y estimaciones, lista consolidada de recursos y
+(opcional) cronograma con diagrama de barras.
 
 Los totales son FÓRMULAS vivas de Excel: si cambias una cantidad o un precio en el archivo, se recalculan.
 Recibe diccionarios (la salida JSON del proyecto y del cronograma), no objetos de base de datos.
@@ -27,6 +28,8 @@ _DINERO = "#,##0.00"
 _TIPO = {"material": "Material", "mano_obra": "Mano de obra", "equipo": "Equipo"}
 _ORDEN_TIPO = {"material": 0, "mano_obra": 1, "equipo": 2}
 _ORIGEN_DATO = {"pliego": "Pliego", "biblioteca": "Mi biblioteca", "ambos": "Pliego + biblioteca", "manual": "Agregado manualmente"}
+_SEMAFORO = {"verde": ("Confiable", "C6EFCE"), "amarillo": ("Suposición", "FFEB9C"), "naranja": ("Estimado", "F8CBAD"),
+             "rojo": ("Sin respaldo: revisar", "FFC7CE")}
 _ORIGEN_REND = {"manual": "Manual", "medido": "Medido en obra", "calculado": "Calculado", "similar": "De un ítem similar",
                 "referencial": "Referencial", "biblioteca": "Mi biblioteca", "comunitario": "Comunitario",
                 "pendiente": "Pendiente"}
@@ -133,10 +136,10 @@ def _hoja_apu(wb: Workbook, p: dict) -> None:
             apu = it.get("apu")
             if not apu:
                 continue
-            _banda(ws, r, f"ÍTEM {it['numero']} — {it['descripcion']}   [{it['unidad']}]", 8)
+            _banda(ws, r, f"ÍTEM {it['numero']} — {it['descripcion']}   [{it['unidad']}]", 9)
             r += 1
             _cabecera(ws, r, ["Tipo", "Recurso", "Unidad", "Cantidad por unidad del ítem", "Precio (Bs)", "Parcial (Bs)",
-                              "Origen del rendimiento", "Origen del recurso"])
+                              "Origen del rendimiento", "Origen del recurso", "Confianza"])
             ws.row_dimensions[r].height = 32
             r += 1
             primera = r
@@ -150,9 +153,12 @@ def _hoja_apu(wb: Workbook, p: dict) -> None:
                 ws.cell(r, 6, f'=IF(AND(ISNUMBER(D{r}),ISNUMBER(E{r})),D{r}*E{r},"")').number_format = _DINERO
                 ws.cell(r, 7, _ORIGEN_REND.get(l["origen_rendimiento"], l["origen_rendimiento"]))
                 ws.cell(r, 8, _ORIGEN_DATO.get(l["origen_dato"], l["origen_dato"]) + (" (lo pide el pliego)" if l["requerido_por_pliego"] else ""))
-                for c in range(1, 9):
+                sem = l.get("semaforo")
+                if sem in _SEMAFORO:
+                    ws.cell(r, 9, _SEMAFORO[sem][0]).fill = PatternFill("solid", fgColor=_SEMAFORO[sem][1])
+                for c in range(1, 10):
                     ws.cell(r, c).border = _BORDE
-                    if l["estado"] == "pendiente":
+                    if l["estado"] == "pendiente" and c < 9:
                         ws.cell(r, c).fill = PatternFill("solid", fgColor="FFF2CC")
                 r += 1
             ultima = r - 1
@@ -175,7 +181,56 @@ def _hoja_apu(wb: Workbook, p: dict) -> None:
                 c.font, c.number_format = Font(bold=True), _DINERO
                 r += 1
             r += 2
-    _anchos(ws, [14, 40, 10, 18, 14, 14, 22, 30])
+    _anchos(ws, [14, 40, 10, 18, 14, 14, 22, 30, 22])
+
+
+def _hoja_supuestos(wb: Workbook, p: dict) -> None:
+    """Todo lo que NO es un dato confiable: suposiciones, estimaciones y valores sin respaldo, con su explicación y su rango.
+    Arriba, cuánto del presupuesto es sólido (monto de los ítems por color del semáforo)."""
+    ws = wb.create_sheet("Supuestos")
+    ws["A1"] = "SUPUESTOS Y ESTIMACIONES DEL MÉTODO AUTOMÁTICO"
+    ws["A1"].font = Font(bold=True, size=14)
+    ws["A2"] = ("Verde = dato real · Amarillo = suposición · Naranja = estimación estadística (mediana de tus APU) · "
+                "Rojo = sin respaldo (valor general): revísalo.")
+    ws["A2"].font = Font(italic=True)
+    r = 4
+    res = p.get("resumen_confianza")
+    if res:
+        _cabecera(ws, r, ["Confianza del precio del ítem", "Ítems", "Monto (Bs)"])
+        r += 1
+        for clave, (rotulo, color) in _SEMAFORO.items():
+            ws.cell(r, 1, rotulo).fill = PatternFill("solid", fgColor=color)
+            ws.cell(r, 2, res["items"].get(clave, 0))
+            ws.cell(r, 3, _f(res["montos"].get(clave))).number_format = _DINERO
+            for c in range(1, 4):
+                ws.cell(r, c).border = _BORDE
+            r += 1
+        ws.cell(r, 1, "Sin precio")
+        ws.cell(r, 2, res["items"].get("sin_precio", 0))
+        r += 2
+    _cabecera(ws, r, ["Ítem", "Descripción del ítem", "Recurso", "Dato", "Valor", "Unidad", "Confianza", "Rango", "Muestras", "Explicación"])
+    ws.row_dimensions[r].height = 30
+    r += 1
+    for m in p["modulos"]:
+        for it in m["items"]:
+            for l in (it.get("apu") or {}).get("lineas", []):
+                sem = l.get("semaforo")
+                if sem in (None, "verde"):
+                    continue
+                est = l.get("estimacion") or {}
+                campos = [(c, est[c]) for c in ("cantidad", "precio") if c in est] or [("vínculo", None)]
+                for campo, e in campos:
+                    valor = l["cantidad"] if campo == "cantidad" else (l["precio_unitario"] if campo == "precio" else None)
+                    fila = [it["numero"], it["descripcion"], l["descripcion"],
+                            {"cantidad": "Cantidad", "precio": "Precio"}.get(campo, "Nombre o APU parecido"),
+                            _f(valor), l["unidad"], _SEMAFORO[sem][0],
+                            f"{e['minimo']} a {e['maximo']}" if e else "", e["n"] if e else "", (e["nota"] if e else l.get("fuente")) or ""]
+                    for c, v in enumerate(fila, start=1):
+                        ws.cell(r, c, v).border = _BORDE
+                    ws.cell(r, 7).fill = PatternFill("solid", fgColor=_SEMAFORO[sem][1])
+                    ws.cell(r, 10).alignment = Alignment(wrap_text=True, vertical="top")
+                    r += 1
+    _anchos(ws, [30, 44, 28, 20, 12, 9, 22, 18, 10, 80])
 
 
 def _hoja_materiales(wb: Workbook, p: dict) -> None:
@@ -306,6 +361,7 @@ def exportar_xlsx(proyecto: dict, cronograma: Optional[dict] = None, solo: Optio
         if solo is None:
             _hoja_resumen(wb, proyecto, rangos)
             _hoja_apu(wb, proyecto)
+            _hoja_supuestos(wb, proyecto)
             _hoja_materiales(wb, proyecto)
             if cronograma:
                 _hoja_cronograma(wb, cronograma)

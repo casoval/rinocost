@@ -3,6 +3,7 @@ html { font-size:13px; }
 :root {
   --papel:#F1F3F4; --superficie:#FFFFFF; --tinta:#1B2830; --tinta-2:#55656F; --linea:#D5DDE2;
   --plano:#1D4F91; --plano-suave:#E3ECF6; --ok:#2B7A4B; --ok-fondo:#DDF0E4;
+  --naranja:#9A4B00; --naranja-fondo:#FDE6D0; --amarillo:#6F5B00; --amarillo-fondo:#FBF3C9;
   --aviso:#8A5700; --aviso-fondo:#FBF1DC; --error:#B3261E; --error-fondo:#FBE6E4; --info-fondo:#E9EEF1;
   --obra:#F0B323;
   --lat-fondo:#17242D; --lat-tinta:#E9EFF2; --lat-tenue:#93A5B0; --lat-activo:#25384580; --lat-linea:#2C3F4B;
@@ -12,6 +13,7 @@ html { font-size:13px; }
   :root {
     --papel:#0F171C; --superficie:#172229; --tinta:#E6EDF1; --tinta-2:#9AACB7; --linea:#2A3A44;
     --plano:#8DB9F2; --plano-suave:#1B2D42; --ok:#6CC28C; --ok-fondo:#1C3327;
+    --naranja:#F0A15C; --naranja-fondo:#3A2615; --amarillo:#E6D36A; --amarillo-fondo:#332E12;
     --aviso:#E7B04F; --aviso-fondo:#2E2614; --error:#F2918A; --error-fondo:#38201E; --info-fondo:#1D2A32;
     --lat-fondo:#0B1217; --lat-linea:#1F2E38;
   }
@@ -170,6 +172,19 @@ input.precio:focus { border-color:var(--plano); background:var(--superficie); ou
 .chip.completo, .chip.alta { background:var(--ok-fondo); color:var(--ok); }
 .chip.incompleto, .chip.media { background:var(--aviso-fondo); color:var(--aviso); }
 .chip.baja, .chip.vacio { background:var(--error-fondo); color:var(--error); }
+.chip.verde { background:var(--ok-fondo); color:var(--ok); }
+.chip.amarillo { background:var(--amarillo-fondo); color:var(--amarillo); }
+.chip.naranja { background:var(--naranja-fondo); color:var(--naranja); }
+.chip.rojo { background:var(--error-fondo); color:var(--error); }
+.semaforo-resumen { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; align-items:stretch; }
+.semaforo-resumen .tarjeta-sem { display:flex; flex-direction:column; padding:6px 10px; border-radius:6px; min-width:130px; font-size:.9rem; }
+.semaforo-resumen .tarjeta-sem strong { font-size:1rem; }
+.semaforo-resumen .verde { background:var(--ok-fondo); color:var(--ok); }
+.semaforo-resumen .amarillo { background:var(--amarillo-fondo); color:var(--amarillo); }
+.semaforo-resumen .naranja { background:var(--naranja-fondo); color:var(--naranja); }
+.semaforo-resumen .rojo { background:var(--error-fondo); color:var(--error); }
+.semaforo-resumen .sin { background:var(--info-fondo); color:var(--tinta-2); }
+.estimacion-nota { font-size:.85rem; }
 .chip.req { background:var(--plano-suave); color:var(--plano); }
 .candidatos { list-style:none; margin:8px 0 0; padding:0; display:grid; gap:5px; }
 .candidato { display:flex; justify-content:space-between; gap:10px; align-items:flex-start; padding:6px 9px; border:1px solid var(--linea); border-radius:4px; background:var(--superficie); }

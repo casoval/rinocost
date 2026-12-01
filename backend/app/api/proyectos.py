@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from ..db.models import Item, Proyecto
 from ..db.session import get_db
 from ..schemas import (
-    CandidatoOut, CronogramaIn, CronogramaOut, CronogramaPdfIn, ExportarIn, LineaEditIn, LineaNuevaIn, PrecioIn, PrecioRecursoIn, ProyectoOut, ProyectoResumen, VincularAutoIn,
+    AgregarDesdeApuIn, AgregarOut, CompletarOut, OmitirIn, PreguntasOut, RespuestaIn, RespuestaOut, AgregarRecursoIn, ApuBusquedaOut, CandidatoOut, RecursoBusquedaOut, CronogramaIn, CronogramaOut, CronogramaPdfIn, ExportarIn, LineaEditIn, LineaNuevaIn, PrecioIn, PrecioRecursoIn, ProyectoOut, ProyectoResumen, VincularAutoIn,
     VincularAutoOut, VincularIn,
 )
 from ..exportadores.excel import exportar_xlsx
@@ -16,6 +16,8 @@ from ..exportadores.pdf import exportar_b1_pdf, exportar_b2_item_pdf, exportar_b
 from ..exportadores.pdf_cronograma import exportar_cronograma_pdf
 from ..services import costos as costos_srv
 from ..services import apu as apu_srv
+from ..services import busqueda as busqueda_srv
+from ..services import preguntas as preguntas_srv
 from ..services import cronograma as crono_srv
 from ..services import proyectos as srv
 from ..services.hoja_b2 import construir_hoja_b2
@@ -110,9 +112,85 @@ def candidatos(item_id: int, biblioteca_ids: Optional[list[int]] = Query(None), 
     item = _item_o_404(db, item_id)
     return [
         CandidatoOut(apu_id=c.apu_id, nombre=c.nombre, unidad=c.unidad_normalizada, puntaje=c.puntaje,
-                     confianza=c.confianza, motivo=c.motivo, compatible_unidad=c.compatible_unidad, avisos=c.avisos)
+                     confianza=c.confianza, motivo=c.motivo, compatible_unidad=c.compatible_unidad, avisos=c.avisos,
+                     biblioteca_id=c.biblioteca_id, prioridad=c.prioridad, cubiertos=c.cubiertos, pedidos=c.pedidos,
+                     completitud=c.completitud, lineas=c.lineas, criterios=c.criterios)
         for c in apu_srv.candidatos_para_item(db, item, biblioteca_ids)
     ]
+
+
+# ---- modo semiautomático: cola de preguntas
+@router.get("/{proyecto_id}/preguntas", response_model=PreguntasOut)
+def preguntas(proyecto_id: int, biblioteca_ids: Optional[list[int]] = Query(None), db: Session = Depends(get_db)):
+    """Todo lo que no es dato confiable, como preguntas ordenadas por impacto en el presupuesto."""
+    return preguntas_srv.calcular(db, _o_404(db, proyecto_id), biblioteca_ids)
+
+
+@router.post("/{proyecto_id}/preguntas/responder", response_model=RespuestaOut)
+def responder_pregunta(proyecto_id: int, datos: RespuestaIn, db: Session = Depends(get_db)):
+    """Aplica la respuesta (queda como dato de la persona y se recuerda para todos los proyectos)."""
+    proyecto = _o_404(db, proyecto_id)
+    _convertir_errores(lambda: preguntas_srv.responder(
+        db, proyecto, datos.id, datos.opcion, datos.valor, datos.valores, datos.modo, datos.biblioteca_ids))
+    proyecto = db.get(Proyecto, proyecto_id)
+    return RespuestaOut(proyecto=srv.a_proyecto_out(proyecto),
+                        restantes=preguntas_srv.calcular(db, proyecto, datos.biblioteca_ids).total)
+
+
+@router.post("/{proyecto_id}/preguntas/omitir", response_model=RespuestaOut)
+def omitir_pregunta(proyecto_id: int, datos: OmitirIn, db: Session = Depends(get_db)):
+    proyecto = _o_404(db, proyecto_id)
+    preguntas_srv.omitir(db, proyecto, datos.id)
+    return RespuestaOut(proyecto=srv.a_proyecto_out(proyecto), restantes=preguntas_srv.calcular(db, proyecto).total)
+
+
+@router.post("/{proyecto_id}/preguntas/restaurar", response_model=RespuestaOut)
+def restaurar_preguntas(proyecto_id: int, db: Session = Depends(get_db)):
+    """Vuelve a mostrar las preguntas que se omitieron."""
+    proyecto = _o_404(db, proyecto_id)
+    preguntas_srv.restaurar_omitidas(db, proyecto)
+    return RespuestaOut(proyecto=srv.a_proyecto_out(proyecto), restantes=preguntas_srv.calcular(db, proyecto).total)
+
+
+@router.post("/{proyecto_id}/completar-con-estimaciones", response_model=CompletarOut)
+def completar_con_estimaciones(proyecto_id: int, biblioteca_ids: Optional[list[int]] = Query(None), db: Session = Depends(get_db)):
+    """«Resolver el resto en automático»: estima (y marca) lo que sigue sin cantidad o precio, sin tocar lo respondido."""
+    proyecto = _o_404(db, proyecto_id)
+    r = apu_srv.estimar_pendientes(db, proyecto, biblioteca_ids)
+    return CompletarOut(**r, proyecto=srv.a_proyecto_out(db.get(Proyecto, proyecto_id)))
+
+
+@router.get("/items/{item_id}/buscar-apus", response_model=list[ApuBusquedaOut])
+def buscar_apus(item_id: int, q: str = "", biblioteca_ids: Optional[list[int]] = Query(None), db: Session = Depends(get_db)):
+    """Ítems de las bibliotecas parecidos a lo escrito (o al propio ítem si `q` va vacío), con sus líneas para elegir."""
+    return busqueda_srv.buscar_apus(db, _item_o_404(db, item_id), q, biblioteca_ids)
+
+
+@router.get("/items/{item_id}/buscar-recursos", response_model=list[RecursoBusquedaOut])
+def buscar_recursos(item_id: int, q: str = "", tipo: Optional[str] = None, biblioteca_ids: Optional[list[int]] = Query(None),
+                    db: Session = Depends(get_db)):
+    """Materiales, mano de obra o equipo de las bibliotecas que coinciden con lo escrito."""
+    return _convertir_errores(lambda: busqueda_srv.buscar_recursos(db, _item_o_404(db, item_id), q, tipo, biblioteca_ids))
+
+
+def _agregado(db: Session, item_id: int, resultado: dict) -> AgregarOut:
+    item = db.get(Item, item_id)
+    return AgregarOut(**resultado, proyecto=srv.a_proyecto_out(db.get(Proyecto, item.modulo.proyecto_id)))
+
+
+@router.post("/items/{item_id}/agregar-desde-apu", response_model=AgregarOut)
+def agregar_desde_apu(item_id: int, datos: AgregarDesdeApuIn, db: Session = Depends(get_db)):
+    """Añade al ítem los recursos elegidos de un ítem de la biblioteca (sin duplicar lo que ya tiene)."""
+    item = _item_o_404(db, item_id)
+    return _agregado(db, item_id, _convertir_errores(lambda: busqueda_srv.agregar_desde_apu(db, item, datos.apu_id, datos.linea_ids)))
+
+
+@router.post("/items/{item_id}/agregar-recurso", response_model=AgregarOut)
+def agregar_recurso(item_id: int, datos: AgregarRecursoIn, db: Session = Depends(get_db)):
+    """Añade al ítem un recurso del catálogo de las bibliotecas, con su unidad y su precio."""
+    item = _item_o_404(db, item_id)
+    return _agregado(db, item_id, _convertir_errores(
+        lambda: busqueda_srv.agregar_recurso(db, item, datos.recurso_id, datos.cantidad, datos.precio)))
 
 
 @router.post("/items/{item_id}/vincular", response_model=ProyectoOut)
@@ -130,10 +208,12 @@ def vincular(item_id: int, datos: VincularIn, db: Session = Depends(get_db)):
 
 @router.post("/{proyecto_id}/vincular-auto", response_model=VincularAutoOut)
 def vincular_auto(proyecto_id: int, datos: VincularAutoIn, db: Session = Depends(get_db)):
-    """Vincula solo las coincidencias seguras (confianza alta, misma unidad del B-1). El resto queda para revisar."""
+    """Modo automático (estimar=true): vincula todo y completa con estimaciones marcadas lo que falte. Con estimar=false vincula solo
+    las coincidencias seguras (confianza alta, misma unidad del B-1) y el resto queda para revisar."""
     proyecto = _o_404(db, proyecto_id)
     try:
-        resumen = apu_srv.vincular_automatico(db, proyecto, datos.modo, datos.biblioteca_ids, datos.minimo_confianza)
+        resumen = apu_srv.vincular_automatico(
+            db, proyecto, datos.modo, datos.biblioteca_ids, datos.minimo_confianza, estimar=datos.estimar)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
     return VincularAutoOut(**resumen, proyecto=srv.a_proyecto_out(proyecto))

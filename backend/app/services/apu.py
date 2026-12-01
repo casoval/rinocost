@@ -1,22 +1,29 @@
 """Vinculación de ítems del proyecto con APU de la biblioteca, según el modo de recursos."""
+import logging
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Optional, Sequence
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..db.models import AlertaImportacion, Apu, ApuLinea, Equivalencia, Item, Proyecto, Recurso
+from ..db.models import AlertaImportacion, Apu, ApuLinea, Biblioteca, Equivalencia, Item, Proyecto, Recurso
 from ..importers.b1_parser import parse_cantidad
 from ..matching import (
-    ApuRef, ApuSimilar, Candidato, LineaApuNueva, LineaBib, RecursoCat, RequisitoRef, armar_lineas, clave_equivalencia,
-    costo_unitario, preparar, sugerir,
+    ApuRef, ApuSimilar, Candidato, Estimador, LineaApuNueva, LineaBib, MuestraLinea, RecursoCat, RequisitoRef, armar_lineas,
+    clave_equivalencia, costo_unitario, ordenar_candidatos, peor_clase, preparar, sugerir,
 )
+from ..matching import estimacion as estimacion_mod
+from ..matching.apu_modos import completar_linea
+from ..matching.estimacion import clave_de_recurso
+from . import confirmaciones as confirmaciones_srv
 from ..schemas import RecursoProyectoOut
 from . import costos as costos_srv
 from . import equivalencias as equivalencias_srv
 from ..matching.apu_modos import unidad_por_defecto
 from ..matching.motor import ORDEN_CONFIANZA
 
+
+log = logging.getLogger(__name__)
 
 # Un APU parecido solo sirve de «donante» de cantidades si se parece al ítem al menos tanto como esto (el piso del motor de
 # coincidencia para «baja»). Lo que se toma de ellos queda marcado como suposición y se avisa.
@@ -44,24 +51,60 @@ def _lineas_biblioteca(apu: Apu) -> list[LineaBib]:
 
 
 def _apus_de_biblioteca(db: Session, biblioteca_ids: Optional[Sequence[int]]) -> list[Apu]:
-    consulta = select(Apu).where(Apu.biblioteca_id.is_not(None))
+    """Los APU de las bibliotecas, primero los de la biblioteca con menor número de prioridad."""
+    consulta = select(Apu).join(Biblioteca, Apu.biblioteca_id == Biblioteca.id).where(Apu.biblioteca_id.is_not(None))
     if biblioteca_ids:
         consulta = consulta.where(Apu.biblioteca_id.in_(list(biblioteca_ids)))
-    return list(db.scalars(consulta).all())
+    return list(db.scalars(consulta.order_by(Biblioteca.prioridad, Biblioteca.id, Apu.id)).all())
+
+
+def _contexto_ranking(db: Session, apus: Sequence[Apu]):
+    """(líneas, prioridad, biblioteca) de cada APU: lo que necesita el ranking por completitud."""
+    prioridad_bib = {b.id: (b.prioridad if b.prioridad is not None else 100) for b in db.scalars(select(Biblioteca)).all()}
+    return (
+        {a.id: _lineas_biblioteca(a) for a in apus},
+        {a.id: prioridad_bib.get(a.biblioteca_id, 100) for a in apus},
+        {a.id: a.biblioteca_id for a in apus},
+    )
 
 
 def _catalogo(db: Session, biblioteca_ids: Optional[Sequence[int]] = None) -> list[RecursoCat]:
     """Los recursos (materiales, mano de obra, equipo) de las bibliotecas, con su unidad y precio de referencia.
     Sirven para completar lo que el pliego pide y el APU no trae (p. ej. «Peón» → unidad Hr y su precio)."""
-    consulta = select(Recurso).where(Recurso.biblioteca_id.is_not(None))
+    consulta = select(Recurso).join(Biblioteca, Recurso.biblioteca_id == Biblioteca.id).where(Recurso.biblioteca_id.is_not(None))
     if biblioteca_ids:
         consulta = consulta.where(Recurso.biblioteca_id.in_(list(biblioteca_ids)))
-    consulta = consulta.order_by(Recurso.biblioteca_id, Recurso.id)
+    # Si el mismo recurso está en varias bibliotecas, el motor toma el primero: el de la biblioteca de menor prioridad.
+    consulta = consulta.order_by(Biblioteca.prioridad, Recurso.biblioteca_id, Recurso.id)
     return [
         RecursoCat(r.id, r.tipo, r.nombre, r.unidad or unidad_por_defecto(r.tipo),
                    None if r.precio_referencia is None else Decimal(str(r.precio_referencia)))
         for r in db.scalars(consulta).all()
     ]
+
+
+def _clave_item(item: Item) -> str:
+    return " ".join(preparar(item.descripcion).tokens)
+
+
+def _muestras(db: Session, biblioteca_ids: Optional[Sequence[int]] = None) -> list[MuestraLinea]:
+    """Las líneas de los APU de las bibliotecas: la materia prima de las medianas del modo automático."""
+    consulta = select(ApuLinea, Apu.unidad_normalizada).join(Apu, ApuLinea.apu_id == Apu.id).where(Apu.biblioteca_id.is_not(None))
+    if biblioteca_ids:
+        consulta = consulta.where(Apu.biblioteca_id.in_(list(biblioteca_ids)))
+    return [MuestraLinea(l.tipo, l.recurso_id, l.unidad or "", _dec(l.cantidad), _dec(l.precio_unitario), ua or "")
+            for l, ua in db.execute(consulta).all()]
+
+
+def crear_estimador(db: Session, biblioteca_ids: Optional[Sequence[int]] = None, catalogo: Optional[Sequence[RecursoCat]] = None,
+                    equivalencias: Optional[dict] = None, solo_confirmado: bool = False) -> Estimador:
+    """El estimador. Se crea una vez y sirve para todos los ítems del proyecto. Con `solo_confirmado` (modos semi y manual) no
+    estima nada: solo devuelve lo que la persona confirmó antes. Lo confirmado vale siempre, en cualquier modo."""
+    return Estimador(
+        catalogo if catalogo is not None else _catalogo(db, biblioteca_ids), [] if solo_confirmado else _muestras(db, biblioteca_ids),
+        equivalencias if equivalencias is not None else equivalencias_srv.indice(db),
+        confirmaciones=confirmaciones_srv.cargar(db), solo_confirmado=solo_confirmado,
+    )
 
 
 def _equivalencias(db: Session) -> dict[str, int]:
@@ -73,7 +116,9 @@ def candidatos_para_item(
 ) -> list[Candidato]:
     apus = _apus_de_biblioteca(db, biblioteca_ids)
     refs = [ApuRef(a.id, a.nombre, a.unidad_normalizada) for a in apus]
-    return sugerir(item.descripcion, item.unidad_normalizada, refs, _equivalencias(db), maximo)
+    cands = sugerir(item.descripcion, item.unidad_normalizada, refs, _equivalencias(db), maximo + 5)
+    lineas, prioridad, biblioteca = _contexto_ranking(db, apus)
+    return ordenar_candidatos(cands, _requisitos(item), lineas, prioridad, biblioteca, equivalencias_srv.indice(db))[:maximo]
 
 
 def _guardar_equivalencia(db: Session, item: Item, apu_id: int) -> None:
@@ -89,13 +134,17 @@ def vincular_item(
     db: Session, item: Item, apu_id: Optional[int], modo: str, recordar: bool = True,
     confianza: Optional[str] = None, confirmado: bool = True, catalogo: Optional[Sequence[RecursoCat]] = None,
     similares: Optional[Sequence[ApuSimilar]] = None, equivalencias: Optional[dict] = None,
+    estimador: Optional[Estimador] = None,
 ) -> list[str]:
     """Crea para el ítem una COPIA del APU de la biblioteca (editarla no altera la biblioteca), armada según el
     modo: 'pliego', 'biblioteca' o 'hibrido'. Con apu_id=None se usan solo los recursos del pliego.
     Lo que el pliego pide y el APU no trae se busca en el catálogo de recursos de la biblioteca (unidad y precio;
     la cantidad queda pendiente). `catalogo` y `equivalencias` permiten reutilizarlos cuando se vinculan muchos ítems seguidos.
     Con `similares` (otros APU parecidos) también se intenta tomar de ellos la cantidad que falte, como SUPOSICIÓN.
-    Cada línea guarda su `confianza` (exacta, equivalente o supuesta) y lo no exacto genera un aviso."""
+    Cada línea guarda su `confianza` (exacta, equivalente, supuesta, estimada o por_defecto) y lo no exacto genera un aviso.
+    Con `estimador` (modo automático) lo que siga faltando se estima con las medianas de la biblioteca, siempre marcado."""
+    if estimador is None:  # lo que la persona confirmó antes se usa siempre, aunque no se estime nada
+        estimador = Estimador([], [], None, confirmaciones=confirmaciones_srv.cargar(db), solo_confirmado=True)
     proyecto: Proyecto = item.modulo.proyecto
     apu_bib = db.get(Apu, apu_id) if apu_id is not None else None
     if apu_id is not None and (apu_bib is None or apu_bib.biblioteca_id is None):
@@ -108,7 +157,8 @@ def vincular_item(
     res = armar_lineas(
         modo, _requisitos(item), _lineas_biblioteca(apu_bib) if apu_bib else None, catalogo=catalogo,
         equivalencias=equivalencias, similares=similares, confianza_apu=_clase_vinculo(confianza, confirmado),
-        nombre_apu=apu_bib.nombre if apu_bib else None,
+        nombre_apu=apu_bib.nombre if apu_bib else None, estimador=estimador, unidad_item=item.unidad_normalizada or item.unidad,
+        clave_item=_clave_item(item),
     )
 
     if item.apu_id is not None:  # reemplazar el APU anterior del ítem
@@ -128,6 +178,7 @@ def vincular_item(
             recurso_id=l.recurso_id, tipo=l.tipo, descripcion=l.descripcion, unidad=l.unidad, cantidad=l.cantidad,
             precio_unitario=l.precio_unitario, origen_dato=l.origen_dato, origen_rendimiento=l.origen_rendimiento,
             requerido_por_pliego=l.requerido_por_pliego, estado=l.estado, fuente=l.fuente, confianza=l.confianza,
+            estimacion=estimacion_mod.guardar(l.estimacion or {}),
         ))
     db.add(nuevo)
     db.flush()
@@ -138,7 +189,7 @@ def vincular_item(
     item.precio_unitario = costo  # solo si TODAS las líneas están completas; si no, queda sin precio
     if apu_bib is None and confianza is None:  # sin APU de la biblioteca: la fila refleja lo menos confiable que se usó
         clases = {l.confianza for l in res.lineas}
-        confianza = "baja" if "supuesta" in clases else ("media" if "equivalente" in clases else None)
+        confianza = "baja" if clases & {"supuesta", "estimada", "por_defecto"} else ("media" if "equivalente" in clases else None)
     item.vinculo_confianza, item.vinculo_confirmado = confianza, confirmado
     proyecto.modo_recursos = modo
 
@@ -154,17 +205,20 @@ def vincular_item(
     return res.avisos
 
 
-def _apu_automatico_reemplazable(item: Item) -> bool:
-    """APU armado SOLO con el pliego (sin APU de la biblioteca) por el método automático y que nadie tocó: se puede rehacer
-    sin perder trabajo. Una línea que la persona editó pierde su marca de confianza, y con ella el APU deja de ser reemplazable.
-    Sin esto, correr «Solo el pliego» una vez dejaba a todos los ítems fuera de cualquier vinculación posterior."""
+def _apu_automatico_reemplazable(item: Item, incluir_biblioteca: bool = False) -> bool:
+    """APU armado por el método automático y que nadie tocó: se puede rehacer sin perder trabajo. Una línea que la persona editó
+    pierde su marca de confianza (o queda marcada como «editada» si aún tiene otra parte estimada), y con ella el APU deja de ser
+    reemplazable. Sin `incluir_biblioteca` solo cuentan los armados únicamente con el pliego; con él (modo automático con
+    estimaciones) también los vinculados a un APU de la biblioteca sin confirmar, para poder completarles lo que falte."""
     apu = item.apu
-    if apu is None or apu.origen_apu_id is not None or item.vinculo_confirmado:
+    if apu is None or item.vinculo_confirmado or (apu.origen_apu_id is not None and not incluir_biblioteca):
         return False
-    return all(
-        l.confianza is not None or (l.origen_dato == "pliego" and l.cantidad is None and l.precio_unitario is None)
-        for l in apu.lineas
-    )
+    for l in apu.lineas:
+        if estimacion_mod.cargar(l.estimacion).get("editado"):
+            return False
+        if not (l.confianza is not None or (l.origen_dato == "pliego" and l.cantidad is None and l.precio_unitario is None)):
+            return False
+    return True
 
 
 def _donantes(cands: Sequence[Candidato], por_id: dict[int, Apu], excluir: Optional[int]) -> list[ApuSimilar]:
@@ -179,45 +233,131 @@ def _donantes(cands: Sequence[Candidato], por_id: dict[int, Apu], excluir: Optio
     return out
 
 
+def _avisar_sin_vincular(db: Session, proyecto: Proyecto, item: Item, modo: str, mejor: Optional[Candidato]) -> None:
+    """Un ítem que queda sin vincular nunca queda en silencio: la persona decide qué hacer con él."""
+    if mejor is None:
+        donde = "tus bibliotecas"
+        texto = (f"no hay en {donde} un ítem igual o parecido. Queda sin vincular: decide si lo armas solo con el pliego, "
+                 "buscas otro ítem parecido («Buscar en tus bibliotecas» en «Ver detalle») o cargas los recursos a mano.")
+    else:
+        motivo = (f"está en otra unidad ({mejor.unidad_normalizada or 'sin unidad'})" if not mejor.compatible_unidad
+                  else f"la coincidencia es de confianza {mejor.confianza}")
+        texto = (f"lo más parecido en tus bibliotecas es «{mejor.nombre}», pero {motivo}. Queda sin vincular: revísalo en "
+                 "«Ver detalle» o búscalo en tus bibliotecas.")
+    for a in [a for a in proyecto.alertas if a.origen == "apu" and a.item_numero == item.numero]:
+        proyecto.alertas.remove(a)
+    proyecto.alertas.append(AlertaImportacion(
+        origen="apu", nivel="advertencia", codigo="apu_sin_vincular", mensaje=f"Ítem {item.numero}: {texto}", item_numero=item.numero))
+    db.commit()
+
+
 def vincular_automatico(
     db: Session, proyecto: Proyecto, modo: str, biblioteca_ids: Optional[Sequence[int]] = None,
-    minimo_confianza: str = "alta",
-) -> dict[str, int]:
-    """Aplica solo lo seguro: candidatos de la confianza pedida (por omisión 'alta') con la unidad del B-1.
-    Lo demás queda para revisar. Los vínculos automáticos NO se recuerdan como equivalencias.
-    Lo que el APU elegido no trae (o si no hay APU) se completa con el catálogo de la biblioteca (unidad y precio) y con
-    APU parecidos (cantidad, como suposición); cada línea queda marcada como exacta, equivalente o supuesta, y se avisa.
-    Los ítems que ya tienen un APU de la biblioteca, uno editado o uno confirmado no se pisan y se cuentan en «omitidos»;
-    los que solo tienen un APU del pliego armado por este método y sin editar se rehacen."""
+    minimo_confianza: str = "alta", estimar: bool = False,
+) -> dict:
+    """Vincula los ítems con la biblioteca. Los vínculos automáticos NO se recuerdan como equivalencias.
+
+    Sin `estimar` (comportamiento seguro): solo candidatos de la confianza pedida (por omisión 'alta') con la unidad del B-1; lo
+    demás queda para revisar, y lo que no tiene fuente queda pendiente.
+    Con `estimar` (MODO AUTOMÁTICO): se acepta el mejor candidato de unidad compatible aunque su confianza sea baja; si no hay
+    ninguno se arma con el pliego (salvo en el modo «biblioteca», que NUNCA cae al pliego: el ítem queda sin vincular y se avisa,
+    porque la persona decide); y todo lo que falte (cantidad, precio, unidad) se estima con las medianas de la biblioteca.
+    Nada queda vacío si hay alguna base, y todo lo estimado queda marcado (naranja o rojo) y con aviso.
+
+    Cada ítem se procesa aislado: si uno falla, se anota en `errores` y los demás siguen.
+    Los ítems con un APU ya trabajado (editado o confirmado) no se pisan y se cuentan en «omitidos»."""
     if minimo_confianza not in ORDEN_CONFIANZA:
         raise ValueError("minimo_confianza debe ser alta, media o baja.")
-    resumen = {"vinculados": 0, "solo_pliego": 0, "por_revisar": 0, "sin_candidato": 0, "omitidos": 0}
+    resumen: dict = {"vinculados": 0, "solo_pliego": 0, "por_revisar": 0, "sin_candidato": 0, "omitidos": 0,
+                     "fallidos": 0, "errores": [], "sin_precio": 0}
     apus = _apus_de_biblioteca(db, biblioteca_ids)
     refs = [ApuRef(a.id, a.nombre, a.unidad_normalizada) for a in apus]
     equiv = _equivalencias(db)
     catalogo = _catalogo(db, biblioteca_ids)
     equivalencias = equivalencias_srv.indice(db)
     por_id = {a.id: a for a in apus}
-    for item in [it for m in proyecto.modulos for it in m.items]:
-        if item.apu_id is not None and not _apu_automatico_reemplazable(item):
-            resumen["omitidos"] += 1  # ya tiene un APU con trabajo: no se pisa
-            continue
-        cands = sugerir(item.descripcion, item.unidad_normalizada, refs, equiv, maximo=MAX_DONANTES + 1)
-        mejor = cands[0] if cands else None
-        if mejor and mejor.compatible_unidad and ORDEN_CONFIANZA[mejor.confianza] >= ORDEN_CONFIANZA[minimo_confianza]:
-            vincular_item(db, item, mejor.apu_id, modo, recordar=False, confianza=mejor.confianza, confirmado=False,
-                          catalogo=catalogo, equivalencias=equivalencias, similares=_donantes(cands, por_id, mejor.apu_id))
-            resumen["vinculados"] += 1
-        elif modo in ("pliego", "hibrido") and item.requisitos:
-            # sin un APU confiable: se arma con lo que pide el pliego, completado desde la biblioteca (catálogo y APU parecidos)
-            vincular_item(db, item, None, "pliego", recordar=False, confianza=None, confirmado=False, catalogo=catalogo,
-                          equivalencias=equivalencias, similares=_donantes(cands, por_id, None))
-            resumen["solo_pliego"] += 1
-        elif mejor:
-            resumen["por_revisar"] += 1
-        else:
-            resumen["sin_candidato"] += 1
+    lineas_ctx, prioridad_ctx, biblioteca_ctx = _contexto_ranking(db, apus)
+    estimador = crear_estimador(db, biblioteca_ids, catalogo, equivalencias, solo_confirmado=not estimar)
+    umbral = "baja" if estimar else minimo_confianza
+    ids_items = [(it.id, it.numero) for m in proyecto.modulos for it in m.items]
+    for item_id, numero in ids_items:
+        try:
+            item = db.get(Item, item_id)
+            if item.apu_id is not None and not _apu_automatico_reemplazable(item, incluir_biblioteca=estimar):
+                resumen["omitidos"] += 1  # ya tiene un APU con trabajo: no se pisa
+                continue
+            cands = ordenar_candidatos(
+                sugerir(item.descripcion, item.unidad_normalizada, refs, equiv, maximo=MAX_DONANTES + 5), _requisitos(item),
+                lineas_ctx, prioridad_ctx, biblioteca_ctx, equivalencias)
+            if estimar:  # el primero de unidad compatible, aunque no sea el primero de la lista
+                mejor = next((c for c in cands if c.compatible_unidad), None)
+                if mejor and ORDEN_CONFIANZA[mejor.confianza] < ORDEN_CONFIANZA[umbral]:
+                    mejor = None
+            else:
+                mejor = cands[0] if cands else None
+                if mejor and not (mejor.compatible_unidad and ORDEN_CONFIANZA[mejor.confianza] >= ORDEN_CONFIANZA[umbral]):
+                    mejor = None
+            if mejor is not None:
+                vincular_item(db, item, mejor.apu_id, modo, recordar=False, confianza=mejor.confianza, confirmado=False,
+                              catalogo=catalogo, equivalencias=equivalencias, similares=_donantes(cands, por_id, mejor.apu_id),
+                              estimador=estimador)
+                resumen["vinculados"] += 1
+            elif modo in ("pliego", "hibrido") and item.requisitos:
+                # sin un APU confiable: se arma con lo que pide el pliego, completado desde la biblioteca (catálogo, APU parecidos
+                # y, en modo automático, estimaciones)
+                vincular_item(db, item, None, "pliego", recordar=False, confianza=None, confirmado=False, catalogo=catalogo,
+                              equivalencias=equivalencias, similares=_donantes(cands, por_id, None), estimador=estimador)
+                resumen["solo_pliego"] += 1
+            elif cands:
+                resumen["por_revisar"] += 1
+                _avisar_sin_vincular(db, proyecto, item, modo, cands[0])
+            else:
+                resumen["sin_candidato"] += 1
+                _avisar_sin_vincular(db, proyecto, item, modo, None)
+        except Exception as e:  # noqa: BLE001 — un ítem raro no debe romper el lote
+            db.rollback()
+            log.exception("Falló la vinculación automática del ítem %s", numero)
+            resumen["fallidos"] += 1
+            resumen["errores"].append(f"Ítem {numero}: {type(e).__name__}: {e}"[:300])
+    proyecto = db.get(Proyecto, proyecto.id)
+    resumen["sin_precio"] = sum(1 for m in proyecto.modulos for it in m.items if it.precio_unitario is None)
     return resumen
+
+
+def estimar_pendientes(db: Session, proyecto: Proyecto, biblioteca_ids: Optional[Sequence[int]] = None) -> dict:
+    """«Resolver el resto en automático»: a cada línea de los APU del proyecto que sigue sin cantidad o sin precio le pone una
+    estimación marcada (naranja o rojo). No cambia lo que ya tiene datos ni lo que la persona respondió, y no rehace ningún APU."""
+    estimador = crear_estimador(db, biblioteca_ids)
+    lineas = items = sin_base = 0
+    for m in proyecto.modulos:
+        for it in m.items:
+            if it.apu is None:
+                continue
+            cambiado = False
+            for l in it.apu.lineas:
+                if l.cantidad is not None and l.precio_unitario is not None:
+                    continue
+                nueva = LineaApuNueva(
+                    tipo=l.tipo, descripcion=l.descripcion, unidad=l.unidad or "", cantidad=_dec(l.cantidad), precio_unitario=_dec(l.precio_unitario),
+                    origen_dato=l.origen_dato, origen_rendimiento=l.origen_rendimiento, requerido_por_pliego=l.requerido_por_pliego,
+                    estado=l.estado, fuente=l.fuente, recurso_id=l.recurso_id, confianza=l.confianza,
+                    estimacion=estimacion_mod.cargar(l.estimacion) or None)
+                completar_linea(nueva, estimador, it.unidad_normalizada or it.unidad, _clave_item(it))
+                if nueva.cantidad is None or nueva.precio_unitario is None:
+                    sin_base += 1
+                if (nueva.cantidad, nueva.precio_unitario) != (_dec(l.cantidad), _dec(l.precio_unitario)):
+                    l.cantidad, l.precio_unitario, l.unidad = nueva.cantidad, nueva.precio_unitario, nueva.unidad
+                    l.origen_rendimiento, l.confianza, l.estado = nueva.origen_rendimiento, nueva.confianza, nueva.estado
+                    l.estimacion = estimacion_mod.guardar(nueva.estimacion or {})
+                    lineas += 1
+                    cambiado = True
+            if cambiado:
+                items += 1
+                _recalcular_apus(db, {it.apu.id})
+    db.commit()
+    proyecto = db.get(Proyecto, proyecto.id)
+    return {"lineas": lineas, "items": items, "sin_base": sin_base,
+            "sin_precio": sum(1 for m in proyecto.modulos for it in m.items if it.precio_unitario is None)}
 
 
 # ======================================================================================================
@@ -241,13 +381,25 @@ def _num(texto: Optional[str], escala: Decimal, nombre: str) -> Optional[Decimal
 
 def clave_recurso(tipo: str, descripcion: str) -> str:
     """Identifica 'el mismo recurso' dentro de un proyecto (Albañil = albañil = ALBAÑIL)."""
-    nombre = " ".join(preparar(descripcion).tokens) or descripcion.strip().lower()
-    return f"{tipo}|{nombre}"
+    return clave_de_recurso(tipo, descripcion)
 
 
-def _dato_de_la_persona(linea: ApuLinea) -> None:
-    """Un precio o cantidad escrito a mano ya no es una suposición del método automático: se quita la marca de confianza.
-    Si la cantidad sigue siendo la tomada de otro APU («similar»), la línea conserva su marca: esa parte sigue siendo supuesta."""
+def _dato_de_la_persona(linea: ApuLinea, campo: str) -> None:
+    """Un precio o cantidad escrito a mano ya no es una suposición del método automático: se quita su estimación.
+    `campo` es «cantidad» o «precio». Si la línea aún tiene OTRA parte estimada, conserva esa marca (y queda anotada como editada,
+    para que «Vincular automáticamente» no la rehaga). Si la cantidad sigue siendo la tomada de otro APU («similar»), conserva
+    su marca de suposición."""
+    est = estimacion_mod.cargar(linea.estimacion)
+    estimadas = {k: v for k, v in est.items() if k in ("cantidad", "precio")}
+    estimadas.pop(campo, None)
+    if estimadas:
+        linea.estimacion = estimacion_mod.guardar({**estimadas, "editado": True})
+        clase = None
+        for v in estimadas.values():
+            clase = peor_clase(clase, v.get("clase"))
+        linea.confianza = clase
+        return
+    linea.estimacion = None
     if linea.origen_rendimiento != "similar":
         linea.confianza = None
 
@@ -320,10 +472,10 @@ def editar_linea(db: Session, linea_id: int, cambios: dict, aplicar_precio_a_rec
         for l in objetivo:
             l.precio_unitario = nuevo
             _estado_linea(l)
-            _dato_de_la_persona(l)
+            _dato_de_la_persona(l, "precio")
             afectados.add(l.apu_id)
-    if "cantidad" in cambios or "precio_unitario" in cambios:
-        _dato_de_la_persona(linea)
+    if "cantidad" in cambios:
+        _dato_de_la_persona(linea, "cantidad")
     _estado_linea(linea)
     _recalcular_apus(db, afectados)
     db.commit()
@@ -391,7 +543,7 @@ def fijar_precio_recurso(db: Session, proyecto: Proyecto, clave: str, texto: Opt
     for l in lineas:
         l.precio_unitario = precio
         _estado_linea(l)
-        _dato_de_la_persona(l)
+        _dato_de_la_persona(l, "precio")
     _recalcular_apus(db, {l.apu_id for l in lineas})
     db.commit()
 

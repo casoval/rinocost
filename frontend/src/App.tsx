@@ -164,6 +164,7 @@ export default function App() {
         {vista === 'bibliotecas' && !bibAbierta && (
           <Bibliotecas bibliotecas={bibliotecas} onImportar={(f) => void importarBiblioteca(f)} onBorrar={(b) => void borrarBiblioteca(b)}
             onAbrir={setBibAbierta}
+            onPrioridad={(b, n) => { api.edPrioridadBiblioteca(b.id, n).then(() => recargar()).catch((e) => setMensaje({ texto: mensajeDe(e), error: true })); }}
             onCrear={(nombre) => { api.edCrearBiblioteca(nombre).then(async (b) => { await recargar(); setBibAbierta(b); }).catch((e) => setMensaje({ texto: mensajeDe(e), error: true })); }} />
         )}
         {vista === 'bibliotecas' && bibAbierta && (

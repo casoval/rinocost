@@ -8,6 +8,8 @@ import { DetalleItem } from './DetalleItem';
 import { HojaB2Modal } from './HojaB2Modal';
 import './hojab2.css';
 import { DescargasFormularios } from './DescargasFormularios';
+import { Preguntas } from './Preguntas';
+import { ChipSemaforo, ResumenConfianza } from './Semaforo';
 
 const TIPO_RECURSO = { material: 'Material', mano_obra: 'Mano de obra', equipo: 'Equipo' } as const;
 
@@ -16,10 +18,17 @@ const bs = (v: string | null) => (v == null ? '—' : formato.format(Number(v)))
 type Pestana = 'presupuesto' | 'apu' | 'precios' | 'calculo' | 'cronograma' | 'avisos';
 const ROTULO = { error: 'Error', advertencia: 'Advertencia', info: 'Información' } as const;
 const ORIGEN_ALERTA = { b1: '', especificaciones: ' (especificaciones)', apu: ' (APU)' } as const;
+type Forma = 'automatico' | 'semi' | 'manual';
+const FORMAS: { valor: Forma; titulo: string; ayuda: string }[] = [
+  { valor: 'automatico', titulo: 'Automático', ayuda: 'Pone precio a todo. Lo que no encuentra lo estima y lo marca con color.' },
+  { valor: 'semi', titulo: 'Semi', ayuda: 'Vincula lo seguro y te pregunta lo dudoso, de mayor a menor impacto. Aprende de tus respuestas.' },
+  { valor: 'manual', titulo: 'Manual', ayuda: 'Tú armas cada ítem desde tus bibliotecas con el buscador.' },
+];
+
 const MODOS: { valor: ModoRecursos; titulo: string; ayuda: string }[] = [
-  { valor: 'hibrido', titulo: 'Híbrido', ayuda: 'Los recursos de tu APU más lo que el pliego pide y falta.' },
-  { valor: 'biblioteca', titulo: 'Solo mi biblioteca', ayuda: 'Tu APU tal cual; te aviso si falta algo del pliego.' },
-  { valor: 'pliego', titulo: 'Solo el pliego', ayuda: 'Únicamente los recursos que pide la especificación.' },
+  { valor: 'hibrido', titulo: 'Híbrido', ayuda: 'El ítem más parecido y completo de tus bibliotecas, más lo que el pliego pide y falta.' },
+  { valor: 'biblioteca', titulo: 'Solo mi biblioteca', ayuda: 'Solo lo de tus bibliotecas. Si no hay un ítem parecido, queda sin vincular y te aviso para que decidas.' },
+  { valor: 'pliego', titulo: 'Solo el pliego', ayuda: 'Únicamente los recursos del pliego; unidad, precio y cantidad se buscan en tus bibliotecas.' },
 ];
 
 interface Props {
@@ -43,6 +52,8 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   const [modo, setModo] = useState<ModoRecursos>(proyecto.modo_recursos);
   const [bibliotecaSel, setBibliotecaSel] = useState<number | 'todas'>('todas');
   const [confianzaMin, setConfianzaMin] = useState<'alta' | 'media'>('alta');
+  const [forma, setForma] = useState<Forma>('automatico'); // cómo se arma el presupuesto
+  const estimar = forma === 'automatico'; // solo el automático estima; el semi pregunta y el manual lo haces tú
   const entradaEsp = useRef<HTMLInputElement>(null);
 
   const bibliotecaIds = bibliotecaSel === 'todas' ? bibliotecas.map((b) => b.id) : [bibliotecaSel];
@@ -101,14 +112,16 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   const vincularAuto = () =>
     ejecutar(async () => {
       const r = await api.vincularAuto(proyecto.id, {
-        modo, biblioteca_ids: bibliotecaIds.length ? bibliotecaIds : null, minimo_confianza: confianzaMin,
+        modo, biblioteca_ids: bibliotecaIds.length ? bibliotecaIds : null, minimo_confianza: confianzaMin, estimar,
       });
       onActualizar(r.proyecto);
       setInfo(
-        `Vinculados con tu biblioteca (${confianzaMin === 'alta' ? 'solo confianza alta' : 'confianza alta y media'}): ${r.vinculados}` +
+        `Vinculados con tu biblioteca${estimar ? '' : ` (${confianzaMin === 'alta' ? 'solo confianza alta' : 'confianza alta y media'})`}: ${r.vinculados}` +
           (r.solo_pliego ? ` · solo con el pliego: ${r.solo_pliego}` : '') +
-          ` · por revisar: ${r.por_revisar} · sin candidato: ${r.sin_candidato}` +
-          (r.omitidos ? ` · ya tenían APU con datos (no se tocaron): ${r.omitidos}` : '') + '.',
+          (estimar ? ` · ítems que siguen sin precio: ${r.sin_precio}${r.sin_candidato + r.por_revisar > 0 ? ` · sin vincular, con aviso: ${r.sin_candidato + r.por_revisar}` : ''}` : ` · por revisar: ${r.por_revisar} · sin candidato: ${r.sin_candidato}`) +
+          (r.omitidos ? ` · ya tenían APU con datos (no se tocaron): ${r.omitidos}` : '') +
+          (forma === 'semi' ? ' · lo dudoso está en las preguntas de abajo' : '') +
+          (r.fallidos ? ` · con error: ${r.fallidos} (${r.errores.slice(0, 2).join(' | ')})` : '') + '.',
       );
     });
 
@@ -162,6 +175,8 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
           </div>
         </div>
       </header>
+
+      <ResumenConfianza resumen={proyecto.resumen_confianza} />
 
       <ol className="pasos" aria-label="Avance del presupuesto">
         {pasos.map((p, i) => (
@@ -241,6 +256,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                                     {it.vinculo_confianza && !it.vinculo_confirmado ? ` · auto (${it.vinculo_confianza})` : ''}
                                   </span>
                                 )}
+                                <ChipSemaforo valor={it.semaforo} />
                                 {' '}
                                 <button type="button" className="enlace" aria-expanded={abierto} onClick={() => alternar(abiertos, setAbiertos, it.id)}>
                                   {abierto ? 'Ocultar' : 'Ver'} detalle
@@ -306,32 +322,58 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                 </label>
               ))}
             </div>
+            <div className="modos formas" role="radiogroup" aria-label="Cómo armar el presupuesto">
+              {FORMAS.map((f) => (
+                <label key={f.valor} className={forma === f.valor ? 'modo activo' : 'modo'}>
+                  <input type="radio" name="forma" value={f.valor} checked={forma === f.valor} onChange={() => setForma(f.valor)} />
+                  <span><strong>{f.titulo}</strong><span className="tenue">{f.ayuda}</span></span>
+                </label>
+              ))}
+            </div>
             <div className="acciones">
               <label className="campo">Biblioteca
                 <select value={bibliotecaSel} onChange={(e) => setBibliotecaSel(e.target.value === 'todas' ? 'todas' : Number(e.target.value))}>
                   <option value="todas">Todas</option>
-                  {bibliotecas.map((b) => <option key={b.id} value={b.id}>{b.nombre}</option>)}
+                  {bibliotecas.map((b) => <option key={b.id} value={b.id}>{b.nombre} · prioridad {b.prioridad}</option>)}
                 </select>
               </label>
-              <label className="campo">Coincidencias a aplicar
-                <select value={confianzaMin} onChange={(e) => setConfianzaMin(e.target.value === 'media' ? 'media' : 'alta')}>
-                  <option value="alta">Solo las seguras (confianza alta)</option>
-                  <option value="media">Seguras y probables (alta y media)</option>
-                </select>
-              </label>
-              <button type="button" className="boton primario" onClick={() => void vincularAuto()} disabled={modo !== 'pliego' && bibliotecas.length === 0}>
-                Vincular automáticamente
-              </button>
+              {forma === 'semi' && (
+                <label className="campo">Aplicar sin preguntar
+                  <select value={confianzaMin} onChange={(e) => setConfianzaMin(e.target.value === 'media' ? 'media' : 'alta')}>
+                    <option value="alta">Solo las coincidencias seguras</option>
+                    <option value="media">Seguras y probables</option>
+                  </select>
+                </label>
+              )}
+              {forma === 'manual' ? (
+                <button type="button" className="boton primario" onClick={() => setPestana('presupuesto')}>Ir al presupuesto y armarlo ítem por ítem</button>
+              ) : (
+                <button type="button" className="boton primario" onClick={() => void vincularAuto()} disabled={modo !== 'pliego' && bibliotecas.length === 0}>
+                  {forma === 'automatico' ? 'Armar en automático' : 'Armar y preguntarme lo dudoso'}
+                </button>
+              )}
             </div>
             <p className="tenue nota">
-              El método automático completa unidad, precio y cantidad desde tu biblioteca y marca cada dato como «exacto»,
-              «equivalente» (una equivalencia que confirmaste) o «suposición» (nombre parecido, o cantidad tomada de otro APU
-              parecido); cada suposición genera un aviso. Se aplican solo los APU de la confianza elegida y con la misma unidad del
-              B-1. Lo que ninguna parte de tu biblioteca trae queda pendiente: no se inventa. Un APU con líneas pendientes no da
-              precio hasta completarse.
+              {forma === 'automatico' && (<>
+                <strong>Automático:</strong> ningún ítem queda sin precio si tus bibliotecas dan alguna base. Cada dato lleva un color:
+                <em> verde</em> (dato real), <em>amarillo</em> (suposición), <em>naranja</em> (estimación: mediana de tus APU, con rango) y
+                <em> rojo</em> (sin respaldo: revísalo). El resumen de arriba muestra cuánto del presupuesto es sólido. Lo que escribes
+                tú nunca se pisa.</>)}
+              {forma === 'semi' && (<>
+                <strong>Semi:</strong> se vincula solo lo seguro y no se estima nada. Todo lo demás aparece abajo como preguntas, ordenadas por
+                cuánto presupuesto dependen de la respuesta. Una respuesta sirve para todos los ítems afectados y se recuerda en tus
+                próximos proyectos. Al final puedes resolver el resto en automático.</>)}
+              {forma === 'manual' && (<>
+                <strong>Manual:</strong> el sistema no decide nada. Abre cada ítem en «Presupuesto» → «Ver detalle»: allí puedes buscar un ítem
+                parecido o materiales, mano de obra y equipo en tus bibliotecas, o escribir los tuyos.</>)}
               {bibliotecas.length === 0 && modo !== 'pliego' && ' Aún no tienes bibliotecas: créalas o impórtalas en el menú Bibliotecas.'}
             </p>
           </fieldset>
+          {forma === 'semi' && (
+            <Preguntas proyectoId={proyecto.id} bibliotecaIds={bibliotecaIds} modo={modo} ocupado={ocupado}
+                       version={JSON.stringify([proyecto.total, proyecto.resumen_confianza])}
+                       onActualizar={onActualizar} onInfo={setInfo} onError={setError} />
+          )}
         </div>
       )}
 

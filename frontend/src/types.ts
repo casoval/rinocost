@@ -1,7 +1,18 @@
 export type ModoRecursos = 'pliego' | 'biblioteca' | 'hibrido';
 export type Confianza = 'alta' | 'media' | 'baja';
 /** Qué tan confiable es el dato de una línea que armó el método automático (vacío: lo puso la persona o está pendiente). */
-export type ConfianzaLinea = 'exacta' | 'equivalente' | 'supuesta';
+export type ConfianzaLinea = 'exacta' | 'equivalente' | 'supuesta' | 'estimada' | 'por_defecto';
+/** Semáforo único de confianza: verde (dato real) · amarillo (suposición) · naranja (estimación estadística) · rojo (sin respaldo). */
+export type Semaforo = 'verde' | 'amarillo' | 'naranja' | 'rojo';
+
+/** Lo que estimó el modo automático para un campo: de dónde salió, con qué rango y cuántas muestras. */
+export interface EstimacionCampo { clase: string; minimo: string; maximo: string; n: number; nota: string }
+export interface EstimacionLinea { cantidad?: EstimacionCampo; precio?: EstimacionCampo; editado?: boolean }
+
+export interface ResumenConfianzaOut {
+  items: Record<Semaforo | 'sin_precio', number>;
+  montos: Record<Semaforo, string>;
+}
 
 export interface EquivalenciaRecursoOut { id: number; tipo: TipoRecurso; nombre_a: string; nombre_b: string }
 
@@ -18,6 +29,8 @@ export interface LineaApuOut {
   estado: 'completo' | 'pendiente';
   fuente: string | null;
   confianza: ConfianzaLinea | null;
+  semaforo: Semaforo | null;
+  estimacion: EstimacionLinea | null;
 }
 
 export interface ApuProyectoOut {
@@ -28,6 +41,7 @@ export interface ApuProyectoOut {
   costo: string | null; // costo directo
   precio: string | null; // precio unitario según el modelo de cálculo
   desglose: { codigo: string; etiqueta: string; porcentaje: string | null; valor: string }[] | null;
+  semaforo: Semaforo | null;
   lineas: LineaApuOut[];
 }
 
@@ -80,6 +94,7 @@ export interface ItemOut {
   apu: ApuProyectoOut | null;
   vinculo_confianza: Confianza | null;
   vinculo_confirmado: boolean;
+  semaforo: Semaforo | null; // confianza del precio del ítem (su línea menos confiable)
 }
 
 export interface ModuloOut {
@@ -117,6 +132,7 @@ export interface ProyectoOut {
   modo_recursos: ModoRecursos;
   modelo_costos: ModeloCostos | null;
   recursos: RecursoProyectoOut[];
+  resumen_confianza: ResumenConfianzaOut | null;
 }
 
 export interface ProyectoResumen {
@@ -134,6 +150,7 @@ export interface BibliotecaOut {
   nombre: string;
   total_apus: number;
   total_lineas: number;
+  prioridad: number; // 1 = la primera que se consulta
 }
 
 export interface AlertaFilaOut {
@@ -159,12 +176,70 @@ export interface CandidatoOut {
   avisos: string[];
 }
 
+/** Una línea de un ítem de la biblioteca, para elegir cuáles añadir al ítem del proyecto. */
+export interface LineaBibPrevistaOut {
+  id: number;
+  tipo: 'material' | 'mano_obra' | 'equipo';
+  descripcion: string;
+  unidad: string;
+  cantidad: string | null;
+  precio_unitario: string | null;
+  ya_en_item: boolean;
+}
+
+export interface ApuBusquedaOut {
+  apu_id: number;
+  nombre: string;
+  unidad: string;
+  codigo: string | null;
+  biblioteca_id: number;
+  biblioteca: string;
+  prioridad: number;
+  puntaje: number;
+  confianza: Confianza;
+  compatible_unidad: boolean;
+  cubiertos: number; // recursos del pliego que trae
+  pedidos: number; // recursos que pide el pliego
+  completitud: number; // 0 a 1: líneas con cantidad y precio
+  costo: string | null;
+  criterios: string[];
+  lineas: LineaBibPrevistaOut[];
+}
+
+export interface RecursoBusquedaOut {
+  recurso_id: number;
+  tipo: 'material' | 'mano_obra' | 'equipo';
+  nombre: string;
+  unidad: string;
+  precio: string | null;
+  biblioteca_id: number;
+  biblioteca: string;
+  prioridad: number;
+  otras_bibliotecas: number;
+  ya_en_item: boolean;
+  cantidad_tipica: string | null;
+  cantidad_minima: string | null;
+  cantidad_maxima: string | null;
+  muestras: number;
+}
+
+export interface AgregarOut {
+  agregadas: number;
+  completadas: number;
+  omitidas: number;
+  avisos: string[];
+  proyecto: ProyectoOut;
+}
+
 export interface VincularAutoOut {
   vinculados: number;
   solo_pliego: number;
   por_revisar: number;
   sin_candidato: number;
   omitidos: number;
+  fallidos: number;
+  errores: string[];
+  sin_precio: number;
   proyecto: ProyectoOut;
 }
 
@@ -323,3 +398,29 @@ export interface HojaB2Out {
   total_sin_redondeo: string | null; precio_adoptado: string | null;
   directos: Record<TipoRecurso, string> | null;
 }
+
+// ---- modo semiautomático: cola de preguntas
+export interface OpcionPregunta { id: string; etiqueta: string; detalle: string; semaforo: Semaforo | null; recomendada: boolean }
+export interface LineaPregunta {
+  linea_id: number; tipo: 'material' | 'mano_obra' | 'equipo'; descripcion: string; unidad: string;
+  actual: string | null; propuesta: string | null; minimo: string | null; maximo: string | null; semaforo: Semaforo | null; nota: string;
+}
+export interface ItemAfectado { id: number; numero: number; descripcion: string }
+export interface PreguntaOut {
+  id: string;
+  tipo: 'apu' | 'recurso' | 'precio' | 'cantidad';
+  titulo: string;
+  contexto: string;
+  recurso_tipo: 'material' | 'mano_obra' | 'equipo' | null;
+  items: ItemAfectado[];
+  n_items: number;
+  n_lineas: number;
+  impacto: string;
+  opciones: OpcionPregunta[];
+  lineas: LineaPregunta[];
+  pide_valor: string | null;
+}
+export interface PreguntasOut { total: number; omitidas: number; impacto_total: string; preguntas: PreguntaOut[] }
+export interface RespuestaOut { proyecto: ProyectoOut; restantes: number }
+export interface CompletarOut { lineas: number; items: number; sin_base: number; sin_precio: number; proyecto: ProyectoOut }
+export interface ConfirmacionOut { id: number; dato: 'precio' | 'cantidad'; nombre: string; contexto: string; valor: string; unidad: string | null }

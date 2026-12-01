@@ -3,7 +3,7 @@ from collections import Counter
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..db.models import Apu, ApuLinea, Biblioteca, Recurso
@@ -26,11 +26,16 @@ def precio_mas_usado(precios) -> Optional[Decimal]:
     return Counter(validos).most_common(1)[0][0]  # most_common conserva el orden de aparición en los empates
 
 
+def siguiente_prioridad(db: Session) -> int:
+    """La prioridad de una biblioteca nueva: la siguiente a la última (las anteriores se consultan primero)."""
+    return (db.scalar(select(func.max(Biblioteca.prioridad))) or 0) + 1
+
+
 def crear_desde_excel(db: Session, nombre: str, resultado: ResultadoBiblioteca) -> Biblioteca:
     """Crea la biblioteca con sus APU y un catálogo de recursos sin duplicados (por tipo y nombre normalizado).
     El precio de referencia de cada recurso es el que más se repite en sus líneas (así se ve en las pestañas de
     Materiales, Mano de obra y Equipo)."""
-    bib = Biblioteca(nombre=nombre)
+    bib = Biblioteca(nombre=nombre, prioridad=siguiente_prioridad(db))
     catalogo: dict[tuple[str, str], Recurso] = {}
     precios_vistos: dict[tuple[str, str], list] = {}
     for a in resultado.apus:
@@ -77,11 +82,12 @@ def costo_apu(apu: Apu) -> Optional[Decimal]:
 
 
 def a_biblioteca_out(b: Biblioteca) -> BibliotecaOut:
-    return BibliotecaOut(id=b.id, nombre=b.nombre, total_apus=len(b.apus), total_lineas=sum(len(a.lineas) for a in b.apus))
+    return BibliotecaOut(id=b.id, nombre=b.nombre, total_apus=len(b.apus), total_lineas=sum(len(a.lineas) for a in b.apus),
+                         prioridad=b.prioridad if b.prioridad is not None else 100)
 
 
 def listar(db: Session) -> list[BibliotecaOut]:
-    return [a_biblioteca_out(b) for b in db.scalars(select(Biblioteca).order_by(Biblioteca.id.desc())).all()]
+    return [a_biblioteca_out(b) for b in db.scalars(select(Biblioteca).order_by(Biblioteca.prioridad, Biblioteca.id)).all()]
 
 
 def listar_apus(db: Session, biblioteca: Biblioteca) -> list[ApuResumenOut]:
