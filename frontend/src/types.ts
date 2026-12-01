@@ -53,6 +53,22 @@ export interface RecursoProyectoOut {
   usos: number;
   precio: string | null;
   estado: 'completo' | 'sin_precio' | 'varios';
+  usado_en: UsoRecursoOut[];
+  importe_total: string | null;
+}
+
+/** Dónde se usa un recurso: la línea de un ítem del proyecto. */
+export interface UsoRecursoOut {
+  item_id: number;
+  item_numero: number;
+  item_descripcion: string;
+  item_unidad: string;
+  linea_id: number;
+  unidad: string;
+  cantidad: string | null;
+  precio: string | null;
+  importe: string | null;
+  confianza: Semaforo | null;
 }
 
 export interface RequisitoOut {
@@ -185,6 +201,8 @@ export interface LineaBibPrevistaOut {
   cantidad: string | null;
   precio_unitario: string | null;
   ya_en_item: boolean;
+  accion: 'agregar' | 'completar' | 'sin_cambios';
+  nota: string | null;
 }
 
 export interface ApuBusquedaOut {

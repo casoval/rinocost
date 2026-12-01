@@ -263,3 +263,19 @@ dialog.ventana::backdrop { background:rgba(10,20,26,.55); }
   .editor-rejilla { grid-template-columns:1fr; }
   .fila-campos { grid-template-columns:1fr 1fr; }
 }
+
+/* Pestaña «Precios»: recursos por categoría, con los ítems donde se usan */
+.grupo-recursos { margin:14px 0 6px; }
+.grupo-recursos h4 { margin:0 0 4px; font-size:.95rem; }
+.grupo-recursos .enlace[aria-expanded] { white-space:nowrap; }
+.uso-fila > td { padding:0 0 6px 18px; background:transparent; }
+.uso-tabla { width:100%; }
+.uso-tabla tfoot td { font-weight:600; border-top:1px solid var(--borde, #2a3646); }
+.res-nota { font-size:.78rem; margin-top:1px; }
+
+/* «Armar los APU»: dos preguntas separadas (A: qué recursos, B: quién decide) */
+.paso-modo { margin:0 0 10px; }
+.paso-modo h4 { margin:0 0 6px; font-size:.9rem; display:flex; align-items:center; gap:7px; }
+.paso-letra { display:inline-grid; place-items:center; width:20px; height:20px; border-radius:50%; background:var(--plano-suave); color:var(--plano); font-size:.75rem; font-weight:700; }
+.paso-modo .modos { grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); margin-bottom:0; }
+.resumen-eleccion { margin:2px 0 10px; font-size:.85rem; }

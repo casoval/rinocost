@@ -59,6 +59,20 @@ class ApuProyectoOut(BaseModel):
     lineas: list[LineaApuOut]
 
 
+class UsoRecursoOut(BaseModel):
+    """Dónde se usa un recurso: la línea de un ítem del proyecto."""
+    item_id: int
+    item_numero: int
+    item_descripcion: str
+    item_unidad: str
+    linea_id: int
+    unidad: str
+    cantidad: Optional[str]
+    precio: Optional[str]
+    importe: Optional[str]  # cantidad × precio de la línea, sin indirectos
+    confianza: Optional[str]  # verde | amarillo | naranja | rojo; None si está pendiente
+
+
 class RecursoProyectoOut(BaseModel):
     clave: str
     tipo: str
@@ -67,6 +81,8 @@ class RecursoProyectoOut(BaseModel):
     usos: int
     precio: Optional[str]
     estado: str  # completo | sin_precio | varios
+    usado_en: list[UsoRecursoOut] = []
+    importe_total: Optional[str] = None  # suma de los importes que ya se pueden calcular
 
 
 class ItemOut(BaseModel):
@@ -324,6 +340,8 @@ class LineaBibPrevistaOut(BaseModel):
     cantidad: Optional[str]
     precio_unitario: Optional[str]
     ya_en_item: bool  # el ítem ya tiene ese recurso
+    accion: str = "agregar"  # agregar | completar (completa la línea que ya está) | sin_cambios
+    nota: Optional[str] = None  # qué haría «Añadir» con esta línea, en una frase
 
 
 class ApuBusquedaOut(BaseModel):

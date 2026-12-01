@@ -11,7 +11,9 @@ import { DescargasFormularios } from './DescargasFormularios';
 import { Preguntas } from './Preguntas';
 import { ChipSemaforo, ResumenConfianza } from './Semaforo';
 
-const TIPO_RECURSO = { material: 'Material', mano_obra: 'Mano de obra', equipo: 'Equipo' } as const;
+const TITULO_GRUPO = { material: 'Materiales', mano_obra: 'Mano de obra', equipo: 'Equipo' } as const;
+const formatoBs = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const formatoNum = new Intl.NumberFormat('es-BO', { maximumFractionDigits: 4 });
 
 const formato = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const bs = (v: string | null) => (v == null ? '—' : formato.format(Number(v)));
@@ -26,9 +28,9 @@ const FORMAS: { valor: Forma; titulo: string; ayuda: string }[] = [
 ];
 
 const MODOS: { valor: ModoRecursos; titulo: string; ayuda: string }[] = [
-  { valor: 'hibrido', titulo: 'Híbrido', ayuda: 'El ítem más parecido y completo de tus bibliotecas, más lo que el pliego pide y falta.' },
-  { valor: 'biblioteca', titulo: 'Solo mi biblioteca', ayuda: 'Solo lo de tus bibliotecas. Si no hay un ítem parecido, queda sin vincular y te aviso para que decidas.' },
-  { valor: 'pliego', titulo: 'Solo el pliego', ayuda: 'Únicamente los recursos del pliego; unidad, precio y cantidad se buscan en tus bibliotecas.' },
+  { valor: 'pliego', titulo: 'Solo el pliego', ayuda: 'Cada ítem lleva únicamente los materiales, mano de obra y equipo de las especificaciones. De tus bibliotecas solo toma unidad, precio y cantidad.' },
+  { valor: 'hibrido', titulo: 'Pliego + biblioteca', ayuda: 'Lo del pliego, más lo que traiga el ítem más parecido y completo de tus bibliotecas.' },
+  { valor: 'biblioteca', titulo: 'Solo biblioteca', ayuda: 'Copia los recursos del ítem igual o parecido de tus bibliotecas. Si no hay ninguno, el ítem queda sin vincular y te aviso.' },
 ];
 
 interface Props {
@@ -50,6 +52,12 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   const [info, setInfo] = useState('');
   const [ocupado, setOcupado] = useState(false);
   const [modo, setModo] = useState<ModoRecursos>(proyecto.modo_recursos);
+  const [recursosAbiertos, setRecursosAbiertos] = useState<Set<string>>(new Set()); // recursos de «Precios» con su lista de ítems desplegada
+  const alternarRecurso = (clave: string) => setRecursosAbiertos((prev) => {
+    const sig = new Set(prev);
+    if (!sig.delete(clave)) sig.add(clave);
+    return sig;
+  });
   const [bibliotecaSel, setBibliotecaSel] = useState<number | 'todas'>('todas');
   const [confianzaMin, setConfianzaMin] = useState<'alta' | 'media'>('alta');
   const [forma, setForma] = useState<Forma>('automatico'); // cómo se arma el presupuesto
@@ -313,23 +321,32 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                    onChange={(e) => { const f = e.target.files?.[0]; if (f) void subirEspecificaciones(f); e.target.value = ''; }} />
           </section>
           <fieldset className="panel-vinculo" disabled={ocupado}>
-            <legend>2. Vincular con tu biblioteca</legend>
-            <div className="modos" role="radiogroup" aria-label="Recursos del APU">
-              {MODOS.map((m) => (
-                <label key={m.valor} className={modo === m.valor ? 'modo activo' : 'modo'}>
-                  <input type="radio" name="modo" value={m.valor} checked={modo === m.valor} onChange={() => setModo(m.valor)} />
-                  <span><strong>{m.titulo}</strong><span className="tenue">{m.ayuda}</span></span>
-                </label>
-              ))}
+            <legend>2. Armar los APU</legend>
+            <div className="paso-modo">
+              <h4><span className="paso-letra">A</span> ¿Qué recursos lleva cada ítem?</h4>
+              <div className="modos" role="radiogroup" aria-label="Qué recursos lleva cada ítem">
+                {MODOS.map((m) => (
+                  <label key={m.valor} className={modo === m.valor ? 'modo activo' : 'modo'}>
+                    <input type="radio" name="modo" value={m.valor} checked={modo === m.valor} onChange={() => setModo(m.valor)} />
+                    <span><strong>{m.titulo}</strong><span className="tenue">{m.ayuda}</span></span>
+                  </label>
+                ))}
+              </div>
             </div>
-            <div className="modos formas" role="radiogroup" aria-label="Cómo armar el presupuesto">
-              {FORMAS.map((f) => (
-                <label key={f.valor} className={forma === f.valor ? 'modo activo' : 'modo'}>
-                  <input type="radio" name="forma" value={f.valor} checked={forma === f.valor} onChange={() => setForma(f.valor)} />
-                  <span><strong>{f.titulo}</strong><span className="tenue">{f.ayuda}</span></span>
-                </label>
-              ))}
+            <div className="paso-modo">
+              <h4><span className="paso-letra">B</span> ¿Quién decide lo dudoso?</h4>
+              <div className="modos" role="radiogroup" aria-label="Quién decide lo dudoso">
+                {FORMAS.map((f) => (
+                  <label key={f.valor} className={forma === f.valor ? 'modo activo' : 'modo'}>
+                    <input type="radio" name="forma" value={f.valor} checked={forma === f.valor} onChange={() => setForma(f.valor)} />
+                    <span><strong>{f.titulo}</strong><span className="tenue">{f.ayuda}</span></span>
+                  </label>
+                ))}
+              </div>
             </div>
+            <p className="resumen-eleccion" role="status">
+              Se armará con: <strong>{MODOS.find((m) => m.valor === modo)?.titulo}</strong> · <strong>{FORMAS.find((f) => f.valor === forma)?.titulo}</strong>
+            </p>
             <div className="acciones">
               <label className="campo">Biblioteca
                 <select value={bibliotecaSel} onChange={(e) => setBibliotecaSel(e.target.value === 'todas' ? 'todas' : Number(e.target.value))}>
@@ -386,28 +403,70 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
             <p className="tenue nota">
               Cada recurso se usa en varios ítems. Escribe su precio una sola vez (sin IVA) y se aplica en todos los APU del proyecto donde aparezca.
             </p>
-            <div className="tabla-caja">
-              <table className="tabla-apu">
-                <thead>
-                  <tr><th>Tipo</th><th>Recurso</th><th>Unidad</th><th className="num">Usado en</th><th className="num">Precio (Bs)</th></tr>
-                </thead>
-                <tbody>
-                  {proyecto.recursos.map((r) => (
-                    <tr key={r.clave} className={r.estado === 'completo' ? '' : 'pendiente'}>
-                      <td>{TIPO_RECURSO[r.tipo]}</td>
-                      <td>{r.nombre}</td>
-                      <td>{r.unidad || '—'}</td>
-                      <td className="num">{r.usos} {r.usos === 1 ? 'ítem' : 'ítems'}</td>
-                      <td className="num">
-                        <CeldaPrecio valor={r.precio} grupo="recurso" ancho={104} etiqueta={`Precio de ${r.nombre}`}
-                                     onGuardar={(v) => fijarPrecioRecurso(r.clave, v)} />
-                        {r.estado === 'varios' && <div className="tenue">precios distintos o incompletos</div>}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            {(['material', 'mano_obra', 'equipo'] as const).map((tipo) => {
+              const grupo = proyecto.recursos.filter((r) => r.tipo === tipo);
+              if (grupo.length === 0) return null;
+              return (
+                <div key={tipo} className="grupo-recursos">
+                  <h4>{TITULO_GRUPO[tipo]} <span className="tenue">({grupo.length})</span></h4>
+                  <div className="tabla-caja">
+                    <table className="tabla-apu">
+                      <thead>
+                        <tr><th>Recurso</th><th>Unidad</th><th>Usado en</th><th className="num">Precio (Bs)</th></tr>
+                      </thead>
+                      <tbody>
+                        {grupo.map((r) => {
+                          const abierto = recursosAbiertos.has(r.clave);
+                          return (
+                            <Fragment key={r.clave}>
+                              <tr className={r.estado === 'completo' ? '' : 'pendiente'}>
+                                <td>{r.nombre}</td>
+                                <td>{r.unidad || '—'}</td>
+                                <td>
+                                  <button type="button" className="enlace" aria-expanded={abierto} onClick={() => alternarRecurso(r.clave)}>
+                                    {abierto ? '▾' : '▸'} {r.usos} {r.usos === 1 ? 'ítem' : 'ítems'}
+                                  </button>
+                                </td>
+                                <td className="num">
+                                  <CeldaPrecio valor={r.precio} grupo="recurso" ancho={104} etiqueta={`Precio de ${r.nombre}`}
+                                               onGuardar={(v) => fijarPrecioRecurso(r.clave, v)} />
+                                  {r.estado === 'varios' && <div className="tenue">precios distintos o incompletos</div>}
+                                </td>
+                              </tr>
+                              {abierto && (
+                                <tr className="uso-fila">
+                                  <td colSpan={4}>
+                                    <table className="tabla-apu uso-tabla">
+                                      <thead>
+                                        <tr><th>Ítem</th><th className="num">Cantidad</th><th className="num">Precio (Bs)</th><th className="num">Importe (Bs)</th><th><span className="solo-lector">Confianza</span></th></tr>
+                                      </thead>
+                                      <tbody>
+                                        {r.usado_en.map((u) => (
+                                          <tr key={u.linea_id} className={u.importe == null ? 'pendiente' : ''}>
+                                            <td><b>{u.item_numero}</b> {u.item_descripcion}</td>
+                                            <td className="num">{u.cantidad == null ? '—' : `${formatoNum.format(Number(u.cantidad))} ${u.unidad}`}</td>
+                                            <td className="num">{u.precio == null ? '—' : formatoBs.format(Number(u.precio))}</td>
+                                            <td className="num">{u.importe == null ? '—' : formatoBs.format(Number(u.importe))}</td>
+                                            <td><ChipSemaforo valor={u.confianza} /></td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                      {r.importe_total != null && (
+                                        <tfoot><tr><td colSpan={3} className="num">Total del recurso en el proyecto</td><td className="num">{formatoBs.format(Number(r.importe_total))}</td><td /></tr></tfoot>
+                                      )}
+                                    </table>
+                                  </td>
+                                </tr>
+                              )}
+                            </Fragment>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              );
+            })}
           </section>
         )
       )}

@@ -16,7 +16,8 @@ from ..matching import estimacion as estimacion_mod
 from ..matching.apu_modos import completar_linea
 from ..matching.estimacion import clave_de_recurso
 from . import confirmaciones as confirmaciones_srv
-from ..schemas import RecursoProyectoOut
+from ..matching import semaforo as semaforo_mod
+from ..schemas import RecursoProyectoOut, UsoRecursoOut
 from . import costos as costos_srv
 from . import equivalencias as equivalencias_srv
 from ..matching.apu_modos import unidad_por_defecto
@@ -216,9 +217,16 @@ def _apu_automatico_reemplazable(item: Item, incluir_biblioteca: bool = False) -
     for l in apu.lineas:
         if estimacion_mod.cargar(l.estimacion).get("editado"):
             return False
-        if not (l.confianza is not None or (l.origen_dato == "pliego" and l.cantidad is None and l.precio_unitario is None)):
+        if not (l.confianza is not None or _linea_sin_trabajo(l)):
             return False
     return True
+
+
+def _linea_sin_trabajo(l: ApuLinea) -> bool:
+    """Línea que nadie trabajó: viene del pliego, sin cantidad y sin precio (o con precio 0, que no es un dato). Antes bastaba un
+    solo precio suelto (por ejemplo un 0 en «Madera») para que todo el ítem pareciera trabajado y el automático lo saltara."""
+    sin_precio = l.precio_unitario is None or Decimal(str(l.precio_unitario)) == 0
+    return l.origen_dato == "pliego" and l.cantidad is None and sin_precio and l.origen_rendimiento in (None, "pendiente")
 
 
 def _donantes(cands: Sequence[Candidato], por_id: dict[int, Apu], excluir: Optional[int]) -> list[ApuSimilar]:
@@ -548,8 +556,13 @@ def fijar_precio_recurso(db: Session, proyecto: Proyecto, clave: str, texto: Opt
     db.commit()
 
 
+def _txt_dec(v: Optional[Decimal]) -> Optional[str]:
+    return None if v is None else format(v.normalize(), "f")
+
+
 def recursos_del_proyecto(proyecto: Proyecto) -> list[RecursoProyectoOut]:
-    """Lista única de los recursos que usan los APU del proyecto, con su precio (para cargarlos de una vez)."""
+    """Lista única de los recursos que usan los APU del proyecto, con su precio (para cargarlos de una vez) y los ítems donde
+    se usa cada uno (con su cantidad, precio e importe en cada ítem)."""
     grupos: dict[str, dict] = {}
     for m in proyecto.modulos:
         for it in m.items:
@@ -557,11 +570,18 @@ def recursos_del_proyecto(proyecto: Proyecto) -> list[RecursoProyectoOut]:
                 continue
             for l in it.apu.lineas:
                 g = grupos.setdefault(clave_recurso(l.tipo, l.descripcion),
-                                      {"tipo": l.tipo, "nombre": l.descripcion, "unidad": "", "items": set(), "precios": []})
+                                      {"tipo": l.tipo, "nombre": l.descripcion, "unidad": "", "items": set(), "precios": [], "usos": []})
                 g["items"].add(it.id)
                 g["precios"].append(None if l.precio_unitario is None else Decimal(l.precio_unitario))
                 if not g["unidad"] and l.unidad:
                     g["unidad"] = l.unidad
+                cant = None if l.cantidad is None else Decimal(l.cantidad)
+                prec = None if l.precio_unitario is None else Decimal(l.precio_unitario)
+                importe = None if cant is None or prec is None else (cant * prec).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                color = None if importe is None else (semaforo_mod.de_clase(l.confianza) if l.confianza else semaforo_mod.VERDE)
+                g["usos"].append(UsoRecursoOut(
+                    item_id=it.id, item_numero=it.numero, item_descripcion=it.descripcion, item_unidad=it.unidad or "", linea_id=l.id,
+                    unidad=l.unidad or "", cantidad=_txt_dec(cant), precio=_txt_dec(prec), importe=_txt_dec(importe), confianza=color))
     salida = []
     for clave, g in grupos.items():
         distintos = {p for p in g["precios"] if p is not None}
@@ -573,8 +593,11 @@ def recursos_del_proyecto(proyecto: Proyecto) -> list[RecursoProyectoOut]:
             estado = "completo"
         else:
             estado = "varios"
+        importes = [Decimal(u.importe) for u in g["usos"] if u.importe is not None]
         salida.append(RecursoProyectoOut(clave=clave, tipo=g["tipo"], nombre=g["nombre"], unidad=g["unidad"],
-                                         usos=len(g["items"]), precio=unico, estado=estado))
+                                         usos=len(g["items"]), precio=unico, estado=estado,
+                                         usado_en=sorted(g["usos"], key=lambda u: u.item_numero),
+                                         importe_total=_txt_dec(sum(importes, Decimal("0"))) if importes else None))
     orden = {"material": 0, "mano_obra": 1, "equipo": 2}
     salida.sort(key=lambda r: (orden.get(r.tipo, 9), r.nombre.lower()))
     return salida

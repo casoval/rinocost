@@ -17,6 +17,7 @@ from ..matching import (
     ApuRef, Candidato, RecursoRef, buscar_recurso, ordenar_candidatos, preparar, puntaje, sugerir,
 )
 from ..matching.apu_modos import unidad_por_defecto
+from ..matching import estimacion as estimacion_mod
 from ..matching.estimacion import mediana_rango, normalizar_unidad
 from ..schemas import ApuBusquedaOut, LineaBibPrevistaOut, RecursoBusquedaOut
 from . import apu as apu_srv
@@ -70,6 +71,7 @@ def buscar_apus(db: Session, item: Item, texto: Optional[str], biblioteca_ids: O
     lineas_ctx, prioridad_ctx, biblioteca_ctx = apu_srv._contexto_ranking(db, [por_id[i] for i in cands])
     lista = ordenar_candidatos(lista, apu_srv._requisitos(item), lineas_ctx, prioridad_ctx, biblioteca_ctx, equivalencias)[:limite]
     nombres = {b.id: b.nombre for b in db.scalars(select(Biblioteca)).all()}
+    precios = _precios_del_proyecto(db, item)
     out = []
     for c in lista:
         a = por_id[c.apu_id]
@@ -79,13 +81,17 @@ def buscar_apus(db: Session, item: Item, texto: Optional[str], biblioteca_ids: O
             puntaje=round(c.puntaje, 3), confianza=c.confianza, compatible_unidad=c.compatible_unidad,
             cubiertos=c.cubiertos, pedidos=c.pedidos, completitud=round(c.completitud, 3), costo=_txt(costo_apu(a)),
             criterios=c.criterios + list(c.avisos),
-            lineas=[LineaBibPrevistaOut(
-                id=l.id, tipo=l.tipo, descripcion=l.descripcion, unidad=l.unidad, cantidad=_txt(l.cantidad),
-                precio_unitario=_txt(l.precio_unitario if l.precio_unitario is not None else _precio_catalogo(db, l)),
-                ya_en_item=_linea_equivalente(item, l.tipo, l.descripcion, equivalencias) is not None,
-            ) for l in a.lineas],
+            lineas=[_linea_prevista(db, item, l, precios, equivalencias) for l in a.lineas],
         ))
     return out
+
+
+def _linea_prevista(db: Session, item: Item, l: ApuLinea, precios: dict[str, Decimal], equivalencias) -> LineaBibPrevistaOut:
+    p = l.precio_unitario if l.precio_unitario is not None else _precio_catalogo(db, l)
+    accion, nota = prever_linea(item, l, None if p is None else Decimal(str(p)), precios, equivalencias)
+    return LineaBibPrevistaOut(
+        id=l.id, tipo=l.tipo, descripcion=l.descripcion, unidad=l.unidad, cantidad=_txt(l.cantidad), precio_unitario=_txt(p),
+        ya_en_item=accion != "agregar", accion=accion, nota=nota)
 
 
 def _precio_catalogo(db: Session, linea: ApuLinea):
@@ -164,38 +170,69 @@ def _asegurar_apu(db: Session, item: Item) -> Apu:
     return item.apu
 
 
+_ESTIMADAS = ("supuesta", "estimada", "por_defecto")
+
+
+def _precios_del_proyecto(db: Session, item: Item) -> dict[str, Decimal]:
+    """Precio ya fijado en el proyecto para cada recurso (por su clave), sin contar los estimados: ese precio manda."""
+    out: dict[str, Decimal] = {}
+    for l in apu_srv._lineas_del_proyecto(db, item.modulo.proyecto.id):
+        if l.precio_unitario is None or "precio" in estimacion_mod.cargar(l.estimacion):
+            continue
+        v = Decimal(str(l.precio_unitario))
+        if v > 0:
+            out.setdefault(apu_srv.clave_recurso(l.tipo, l.descripcion), v)
+    return out
+
+
+def _plan_existente(existente: ApuLinea, cantidad: Optional[Decimal], precio: Optional[Decimal], precios: dict[str, Decimal]):
+    """Qué pasa con una línea que el ítem YA tiene cuando se le ofrece `cantidad` y `precio`. Regla simple:
+    - El precio que el proyecto ya tiene para ese recurso se respeta (el de la biblioteca solo llena un vacío o reemplaza un estimado).
+    - La cantidad se toma solo si falta o era una suposición; una cantidad escrita por la persona no se toca.
+    Devuelve (nueva_cantidad, nuevo_precio, precio_que_se_mantiene)."""
+    est = estimacion_mod.cargar(existente.estimacion)
+    cant_nueva = None
+    if cantidad is not None and (existente.cantidad is None or "cantidad" in est or existente.origen_rendimiento == "similar"
+                                 or existente.confianza in _ESTIMADAS):
+        cant_nueva = cantidad
+    actual = None if existente.precio_unitario is None else Decimal(str(existente.precio_unitario))
+    if actual is not None and actual > 0 and "precio" not in est:
+        return cant_nueva, None, actual  # ya tiene un precio del proyecto: se mantiene
+    en_proyecto = precios.get(apu_srv.clave_recurso(existente.tipo, existente.descripcion))
+    nuevo = en_proyecto if en_proyecto is not None else precio
+    return cant_nueva, nuevo, None
+
+
 def _aplicar(db: Session, item: Item, tipo: str, nombre: str, unidad: str, cantidad: Optional[Decimal], precio: Optional[Decimal],
-             origen_rend: str, recurso_id: Optional[int], equivalencias) -> str:
-    """Añade el recurso al APU del ítem o mejora la línea que ya lo es. Devuelve «agregada», «completada» u «omitida»."""
+             origen_rend: str, recurso_id: Optional[int], equivalencias, precios: Optional[dict[str, Decimal]] = None,
+             notas: Optional[list[str]] = None) -> str:
+    """Añade el recurso al APU del ítem o completa la línea que ya lo es. Devuelve «agregada», «completada» u «omitida».
+    Si el ítem ya tiene esa línea, el precio del proyecto manda y la cantidad de la persona no se toca (ver _plan_existente)."""
+    precios = precios if precios is not None else _precios_del_proyecto(db, item)
     existente = _linea_equivalente(item, tipo, nombre, equivalencias)
     if existente is not None:
-        mejorable = (existente.confianza in ("supuesta", "estimada", "por_defecto")
-                     or existente.cantidad is None or existente.precio_unitario is None)
-        if not mejorable:
+        cant_nueva, prec_nuevo, mantenido = _plan_existente(existente, cantidad, precio, precios)
+        if mantenido is not None and precio is not None and notas is not None and Decimal(str(precio)) != mantenido:
+            notas.append(f"«{existente.descripcion}» mantiene su precio del proyecto (Bs {_txt(mantenido)}); la biblioteca decía Bs {_txt(precio)}.")
+        if cant_nueva is None and prec_nuevo is None:
             return "omitida"
-        cambio = False
-        if cantidad is not None:
-            existente.cantidad, existente.origen_rendimiento, cambio = cantidad, origen_rend, True
-        if precio is not None:
-            existente.precio_unitario, cambio = precio, True
-        if not cambio:
-            return "omitida"
+        if cant_nueva is not None:
+            existente.cantidad, existente.origen_rendimiento = cant_nueva, origen_rend
+            apu_srv._dato_de_la_persona(existente, "cantidad")
+        if prec_nuevo is not None:
+            existente.precio_unitario = prec_nuevo
+            apu_srv._dato_de_la_persona(existente, "precio")
         if not existente.unidad:
             existente.unidad = (unidad or unidad_por_defecto(tipo))[:20]
         if existente.recurso_id is None:
             existente.recurso_id = recurso_id
         existente.origen_dato = "ambos" if existente.origen_dato == "pliego" else existente.origen_dato
-        existente.confianza, existente.estimacion = None, None  # ahora es decisión de la persona
         apu_srv._estado_linea(existente)
         return "completada"
 
     apu = _asegurar_apu(db, item)
     if precio is None:  # el mismo recurso ya tiene precio en otro ítem del proyecto
-        clave = apu_srv.clave_recurso(tipo, nombre)
-        for l in apu_srv._lineas_del_proyecto(db, item.modulo.proyecto.id):
-            if l.precio_unitario is not None and apu_srv.clave_recurso(l.tipo, l.descripcion) == clave:
-                precio = Decimal(l.precio_unitario)
-                break
+        precio = precios.get(apu_srv.clave_recurso(tipo, nombre))
     linea = ApuLinea(
         recurso_id=recurso_id, tipo=tipo, descripcion=nombre, unidad=((unidad or "").strip() or unidad_por_defecto(tipo))[:20],
         cantidad=cantidad, precio_unitario=precio, origen_dato="biblioteca",
@@ -204,6 +241,28 @@ def _aplicar(db: Session, item: Item, tipo: str, nombre: str, unidad: str, canti
     apu_srv._estado_linea(linea)
     apu.lineas.append(linea)
     return "agregada"
+
+
+def prever_linea(item: Item, l: ApuLinea, precio_lib: Optional[Decimal], precios: dict[str, Decimal], equivalencias) -> tuple[str, str]:
+    """Qué haría «Añadir» con esta línea de la biblioteca, dicho en una frase: (agregar | completar | sin_cambios, nota)."""
+    cant = None if l.cantidad is None else Decimal(str(l.cantidad))
+    existente = _linea_equivalente(item, l.tipo, l.descripcion, equivalencias)
+    if existente is None:
+        en_proy = precios.get(apu_srv.clave_recurso(l.tipo, l.descripcion))
+        if en_proy is not None:
+            return "agregar", f"Se añade con el precio del proyecto (Bs {_txt(en_proy)})."
+        return "agregar", "Se añade al ítem."
+    cant_nueva, prec_nuevo, mantenido = _plan_existente(existente, cant, precio_lib, precios)
+    partes = []
+    if cant_nueva is not None:
+        partes.append(f"toma la cantidad ({_txt(cant_nueva)})")
+    if mantenido is not None:
+        partes.append(f"mantiene el precio del proyecto (Bs {_txt(mantenido)})")
+    elif prec_nuevo is not None:
+        partes.append(f"pone el precio (Bs {_txt(prec_nuevo)})")
+    if cant_nueva is None and prec_nuevo is None:
+        return "sin_cambios", "Ya tiene sus datos: no se cambia." + (f" Precio del proyecto: Bs {_txt(mantenido)}." if mantenido is not None else "")
+    return "completar", "Se completa la línea que ya está: " + ", ".join(partes) + "."
 
 
 def _cerrar(db: Session, item: Item) -> None:
@@ -221,13 +280,15 @@ def agregar_desde_apu(db: Session, item: Item, apu_id: int, linea_ids: Optional[
     equivalencias = equivalencias_srv.indice(db)
     cuenta = {"agregada": 0, "completada": 0, "omitida": 0}
     avisos: list[str] = []
+    precios = _precios_del_proyecto(db, item)
     for l in origen.lineas:
         if linea_ids is not None and l.id not in linea_ids:
             continue
         precio = l.precio_unitario if l.precio_unitario is not None else _precio_catalogo(db, l)
         cant = None if l.cantidad is None else Decimal(str(l.cantidad))
         res = _aplicar(db, item, l.tipo, l.descripcion, l.unidad, cant, None if precio is None else Decimal(str(precio)),
-                       l.origen_rendimiento if l.origen_rendimiento not in (None, "pendiente") else "biblioteca", l.recurso_id, equivalencias)
+                       l.origen_rendimiento if l.origen_rendimiento not in (None, "pendiente") else "biblioteca", l.recurso_id, equivalencias,
+                       precios, avisos)
         cuenta[res] += 1
         if res != "omitida" and (cant is None or precio is None):
             avisos.append(f"«{l.descripcion}» se añadió sin {'cantidad' if cant is None else 'precio'}: complétalo en el detalle.")
@@ -244,10 +305,12 @@ def agregar_recurso(db: Session, item: Item, recurso_id: int, cantidad: Optional
     prec = apu_srv._num(precio, _CUATRO, "El precio")
     if prec is None and r.precio_referencia is not None:
         prec = Decimal(str(r.precio_referencia))
+    avisos: list[str] = []
     res = _aplicar(db, item, r.tipo, r.nombre, r.unidad or unidad_por_defecto(r.tipo), cant, prec,
-                   "manual" if cant is not None else "pendiente", r.id, equivalencias_srv.indice(db))
+                   "manual" if cant is not None else "pendiente", r.id, equivalencias_srv.indice(db), notas=avisos)
     _cerrar(db, item)
-    avisos = [f"«{r.nombre}» se añadió sin cantidad: escríbela en el detalle."] if res == "agregada" and cant is None else []
+    if res == "agregada" and cant is None:
+        avisos.append(f"«{r.nombre}» se añadió sin cantidad: escríbela en el detalle.")
     if res == "omitida":
         avisos.append(f"«{r.nombre}» ya está en el ítem con datos propios: no se cambió.")
     return {"agregadas": int(res == "agregada"), "completadas": int(res == "completada"), "omitidas": int(res == "omitida"), "avisos": avisos}

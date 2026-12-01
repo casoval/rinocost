@@ -39,7 +39,7 @@ export function BuscadorApu({ item, modo, bibliotecaIds, ocupado, version, onAct
     (t) => api.buscarApus(item.id, t, bibliotecaIds), q, 0, 250, version);
 
   const efectivo = abierto ?? resultados[0]?.apu_id ?? null;
-  const marcada = (l: ApuBusquedaOut['lineas'][number]) => marcas[l.id] ?? !l.ya_en_item;
+  const marcada = (l: ApuBusquedaOut['lineas'][number]) => marcas[l.id] ?? l.accion !== 'sin_cambios';
 
   async function trabajar(accion: () => Promise<void>) {
     try { setTrabajando(true); onError(''); await accion(); } catch (e) { onError(mensajeDe(e)); } finally { setTrabajando(false); }
@@ -110,7 +110,9 @@ export function BuscadorApu({ item, modo, bibliotecaIds, ocupado, version, onAct
                           <td><input type="checkbox" checked={marcada(l)} aria-label={`Añadir ${l.descripcion}`}
                                      onChange={(e) => setMarcas({ ...marcas, [l.id]: e.target.checked })} /></td>
                           <td>{l.descripcion} <span className="tenue">({TIPO[l.tipo].toLowerCase()})</span>
-                            {l.ya_en_item && <span className="chip req" title="El ítem ya tiene este recurso: si le falta cantidad o precio, se completa; si tiene un dato estimado, se reemplaza.">ya está</span>}</td>
+                            {l.accion === 'completar' && <span className="chip media" title={l.nota ?? ''}>completa la que ya está</span>}
+                            {l.accion === 'sin_cambios' && <span className="chip req" title={l.nota ?? ''}>ya está</span>}
+                            {l.ya_en_item && l.nota && <div className="tenue res-nota">{l.nota}</div>}</td>
                           <td>{l.unidad}</td>
                           <td className="num">{num(l.cantidad)}</td>
                           <td className="num">{bs(l.precio_unitario)}</td>
@@ -120,7 +122,7 @@ export function BuscadorApu({ item, modo, bibliotecaIds, ocupado, version, onAct
                   </table>
                   <div className="acciones">
                     <button type="button" className="boton primario" disabled={ocupado || trabajando || elegidas === 0} onClick={() => void anadir(r)}>
-                      Añadir {elegidas} {elegidas === 1 ? 'recurso' : 'recursos'} a este ítem
+                      Añadir o completar {elegidas} {elegidas === 1 ? 'recurso' : 'recursos'}
                     </button>
                     <button type="button" className="boton" disabled={ocupado || trabajando} onClick={() => usarCompleto(r)}
                             title="Reemplaza el APU del ítem por una copia de este ítem de la biblioteca, según el modo de recursos elegido">

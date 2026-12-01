@@ -74,6 +74,8 @@ AFINES: dict[str, list[list[str]]] = {
         ["tubo conduit", "tubo pvc conduit", "tubo corrugado", "ducto corrugado", "manguera corrugada"],
         ["masilla", "masilla para madera", "masa corrida", "masilla para pared"],
         ["barniz para madera", "barniz cristal", "barniz"],
+        ["porcelanato", "ceramica esmaltada", "ceramica esmaltada nacional", "ceramica esmaltada nacional para pared pei ii",
+         "ceramica nacional", "ceramica", "gres porcelanico"],
     ],
     "mano_obra": [],
 }

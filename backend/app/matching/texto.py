@@ -19,9 +19,11 @@ def sin_tildes(texto: str) -> str:
 
 # ---- abreviaturas y sinónimos del rubro ------------------------------------------------------
 
+_GRADO = r"(?:[°º]\.?|o\.|\.)"  # el signo de grado, con o sin punto, o la «o» con punto
 _ABREVIATURAS = [
-    (re.compile(r"h\s*[°º]\s*a\s*[°º]?"), " hormigon armado "),
-    (re.compile(r"h\s*[°º]\s*c\s*[°º]?"), " hormigon ciclopeo "),
+    # «H°A°», «Hº. Aº.», «H.A.», «HO. AO.» (la «o» por el grado, muy común al digitar) son hormigón armado; igual «H°C°».
+    (re.compile(rf"\bh\s*{_GRADO}\s*a(?:{_GRADO}|o\b\.?)?(?![a-z])"), " hormigon armado "),
+    (re.compile(rf"\bh\s*{_GRADO}\s*c(?:{_GRADO}|o\b\.?)?(?![a-z])"), " hormigon ciclopeo "),
     (re.compile(r"\bc\s*/\s*"), " con "),
     (re.compile(r"\bs\s*/\s*"), " sobre "),
     (re.compile(r"\bp\s*/\s*"), " para "),
@@ -131,6 +133,15 @@ def preparar(nombre: str) -> Texto:
     return Texto(original=nombre, tokens=tuple(tokens), specs=tuple(sorted(specs.items())))
 
 
+# Palabras que nombran revestimientos del mismo tipo: «cerámica» y «porcelanato» se parecen entre sí mucho más que a «mármol».
+_FAMILIAS_AFINES = [{"ceramica", "porcelanato", "gres", "azulejo"}]
+AFINIDAD = 0.86  # pasa el umbral de coincidencia de _dice, que la cuenta como una palabra casi igual (con el descuento de 0,9)
+
+
+def _son_afines(a: str, b: str) -> bool:
+    return any(a in f and b in f for f in _FAMILIAS_AFINES)
+
+
 def _peso(token: str) -> float:
     return PESO_DEBIL if token in _DEBILES else 1.0
 
@@ -146,7 +157,7 @@ def _dice(a: tuple[str, ...], b: tuple[str, ...]) -> float:
         for j, u in enumerate(b):
             if j in usados:
                 continue
-            r = 1.0 if t == u else SequenceMatcher(None, t, u).ratio()
+            r = 1.0 if t == u else max(SequenceMatcher(None, t, u).ratio(), AFINIDAD if _son_afines(t, u) else 0.0)
             if r > mejor_r:
                 mejor, mejor_r = j, r
         if mejor is not None and mejor_r >= 0.84:  # tolera errores de tipeo (EOLICO / HEOLICO)
