@@ -147,6 +147,11 @@ export const api = {
     pedir<ProyectoOut>(`/proyectos/apu-lineas/${lineaId}`, {
       method: 'PATCH', headers: JSON_HEADERS, body: JSON.stringify(cambios),
     }),
+  /** Devuelve la cantidad y/o el precio de una línea a su valor por defecto (el de la biblioteca, el pliego o el método automático). */
+  restablecerLinea: (lineaId: number, campos: ('cantidad' | 'precio_unitario')[], aplicarPrecioARecurso = true) =>
+    pedir<ProyectoOut>(`/proyectos/apu-lineas/${lineaId}/restablecer`, {
+      method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ campos, aplicar_precio_a_recurso: aplicarPrecioARecurso }),
+    }),
   eliminarLinea: (lineaId: number) => pedir<ProyectoOut>(`/proyectos/apu-lineas/${lineaId}`, { method: 'DELETE' }),
   agregarLinea: (
     itemId: number,

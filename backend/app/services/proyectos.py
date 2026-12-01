@@ -67,6 +67,7 @@ def _apu_out(apu) -> Optional[ApuProyectoOut]:
                 estado=l.estado, fuente=l.fuente, confianza=l.confianza, semaforo=_semaforo_linea(l),
                 estimacion=estimacion_mod.cargar(l.estimacion) or None,
                 origen_cantidad=origen_mod.origen_cantidad(l, origen_apu, origen_bib), origen_precio=origen_mod.origen_precio(l, origen_apu, origen_bib),
+                cantidad_base=origen_mod.valor_base(l, "cantidad"), precio_base=origen_mod.valor_base(l, "precio"),
             )
             for l in apu.lineas
         ],

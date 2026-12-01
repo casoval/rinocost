@@ -18,7 +18,7 @@ def _agregar_columnas_faltantes() -> None:
         "apu": [("grupo_id", "INTEGER")],
         "biblioteca": [("prioridad", "INTEGER DEFAULT 100")],
         "recurso": [("precio_referencia", "NUMERIC(18, 4)")],
-        "apu_linea": [("confianza", "VARCHAR(12)"), ("estimacion", "TEXT")],
+        "apu_linea": [("confianza", "VARCHAR(12)"), ("estimacion", "TEXT"), ("valores_base", "TEXT")],
     }
     with engine.begin() as con:
         for tabla, columnas in nuevas.items():

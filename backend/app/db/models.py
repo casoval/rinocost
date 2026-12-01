@@ -267,6 +267,9 @@ class ApuLinea(Base):
     # exacta | equivalente | supuesta | estimada | por_defecto. El semáforo (verde, amarillo, naranja, rojo) sale de aquí.
     # Qué campos estimó el modo automático, con su rango y su nota (JSON; ver matching/estimacion.py). Vacío = nada estimado.
     estimacion: Mapped[Optional[str]] = mapped_column(Text)
+    # Valor que la línea tenía ANTES de que la persona lo cambiara a mano (JSON; ver services/apu.py): permite volver con la flecha
+    # circular al valor de la biblioteca, del pliego o del método automático. Vacío = la persona no ha cambiado nada.
+    valores_base: Mapped[Optional[str]] = mapped_column(Text)
 
     apu: Mapped["Apu"] = relationship(back_populates="lineas")
     recurso: Mapped[Optional["Recurso"]] = relationship()

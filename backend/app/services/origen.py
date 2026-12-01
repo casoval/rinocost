@@ -32,6 +32,24 @@ def precio_de_la_persona(l: ApuLinea) -> bool:
     return l.confianza is None or bool(est.get("editado"))
 
 
+def cargar_base(l: ApuLinea) -> dict:
+    """Valores originales (de la biblioteca, el pliego o el método automático) que la persona reemplazó a mano en esta línea:
+    {"cantidad": {...}, "precio": {...}}. Vacío = no cambió nada (o lo que cambió no tenía un valor «por defecto» al que volver)."""
+    return estimacion_mod.cargar(getattr(l, "valores_base", None))
+
+
+def valor_base(l: ApuLinea, campo: str) -> Optional[str]:
+    """Texto del valor por defecto de «cantidad» o «precio» si la persona lo cambió y ahora es DISTINTO (para mostrar la flecha
+    circular de «volver al valor calculado»). None = no hay a qué volver o ya está en ese valor."""
+    b = cargar_base(l).get(campo)
+    if not b or b.get("valor") is None:
+        return None
+    actual = l.cantidad if campo == "cantidad" else l.precio_unitario
+    if actual is not None and Decimal(str(actual)) == Decimal(str(b["valor"])):
+        return None
+    return str(b["valor"])
+
+
 def _notas(fuente: Optional[str]) -> list[str]:
     return [t.strip() for t in (fuente or "").split(" · ") if t.strip()]
 

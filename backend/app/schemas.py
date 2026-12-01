@@ -40,6 +40,8 @@ class LineaApuOut(BaseModel):
     estimacion: Optional[dict] = None  # si el método automático estimó algo: {"cantidad": {...}, "precio": {...}} con rango y nota
     origen_cantidad: Optional[str] = None  # frase: de dónde sale la cantidad (para mostrar al pasar el mouse)
     origen_precio: Optional[str] = None  # frase: de dónde sale el precio
+    cantidad_base: Optional[str] = None  # valor por defecto (biblioteca, pliego o método automático) si la persona lo cambió; la pantalla muestra la flecha circular
+    precio_base: Optional[str] = None  # ídem para el precio
 
 
 class DesgloseOut(BaseModel):
@@ -514,6 +516,13 @@ class LineaEditIn(BaseModel):
     precio_unitario: Optional[str] = None
     unidad: Optional[str] = None
     origen_rendimiento: Optional[str] = None
+    aplicar_precio_a_recurso: bool = True
+
+
+class LineaRestablecerIn(BaseModel):
+    """Qué valores de la línea vuelven a su valor por defecto: «cantidad» y/o «precio_unitario»."""
+
+    campos: list[str]
     aplicar_precio_a_recurso: bool = True
 
 

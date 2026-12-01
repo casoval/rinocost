@@ -279,3 +279,9 @@ dialog.ventana::backdrop { background:rgba(10,20,26,.55); }
 .paso-letra { display:inline-grid; place-items:center; width:20px; height:20px; border-radius:50%; background:var(--plano-suave); color:var(--plano); font-size:.75rem; font-weight:700; }
 .paso-modo .modos { grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); margin-bottom:0; }
 .resumen-eleccion { margin:2px 0 10px; font-size:.85rem; }
+
+/* Flecha circular «volver al valor por defecto» junto a un valor que la persona cambió */
+.celda-restablecible { display:inline-flex; align-items:center; gap:2px; }
+button.restablecer { display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px; padding:0; border:1px solid transparent; border-radius:4px; background:transparent; color:var(--plano); cursor:pointer; flex:none; }
+button.restablecer:hover, button.restablecer:focus-visible { background:var(--plano-suave); border-color:var(--plano); outline:none; }
+button.restablecer:disabled { opacity:.5; cursor:default; }

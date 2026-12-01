@@ -34,6 +34,9 @@ export interface LineaApuOut {
   /** De dónde sale la cantidad / el precio, en una frase (se muestra al pasar el mouse). */
   origen_cantidad: string | null;
   origen_precio: string | null;
+  /** Valor por defecto (biblioteca, pliego o método automático) si la persona lo cambió; con él se muestra la flecha circular. */
+  cantidad_base?: string | null;
+  precio_base?: string | null;
 }
 
 export interface ApuProyectoOut {
