@@ -1,0 +1,259 @@
+diff --git a/README.md b/README.md
+index 62e96aa..14f98ba 100644
+--- a/README.md
++++ b/README.md
+@@ -21,7 +21,7 @@ uvicorn app.main:app --reload
+ cd /d C:\proyectos\presupuestos-app\frontend
+ npm install && npm run dev
+ ```
+-Pruebas: `cd backend` y `python -m unittest discover -s tests` (575 pruebas con 15 saltadas sin los PDF de referencia; con `B1_PDF` y `ESP_PDF` definidos no se salta
++Pruebas: `cd backend` y `python -m unittest discover -s tests` (578 pruebas con 15 saltadas sin los PDF de referencia; con `B1_PDF` y `ESP_PDF` definidos no se salta
+ ninguna). Base de datos desde cero: `python -m app.db.init_db --reset` (**borra todo**). Más detalle en la sección 8.
+ 
+ ---
+@@ -265,7 +265,7 @@ presupuestos-app/
+ │  │  │                          (bolivia_b2, privado_simple, costo_directo), control.py (85 %, garantías)
+ │  │  ├─ cronograma/             motor.py (cálculo), puente.py (APU → actividades), optimizador.py (plazo y objetivos), logica.py (etapas y predecesoras constructivas)
+ │  │  └─ exportadores/           excel.py, letras.py (importe en letras)
+-│  └─ tests/                     28 archivos, 575 pruebas (ver sección 8)
++│  └─ tests/                     28 archivos, 578 pruebas (ver sección 8)
+ └─ frontend/
+    ├─ package.json, vite.config.ts (proxy /api → http://127.0.0.1:8000), tsconfig.json
+    └─ src/
+@@ -801,6 +801,12 @@ que puedan **bajarla completa**; el sistema debe poder retirar una biblioteca. N
+ 
+ ## 17. Registro de cambios
+ 
++**1-dic-2026 (3)**
++- **Flecha circular en la pestaña Precios:** si cambias a mano el precio de un recurso, aparece la flecha junto al precio para volver al valor por defecto
++  (biblioteca, pliego o método automático), como ya existía en las líneas del APU. Si todas las líneas del recurso tenían el mismo valor por defecto, la flecha
++  lo indica; si tenían distintos, cada ítem recupera el suyo. Nuevo `POST /{id}/precio-recurso/restablecer` (`{clave}`), campos `precio_restablecible` y
++  `precio_base` en cada recurso del proyecto y 3 pruebas en `test_restablecer.py`.
++
+ **1-dic-2026 (2)**
+ - **Reordenar:** ▲▼ en los módulos y en los ítems propios y «Mover a…» para pasar un ítem a otro módulo (`mover_modulo`, `mover_item`). Lo del B-1 no se mueve.
+ - **Duplicar proyecto:** botón en la cabecera y en la tabla de inicio; copia módulos, ítems (con especificaciones, requisitos y datos técnicos), APU con todas
+diff --git a/backend/app/api/proyectos.py b/backend/app/api/proyectos.py
+index 078c0fa..c72dacb 100644
+--- a/backend/app/api/proyectos.py
++++ b/backend/app/api/proyectos.py
+@@ -365,6 +365,14 @@ def precio_recurso(proyecto_id: int, datos: PrecioRecursoIn, db: Session = Depen
+     return _proyecto_actualizado(db, proyecto_id)
+ 
+ 
++@router.post("/{proyecto_id}/precio-recurso/restablecer", response_model=ProyectoOut)
++def restablecer_precio_recurso(proyecto_id: int, datos: PrecioRecursoIn, db: Session = Depends(get_db)):
++    """Flecha circular de la lista de precios: el recurso vuelve a su precio por defecto en todas las líneas que lo cambiaron."""
++    proyecto = _o_404(db, proyecto_id)
++    _convertir_errores(lambda: apu_srv.restablecer_precio_recurso(db, proyecto, datos.clave))
++    return _proyecto_actualizado(db, proyecto_id)
++
++
+ @router.post("/{proyecto_id}/unificar-recursos", response_model=ProyectoOut)
+ def unificar_recursos(proyecto_id: int, db: Session = Depends(get_db)):
+     """Un recurso, un precio: iguala en todos los ítems el precio de los recursos que quedaron con precios distintos
+diff --git a/backend/app/schemas.py b/backend/app/schemas.py
+index 7a572c6..15d2d8f 100644
+--- a/backend/app/schemas.py
++++ b/backend/app/schemas.py
+@@ -89,6 +89,8 @@ class RecursoProyectoOut(BaseModel):
+     estado: str  # completo | sin_precio | varios
+     usado_en: list[UsoRecursoOut] = []
+     importe_total: Optional[str] = None  # suma de los importes que ya se pueden calcular
++    precio_restablecible: bool = False  # alguna línea tiene un precio por defecto (biblioteca, pliego, método) al que volver: la pantalla muestra la flecha circular
++    precio_base: Optional[str] = None  # ese precio por defecto cuando es el mismo en todas las líneas que lo tienen; None si hay varios distintos
+ 
+ 
+ class ItemOut(BaseModel):
+diff --git a/backend/app/services/apu.py b/backend/app/services/apu.py
+index ba95bf0..824a6b6 100644
+--- a/backend/app/services/apu.py
++++ b/backend/app/services/apu.py
+@@ -654,6 +654,21 @@ def eliminar_linea(db: Session, linea_id: int) -> int:
+     return proyecto_id
+ 
+ 
++def restablecer_precio_recurso(db: Session, proyecto: Proyecto, clave: str) -> None:
++    """Devuelve el precio de UN recurso a su valor por defecto (biblioteca, pliego o método automático), cada línea al suyo.
++    Es lo mismo que la flecha circular de una línea del APU con «aplicar a todo el recurso», pero desde la lista de precios."""
++    lineas = [l for l in _lineas_del_proyecto(db, proyecto.id) if clave_recurso(l.tipo, l.descripcion) == clave]
++    if not lineas:
++        raise LookupError("Ese recurso no está en los APU del proyecto.")
++    con_base = [l for l in lineas if "precio" in origen_mod.cargar_base(l)]
++    if not con_base:
++        raise ValueError("Este precio no tiene un valor por defecto guardado al que volver.")
++    for l in con_base:
++        _restaurar_base(l, "precio")
++    _recalcular_apus(db, {l.apu_id for l in con_base})
++    db.commit()
++
++
+ def fijar_precio_recurso(db: Session, proyecto: Proyecto, clave: str, texto: Optional[str]) -> None:
+     """Pone (o quita) el precio de UN recurso en todas las líneas del proyecto que lo usan."""
+     precio = _num(texto, _CUATRO, "El precio")
+@@ -814,8 +829,11 @@ def recursos_del_proyecto(proyecto: Proyecto) -> list[RecursoProyectoOut]:
+                 continue
+             for l in it.apu.lineas:
+                 g = grupos.setdefault(clave_recurso(l.tipo, l.descripcion),
+-                                      {"tipo": l.tipo, "nombre": l.descripcion, "unidad": "", "items": set(), "precios": [], "usos": []})
++                                      {"tipo": l.tipo, "nombre": l.descripcion, "unidad": "", "items": set(), "precios": [], "usos": [], "bases": []})
+                 g["items"].add(it.id)
++                base_precio = origen_mod.valor_base(l, "precio")
++                if base_precio is not None:
++                    g["bases"].append(Decimal(base_precio))
+                 g["precios"].append(None if l.precio_unitario is None else Decimal(l.precio_unitario))
+                 if not g["unidad"] and l.unidad:
+                     g["unidad"] = l.unidad
+@@ -844,7 +862,9 @@ def recursos_del_proyecto(proyecto: Proyecto) -> list[RecursoProyectoOut]:
+         salida.append(RecursoProyectoOut(clave=clave, tipo=g["tipo"], nombre=g["nombre"], unidad=g["unidad"],
+                                          usos=len(g["items"]), precio=unico, estado=estado,
+                                          usado_en=sorted(g["usos"], key=lambda u: u.item_numero),
+-                                         importe_total=_txt_dec(sum(importes, Decimal("0"))) if importes else None))
++                                         importe_total=_txt_dec(sum(importes, Decimal("0"))) if importes else None,
++                                         precio_restablecible=bool(g["bases"]),
++                                         precio_base=format(g["bases"][0].normalize(), "f") if len(set(g["bases"])) == 1 else None))
+     orden = {"material": 0, "mano_obra": 1, "equipo": 2}
+     salida.sort(key=lambda r: (orden.get(r.tipo, 9), r.nombre.lower()))
+     return salida
+diff --git a/backend/tests/test_restablecer.py b/backend/tests/test_restablecer.py
+index 43fc439..40a19f2 100644
+--- a/backend/tests/test_restablecer.py
++++ b/backend/tests/test_restablecer.py
+@@ -145,6 +145,40 @@ class TestRestablecer(Base):
+         with self.assertRaises(ValueError):
+             self._restablecer(l, "unidad")
+ 
++    def test_restablecer_el_precio_del_recurso_desde_la_lista_de_precios(self):
++        from app.services.proyectos import a_proyecto_out
++        a, b, c = self._armar(3)
++        antes = a_proyecto_out(self.p).recursos[0]
++        self.assertEqual((antes.precio_restablecible, antes.precio_base), (False, None))  # sin flecha mientras no se cambie nada
++        base.apu_srv.fijar_precio_recurso(self.db, self.p, base.apu_srv.clave_recurso("mano_obra", "Plomero"), "30")
++        self.db.refresh(self.p)
++        r = a_proyecto_out(self.p).recursos[0]
++        self.assertEqual((r.precio, r.precio_restablecible), ("30", True))
++        self.assertIsNone(r.precio_base)  # las tres líneas tenían precios distintos: no hay UN valor por defecto
++        base.apu_srv.restablecer_precio_recurso(self.db, self.p, r.clave)
++        for l in (a, b, c):
++            self.db.refresh(l)
++        self.assertEqual([D(str(l.precio_unitario)) for l in (a, b, c)], [D("24.50"), D("23.50"), D("42.00")])
++        self.assertEqual((a.confianza, a.valores_base), ("supuesta", None))
++        self.db.refresh(self.p)
++        self.assertFalse(a_proyecto_out(self.p).recursos[0].precio_restablecible)  # ya no hay a qué volver
++
++    def test_precio_base_unico_cuando_todas_las_lineas_coinciden(self):
++        from app.services.proyectos import a_proyecto_out
++        self._armar(1)
++        clave = base.apu_srv.clave_recurso("mano_obra", "Plomero")
++        base.apu_srv.fijar_precio_recurso(self.db, self.p, clave, "30")
++        self.db.refresh(self.p)
++        r = a_proyecto_out(self.p).recursos[0]
++        self.assertEqual((r.precio_restablecible, D(r.precio_base)), (True, D("24.50")))
++
++    def test_restablecer_precio_recurso_sin_valor_por_defecto_o_inexistente(self):
++        self._armar(1)
++        clave = base.apu_srv.clave_recurso("mano_obra", "Plomero")
++        with self.assertRaises(ValueError):
++            base.apu_srv.restablecer_precio_recurso(self.db, self.p, clave)  # nunca se cambió
++        with self.assertRaises(LookupError):
++            base.apu_srv.restablecer_precio_recurso(self.db, self.p, "material|no existe")
+ 
+ if __name__ == "__main__":
+     unittest.main()
+diff --git a/frontend/src/api.ts b/frontend/src/api.ts
+index ff501ff..a37a1c9 100644
+--- a/frontend/src/api.ts
++++ b/frontend/src/api.ts
+@@ -190,6 +190,10 @@ export const api = {
+     pedir<ProyectoOut>(`/proyectos/${proyectoId}/precio-recurso`, {
+       method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ clave, precio_unitario: precio }),
+     }),
++  restablecerPrecioRecurso: (proyectoId: number, clave: string) =>
++    pedir<ProyectoOut>(`/proyectos/${proyectoId}/precio-recurso/restablecer`, {
++      method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ clave }),
++    }),
+   unificarRecursos: (proyectoId: number) =>
+     pedir<ProyectoOut>(`/proyectos/${proyectoId}/unificar-recursos`, { method: 'POST' }),
+   cronograma: (proyectoId: number, cuerpo: CronogramaIn) =>
+diff --git a/frontend/src/components/CeldaPrecio.tsx b/frontend/src/components/CeldaPrecio.tsx
+index b3c0f6b..cfd25f5 100644
+--- a/frontend/src/components/CeldaPrecio.tsx
++++ b/frontend/src/components/CeldaPrecio.tsx
+@@ -10,12 +10,14 @@ interface Props {
+   /** Valor por defecto (biblioteca, pliego o método automático) cuando la persona lo cambió: muestra la flecha circular para volver a él. */
+   valorBase?: string | null;
+   onRestablecer?: () => Promise<void>;
++  /** Texto de la flecha cuando no hay un único valor que mostrar (p. ej. cada línea vuelve al suyo). */
++  tituloRestablecer?: string;
+ }
+ 
+ const aTexto = (v: string | null) => (v == null ? '' : v.replace('.', ','));
+ 
+ /** Celda numérica editable: guarda al salir o con Enter; Esc deshace. Coma o punto decimal. */
+-export function CeldaPrecio({ valor, onGuardar, etiqueta = 'Precio unitario en bolivianos', grupo = 'precio', ancho, valorBase, onRestablecer }: Props) {
++export function CeldaPrecio({ valor, onGuardar, etiqueta = 'Precio unitario en bolivianos', grupo = 'precio', ancho, valorBase, onRestablecer, tituloRestablecer }: Props) {
+   const [texto, setTexto] = useState(aTexto(valor));
+   useEffect(() => setTexto(aTexto(valor)), [valor]);
+ 
+@@ -59,11 +61,11 @@ export function CeldaPrecio({ valor, onGuardar, etiqueta = 'Precio unitario en b
+       onFocus={(e) => e.currentTarget.select()}
+     />
+   );
+-  if (valorBase == null || !onRestablecer) return campo;
++  if ((valorBase == null && !tituloRestablecer) || !onRestablecer) return campo;
+   return (
+     <span className="celda-restablecible">
+       {campo}
+-      <BotonRestablecer titulo={`Volver al valor por defecto: ${aTexto(valorBase)}`}
++      <BotonRestablecer titulo={tituloRestablecer ?? `Volver al valor por defecto: ${aTexto(valorBase ?? null)}`}
+                         onClick={() => { onRestablecer().catch(() => undefined); }} />
+     </span>
+   );
+diff --git a/frontend/src/components/ProyectoVista.tsx b/frontend/src/components/ProyectoVista.tsx
+index dc5d482..e1f5822 100644
+--- a/frontend/src/components/ProyectoVista.tsx
++++ b/frontend/src/components/ProyectoVista.tsx
+@@ -130,6 +130,16 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
+     }
+   }
+ 
++  async function restablecerPrecioRecurso(clave: string) {
++    try {
++      setError('');
++      onActualizar(await api.restablecerPrecioRecurso(proyecto.id, clave));
++    } catch (e) {
++      setError(mensajeDe(e));
++      throw e;
++    }
++  }
++
+   const unificarRecursos = () =>
+     ejecutar(async () => {
+       const antes = proyecto.recursos.filter((r) => r.estado === 'varios').length;
+@@ -601,7 +611,12 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
+                                 </td>
+                                 <td className="num" title={origenPrecioRecurso(r)}>
+                                   <CeldaPrecio valor={r.precio} grupo="recurso" ancho={104} etiqueta={`Precio de ${r.nombre}`}
+-                                               onGuardar={(v) => fijarPrecioRecurso(r.clave, v)} />
++                                               onGuardar={(v) => fijarPrecioRecurso(r.clave, v)}
++                                               valorBase={r.precio_base}
++                                               tituloRestablecer={r.precio_restablecible
++                                                 ? (r.precio_base != null ? `Volver al valor por defecto: ${r.precio_base.replace('.', ',')}` : 'Volver a los valores por defecto (cada ítem recupera el suyo)')
++                                                 : undefined}
++                                               onRestablecer={r.precio_restablecible ? () => restablecerPrecioRecurso(r.clave) : undefined} />
+                                   {r.estado === 'varios' && <div className="tenue">precios distintos o incompletos</div>}
+                                 </td>
+                               </tr>
+diff --git a/frontend/src/types.ts b/frontend/src/types.ts
+index 7fdb839..2774c55 100644
+--- a/frontend/src/types.ts
++++ b/frontend/src/types.ts
+@@ -61,6 +61,8 @@ export interface RecursoProyectoOut {
+   estado: 'completo' | 'sin_precio' | 'varios';
+   usado_en: UsoRecursoOut[];
+   importe_total: string | null;
++  precio_restablecible: boolean; // hay un precio por defecto al que volver (flecha circular)
++  precio_base: string | null; // ese precio, si es el mismo en todas las líneas que lo tienen
+ }
+ 
+ /** Dónde se usa un recurso: la línea de un ítem del proyecto. */

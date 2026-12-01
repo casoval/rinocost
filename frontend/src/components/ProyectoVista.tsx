@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useRef, useState } from 'react';
 import { api, descargar, mensajeDe, nombreArchivo } from '../api';
-import type { BibliotecaOut, ModoRecursos, ProyectoOut, ModeloCostos, RecursoProyectoOut } from '../types';
+import type { BibliotecaOut, ModoRecursos, ProyectoDatos, ProyectoOut, ModeloCostos, RecursoProyectoOut } from '../types';
 import { CeldaPrecio } from './CeldaPrecio';
 import { ModeloProyecto } from './ModeloProyecto';
 import { Cronograma } from './Cronograma';
@@ -9,6 +9,10 @@ import { HojaB2Modal } from './HojaB2Modal';
 import './hojab2.css';
 import { DescargasFormularios } from './DescargasFormularios';
 import { Preguntas } from './Preguntas';
+import { DatosProyecto } from './DatosProyecto';
+import { FormItem, type DatosItem } from './FormItem';
+import { TraerDeBiblioteca } from './TraerDeBiblioteca';
+import './nuevo.css';
 import { ChipSemaforo, ResumenConfianza } from './Semaforo';
 
 const TITULO_GRUPO = { material: 'Materiales', mano_obra: 'Mano de obra', equipo: 'Equipo' } as const;
@@ -40,6 +44,7 @@ interface Props {
   onModelosCambiaron: () => void;
   onActualizar: (p: ProyectoOut) => void;
   onBorrar: () => void;
+  onDuplicar: () => void;
 }
 
 /** Texto al pasar el mouse sobre el precio de un recurso: de dónde sale, o en qué ítems difiere. */
@@ -53,7 +58,7 @@ function origenPrecioRecurso(r: RecursoProyectoOut): string {
   return `Un solo precio en ${r.usos} ${r.usos === 1 ? 'ítem' : 'ítems'}.${u?.origen_precio ? ` ${u.origen_precio}` : ''}`;
 }
 
-export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiaron, onActualizar, onBorrar }: Props) {
+export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiaron, onActualizar, onBorrar, onDuplicar }: Props) {
   const [pestana, setPestana] = useState<Pestana>('presupuesto');
   const [busqueda, setBusqueda] = useState('');
   const [cerrados, setCerrados] = useState<Set<number>>(new Set());
@@ -74,6 +79,11 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   const [forma, setForma] = useState<Forma>('automatico'); // cómo se arma el presupuesto
   const estimar = forma === 'automatico'; // solo el automático estima; el semi pregunta y el manual lo haces tú
   const entradaEsp = useRef<HTMLInputElement>(null);
+  const [editandoDatos, setEditandoDatos] = useState(false);
+  const [formModulo, setFormModulo] = useState<'nuevo' | number | null>(null); // 'nuevo' = módulo nuevo; número = renombrar ese módulo
+  const [nombreModulo, setNombreModulo] = useState('');
+  const [formItem, setFormItem] = useState<{ moduloId: number } | { itemId: number } | null>(null);
+  const [traerModulo, setTraerModulo] = useState<number | null>(null); // módulo al que se traen ítems de las bibliotecas
 
   const bibliotecaIds = bibliotecaSel === 'todas' ? bibliotecas.map((b) => b.id) : [bibliotecaSel];
 
@@ -120,6 +130,16 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
     }
   }
 
+  async function restablecerPrecioRecurso(clave: string) {
+    try {
+      setError('');
+      onActualizar(await api.restablecerPrecioRecurso(proyecto.id, clave));
+    } catch (e) {
+      setError(mensajeDe(e));
+      throw e;
+    }
+  }
+
   const unificarRecursos = () =>
     ejecutar(async () => {
       const antes = proyecto.recursos.filter((r) => r.estado === 'varios').length;
@@ -132,6 +152,46 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
           : `Recursos con precios distintos: antes ${antes}, ahora ${despues}. El detalle de cada cambio está en los avisos del proyecto.`,
       );
     });
+
+  const guardarDatos = (cambios: ProyectoDatos) =>
+    ejecutar(async () => {
+      onActualizar(await api.editarDatos(proyecto.id, cambios));
+      setEditandoDatos(false);
+    });
+
+  function abrirFormModulo(que: 'nuevo' | number, nombreInicial = '') {
+    setFormItem(null);
+    setNombreModulo(nombreInicial);
+    setFormModulo(que);
+  }
+
+  const guardarModulo = () =>
+    ejecutar(async () => {
+      onActualizar(typeof formModulo === 'number'
+        ? await api.editarModulo(formModulo, { nombre: nombreModulo })
+        : await api.crearModulo(proyecto.id, nombreModulo));
+      setFormModulo(null);
+      setNombreModulo('');
+    });
+
+  const borrarModulo = (id: number, nombre: string, n: number) =>
+    window.confirm(`¿Eliminar el módulo “${nombre}”${n ? ` con sus ${n} ítems` : ''}? No se puede deshacer.`)
+      ? ejecutar(async () => onActualizar(await api.borrarModulo(id)))
+      : undefined;
+
+  const guardarItem = (d: DatosItem) =>
+    ejecutar(async () => {
+      if (formItem && 'itemId' in formItem) onActualizar(await api.editarItem(formItem.itemId, d));
+      else if (formItem) onActualizar(await api.crearItem(formItem.moduloId, d));
+      setFormItem(null);
+    });
+
+  const mover = (hacer: () => Promise<ProyectoOut>) => ejecutar(async () => onActualizar(await hacer()));
+
+  const borrarItem = (id: number, numero: number) =>
+    window.confirm(`¿Quitar el ítem ${numero} del proyecto? Se pierde su análisis de precios.`)
+      ? ejecutar(async () => onActualizar(await api.borrarItem(id)))
+      : undefined;
 
   const descargarExcel = () =>
     ejecutar(async () => {
@@ -170,7 +230,9 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   const hayError = avisos.some((a) => a.nivel === 'error');
 
   const pasos: { titulo: string; detalle: string; hecho: boolean; ir: () => void }[] = [
-    { titulo: 'Importar el B-1', detalle: `${total} ítems`, hecho: true, ir: () => setPestana('presupuesto') },
+    proyecto.archivo_b1
+      ? { titulo: 'Importar el B-1', detalle: `${total} ítems`, hecho: true, ir: () => setPestana('presupuesto') }
+      : { titulo: 'Armar los ítems', detalle: total === 0 ? 'Aún sin ítems' : `${total} ítems`, hecho: total > 0, ir: () => setPestana('presupuesto') },
     { titulo: 'Especificaciones', detalle: `${proyecto.items_con_especificacion} de ${total}`, hecho: proyecto.items_con_especificacion > 0, ir: () => setPestana('apu') },
     { titulo: 'Vincular APU', detalle: `${proyecto.items_con_apu} de ${total}`, hecho: total > 0 && proyecto.items_con_apu === total, ir: () => setPestana('apu') },
     { titulo: 'Completar precios', detalle: `${proyecto.items_con_precio} de ${total}`, hecho: total > 0 && proyecto.items_con_precio === total, ir: () => setPestana('precios') },
@@ -191,14 +253,23 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
     <section>
       <header className="cabecera">
         <div>
-          <h2>{proyecto.nombre}</h2>
-          <p className="tenue">
-            {total} ítems en {proyecto.modulos.length} módulos{proyecto.archivo_b1 ? ` · ${proyecto.archivo_b1}` : ''}
+          <div className="titulo-editable">
+            <h2>{proyecto.nombre}</h2>
+            <button type="button" className="boton chico" aria-expanded={editandoDatos} onClick={() => setEditandoDatos((v) => !v)}
+                    title="Cambiar el nombre y los datos del proyecto">✎ Editar datos</button>
+          </div>
+          <p className="tenue resumen-datos">
+            <span>{total} ítems en {proyecto.modulos.length} {proyecto.modulos.length === 1 ? 'módulo' : 'módulos'}</span>
+            {proyecto.entidad && <span>Cliente: {proyecto.entidad}</span>}
+            {proyecto.ubicacion && <span>Ubicación: {proyecto.ubicacion}</span>}
+            {proyecto.archivo_b1 && <span>Archivo: {proyecto.archivo_b1}</span>}
           </p>
+          {proyecto.notas && <p className="tenue">{proyecto.notas}</p>}
         </div>
         <div className="cabecera-der">
           <div className="acciones">
             <DescargasFormularios proyecto={proyecto} />
+            <button type="button" className="boton" onClick={onDuplicar} title="Crear una copia completa de este proyecto">Duplicar</button>
             <button type="button" className="boton peligro" onClick={onBorrar}>Eliminar</button>
           </div>
           <div className="total-proyecto">
@@ -207,6 +278,10 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
           </div>
         </div>
       </header>
+
+      {editandoDatos && (
+        <DatosProyecto proyecto={proyecto} guardando={ocupado} onGuardar={(c) => void guardarDatos(c)} onCancelar={() => setEditandoDatos(false)} />
+      )}
 
       <ResumenConfianza resumen={proyecto.resumen_confianza} />
 
@@ -247,8 +322,26 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
           <div className="barra">
             <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
                    placeholder="Buscar por número o descripción" aria-label="Buscar ítems" />
+            <button type="button" className="boton" onClick={() => abrirFormModulo('nuevo')}>＋ Módulo</button>
             <span className="tenue">Escribe el precio unitario directo en la columna «Precio unitario»; con APU se calcula solo.</span>
           </div>
+          {formModulo !== null && (
+            <form className="panel acciones" onSubmit={(e) => { e.preventDefault(); if (nombreModulo.trim()) void guardarModulo(); }}>
+              <input className="campo" style={{ flex: '1 1 260px' }} value={nombreModulo} onChange={(e) => setNombreModulo(e.target.value)}
+                     placeholder="Nombre del módulo (ej.: Obra gruesa)" aria-label="Nombre del módulo" maxLength={200} autoFocus />
+              <button type="submit" className="boton primario" disabled={ocupado || !nombreModulo.trim()}>
+                {typeof formModulo === 'number' ? 'Guardar nombre' : 'Crear módulo'}
+              </button>
+              <button type="button" className="boton" onClick={() => setFormModulo(null)}>Cancelar</button>
+            </form>
+          )}
+          {proyecto.modulos.length === 0 && formModulo === null && (
+            <div className="panel vacio-proyecto">
+              <h3>Este proyecto aún no tiene módulos</h3>
+              <p className="tenue nota">Crea un módulo (por ejemplo «Preliminares» u «Obra gruesa») y dentro agrega tus ítems: escritos por ti o traídos de tus bibliotecas con su análisis de precios.</p>
+              <button type="button" className="boton primario" onClick={() => abrirFormModulo('nuevo')}>＋ Crear el primer módulo</button>
+            </div>
+          )}
           <div className="tabla-caja">
             <table>
               <thead>
@@ -258,7 +351,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                 </tr>
               </thead>
               <tbody>
-                {proyecto.modulos.map((m) => {
+                {proyecto.modulos.map((m, mi) => {
                   const items = m.items.filter((it) => !q || String(it.numero) === q || it.descripcion.toLowerCase().includes(q));
                   if (q && items.length === 0) return null;
                   const cerrado = !q && cerrados.has(m.id);
@@ -266,13 +359,41 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                     <Fragment key={m.id}>
                       <tr className="modulo">
                         <td colSpan={6}>
-                          <button type="button" aria-expanded={!cerrado} onClick={() => alternar(cerrados, setCerrados, m.id)}>
-                            <span>{cerrado ? '▸' : '▾'} {m.codigo || '—'}</span>
-                            <span>{m.nombre}</span>
-                            <span className="resumen-modulo">{m.items_con_precio}/{m.items.length} con precio · Bs {bs(m.total)}</span>
-                          </button>
+                          <div className="modulo-linea">
+                            <button type="button" className="modulo-toggle" aria-expanded={!cerrado} onClick={() => alternar(cerrados, setCerrados, m.id)}>
+                              <span>{cerrado ? '▸' : '▾'} {m.codigo || '—'}</span>
+                              <span>{m.nombre}</span>
+                              <span className="resumen-modulo">{m.items_con_precio}/{m.items.length} con precio · Bs {bs(m.total)}</span>
+                            </button>
+                            <div className="modulo-acciones">
+                              <button type="button" className="boton chico" title="Agregar un ítem escrito por ti a este módulo"
+                                      onClick={() => { setFormModulo(null); setFormItem({ moduloId: m.id }); setCerrados((c) => { const n = new Set(c); n.delete(m.id); return n; }); }}>＋ Ítem</button>
+                              <button type="button" className="boton chico" title="Traer ítems de tus bibliotecas, con su análisis de precios"
+                                      onClick={() => setTraerModulo(m.id)}>＋ Biblioteca</button>
+                              {m.editable && (
+                                <>
+                                  <button type="button" className="boton chico" disabled={ocupado || mi === 0} aria-label={`Subir el módulo ${m.nombre}`}
+                                          title="Subir un lugar" onClick={() => void mover(() => api.moverModulo(m.id, 'arriba'))}>▲</button>
+                                  <button type="button" className="boton chico" disabled={ocupado || mi === proyecto.modulos.length - 1} aria-label={`Bajar el módulo ${m.nombre}`}
+                                          title="Bajar un lugar" onClick={() => void mover(() => api.moverModulo(m.id, 'abajo'))}>▼</button>
+                                  <button type="button" className="boton chico" onClick={() => abrirFormModulo(m.id, m.nombre)}>Renombrar</button>
+                                  <button type="button" className="boton chico peligro" onClick={() => void borrarModulo(m.id, m.nombre, m.items.length)}>Borrar</button>
+                                </>
+                              )}
+                            </div>
+                          </div>
                         </td>
                       </tr>
+                      {formItem && 'moduloId' in formItem && formItem.moduloId === m.id && (
+                        <tr className="formulario-fila">
+                          <td colSpan={6}>
+                            <FormItem textoBoton="Agregar ítem" ocupado={ocupado} onGuardar={(d) => void guardarItem(d)} onCancelar={() => setFormItem(null)} />
+                          </td>
+                        </tr>
+                      )}
+                      {!cerrado && m.items.length === 0 && !q && (
+                        <tr><td colSpan={6} className="tenue fila-vacia">Módulo vacío: usa «＋ Ítem» o «＋ Biblioteca».</td></tr>
+                      )}
                       {!cerrado && items.map((it) => {
                         const av = avisosPorItem.get(it.numero);
                         const clase = av ? (av.some((a) => a.error) ? 'marcado error' : 'marcado') : '';
@@ -288,6 +409,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                                     {it.vinculo_confianza && !it.vinculo_confirmado ? ` · auto (${it.vinculo_confianza})` : ''}
                                   </span>
                                 )}
+                                {it.origen === 'manual' && <span className="chip manual" title="Ítem creado por ti, no viene del B-1">propio</span>}
                                 <ChipSemaforo valor={it.semaforo} />
                                 {' '}
                                 <button type="button" className="enlace" aria-expanded={abierto} onClick={() => alternar(abiertos, setAbiertos, it.id)}>
@@ -297,6 +419,30 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                                 {it.apu && it.apu.lineas.length > 0 && (
                                   <button type="button" className="boton-hoja" title="Ver el análisis de precio unitario de este ítem (Formulario B-2)"
                                           onClick={() => setHojaItem(it.id)}>Hoja B-2</button>
+                                )}
+                                {!it.bloqueado && (
+                                  <>
+                                    {' '}
+                                    <button type="button" className="enlace" disabled={ocupado || m.items[0] === it} aria-label={`Subir el ítem ${it.numero}`}
+                                            title="Subir un lugar" onClick={() => void mover(() => api.moverItem(it.id, { direccion: 'arriba' }))}>▲</button>
+                                    {' '}
+                                    <button type="button" className="enlace" disabled={ocupado || m.items[m.items.length - 1] === it} aria-label={`Bajar el ítem ${it.numero}`}
+                                            title="Bajar un lugar" onClick={() => void mover(() => api.moverItem(it.id, { direccion: 'abajo' }))}>▼</button>
+                                    {' '}
+                                    <button type="button" className="enlace" onClick={() => { setFormModulo(null); setFormItem({ itemId: it.id }); }}>Editar</button>
+                                    {' '}
+                                    <button type="button" className="enlace" onClick={() => void borrarItem(it.id, it.numero)}>Quitar</button>
+                                    {proyecto.modulos.length > 1 && (
+                                      <>
+                                        {' '}
+                                        <select className="mover-a" value="" disabled={ocupado} aria-label={`Mover el ítem ${it.numero} a otro módulo`}
+                                                onChange={(e) => e.target.value && void mover(() => api.moverItem(it.id, { modulo_id: Number(e.target.value) }))}>
+                                          <option value="">Mover a…</option>
+                                          {proyecto.modulos.filter((o) => o.id !== m.id).map((o) => <option key={o.id} value={o.id}>{o.codigo} {o.nombre}</option>)}
+                                        </select>
+                                      </>
+                                    )}
+                                  </>
                                 )}
                                 {hojaItem === it.id && <HojaB2Modal itemId={it.id} onCerrar={() => setHojaItem(null)} />}
                               </td>
@@ -311,6 +457,14 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                               </td>
                               <td className="num">{bs(it.total)}</td>
                             </tr>
+                            {formItem && 'itemId' in formItem && formItem.itemId === it.id && (
+                              <tr className="formulario-fila">
+                                <td colSpan={6}>
+                                  <FormItem inicial={{ descripcion: it.descripcion, unidad: it.unidad, cantidad: it.cantidad_texto }} textoBoton="Guardar cambios"
+                                            ocupado={ocupado} onGuardar={(d) => void guardarItem(d)} onCancelar={() => setFormItem(null)} />
+                                </td>
+                              </tr>
+                            )}
                             {abierto && (
                               <tr className="detalle">
                                 <td colSpan={6}>
@@ -457,7 +611,12 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                                 </td>
                                 <td className="num" title={origenPrecioRecurso(r)}>
                                   <CeldaPrecio valor={r.precio} grupo="recurso" ancho={104} etiqueta={`Precio de ${r.nombre}`}
-                                               onGuardar={(v) => fijarPrecioRecurso(r.clave, v)} />
+                                               onGuardar={(v) => fijarPrecioRecurso(r.clave, v)}
+                                               valorBase={r.precio_base}
+                                               tituloRestablecer={r.precio_restablecible
+                                                 ? (r.precio_base != null ? `Volver al valor por defecto: ${r.precio_base.replace('.', ',')}` : 'Volver a los valores por defecto (cada ítem recupera el suyo)')
+                                                 : undefined}
+                                               onRestablecer={r.precio_restablecible ? () => restablecerPrecioRecurso(r.clave) : undefined} />
                                   {r.estado === 'varios' && <div className="tenue">precios distintos o incompletos</div>}
                                 </td>
                               </tr>
@@ -523,6 +682,17 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
             ))
           )}
         </ul>
+      )}
+      {traerModulo !== null && (
+        <TraerDeBiblioteca
+          moduloNombre={proyecto.modulos.find((m) => m.id === traerModulo)?.nombre ?? ''}
+          bibliotecas={bibliotecas}
+          onCerrar={() => setTraerModulo(null)}
+          onAgregar={async (items) => {
+            onActualizar(await api.crearItemsDesdeBiblioteca(traerModulo, items));
+            setTraerModulo(null);
+          }}
+        />
       )}
     </section>
   );

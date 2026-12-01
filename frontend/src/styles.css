@@ -147,8 +147,8 @@ th { font-weight:600; font-size:.9rem; color:var(--tinta-2); background:var(--pa
 tr:last-child td { border-bottom:0; }
 tbody tr:hover td { background:color-mix(in srgb, var(--plano-suave) 45%, transparent); }
 tr.modulo td, tr.modulo:hover td { padding:0; background:var(--plano-suave); }
-tr.modulo button { all:unset; box-sizing:border-box; display:flex; gap:10px; align-items:baseline; width:100%; padding:6px 9px; cursor:pointer; font-weight:650; color:var(--plano); }
-tr.modulo button:focus-visible { outline:2px solid var(--plano); outline-offset:-2px; }
+tr.modulo .modulo-toggle { all:unset; box-sizing:border-box; display:flex; gap:10px; align-items:baseline; flex:1; min-width:0; padding:6px 9px; cursor:pointer; font-weight:650; color:var(--plano); }
+tr.modulo .modulo-toggle:focus-visible { outline:2px solid var(--plano); outline-offset:-2px; }
 .resumen-modulo { margin-left:auto; font-weight:400; color:var(--tinta-2); font-size:.92rem; }
 tr.marcado td:first-child { box-shadow:inset 3px 0 0 var(--aviso); }
 tr.marcado.error td:first-child { box-shadow:inset 3px 0 0 var(--error); }
@@ -285,3 +285,33 @@ dialog.ventana::backdrop { background:rgba(10,20,26,.55); }
 button.restablecer { display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px; padding:0; border:1px solid transparent; border-radius:4px; background:transparent; color:var(--plano); cursor:pointer; flex:none; }
 button.restablecer:hover, button.restablecer:focus-visible { background:var(--plano-suave); border-color:var(--plano); outline:none; }
 button.restablecer:disabled { opacity:.5; cursor:default; }
+
+/* ---- menú lateral ordenado: botón de nuevo proyecto, secciones con título, lista de proyectos con filtro ---- */
+.lat-nuevo { all:unset; box-sizing:border-box; display:flex; align-items:center; justify-content:center; gap:7px; width:100%; padding:8px 10px; border-radius:5px; background:var(--obra); color:#1B1B1B; font-weight:650; cursor:pointer; }
+.lat-nuevo:hover { filter:brightness(1.07); }
+.lat-nuevo.activo { box-shadow:0 0 0 2px var(--lat-fondo), 0 0 0 4px var(--obra); }
+.lat-nuevo:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+.lat-nav { display:grid; gap:14px; }
+.lat-seccion { display:grid; gap:4px; }
+.lat-cab { display:flex; justify-content:space-between; align-items:baseline; padding:0 6px; }
+.lat-cab h2 { font-size:.74rem; font-weight:650; text-transform:uppercase; letter-spacing:.07em; color:var(--lat-tenue); margin:0; }
+.lat-cuenta { margin-left:6px; padding:0 6px; border-radius:9px; background:var(--lat-activo); color:var(--lat-tinta); font-size:.74rem; letter-spacing:0; }
+.lat-enlace { all:unset; cursor:pointer; font-size:.8rem; color:var(--obra); }
+.lat-enlace:hover { text-decoration:underline; }
+.lat-enlace:focus-visible { outline:2px solid var(--obra); outline-offset:2px; }
+.lat-filtro { margin:0 2px; padding:5px 8px; border:1px solid var(--lat-linea); border-radius:4px; background:#0000004d; color:var(--lat-tinta); }
+.lat-vacio { margin:2px 8px; font-size:.86rem; color:var(--lat-tenue); }
+.lateral ul.lat-proyectos { max-height:34vh; overflow-y:auto; padding-right:2px; }
+.lateral .opcion { display:flex; align-items:center; gap:9px; }
+.lateral .opcion .lat-icono { flex:none; color:var(--lat-tenue); }
+.lateral .opcion.activa .lat-icono, .lateral .opcion:hover .lat-icono { color:var(--obra); }
+.lat-texto { display:grid; min-width:0; }
+.lateral .proyecto.activo { border-left:3px solid var(--obra); padding-left:6px; }
+
+.modulo-linea { display:flex; align-items:center; gap:8px; padding-right:8px; flex-wrap:wrap; }
+.modulo-acciones { display:flex; gap:5px; flex-wrap:wrap; }
+.vacio-proyecto { margin-top:8px; }
+
+.mover-a { font-size:.85rem; max-width:9.5rem; }
+.enlace:disabled { opacity:.35; cursor:default; text-decoration:none; }
+.sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }

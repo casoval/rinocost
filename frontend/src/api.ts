@@ -1,5 +1,5 @@
 import type {
-  AgregarOut, ApuBusquedaOut, CompletarOut, ConfirmacionOut, PreguntasOut, RespuestaOut, BibliotecaOut, CandidatoOut, RecursoBusquedaOut, Confianza, CronogramaIn, CronogramaOut, CronogramaPdfIn, ImportacionBibliotecaOut, ModoRecursos, ProyectoOut, ProyectoResumen,
+  AgregarOut, ApuBusquedaOut, CompletarOut, ConfirmacionOut, PreguntasOut, RespuestaOut, BibliotecaOut, CandidatoOut, RecursoBusquedaOut, Confianza, CronogramaIn, CronogramaOut, CronogramaPdfIn, ImportacionBibliotecaOut, ModoRecursos, ProyectoOut, ProyectoResumen, ProyectoNuevo, ProyectoDatos, ApuLibreOut,
   ModeloCostos, VincularAutoOut, UnidadOut, EquivalenciaRecursoOut, GrupoOut, ApuResumenOut, RecursoBibOut, ApuBibDetalleOut, LineaNueva, TipoRecurso, HojaB2Out,
 } from './types';
 
@@ -122,10 +122,36 @@ export const api = {
   modelosCosto: () => pedir<ModeloCostos[]>('/modelos-costos'),
   listar: () => pedir<ProyectoResumen[]>('/proyectos'),
   obtener: (id: number) => pedir<ProyectoOut>(`/proyectos/${id}`),
-  importarB1: (archivo: File, modelo?: string) => {
+  /** Proyecto vacío para armarlo desde cero. */
+  crearProyecto: (datos: ProyectoNuevo) => pedir<ProyectoOut>('/proyectos', J('POST', datos)),
+  editarDatos: (id: number, cambios: ProyectoDatos) => pedir<ProyectoOut>(`/proyectos/${id}`, J('PATCH', cambios)),
+  crearModulo: (proyectoId: number, nombre: string, codigo?: string) =>
+    pedir<ProyectoOut>(`/proyectos/${proyectoId}/modulos`, J('POST', { nombre, codigo: codigo || null })),
+  editarModulo: (moduloId: number, cambios: { nombre?: string; codigo?: string }) =>
+    pedir<ProyectoOut>(`/proyectos/modulos/${moduloId}`, J('PATCH', cambios)),
+  borrarModulo: (moduloId: number) => pedir<ProyectoOut>(`/proyectos/modulos/${moduloId}`, J('DELETE')),
+  crearItem: (moduloId: number, d: { descripcion: string; unidad: string; cantidad: string }) =>
+    pedir<ProyectoOut>(`/proyectos/modulos/${moduloId}/items`, J('POST', d)),
+  editarItem: (itemId: number, cambios: { descripcion?: string; unidad?: string; cantidad?: string }) =>
+    pedir<ProyectoOut>(`/proyectos/items/${itemId}`, J('PATCH', cambios)),
+  moverModulo: (moduloId: number, direccion: 'arriba' | 'abajo') =>
+    pedir<ProyectoOut>(`/proyectos/modulos/${moduloId}/mover`, J('POST', { direccion })),
+  moverItem: (itemId: number, destino: { direccion: 'arriba' | 'abajo' } | { modulo_id: number }) =>
+    pedir<ProyectoOut>(`/proyectos/items/${itemId}/mover`, J('POST', destino)),
+  duplicarProyecto: (id: number, nombre?: string) => pedir<ProyectoOut>(`/proyectos/${id}/duplicar`, J('POST', { nombre: nombre || null })),
+  borrarItem: (itemId: number) => pedir<ProyectoOut>(`/proyectos/items/${itemId}`, J('DELETE')),
+  buscarApusBiblioteca: (texto: string, bibliotecaIds: number[]) => {
+    const q = new URLSearchParams({ q: texto });
+    bibliotecaIds.forEach((id) => q.append('biblioteca_ids', String(id)));
+    return pedir<ApuLibreOut[]>(`/proyectos/buscar-apus-biblioteca?${q.toString()}`);
+  },
+  crearItemsDesdeBiblioteca: (moduloId: number, items: { apu_id: number; cantidad: string }[]) =>
+    pedir<ProyectoOut>(`/proyectos/modulos/${moduloId}/items/desde-biblioteca`, J('POST', { items })),
+  importarB1: (archivo: File, modelo?: string, nombre?: string) => {
     const form = new FormData();
     form.append('archivo', archivo);
     if (modelo) form.append('modelo', modelo);
+    if (nombre?.trim()) form.append('nombre', nombre.trim());
     return pedir<ProyectoOut>('/proyectos/importar-b1', { method: 'POST', body: form });
   },
   importarEspecificaciones: (proyectoId: number, archivo: File) => {
@@ -163,6 +189,10 @@ export const api = {
   fijarPrecioRecurso: (proyectoId: number, clave: string, precio: string | null) =>
     pedir<ProyectoOut>(`/proyectos/${proyectoId}/precio-recurso`, {
       method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ clave, precio_unitario: precio }),
+    }),
+  restablecerPrecioRecurso: (proyectoId: number, clave: string) =>
+    pedir<ProyectoOut>(`/proyectos/${proyectoId}/precio-recurso/restablecer`, {
+      method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ clave }),
     }),
   unificarRecursos: (proyectoId: number) =>
     pedir<ProyectoOut>(`/proyectos/${proyectoId}/unificar-recursos`, { method: 'POST' }),

@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api, mensajeDe } from './api';
 import { Bibliotecas } from './components/Bibliotecas';
 import { EditorBiblioteca } from './components/EditorBiblioteca';
 import { Configuracion } from './components/Configuracion';
 import { MenuLateral, type Vista } from './components/MenuLateral';
 import { Modelos } from './components/Modelos';
+import { NuevoProyecto } from './components/NuevoProyecto';
 import { ProyectoVista } from './components/ProyectoVista';
-import type { BibliotecaOut, ModeloCostos, ProyectoOut, ProyectoResumen } from './types';
+import type { BibliotecaOut, ModeloCostos, ProyectoNuevo, ProyectoOut, ProyectoResumen } from './types';
 
 const formato = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -15,10 +16,9 @@ export default function App() {
   const [bibliotecas, setBibliotecas] = useState<BibliotecaOut[]>([]);
   const [actual, setActual] = useState<ProyectoOut | null>(null);
   const [mensaje, setMensaje] = useState<{ texto: string; error: boolean }>({ texto: '', error: false });
-  const entrada = useRef<HTMLInputElement>(null);
   const [bibAbierta, setBibAbierta] = useState<BibliotecaOut | null>(null);
   const [modelos, setModelos] = useState<ModeloCostos[]>([]);
-  const [modeloNuevo, setModeloNuevo] = useState('predefinido:bolivia_b2');
+  const [creando, setCreando] = useState(false);
   const [vista, setVista] = useState<Vista>('proyectos');
   const [menuAbierto, setMenuAbierto] = useState(false);
 
@@ -53,15 +53,51 @@ export default function App() {
     }
   }
 
-  async function importar(archivo: File) {
+  function irAInicio() {
+    setActual(null);
+    setVista('proyectos');
+    setMenuAbierto(false);
+  }
+
+  /** Muestra el proyecto recién creado: lo abre en la vista de proyectos y actualiza la lista del menú. */
+  async function mostrarNuevo(nuevo: ProyectoOut) {
+    setActual(nuevo);
+    setVista('proyectos');
+    setMenuAbierto(false);
+    setMensaje({ texto: '', error: false });
+    await recargar();
+  }
+
+  async function duplicar(id: number) {
     try {
-      setMensaje({ texto: `Leyendo ${archivo.name}…`, error: false });
-      const nuevo = await api.importarB1(archivo, modeloNuevo);
-      setActual(nuevo);
       setMensaje({ texto: '', error: false });
-      await recargar();
+      await mostrarNuevo(await api.duplicarProyecto(id));
     } catch (e) {
       setMensaje({ texto: mensajeDe(e), error: true });
+    }
+  }
+
+  async function importar(archivo: File, nombre: string, modelo: string) {
+    try {
+      setCreando(true);
+      setMensaje({ texto: `Leyendo ${archivo.name}…`, error: false });
+      await mostrarNuevo(await api.importarB1(archivo, modelo, nombre));
+    } catch (e) {
+      setMensaje({ texto: mensajeDe(e), error: true });
+    } finally {
+      setCreando(false);
+    }
+  }
+
+  async function crearEnBlanco(datos: ProyectoNuevo) {
+    try {
+      setCreando(true);
+      setMensaje({ texto: '', error: false });
+      await mostrarNuevo(await api.crearProyecto(datos));
+    } catch (e) {
+      setMensaje({ texto: mensajeDe(e), error: true });
+    } finally {
+      setCreando(false);
     }
   }
 
@@ -111,49 +147,10 @@ export default function App() {
 
   return (
     <div className="app">
-      <MenuLateral vista={vista} onCambiar={cambiarVista} abierto={menuAbierto} onAlternar={() => setMenuAbierto((a) => !a)}>
-        {vista === 'proyectos' && (
-          <>
-            <label className="campo-linea">
-              Cálculo para el proyecto nuevo
-              <select value={modeloNuevo} onChange={(e) => setModeloNuevo(e.target.value)}>
-                {modelos.map((m) => (
-                  <option key={m.clave} value={m.clave}>{m.propio ? `★ ${m.nombre}` : m.nombre}</option>
-                ))}
-              </select>
-            </label>
-            <button type="button" className="boton primario" onClick={() => entrada.current?.click()}>
-              Importar B-1 (PDF)
-            </button>
-            <input
-              ref={entrada}
-              type="file"
-              accept="application/pdf,.pdf"
-              hidden
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void importar(f);
-                e.target.value = '';
-              }}
-            />
-            <p className="titulo-lista">{lista.length === 0 ? 'Aún no hay proyectos.' : `Mis proyectos (${lista.length})`}</p>
-            <ul>
-              {lista.map((p) => (
-                <li key={p.id}>
-                  <button
-                    type="button"
-                    className={actual?.id === p.id ? 'proyecto activo' : 'proyecto'}
-                    onClick={() => void abrir(p.id)}
-                  >
-                    <strong>{p.nombre}</strong>
-                    <span className="tenue">{p.total_items} ítems · Bs {formato.format(Number(p.total))}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-      </MenuLateral>
+      <MenuLateral
+        vista={vista} onCambiar={cambiarVista} abierto={menuAbierto} onAlternar={() => setMenuAbierto((a) => !a)}
+        proyectos={lista} actualId={actual?.id ?? null} onAbrir={(id) => void abrir(id)} onInicio={irAInicio}
+      />
 
       <main className="principal">
         {mensaje.texto && (
@@ -172,6 +169,10 @@ export default function App() {
         )}
         {vista === 'modelos' && <Modelos modelos={modelos} onCambio={() => void recargarModelos()} />}
         {vista === 'configuracion' && <Configuracion />}
+        {vista === 'nuevo' && (
+          <NuevoProyecto modelos={modelos} ocupado={creando} onCrearBlanco={(d) => void crearEnBlanco(d)}
+                         onImportarB1={(f, n, m) => void importar(f, n, m)} />
+        )}
         {vista === 'proyectos' &&
           (actual ? (
             <ProyectoVista
@@ -182,19 +183,65 @@ export default function App() {
               bibliotecas={bibliotecas}
               onActualizar={proyectoActualizado}
               onBorrar={() => void borrar()}
+              onDuplicar={() => void duplicar(actual.id)}
             />
           ) : (
-            <div className="vacio">
-              <h2>Empieza con tu convocatoria</h2>
-              <p className="tenue">Los módulos, ítems, unidades y cantidades se leen del B-1 tal como vienen y no se modifican.</p>
-              <ol>
-                <li>Importa el Formulario B-1 (PDF) con el botón amarillo del menú.</li>
-                <li>Importa las especificaciones técnicas del pliego.</li>
-                <li>Vincula tus APU, completa los precios y descarga el Excel.</li>
-              </ol>
-            </div>
+            <Inicio proyectos={lista} onAbrir={(id) => void abrir(id)} onNuevo={() => cambiarVista('nuevo')} onDuplicar={(id) => void duplicar(id)} />
           ))}
       </main>
     </div>
+  );
+}
+
+const fechaCorta = new Intl.DateTimeFormat('es-BO', { day: '2-digit', month: 'short', year: 'numeric' });
+
+/** Pantalla de inicio: todos los proyectos y cómo empezar uno nuevo. */
+function Inicio({ proyectos, onAbrir, onNuevo, onDuplicar }: {
+  proyectos: ProyectoResumen[]; onAbrir: (id: number) => void; onNuevo: () => void; onDuplicar: (id: number) => void;
+}) {
+  if (proyectos.length === 0) {
+    return (
+      <div className="vacio">
+        <h2>Empieza tu primer proyecto</h2>
+        <p className="tenue">Puedes armarlo desde cero o partir de la convocatoria de una licitación.</p>
+        <ol>
+          <li><strong>En blanco:</strong> pones el nombre, creas módulos e ítems propios o traídos de tus bibliotecas.</li>
+          <li><strong>Con el B-1:</strong> importas el Formulario B-1 (PDF) y los módulos, ítems y cantidades se leen solos.</li>
+          <li>Vinculas tus APU, completas los precios y descargas el Excel.</li>
+        </ol>
+        <p><button type="button" className="boton primario" onClick={onNuevo}>＋ Nuevo proyecto</button></p>
+      </div>
+    );
+  }
+  return (
+    <section>
+      <header className="cabecera">
+        <div>
+          <h2>Mis proyectos</h2>
+          <p className="tenue">{proyectos.length} {proyectos.length === 1 ? 'proyecto' : 'proyectos'}</p>
+        </div>
+        <button type="button" className="boton primario" onClick={onNuevo}>＋ Nuevo proyecto</button>
+      </header>
+      <div className="tabla-caja">
+        <table>
+          <thead>
+            <tr><th>Proyecto</th><th>Cliente o entidad</th><th className="num">Módulos</th><th className="num">Ítems</th><th className="num">Total (Bs)</th><th>Creado</th><th><span className="sr-only">Acciones</span></th></tr>
+          </thead>
+          <tbody>
+            {proyectos.map((p) => (
+              <tr key={p.id}>
+                <td><button type="button" className="enlace" onClick={() => onAbrir(p.id)}>{p.nombre}</button>{p.archivo_b1 ? '' : <span className="chip manual">en blanco</span>}</td>
+                <td className="tenue">{p.entidad || '—'}</td>
+                <td className="num">{p.total_modulos}</td>
+                <td className="num">{p.total_items}</td>
+                <td className="num">{formato.format(Number(p.total))}</td>
+                <td className="tenue">{fechaCorta.format(new Date(p.creado_en))}</td>
+                <td><button type="button" className="enlace" aria-label={`Duplicar ${p.nombre}`} onClick={() => onDuplicar(p.id)}>Duplicar</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }

@@ -10,12 +10,14 @@ interface Props {
   /** Valor por defecto (biblioteca, pliego o método automático) cuando la persona lo cambió: muestra la flecha circular para volver a él. */
   valorBase?: string | null;
   onRestablecer?: () => Promise<void>;
+  /** Texto de la flecha cuando no hay un único valor que mostrar (p. ej. cada línea vuelve al suyo). */
+  tituloRestablecer?: string;
 }
 
 const aTexto = (v: string | null) => (v == null ? '' : v.replace('.', ','));
 
 /** Celda numérica editable: guarda al salir o con Enter; Esc deshace. Coma o punto decimal. */
-export function CeldaPrecio({ valor, onGuardar, etiqueta = 'Precio unitario en bolivianos', grupo = 'precio', ancho, valorBase, onRestablecer }: Props) {
+export function CeldaPrecio({ valor, onGuardar, etiqueta = 'Precio unitario en bolivianos', grupo = 'precio', ancho, valorBase, onRestablecer, tituloRestablecer }: Props) {
   const [texto, setTexto] = useState(aTexto(valor));
   useEffect(() => setTexto(aTexto(valor)), [valor]);
 
@@ -59,11 +61,11 @@ export function CeldaPrecio({ valor, onGuardar, etiqueta = 'Precio unitario en b
       onFocus={(e) => e.currentTarget.select()}
     />
   );
-  if (valorBase == null || !onRestablecer) return campo;
+  if ((valorBase == null && !tituloRestablecer) || !onRestablecer) return campo;
   return (
     <span className="celda-restablecible">
       {campo}
-      <BotonRestablecer titulo={`Volver al valor por defecto: ${aTexto(valorBase)}`}
+      <BotonRestablecer titulo={tituloRestablecer ?? `Volver al valor por defecto: ${aTexto(valorBase ?? null)}`}
                         onClick={() => { onRestablecer().catch(() => undefined); }} />
     </span>
   );

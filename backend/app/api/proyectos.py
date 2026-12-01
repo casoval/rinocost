@@ -5,9 +5,10 @@ from typing import Literal, Optional
 from fastapi import Body, APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from sqlalchemy.orm import Session
 
-from ..db.models import Item, Proyecto
+from ..db.models import Item, Modulo, Proyecto
 from ..db.session import get_db
 from ..schemas import (
+    ApuLibreOut, ItemMoverIn, MoverIn, ProyectoDuplicarIn, ItemEditIn, ItemNuevoIn, ItemsDeBibliotecaIn, ModuloEditIn, ModuloIn, ProyectoDatosIn, ProyectoNuevoIn,
     AgregarDesdeApuIn, AgregarOut, CompletarOut, OmitirIn, PreguntasOut, RespuestaIn, RespuestaOut, AgregarRecursoIn, ApuBusquedaOut, CandidatoOut, RecursoBusquedaOut, CronogramaIn, CronogramaOut, CronogramaPdfIn, ExportarIn, LineaEditIn, LineaNuevaIn, LineaRestablecerIn, PrecioIn, PrecioRecursoIn, ProyectoOut, ProyectoResumen, VincularAutoIn,
     VincularAutoOut, VincularIn,
 )
@@ -40,6 +41,100 @@ def _o_404(db: Session, proyecto_id: int) -> Proyecto:
 @router.get("", response_model=list[ProyectoResumen])
 def listar(db: Session = Depends(get_db)):
     return srv.listar_resumenes(db)
+
+
+@router.post("", response_model=ProyectoOut, status_code=201)
+def crear_en_blanco(datos: ProyectoNuevoIn, db: Session = Depends(get_db)):
+    """Proyecto vacío para armarlo desde cero (módulos e ítems propios o traídos de las bibliotecas)."""
+    try:
+        definicion = costos_srv.resolver_modelo(db, datos.modelo).a_dict()
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    proyecto = _convertir_errores(lambda: srv.crear_vacio(db, datos.nombre, datos.entidad, datos.ubicacion, datos.notas, definicion))
+    return srv.a_proyecto_out(proyecto)
+
+
+@router.patch("/{proyecto_id}", response_model=ProyectoOut)
+def editar_datos(proyecto_id: int, datos: ProyectoDatosIn, db: Session = Depends(get_db)):
+    """Cambia el nombre, la entidad, la ubicación o las notas del proyecto."""
+    proyecto = _o_404(db, proyecto_id)
+    _convertir_errores(lambda: srv.editar_datos(db, proyecto, datos.model_dump(exclude_unset=True)))
+    return srv.a_proyecto_out(proyecto)
+
+
+@router.post("/{proyecto_id}/modulos", response_model=ProyectoOut, status_code=201)
+def crear_modulo(proyecto_id: int, datos: ModuloIn, db: Session = Depends(get_db)):
+    proyecto = _o_404(db, proyecto_id)
+    _convertir_errores(lambda: srv.crear_modulo(db, proyecto, datos.nombre, datos.codigo))
+    return srv.a_proyecto_out(proyecto)
+
+
+@router.patch("/modulos/{modulo_id}", response_model=ProyectoOut)
+def editar_modulo(modulo_id: int, datos: ModuloEditIn, db: Session = Depends(get_db)):
+    modulo = _convertir_errores(lambda: srv.editar_modulo(db, modulo_id, datos.model_dump(exclude_unset=True)))
+    return srv.a_proyecto_out(db.get(Proyecto, modulo.proyecto_id))
+
+
+@router.delete("/modulos/{modulo_id}", response_model=ProyectoOut)
+def borrar_modulo(modulo_id: int, db: Session = Depends(get_db)):
+    proyecto_id = _convertir_errores(lambda: srv.borrar_modulo(db, modulo_id))
+    return srv.a_proyecto_out(db.get(Proyecto, proyecto_id))
+
+
+@router.post("/modulos/{modulo_id}/items", response_model=ProyectoOut, status_code=201)
+def crear_item(modulo_id: int, datos: ItemNuevoIn, db: Session = Depends(get_db)):
+    item = _convertir_errores(lambda: srv.crear_item(db, modulo_id, datos.descripcion, datos.unidad, datos.cantidad))
+    return srv.a_proyecto_out(db.get(Proyecto, item.modulo.proyecto_id))
+
+
+@router.post("/modulos/{modulo_id}/items/desde-biblioteca", response_model=ProyectoOut, status_code=201)
+def crear_items_desde_biblioteca(modulo_id: int, datos: ItemsDeBibliotecaIn, db: Session = Depends(get_db)):
+    """Trae ítems de las bibliotecas al módulo, cada uno con su análisis de precio copiado."""
+    modulo = db.get(Modulo, modulo_id)
+    if modulo is None:
+        raise HTTPException(status_code=404, detail="Módulo no encontrado.")
+    _convertir_errores(lambda: srv.agregar_desde_biblioteca(db, modulo_id, [(i.apu_id, i.cantidad) for i in datos.items]))
+    return srv.a_proyecto_out(db.get(Proyecto, modulo.proyecto_id))
+
+
+@router.post("/modulos/{modulo_id}/mover", response_model=ProyectoOut)
+def mover_modulo(modulo_id: int, datos: MoverIn, db: Session = Depends(get_db)):
+    """Sube o baja un módulo propio un lugar (los del B-1 conservan el orden de la convocatoria)."""
+    proyecto_id = _convertir_errores(lambda: srv.mover_modulo(db, modulo_id, datos.direccion))
+    return srv.a_proyecto_out(db.get(Proyecto, proyecto_id))
+
+
+@router.post("/items/{item_id}/mover", response_model=ProyectoOut)
+def mover_item(item_id: int, datos: ItemMoverIn, db: Session = Depends(get_db)):
+    """Sube o baja un ítem propio un lugar, o lo pasa al final de otro módulo del mismo proyecto."""
+    proyecto_id = _convertir_errores(lambda: srv.mover_item(db, item_id, datos.direccion, datos.modulo_id))
+    return srv.a_proyecto_out(db.get(Proyecto, proyecto_id))
+
+
+@router.post("/{proyecto_id}/duplicar", response_model=ProyectoOut, status_code=201)
+def duplicar(proyecto_id: int, datos: Optional[ProyectoDuplicarIn] = None, db: Session = Depends(get_db)):
+    """Copia completa del proyecto (módulos, ítems, APU, modelo de cálculo, avisos) con otro nombre."""
+    origen = _o_404(db, proyecto_id)
+    return srv.a_proyecto_out(srv.duplicar(db, origen, datos.nombre if datos else None))
+
+
+@router.patch("/items/{item_id}", response_model=ProyectoOut)
+def editar_item(item_id: int, datos: ItemEditIn, db: Session = Depends(get_db)):
+    """Cambia descripción, unidad o cantidad de un ítem creado aquí (los del B-1 están bloqueados)."""
+    item = _convertir_errores(lambda: srv.editar_item(db, item_id, datos.model_dump(exclude_unset=True)))
+    return srv.a_proyecto_out(db.get(Proyecto, item.modulo.proyecto_id))
+
+
+@router.delete("/items/{item_id}", response_model=ProyectoOut)
+def borrar_item(item_id: int, db: Session = Depends(get_db)):
+    proyecto_id = _convertir_errores(lambda: srv.borrar_item(db, item_id))
+    return srv.a_proyecto_out(db.get(Proyecto, proyecto_id))
+
+
+@router.get("/buscar-apus-biblioteca", response_model=list[ApuLibreOut])
+def buscar_apus_biblioteca(q: str = "", biblioteca_ids: Optional[list[int]] = Query(None), db: Session = Depends(get_db)):
+    """Ítems de las bibliotecas que coinciden con lo escrito, para traerlos a un proyecto."""
+    return busqueda_srv.buscar_apus_libre(db, q, biblioteca_ids)
 
 
 @router.post("/importar-b1", response_model=ProyectoOut, status_code=201)
@@ -267,6 +362,14 @@ def precio_recurso(proyecto_id: int, datos: PrecioRecursoIn, db: Session = Depen
     """Fija el precio de un recurso en todos los APU del proyecto que lo usan."""
     proyecto = _o_404(db, proyecto_id)
     _convertir_errores(lambda: apu_srv.fijar_precio_recurso(db, proyecto, datos.clave, datos.precio_unitario))
+    return _proyecto_actualizado(db, proyecto_id)
+
+
+@router.post("/{proyecto_id}/precio-recurso/restablecer", response_model=ProyectoOut)
+def restablecer_precio_recurso(proyecto_id: int, datos: PrecioRecursoIn, db: Session = Depends(get_db)):
+    """Flecha circular de la lista de precios: el recurso vuelve a su precio por defecto en todas las líneas que lo cambiaron."""
+    proyecto = _o_404(db, proyecto_id)
+    _convertir_errores(lambda: apu_srv.restablecer_precio_recurso(db, proyecto, datos.clave))
     return _proyecto_actualizado(db, proyecto_id)
 
 

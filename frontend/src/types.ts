@@ -61,6 +61,8 @@ export interface RecursoProyectoOut {
   estado: 'completo' | 'sin_precio' | 'varios';
   usado_en: UsoRecursoOut[];
   importe_total: string | null;
+  precio_restablecible: boolean; // hay un precio por defecto al que volver (flecha circular)
+  precio_base: string | null; // ese precio, si es el mismo en todas las líneas que lo tienen
 }
 
 /** Dónde se usa un recurso: la línea de un ítem del proyecto. */
@@ -119,6 +121,7 @@ export interface ItemOut {
   vinculo_confianza: Confianza | null;
   vinculo_confirmado: boolean;
   semaforo: Semaforo | null; // confianza del precio del ítem (su línea menos confiable)
+  origen: 'b1' | 'manual' | 'biblioteca'; // solo los que no son del B-1 se pueden editar
 }
 
 export interface ModuloOut {
@@ -129,6 +132,7 @@ export interface ModuloOut {
   items: ItemOut[];
   total: string;
   items_con_precio: number;
+  editable: boolean; // ningún ítem viene del B-1: se puede renombrar y borrar
 }
 
 export interface AlertaOut {
@@ -144,6 +148,8 @@ export interface ProyectoOut {
   id: number;
   nombre: string;
   entidad: string | null;
+  ubicacion: string | null;
+  notas: string | null;
   archivo_b1: string | null;
   creado_en: string;
   modulos: ModuloOut[];
@@ -162,6 +168,7 @@ export interface ProyectoOut {
 export interface ProyectoResumen {
   id: number;
   nombre: string;
+  entidad: string | null;
   archivo_b1: string | null;
   creado_en: string;
   total_modulos: number;
@@ -454,3 +461,30 @@ export interface PreguntasOut { total: number; omitidas: number; impacto_total: 
 export interface RespuestaOut { proyecto: ProyectoOut; restantes: number }
 export interface CompletarOut { lineas: number; items: number; sin_base: number; sin_precio: number; proyecto: ProyectoOut }
 export interface ConfirmacionOut { id: number; dato: 'precio' | 'cantidad'; nombre: string; contexto: string; valor: string; unidad: string | null }
+
+export interface ProyectoNuevo {
+  nombre: string;
+  entidad?: string;
+  ubicacion?: string;
+  notas?: string;
+  modelo?: string;
+}
+
+export interface ProyectoDatos {
+  nombre?: string;
+  entidad?: string | null;
+  ubicacion?: string | null;
+  notas?: string | null;
+}
+
+/** Ítem de biblioteca que se puede traer a un proyecto (búsqueda sin ítem de referencia). */
+export interface ApuLibreOut {
+  apu_id: number;
+  nombre: string;
+  unidad: string;
+  codigo: string | null;
+  biblioteca_id: number;
+  biblioteca: string;
+  lineas: number;
+  costo: string | null;
+}

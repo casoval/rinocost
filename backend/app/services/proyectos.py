@@ -2,14 +2,16 @@
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Optional
 
-from sqlalchemy import select
+import copy
+
+from sqlalchemy import inspect as sa_inspect, select
 from sqlalchemy.orm import Session
 
 from ..costos import obtener_predefinido
 from ..db.models import (
-    AlertaImportacion, DatoTecnicoItem, EspecificacionItem, Item, Modulo, Proyecto, RequisitoRecurso,
+    Apu, ApuLinea, AlertaImportacion, DatoTecnicoItem, EspecificacionItem, Item, Modulo, PreguntaOmitida, Proyecto, RequisitoRecurso,
 )
-from ..importers.b1_parser import ResultadoB1, parse_cantidad
+from ..importers.b1_parser import ResultadoB1, normalizar_unidad, parse_cantidad
 from ..importers.spec_parser import ResultadoEspecificaciones, cruzar_con_b1
 from ..schemas import (
     AlertaOut, ApuProyectoOut, DatoTecnicoOut, DesgloseOut, ItemOut, LineaApuOut, ModuloOut, ProyectoOut, ProyectoResumen,
@@ -174,19 +176,20 @@ def a_proyecto_out(p: Proyecto) -> ProyectoOut:
                         for d in it.datos_tecnicos
                     ],
                     apu=_apu_out(it.apu), vinculo_confianza=it.vinculo_confianza,
-                    vinculo_confirmado=it.vinculo_confirmado, semaforo=semaforo_item(it),
+                    vinculo_confirmado=it.vinculo_confirmado, semaforo=semaforo_item(it), origen=it.origen or "b1",
                 )
             )
         modulos.append(
             ModuloOut(id=m.id, codigo=m.codigo, nombre=m.nombre, orden=m.orden, items=items,
-                      total=_dos(total_m) or "0.00", items_con_precio=con_m)
+                      total=_dos(total_m) or "0.00", items_con_precio=con_m,
+                      editable=not any(it.bloqueado for it in m.items))
         )
         total += total_m
         n_items += len(items)
         con_precio += con_m
     return ProyectoOut(
-        id=p.id, nombre=p.nombre, entidad=p.entidad, archivo_b1=p.archivo_b1, creado_en=p.creado_en,
-        modulos=modulos,
+        id=p.id, nombre=p.nombre, entidad=p.entidad, ubicacion=p.ubicacion, notas=p.notas,
+        archivo_b1=p.archivo_b1, creado_en=p.creado_en, modulos=modulos,
         alertas=[AlertaOut(id=a.id, item_numero=a.item_numero, origen=a.origen, nivel=a.nivel, codigo=a.codigo,
                            mensaje=a.mensaje) for a in p.alertas],
         total=_dos(total) or "0.00", total_items=n_items, items_con_precio=con_precio,
@@ -202,7 +205,7 @@ def listar_resumenes(db: Session) -> list[ProyectoResumen]:
     for p in db.scalars(select(Proyecto).order_by(Proyecto.id.desc())).all():
         out = a_proyecto_out(p)
         resumenes.append(
-            ProyectoResumen(id=p.id, nombre=p.nombre, archivo_b1=p.archivo_b1, creado_en=p.creado_en,
+            ProyectoResumen(id=p.id, nombre=p.nombre, entidad=p.entidad, archivo_b1=p.archivo_b1, creado_en=p.creado_en,
                             total_modulos=len(out.modulos), total_items=out.total_items, total=out.total)
         )
     return resumenes
@@ -263,3 +266,329 @@ def guardar_especificaciones(
             origen="especificaciones", nivel=a.nivel, codigo=a.codigo, mensaje=a.mensaje, item_numero=a.item_numero))
     db.commit()
     return proyecto
+
+
+# ---------------------------------------------------------------- proyectos en blanco y su edición
+def _limpio(texto: Optional[str], maximo: int) -> Optional[str]:
+    t = " ".join((texto or "").split())
+    return t[:maximo] or None
+
+
+def crear_vacio(
+    db: Session, nombre: str, entidad: Optional[str] = None, ubicacion: Optional[str] = None,
+    notas: Optional[str] = None, modelo: Optional[dict] = None,
+) -> Proyecto:
+    """Proyecto sin módulos ni ítems, para armarlo desde cero. Lleva el mismo modelo de cálculo que uno importado."""
+    titulo = _limpio(nombre, 200)
+    if not titulo:
+        raise ValueError("Escribe un nombre para el proyecto.")
+    proyecto = Proyecto(
+        nombre=titulo, entidad=_limpio(entidad, 200), ubicacion=_limpio(ubicacion, 200),
+        notas=(notas or "").strip() or None, modelo_costos=modelo or obtener_predefinido("bolivia_b2").a_dict(),
+    )
+    db.add(proyecto)
+    db.commit()
+    db.refresh(proyecto)
+    return proyecto
+
+
+def editar_datos(db: Session, proyecto: Proyecto, cambios: dict) -> Proyecto:
+    """Cambia nombre, entidad, ubicación o notas. Solo toca lo que viene en `cambios`; el nombre no puede quedar vacío."""
+    if "nombre" in cambios:
+        titulo = _limpio(cambios["nombre"], 200)
+        if not titulo:
+            raise ValueError("El nombre del proyecto no puede quedar vacío.")
+        proyecto.nombre = titulo
+    if "entidad" in cambios:
+        proyecto.entidad = _limpio(cambios["entidad"], 200)
+    if "ubicacion" in cambios:
+        proyecto.ubicacion = _limpio(cambios["ubicacion"], 200)
+    if "notas" in cambios:
+        proyecto.notas = (cambios["notas"] or "").strip() or None
+    db.commit()
+    return proyecto
+
+
+def _modulo(db: Session, modulo_id: int) -> Modulo:
+    m = db.get(Modulo, modulo_id)
+    if m is None:
+        raise LookupError("Módulo no encontrado.")
+    return m
+
+
+def _item(db: Session, item_id: int) -> Item:
+    it = db.get(Item, item_id)
+    if it is None:
+        raise LookupError("Ítem no encontrado.")
+    return it
+
+
+def _solo_manual(items) -> None:
+    if any(it.bloqueado for it in items):
+        raise ValueError("Esto viene del Formulario B-1 y no se modifica. Solo se editan los módulos e ítems creados aquí.")
+
+
+def crear_modulo(db: Session, proyecto: Proyecto, nombre: str, codigo: Optional[str] = None) -> Modulo:
+    titulo = _limpio(nombre, 200)
+    if not titulo:
+        raise ValueError("Escribe un nombre para el módulo.")
+    orden = max((m.orden for m in proyecto.modulos), default=0) + 1
+    modulo = Modulo(codigo=_limpio(codigo, 20) or f"M{orden:02d}", nombre=titulo, orden=orden)
+    proyecto.modulos.append(modulo)
+    db.commit()
+    return modulo
+
+
+def editar_modulo(db: Session, modulo_id: int, cambios: dict) -> Modulo:
+    modulo = _modulo(db, modulo_id)
+    _solo_manual(modulo.items)
+    if "nombre" in cambios:
+        titulo = _limpio(cambios["nombre"], 200)
+        if not titulo:
+            raise ValueError("El nombre del módulo no puede quedar vacío.")
+        modulo.nombre = titulo
+    if "codigo" in cambios:
+        modulo.codigo = _limpio(cambios["codigo"], 20) or modulo.codigo
+    db.commit()
+    return modulo
+
+
+def borrar_modulo(db: Session, modulo_id: int) -> int:
+    """Borra el módulo con sus ítems (y los APU del proyecto que esos ítems tenían). Devuelve el id del proyecto."""
+    modulo = _modulo(db, modulo_id)
+    _solo_manual(modulo.items)
+    proyecto_id = modulo.proyecto_id
+    for it in list(modulo.items):
+        _quitar_apu(db, it)
+    db.delete(modulo)
+    db.flush()
+    _renumerar_si_manual(db, proyecto_id)
+    db.commit()
+    return proyecto_id
+
+
+def _quitar_apu(db: Session, item: Item) -> None:
+    if item.apu_id is None:
+        return
+    apu = db.get(Apu, item.apu_id)
+    item.apu_id = None
+    db.flush()
+    if apu is not None and apu.proyecto_id == item.modulo.proyecto_id:
+        db.delete(apu)
+
+
+def _cantidad(texto: Optional[str]):
+    """(valor, texto mostrado). Vacío = sin cantidad todavía; un texto que no es número es un error."""
+    t = (texto or "").strip()
+    if not t:
+        return None, ""
+    valor = parse_cantidad(t)
+    if valor is None or valor < 0:
+        raise ValueError("Cantidad no válida. Usa solo números, con coma para los decimales (por ejemplo 12,50).")
+    return valor, t
+
+
+def _siguiente_numero(proyecto: Proyecto) -> int:
+    return max((it.numero for m in proyecto.modulos for it in m.items), default=0) + 1
+
+
+def crear_item(
+    db: Session, modulo_id: int, descripcion: str, unidad: str, cantidad: Optional[str] = None, origen: str = "manual",
+) -> Item:
+    """Ítem nuevo al final del módulo. Queda sin precio y sin bloquear: la persona puede cambiarlo cuando quiera."""
+    modulo = _modulo(db, modulo_id)
+    texto = _limpio(descripcion, 1000)
+    u = _limpio(unidad, 20)
+    if not texto:
+        raise ValueError("Escribe la descripción del ítem.")
+    if not u:
+        raise ValueError("Escribe la unidad del ítem (m², m³, pza, glb…).")
+    valor, mostrado = _cantidad(cantidad)
+    item = Item(
+        numero=_siguiente_numero(modulo.proyecto), orden=max((i.orden for i in modulo.items), default=0) + 1,
+        descripcion=texto, descripcion_original=texto, unidad=u, unidad_normalizada=normalizar_unidad(u),
+        cantidad=valor, cantidad_texto=mostrado, pagina=0, bloqueado=False, origen=origen,
+    )
+    modulo.items.append(item)
+    db.flush()
+    _renumerar_si_manual(db, modulo.proyecto_id)
+    db.commit()
+    return item
+
+
+def editar_item(db: Session, item_id: int, cambios: dict) -> Item:
+    item = _item(db, item_id)
+    _solo_manual([item])
+    if "descripcion" in cambios:
+        texto = _limpio(cambios["descripcion"], 1000)
+        if not texto:
+            raise ValueError("La descripción no puede quedar vacía.")
+        item.descripcion = item.descripcion_original = texto
+    if "unidad" in cambios:
+        u = _limpio(cambios["unidad"], 20)
+        if not u:
+            raise ValueError("La unidad no puede quedar vacía.")
+        item.unidad, item.unidad_normalizada = u, normalizar_unidad(u)
+    if "cantidad" in cambios:
+        item.cantidad, item.cantidad_texto = _cantidad(cambios["cantidad"])
+    db.commit()
+    return item
+
+
+def borrar_item(db: Session, item_id: int) -> int:
+    item = _item(db, item_id)
+    _solo_manual([item])
+    proyecto_id = item.modulo.proyecto_id
+    _quitar_apu(db, item)
+    db.delete(item)
+    db.flush()
+    _renumerar_si_manual(db, proyecto_id)
+    db.commit()
+    return proyecto_id
+
+
+def agregar_desde_biblioteca(db: Session, modulo_id: int, elegidos: list[tuple[int, Optional[str]]]) -> list[Item]:
+    """Trae ítems de las bibliotecas: cada uno nace con el nombre y la unidad del APU elegido y con una COPIA de su análisis
+    (editarla no cambia la biblioteca). La cantidad es la que escribe la persona; sin ella el ítem queda sin total."""
+    from . import apu as apu_srv  # evita importar el servicio de APU al cargar este módulo
+
+    modulo = _modulo(db, modulo_id)
+    if not elegidos:
+        raise ValueError("Elige al menos un ítem de la biblioteca.")
+    plan = []
+    for apu_id, cantidad in elegidos:
+        apu = db.get(Apu, apu_id)
+        if apu is None or apu.biblioteca_id is None:
+            raise LookupError("El ítem elegido no existe en ninguna biblioteca.")
+        _cantidad(cantidad)  # valida todo antes de crear algo
+        plan.append((apu, cantidad))
+    creados = []
+    for apu, cantidad in plan:
+        item = crear_item(db, modulo.id, apu.nombre, apu.unidad or apu.unidad_normalizada or "u", cantidad, origen="biblioteca")
+        apu_srv.vincular_item(db, item, apu.id, "biblioteca", recordar=False, confirmado=True)
+        creados.append(item)
+    db.commit()
+    return creados
+
+
+# ---------------------------------------------------------------- reordenar
+def _modulos_en_orden(db: Session, proyecto_id: int) -> list[Modulo]:
+    return list(db.scalars(select(Modulo).where(Modulo.proyecto_id == proyecto_id).order_by(Modulo.orden, Modulo.id)).all())
+
+
+def _items_en_orden(db: Session, modulo_id: int) -> list[Item]:
+    return list(db.scalars(select(Item).where(Item.modulo_id == modulo_id).order_by(Item.orden, Item.id)).all())
+
+
+def _renumerar_si_manual(db: Session, proyecto_id: int) -> None:
+    """En un proyecto armado desde cero, el N° de cada ítem sigue el orden en pantalla (1, 2, 3…). No se toca si el proyecto
+    tiene ítems del B-1 (su numeración es la de la convocatoria) ni especificaciones o avisos que se ligan por ese número."""
+    modulos = _modulos_en_orden(db, proyecto_id)
+    por_modulo = [_items_en_orden(db, m.id) for m in modulos]
+    items = [it for lista in por_modulo for it in lista]
+    if any(it.bloqueado for it in items):
+        return
+    if db.scalars(select(EspecificacionItem.id).where(EspecificacionItem.item_id.in_([it.id for it in items]))).first() is not None:
+        return
+    if db.scalars(select(AlertaImportacion.id).where(AlertaImportacion.proyecto_id == proyecto_id,
+                                                     AlertaImportacion.item_numero.is_not(None))).first() is not None:
+        return
+    for n, it in enumerate(items, start=1):
+        it.numero = n
+
+
+def _vecino(lista: list, actual, direccion: str) -> None:
+    """Cambia de lugar `actual` con su vecino en `lista` (la lista se modifica); en el borde no hace nada."""
+    i = lista.index(actual)
+    j = i - 1 if direccion == "arriba" else i + 1
+    if 0 <= j < len(lista):
+        lista[i], lista[j] = lista[j], lista[i]
+
+
+def mover_modulo(db: Session, modulo_id: int, direccion: str) -> int:
+    """Sube o baja un módulo propio un lugar. Los módulos del B-1 no se mueven (su orden es el de la convocatoria)."""
+    modulo = _modulo(db, modulo_id)
+    _solo_manual(modulo.items)
+    lista = _modulos_en_orden(db, modulo.proyecto_id)
+    _vecino(lista, modulo, direccion)
+    for orden, m in enumerate(lista, start=1):
+        m.orden = orden
+    db.flush()
+    _renumerar_si_manual(db, modulo.proyecto_id)
+    db.commit()
+    return modulo.proyecto_id
+
+
+def mover_item(db: Session, item_id: int, direccion: Optional[str] = None, modulo_destino_id: Optional[int] = None) -> int:
+    """Sube o baja un ítem propio un lugar dentro de su módulo, o lo pasa al final de otro módulo del mismo proyecto."""
+    if (direccion is None) == (modulo_destino_id is None):
+        raise ValueError("Indica si el ítem sube, baja o pasa a otro módulo.")
+    item = _item(db, item_id)
+    _solo_manual([item])
+    origen = item.modulo
+    proyecto_id = origen.proyecto_id
+    if direccion is not None:
+        lista = _items_en_orden(db, origen.id)
+        _vecino(lista, item, direccion)
+        for orden, it in enumerate(lista, start=1):
+            it.orden = orden
+    else:
+        destino = _modulo(db, modulo_destino_id)
+        if destino.proyecto_id != proyecto_id:
+            raise ValueError("Ese módulo es de otro proyecto.")
+        if destino.id != origen.id:
+            item.modulo_id = destino.id
+            item.orden = max((i.orden for i in _items_en_orden(db, destino.id)), default=0) + 1
+            db.flush()
+            db.refresh(destino)
+            db.refresh(origen)
+            for modulo in (origen, destino):
+                for orden, it in enumerate(_items_en_orden(db, modulo.id), start=1):
+                    it.orden = orden
+    db.flush()
+    _renumerar_si_manual(db, proyecto_id)
+    db.commit()
+    return proyecto_id
+
+
+# ---------------------------------------------------------------- duplicar
+def _columnas(obj, excluir: set[str]) -> dict:
+    return {a.key: getattr(obj, a.key) for a in sa_inspect(type(obj)).mapper.column_attrs if a.key not in excluir}
+
+
+def duplicar(db: Session, origen: Proyecto, nombre: Optional[str] = None) -> Proyecto:
+    """Copia completa e independiente: módulos, ítems (con lo que traen del pliego), APU con todas sus líneas y marcas de confianza,
+    modelo de cálculo, avisos y preguntas omitidas. Cambiar la copia no toca el original y viceversa."""
+    titulo = _limpio(nombre, 200) or _limpio(f"{origen.nombre} (copia)", 200)
+    nuevo = Proyecto(**_columnas(origen, {"id", "nombre", "creado_en", "modelo_costos"}), nombre=titulo,
+                     modelo_costos=copy.deepcopy(origen.modelo_costos))
+    db.add(nuevo)
+    db.flush()
+
+    apus: dict[int, Apu] = {}
+    for apu in origen.apus:
+        copia = Apu(**_columnas(apu, {"id", "proyecto_id"}), proyecto_id=nuevo.id)
+        for l in apu.lineas:
+            copia.lineas.append(ApuLinea(**_columnas(l, {"id", "apu_id"})))
+        db.add(copia)
+        apus[apu.id] = copia
+    db.flush()
+
+    for m in origen.modulos:
+        modulo = Modulo(**_columnas(m, {"id", "proyecto_id"}))
+        for it in m.items:
+            item = Item(**_columnas(it, {"id", "modulo_id", "apu_id"}),
+                        apu_id=apus[it.apu_id].id if it.apu_id in apus else it.apu_id)
+            if it.especificacion is not None:
+                item.especificacion = EspecificacionItem(**_columnas(it.especificacion, {"id", "item_id"}))
+            item.requisitos = [RequisitoRecurso(**_columnas(r, {"id", "item_id"})) for r in it.requisitos]
+            item.datos_tecnicos = [DatoTecnicoItem(**_columnas(d, {"id", "item_id"})) for d in it.datos_tecnicos]
+            modulo.items.append(item)
+        nuevo.modulos.append(modulo)
+    for a in origen.alertas:
+        nuevo.alertas.append(AlertaImportacion(**_columnas(a, {"id", "proyecto_id"})))
+    for clave in db.scalars(select(PreguntaOmitida.clave).where(PreguntaOmitida.proyecto_id == origen.id)).all():
+        db.add(PreguntaOmitida(proyecto_id=nuevo.id, clave=clave))
+    db.commit()
+    db.refresh(nuevo)
+    return nuevo

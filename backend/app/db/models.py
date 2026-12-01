@@ -34,6 +34,8 @@ class Proyecto(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     nombre: Mapped[str] = mapped_column(String(200))
     entidad: Mapped[Optional[str]] = mapped_column(String(200))
+    ubicacion: Mapped[Optional[str]] = mapped_column(String(200))
+    notas: Mapped[Optional[str]] = mapped_column(Text)
     region_id: Mapped[Optional[int]] = mapped_column(ForeignKey("region.id"))
     archivo_b1: Mapped[Optional[str]] = mapped_column(String(255))
     modo_recursos: Mapped[str] = mapped_column(String(20), default="hibrido")  # pliego | biblioteca | hibrido

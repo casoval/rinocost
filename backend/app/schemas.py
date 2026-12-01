@@ -89,6 +89,8 @@ class RecursoProyectoOut(BaseModel):
     estado: str  # completo | sin_precio | varios
     usado_en: list[UsoRecursoOut] = []
     importe_total: Optional[str] = None  # suma de los importes que ya se pueden calcular
+    precio_restablecible: bool = False  # alguna línea tiene un precio por defecto (biblioteca, pliego, método) al que volver: la pantalla muestra la flecha circular
+    precio_base: Optional[str] = None  # ese precio por defecto cuando es el mismo en todas las líneas que lo tienen; None si hay varios distintos
 
 
 class ItemOut(BaseModel):
@@ -113,6 +115,7 @@ class ItemOut(BaseModel):
     vinculo_confianza: Optional[str] = None
     vinculo_confirmado: bool = False
     semaforo: Optional[str] = None  # confianza del precio del ítem (la de su línea menos confiable); None si no tiene precio
+    origen: str = "b1"  # b1 | manual | biblioteca: de dónde viene el ítem (solo los que no son del B-1 se pueden editar)
 
 
 class ModuloOut(BaseModel):
@@ -123,6 +126,7 @@ class ModuloOut(BaseModel):
     items: list[ItemOut]
     total: str
     items_con_precio: int
+    editable: bool = False  # True si ningún ítem viene del B-1: se puede renombrar y borrar
 
 
 class AlertaOut(BaseModel):
@@ -144,6 +148,8 @@ class ProyectoOut(BaseModel):
     id: int
     nombre: str
     entidad: Optional[str]
+    ubicacion: Optional[str] = None
+    notas: Optional[str] = None
     archivo_b1: Optional[str]
     creado_en: datetime
     modulos: list[ModuloOut]
@@ -162,6 +168,7 @@ class ProyectoOut(BaseModel):
 class ProyectoResumen(BaseModel):
     id: int
     nombre: str
+    entidad: Optional[str] = None
     archivo_b1: Optional[str]
     creado_en: datetime
     total_modulos: int
@@ -678,3 +685,75 @@ class CronogramaPdfIn(CronogramaIn):
 class ExportarIn(BaseModel):
     cronograma: Optional[CronogramaIn] = None  # si viene, se agrega la hoja de cronograma
     solo: Optional[Literal["b1", "b2"]] = None  # None = libro completo; 'b1' o 'b2' = solo ese formulario
+
+
+# ---- proyectos en blanco y edición de sus datos, módulos e ítems
+class ProyectoNuevoIn(BaseModel):
+    nombre: str
+    entidad: Optional[str] = None
+    ubicacion: Optional[str] = None
+    notas: Optional[str] = None
+    modelo: Optional[str] = None  # 'predefinido:bolivia_b2' | 'perfil:<id>'
+
+
+class ProyectoDatosIn(BaseModel):
+    nombre: Optional[str] = None
+    entidad: Optional[str] = None
+    ubicacion: Optional[str] = None
+    notas: Optional[str] = None
+
+
+class ModuloIn(BaseModel):
+    nombre: str
+    codigo: Optional[str] = None
+
+
+class ModuloEditIn(BaseModel):
+    nombre: Optional[str] = None
+    codigo: Optional[str] = None
+
+
+class ItemNuevoIn(BaseModel):
+    descripcion: str
+    unidad: str
+    cantidad: Optional[str] = None
+
+
+class ItemEditIn(BaseModel):
+    descripcion: Optional[str] = None
+    unidad: Optional[str] = None
+    cantidad: Optional[str] = None
+
+
+class ItemDeBibliotecaIn(BaseModel):
+    apu_id: int
+    cantidad: Optional[str] = None
+
+
+class ItemsDeBibliotecaIn(BaseModel):
+    items: list[ItemDeBibliotecaIn]
+
+
+class ApuLibreOut(BaseModel):
+    apu_id: int
+    nombre: str
+    unidad: str
+    codigo: Optional[str] = None
+    biblioteca_id: int
+    biblioteca: str
+    lineas: int
+    costo: Optional[str] = None
+
+
+class MoverIn(BaseModel):
+    direccion: Literal["arriba", "abajo"]
+
+
+class ItemMoverIn(BaseModel):
+    """Una de las dos: `direccion` (un lugar dentro del módulo) o `modulo_id` (pasa al final de ese módulo)."""
+    direccion: Optional[Literal["arriba", "abajo"]] = None
+    modulo_id: Optional[int] = None
+
+
+class ProyectoDuplicarIn(BaseModel):
+    nombre: Optional[str] = None

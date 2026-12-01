@@ -145,6 +145,40 @@ class TestRestablecer(Base):
         with self.assertRaises(ValueError):
             self._restablecer(l, "unidad")
 
+    def test_restablecer_el_precio_del_recurso_desde_la_lista_de_precios(self):
+        from app.services.proyectos import a_proyecto_out
+        a, b, c = self._armar(3)
+        antes = a_proyecto_out(self.p).recursos[0]
+        self.assertEqual((antes.precio_restablecible, antes.precio_base), (False, None))  # sin flecha mientras no se cambie nada
+        base.apu_srv.fijar_precio_recurso(self.db, self.p, base.apu_srv.clave_recurso("mano_obra", "Plomero"), "30")
+        self.db.refresh(self.p)
+        r = a_proyecto_out(self.p).recursos[0]
+        self.assertEqual((r.precio, r.precio_restablecible), ("30", True))
+        self.assertIsNone(r.precio_base)  # las tres líneas tenían precios distintos: no hay UN valor por defecto
+        base.apu_srv.restablecer_precio_recurso(self.db, self.p, r.clave)
+        for l in (a, b, c):
+            self.db.refresh(l)
+        self.assertEqual([D(str(l.precio_unitario)) for l in (a, b, c)], [D("24.50"), D("23.50"), D("42.00")])
+        self.assertEqual((a.confianza, a.valores_base), ("supuesta", None))
+        self.db.refresh(self.p)
+        self.assertFalse(a_proyecto_out(self.p).recursos[0].precio_restablecible)  # ya no hay a qué volver
+
+    def test_precio_base_unico_cuando_todas_las_lineas_coinciden(self):
+        from app.services.proyectos import a_proyecto_out
+        self._armar(1)
+        clave = base.apu_srv.clave_recurso("mano_obra", "Plomero")
+        base.apu_srv.fijar_precio_recurso(self.db, self.p, clave, "30")
+        self.db.refresh(self.p)
+        r = a_proyecto_out(self.p).recursos[0]
+        self.assertEqual((r.precio_restablecible, D(r.precio_base)), (True, D("24.50")))
+
+    def test_restablecer_precio_recurso_sin_valor_por_defecto_o_inexistente(self):
+        self._armar(1)
+        clave = base.apu_srv.clave_recurso("mano_obra", "Plomero")
+        with self.assertRaises(ValueError):
+            base.apu_srv.restablecer_precio_recurso(self.db, self.p, clave)  # nunca se cambió
+        with self.assertRaises(LookupError):
+            base.apu_srv.restablecer_precio_recurso(self.db, self.p, "material|no existe")
 
 if __name__ == "__main__":
     unittest.main()

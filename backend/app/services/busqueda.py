@@ -86,6 +86,33 @@ def buscar_apus(db: Session, item: Item, texto: Optional[str], biblioteca_ids: O
     return out
 
 
+def buscar_apus_libre(db: Session, texto: Optional[str], biblioteca_ids: Optional[Sequence[int]] = None, limite: int = 30) -> list[dict]:
+    """Ítems de las bibliotecas que coinciden con lo escrito, SIN un ítem de referencia (para armar un proyecto desde cero).
+    Con la búsqueda vacía muestra los primeros de la biblioteca de mayor prioridad. Devuelve datos simples para elegir."""
+    texto = (texto or "").strip()
+    apus = apu_srv._apus_de_biblioteca(db, biblioteca_ids)
+    nombres = {b.id: b.nombre for b in db.scalars(select(Biblioteca)).all()}
+    if texto:
+        buscado = preparar(texto)
+        q = buscado.tokens
+        puntuados = []
+        for a in apus:
+            nombre = preparar(a.nombre)
+            fuzzy = puntaje(buscado, nombre).valor
+            if q and _coincide(q, nombre.tokens):
+                puntuados.append((0.8 + 0.2 * fuzzy, a))
+            elif fuzzy >= _MINIMO_FUZZY:
+                puntuados.append((fuzzy, a))
+        puntuados.sort(key=lambda t: -t[0])  # el orden estable conserva la prioridad de la biblioteca
+        apus = [a for _p, a in puntuados]
+    return [
+        {"apu_id": a.id, "nombre": a.nombre, "unidad": a.unidad or a.unidad_normalizada or "", "codigo": a.codigo,
+         "biblioteca_id": a.biblioteca_id, "biblioteca": nombres.get(a.biblioteca_id, ""), "lineas": len(a.lineas),
+         "costo": _txt(costo_apu(a))}
+        for a in apus[:limite]
+    ]
+
+
 def _linea_prevista(db: Session, item: Item, l: ApuLinea, precios: dict[str, Decimal], equivalencias) -> LineaBibPrevistaOut:
     p = l.precio_unitario if l.precio_unitario is not None else _precio_catalogo(db, l)
     accion, nota = prever_linea(item, l, None if p is None else Decimal(str(p)), precios, equivalencias)

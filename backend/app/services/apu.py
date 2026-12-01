@@ -654,6 +654,21 @@ def eliminar_linea(db: Session, linea_id: int) -> int:
     return proyecto_id
 
 
+def restablecer_precio_recurso(db: Session, proyecto: Proyecto, clave: str) -> None:
+    """Devuelve el precio de UN recurso a su valor por defecto (biblioteca, pliego o método automático), cada línea al suyo.
+    Es lo mismo que la flecha circular de una línea del APU con «aplicar a todo el recurso», pero desde la lista de precios."""
+    lineas = [l for l in _lineas_del_proyecto(db, proyecto.id) if clave_recurso(l.tipo, l.descripcion) == clave]
+    if not lineas:
+        raise LookupError("Ese recurso no está en los APU del proyecto.")
+    con_base = [l for l in lineas if "precio" in origen_mod.cargar_base(l)]
+    if not con_base:
+        raise ValueError("Este precio no tiene un valor por defecto guardado al que volver.")
+    for l in con_base:
+        _restaurar_base(l, "precio")
+    _recalcular_apus(db, {l.apu_id for l in con_base})
+    db.commit()
+
+
 def fijar_precio_recurso(db: Session, proyecto: Proyecto, clave: str, texto: Optional[str]) -> None:
     """Pone (o quita) el precio de UN recurso en todas las líneas del proyecto que lo usan."""
     precio = _num(texto, _CUATRO, "El precio")
@@ -814,8 +829,11 @@ def recursos_del_proyecto(proyecto: Proyecto) -> list[RecursoProyectoOut]:
                 continue
             for l in it.apu.lineas:
                 g = grupos.setdefault(clave_recurso(l.tipo, l.descripcion),
-                                      {"tipo": l.tipo, "nombre": l.descripcion, "unidad": "", "items": set(), "precios": [], "usos": []})
+                                      {"tipo": l.tipo, "nombre": l.descripcion, "unidad": "", "items": set(), "precios": [], "usos": [], "bases": []})
                 g["items"].add(it.id)
+                base_precio = origen_mod.valor_base(l, "precio")
+                if base_precio is not None:
+                    g["bases"].append(Decimal(base_precio))
                 g["precios"].append(None if l.precio_unitario is None else Decimal(l.precio_unitario))
                 if not g["unidad"] and l.unidad:
                     g["unidad"] = l.unidad
@@ -844,7 +862,9 @@ def recursos_del_proyecto(proyecto: Proyecto) -> list[RecursoProyectoOut]:
         salida.append(RecursoProyectoOut(clave=clave, tipo=g["tipo"], nombre=g["nombre"], unidad=g["unidad"],
                                          usos=len(g["items"]), precio=unico, estado=estado,
                                          usado_en=sorted(g["usos"], key=lambda u: u.item_numero),
-                                         importe_total=_txt_dec(sum(importes, Decimal("0"))) if importes else None))
+                                         importe_total=_txt_dec(sum(importes, Decimal("0"))) if importes else None,
+                                         precio_restablecible=bool(g["bases"]),
+                                         precio_base=format(g["bases"][0].normalize(), "f") if len(set(g["bases"])) == 1 else None))
     orden = {"material": 0, "mano_obra": 1, "equipo": 2}
     salida.sort(key=lambda r: (orden.get(r.tipo, 9), r.nombre.lower()))
     return salida

@@ -1,0 +1,45 @@
+.nuevo { max-width:760px; }
+.nuevo > .tenue { margin:2px 0 12px; }
+.nuevo-opciones { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:10px; margin-bottom:12px; }
+.nuevo-opcion { display:grid; gap:4px; align-content:start; padding:10px 12px; border:1px solid var(--linea); border-radius:6px; background:var(--superficie); cursor:pointer; }
+.nuevo-opcion:hover { border-color:var(--plano); }
+.nuevo-opcion.activa { border-color:var(--plano); box-shadow:inset 0 0 0 1px var(--plano); background:var(--plano-suave); }
+.nuevo-opcion input { position:absolute; opacity:0; pointer-events:none; }
+.nuevo-opcion:focus-within { outline:2px solid var(--plano); outline-offset:2px; }
+.nuevo-opcion strong { font-size:1.05rem; }
+.nuevo-form { display:grid; gap:12px; }
+.nuevo-campo { display:grid; gap:4px; }
+.nuevo-campo > span:first-child { font-weight:600; font-size:.95rem; }
+.nuevo-campo .campo, .nuevo-campo select, .nuevo-campo textarea { width:100%; }
+.nuevo-campo textarea { resize:vertical; font:inherit; }
+.nuevo-fila { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+@media (max-width:640px) { .nuevo-fila { grid-template-columns:1fr; } }
+
+/* ---- datos del proyecto, módulos e ítems propios ---- */
+.datos-proyecto { display:grid; gap:10px; margin:0 0 12px; }
+.datos-proyecto .nuevo-fila { grid-template-columns:1fr 1fr; }
+.sub-cabecera { margin-top:2px; }
+.resumen-datos { display:flex; flex-wrap:wrap; gap:2px 14px; }
+.titulo-editable { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.titulo-editable .boton { font-size:.88rem; }
+tr.acciones-modulo td { padding:3px 9px; background:var(--superficie); border-bottom:1px solid var(--linea); }
+tr.acciones-modulo .acciones { gap:6px; }
+tr.formulario-fila td { padding:8px 9px; background:var(--plano-suave); }
+.form-item { display:grid; grid-template-columns:minmax(220px,3fr) minmax(70px,.7fr) minmax(90px,.8fr) auto; gap:8px; align-items:end; }
+.form-item label { display:grid; gap:2px; font-size:.88rem; color:var(--tinta-2); }
+.form-item .campo { width:100%; }
+@media (max-width:800px) { .form-item { grid-template-columns:1fr 1fr; } .form-item label:first-child { grid-column:1 / -1; } }
+.chip.manual { background:var(--info-fondo); color:var(--tinta-2); }
+.fila-vacia { padding:18px; text-align:center; }
+
+/* ventana para traer ítems de las bibliotecas */
+.traer-fondo { position:fixed; inset:0; z-index:60; background:rgba(10,20,26,.55); display:flex; align-items:center; justify-content:center; padding:16px; }
+.traer-ventana { width:min(760px,100%); max-height:100%; display:flex; flex-direction:column; background:var(--papel); border:1px solid var(--linea); border-radius:10px; box-shadow:0 18px 48px rgba(0,0,0,.45); overflow:hidden; }
+.traer-cab { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 14px; border-bottom:1px solid var(--linea); background:var(--superficie); }
+.traer-cuerpo { padding:10px 14px; overflow-y:auto; display:grid; gap:8px; }
+.traer-lista { list-style:none; margin:0; padding:0; display:grid; gap:4px; }
+.traer-fila { display:grid; grid-template-columns:auto 1fr auto; gap:8px 10px; align-items:center; padding:6px 8px; border:1px solid var(--linea); border-radius:5px; background:var(--superficie); }
+.traer-fila.elegido { border-color:var(--plano); background:var(--plano-suave); }
+.traer-fila .campo-num { width:88px; }
+.traer-fila .nombre { display:grid; min-width:0; }
+.traer-pie { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 14px; border-top:1px solid var(--linea); background:var(--superficie); }

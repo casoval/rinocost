@@ -3,7 +3,7 @@
 > **Este README es el ÚNICO documento del proyecto** (puesta en marcha, contexto, decisiones, estado y hoja de ruta).
 > **Para quien retome el proyecto (persona o asistente de IA):** lee este archivo completo antes de tocar nada.
 > Resume la visión, las decisiones ya tomadas con el usuario, lo que está hecho, lo que se verificó y lo que no,
-> y lo que falta. Última actualización: 27 de noviembre de 2026 (lector de la revista PresNet, plan de bibliotecas y precios).
+> y lo que falta. Última actualización: 1 de diciembre de 2026 (proyecto en blanco, datos del proyecto editables, menú lateral ordenado).
 >
 > **Regla de oro al retomar:** no afirmes que algo funciona si no lo probaste. La sección 9 separa lo que el usuario
 > ya vio funcionando en su computador de lo que solo pasó pruebas automáticas.
@@ -21,7 +21,7 @@ uvicorn app.main:app --reload
 cd /d C:\proyectos\presupuestos-app\frontend
 npm install && npm run dev
 ```
-Pruebas: `cd backend` y `python -m unittest discover -s tests` (274 pruebas con 15 saltadas sin los PDF de referencia; con `B1_PDF` y `ESP_PDF` definidos no se salta
+Pruebas: `cd backend` y `python -m unittest discover -s tests` (578 pruebas con 15 saltadas sin los PDF de referencia; con `B1_PDF` y `ESP_PDF` definidos no se salta
 ninguna). Base de datos desde cero: `python -m app.db.init_db --reset` (**borra todo**). Más detalle en la sección 8.
 
 ---
@@ -219,7 +219,10 @@ usuario lo pruebe en su computador · **[PENDIENTE]** no existe.
 | Exportación a Excel (B-1 con precios y literal, resumen, APU, recursos, cronograma) | [POR PROBAR] |
 | Modelo de cálculo del precio (B-2 público, privado simple, solo costo directo): motor, validación, desglose por ítem, Excel con indirectos | [POR PROBAR] 150 pruebas + API probada con cliente de prueba; reproduce las 17 hojas B-2 de la planilla de referencia |
 | Perfiles de cálculo propios (guardar, actualizar, eliminar) y elegir el cálculo al importar el proyecto | [POR PROBAR] |
-| Menú lateral (Proyectos, Bibliotecas, Modelos de cálculo, Configuración) | [POR PROBAR] compila con los tipos reales de React; nunca visto en un navegador |
+| Menú lateral ordenado: botón «Nuevo proyecto», lista de proyectos con filtro, secciones Recursos y Ajustes | [POR PROBAR] compila; el flujo se probó con un navegador simulado (jsdom) contra el backend real; nunca visto en un navegador de verdad |
+| **Proyecto en blanco** (menú → «Nuevo proyecto» → «Proyecto en blanco»): nombre, cliente, ubicación, notas y modelo de cálculo; módulos propios; ítems escritos a mano o traídos de las bibliotecas con su APU copiado | [POR PROBAR] 24 pruebas de API + prueba de pantalla con jsdom (no incluida en el repo) |
+| **Reordenar** (▲▼ en módulos e ítems propios, y «Mover a…» otro módulo) y **Duplicar proyecto** (copia completa: módulos, ítems, APU con sus líneas, modelo, avisos) | [POR PROBAR] 14 pruebas de API + prueba de pantalla con jsdom (no incluida en el repo) |
+| **Editar datos del proyecto** (nombre, cliente, ubicación, notas) en proyectos importados y en blanco | [POR PROBAR] |
 | Control de propuesta vs. precio referencial (regla del 85 %, garantías) | [HECHO] solo en el backend (`app/costos/control.py`); **sin pantalla ni endpoint** |
 | Cuentas de usuario (registro, ingreso, datos privados por usuario) | [PENDIENTE] (sección 16, etapa A) |
 | Lector de la «Revista Presupuesto y Construcción» (PDF → biblioteca en Excel con informe de validación) | [POR PROBAR] 16 pruebas con páginas sintéticas; **sugiere la unidad de cada ítem** (confianza alta/media/baja); sobre el PDF real: 420 APU, 2.614 líneas, 419 con precio idéntico al impreso; el usuario aún no lo ha corrido |
@@ -262,7 +265,7 @@ presupuestos-app/
 │  │  │                          (bolivia_b2, privado_simple, costo_directo), control.py (85 %, garantías)
 │  │  ├─ cronograma/             motor.py (cálculo), puente.py (APU → actividades), optimizador.py (plazo y objetivos), logica.py (etapas y predecesoras constructivas)
 │  │  └─ exportadores/           excel.py, letras.py (importe en letras)
-│  └─ tests/                     16 archivos, 274 pruebas (ver sección 8)
+│  └─ tests/                     28 archivos, 578 pruebas (ver sección 8)
 └─ frontend/
    ├─ package.json, vite.config.ts (proxy /api → http://127.0.0.1:8000), tsconfig.json
    └─ src/
@@ -309,6 +312,14 @@ Proyectos: `GET ""` · `POST /importar-b1` · `GET /{id}` · `DELETE /{id}` · `
 `PATCH /items/{id}/precio` · `GET /items/{id}/candidatos` · `POST /items/{id}/vincular` · `POST /{id}/vincular-auto` ·
 `POST /items/{id}/lineas` · `PATCH /apu-lineas/{id}` · `DELETE /apu-lineas/{id}` · `POST /{id}/precio-recurso` ·
 `POST /{id}/cronograma` · `POST /{id}/cronograma/pdf` (PDF tipo Project, inline) · `POST /{id}/exportar` (devuelve .xlsx).
+Proyectos en blanco y su edición: `POST ""` (cuerpo `{nombre, entidad?, ubicacion?, notas?, modelo?}`) · `PATCH /{id}` (nombre, entidad,
+ubicación, notas) · `POST /{id}/modulos` · `PATCH|DELETE /modulos/{id}` · `POST /modulos/{id}/items` · `POST /modulos/{id}/items/desde-biblioteca`
+(`{items:[{apu_id, cantidad?}]}`: cada ítem nace con el nombre y la unidad del APU y con una copia de su análisis) · `PATCH|DELETE /items/{id}` ·
+`POST /modulos/{id}/mover` y `POST /items/{id}/mover` (`{direccion: arriba|abajo}`; el ítem también admite `{modulo_id}` para pasar al final de otro módulo del mismo proyecto) ·
+`POST /{id}/duplicar` (`{nombre?}`; sin nombre queda «X (copia)») ·
+`GET /buscar-apus-biblioteca?q=&biblioteca_ids=` (busca ítems de las bibliotecas sin necesitar un ítem de referencia).
+**Regla:** lo que viene del B-1 sigue bloqueado: sus ítems no se editan, no se borran ni se mueven, y un módulo con ítems del B-1 no se renombra ni se borra
+(422 con el motivo). Sí se pueden agregar módulos e ítems propios a un proyecto importado (quedan con `origen = manual` o `biblioteca`).
 Bibliotecas: `GET ""` · `GET /plantilla.xlsx` · `POST /importar-excel` · `GET /{id}/apus` · `DELETE /{id}`.
 Proyectos (cálculo): `POST /importar-b1` acepta el campo de formulario opcional `modelo` (`predefinido:<codigo>` | `perfil:<id>`;
 sin él, B-2 de Bolivia; 404 si no existe) · `PUT /{id}/modelo-costos` (cuerpo = modelo; valida, guarda y recalcula; 422 con los
@@ -630,6 +641,9 @@ PostgreSQL en producción, despliegue, respaldos.
 - El modelo de cálculo es **uno por proyecto**; el precio directo manual de un ítem no pasa por él; el Excel muestra los indirectos como valores.
 - El `precio_referencia` del recurso es provisional: la lista de precios por ciudad (etapa C) lo reemplaza. La lista de ítems del editor muestra hasta 300 a la vez (usa el buscador); no hay deshacer.
 - Las dos pruebas de pantalla del editor (navegador simulado contra el backend real) no están en el repositorio porque exigen vitest/jsdom; si se quieren, agregarlas como `devDependencies`.
+- Reordenar: solo se mueve lo propio (los módulos e ítems del B-1 conservan el orden de la convocatoria), de un lugar por vez; no hay arrastrar y soltar.
+  En un proyecto armado desde cero el N° de cada ítem sigue el orden en pantalla y se renumera solo; si el proyecto tiene ítems del B-1, especificaciones
+  o avisos ligados por número, la numeración no se toca (los ítems nuevos siguen desde el mayor número). Cambiar la unidad de un ítem traído de la biblioteca no cambia su APU.
 - Los datos de empresa de «Configuración» se guardan en el navegador (`localStorage`) y todavía no se usan en la exportación.
 - La migración ligera solo conoce la columna `proyecto.modelo_costos`.
 
@@ -786,6 +800,31 @@ que puedan **bajarla completa**; el sistema debe poder retirar una biblioteca. N
 ---
 
 ## 17. Registro de cambios
+
+**1-dic-2026 (3)**
+- **Flecha circular en la pestaña Precios:** si cambias a mano el precio de un recurso, aparece la flecha junto al precio para volver al valor por defecto
+  (biblioteca, pliego o método automático), como ya existía en las líneas del APU. Si todas las líneas del recurso tenían el mismo valor por defecto, la flecha
+  lo indica; si tenían distintos, cada ítem recupera el suyo. Nuevo `POST /{id}/precio-recurso/restablecer` (`{clave}`), campos `precio_restablecible` y
+  `precio_base` en cada recurso del proyecto y 3 pruebas en `test_restablecer.py`.
+
+**1-dic-2026 (2)**
+- **Reordenar:** ▲▼ en los módulos y en los ítems propios y «Mover a…» para pasar un ítem a otro módulo (`mover_modulo`, `mover_item`). Lo del B-1 no se mueve.
+- **Duplicar proyecto:** botón en la cabecera y en la tabla de inicio; copia módulos, ítems (con especificaciones, requisitos y datos técnicos), APU con todas
+  sus líneas y marcas de confianza, modelo de cálculo, avisos y preguntas omitidas. Es independiente del original (probado: cambiar o borrar uno no toca el otro).
+- Verificación: 575 pruebas del backend (15 saltadas), `tsc` y `vite build` sin errores, y un recorrido con jsdom contra el backend real.
+  **Sin probar en un navegador real.**
+
+**1-dic-2026**
+- **Proyecto en blanco:** el menú tiene un botón «Nuevo proyecto» con dos caminos (en blanco o importar el B-1). En blanco se arma desde cero:
+  módulos propios, ítems escritos a mano (descripción, unidad, cantidad) o traídos de las bibliotecas con su análisis de precios copiado.
+  Nuevos endpoints (sección 6), servicios en `services/proyectos.py`, buscador `buscar_apus_libre` y 24 pruebas (`test_proyecto_en_blanco.py`).
+- **Editar datos del proyecto:** botón «Editar datos» en la cabecera (nombre, cliente, ubicación, notas); sirve también para los importados.
+  Columnas nuevas `proyecto.ubicacion` y `proyecto.notas` (se agregan solas al arrancar; verificado con una base creada por el código anterior).
+- **Menú lateral ordenado:** botón amarillo «Nuevo proyecto», sección Proyectos (lista con filtro si hay más de 6 y «Ver todos»), Recursos
+  (Bibliotecas, Modelos de cálculo) y Ajustes; pantalla de inicio con la tabla de proyectos. El selector del modelo de cálculo pasó del menú
+  a la pantalla «Nuevo proyecto».
+- Verificación: 561 pruebas del backend (15 saltadas), `tsc --noEmit` y `vite build` sin errores, y un recorrido completo con navegador simulado
+  (jsdom) contra el backend real: crear en blanco, módulo, ítem, editar ítem, traer de biblioteca, renombrar proyecto y módulo. **Sin probar en un navegador real.**
 
 **28-nov-2026**
 - Cronograma: plazo máximo en días calendario u hábiles, objetivos (manual, cumplir plazo, más rápido, menor costo), comparador de
