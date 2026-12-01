@@ -62,6 +62,7 @@ class ActividadCalculada:
     predecesoras_definidas: list[int] = field(default_factory=list)  # con «logica_constructiva»: las que se le asignaron
     predecesora_manual: bool = False  # True si el usuario las cambió (no son las propuestas por la lógica constructiva)
     fase: int = -1  # etapa constructiva (0..7) con «logica_constructiva»; -1 en las demás
+    espera_fin: Optional[date] = None  # último día de la espera obligatoria (curado, fraguado); None si no tiene espera
 
 
 @dataclass
@@ -215,11 +216,12 @@ def calcular(
     es_manual: set[int] = set()
     fase_de: dict[int, int] = {}
     if p.secuencia == "logica_constructiva":
-        from .logica import asignar_fases, predecesoras_constructivas  # import tardío: logica importa este módulo
+        from .logica import dependen_de, asignar_fases, predecesoras_constructivas  # import tardío: logica importa este módulo
         en_orden = [a for mid in orden for a in sorted(por_modulo.get(mid, []), key=lambda a: a.numero)]
         por_id = {a.id: a for a in en_orden}
         fase_de = asignar_fases(en_orden)
         propuestas = predecesoras_constructivas(en_orden)
+        apoyados = dependen_de(en_orden)  # {ítem: ítems sobre los que se apoya y cuyo curado debe esperar}
         for a in en_orden:
             if manuales is not None and a.id in manuales:
                 es_manual.add(a.id)
@@ -229,8 +231,13 @@ def calcular(
                 definidas[a.id] = list(propuestas[a.id])
         for i in _orden_topologico([a.id for a in en_orden], definidas, {a.id: a.numero for a in en_orden}):
             a = por_id[i]
+            # El curado (p. ej. 21 días del mesón de hormigón) corre en PARALELO con el resto de la obra: solo frena a los ítems que se
+            # apoyan directamente en ese (la cajonería sobre el mesón, o lo que la persona definió a mano) y al fin de la obra.
+            # Las predecesoras por etapa no esperan el curado (basta con que el ítem esté hecho); si no, la obra se queda
+            # parada días enteros mientras el hormigón fragua.
             nodos[f"a{a.id}"] = _Nodo(duracion_dias(a, p.horas_jornada),
-                                      [(f"a{q}", espera(por_id[q])) for q in definidas[a.id]], a)
+                                      [(f"a{q}", espera(por_id[q]) if (a.id in es_manual or q in apoyados.get(a.id, ())) else 0)
+                                       for q in definidas[a.id]], a)
     elif p.secuencia == "modulos_en_serie":
         previo: Optional[str] = None  # un módulo sin actividades no corta la cadena
         for mid in orden:
@@ -262,7 +269,14 @@ def calcular(
     for k, n in nodos.items():  # el orden de inserción ya es topológico
         es[k] = max((ef[pk] + lag for pk, lag in n.preds), default=0)
         ef[k] = es[k] + n.dur
-    fin_proyecto = max(ef.values(), default=0)
+    # Con «logica_constructiva» la obra no se entrega hasta que terminen las esperas (curado) que quedan al final.
+    cola_fin = p.secuencia == "logica_constructiva"
+
+    def cola(k: str) -> int:
+        a = nodos[k].actividad
+        return espera(a) if (cola_fin and a is not None) else 0
+
+    fin_proyecto = max((ef[k] + cola(k) for k in nodos), default=0)
 
     sucesores: dict[str, list[tuple[str, int]]] = {k: [] for k in nodos}
     for k, n in nodos.items():
@@ -270,7 +284,7 @@ def calcular(
             sucesores[pk].append((k, lag))
     ls: dict[str, int] = {}
     for k in reversed(list(nodos)):
-        lf = min((ls[sk] - lag for sk, lag in sucesores[k]), default=fin_proyecto)
+        lf = min([ls[sk] - lag for sk, lag in sucesores[k]] + [fin_proyecto - cola(k)])
         ls[k] = lf - nodos[k].dur
 
     def impulsores(k: str) -> list[int]:
@@ -295,21 +309,24 @@ def calcular(
                                espera(n.actividad), impulsores(k),
                                frente_de.get(n.actividad.id, 0) if p.secuencia == "frentes_de_trabajo"
                                else (1 if p.secuencia == "todo_en_serie" else 0),
-                               definidas.get(n.actividad.id, []), n.actividad.id in es_manual, fase_de.get(n.actividad.id, -1))
+                               definidas.get(n.actividad.id, []), n.actividad.id in es_manual, fase_de.get(n.actividad.id, -1),
+                               cal.fecha(ef[k] - 1 + espera(n.actividad)) if n.actividad.espera_calendario > 0 else None)
         res.actividades.append(c)
         calculadas[n.actividad.id] = c
     if p.secuencia == "logica_constructiva":  # el orden de cálculo es topológico: se devuelve en el orden del proyecto
         pos = {mid: i for i, mid in enumerate(orden)}
         res.actividades.sort(key=lambda c: (pos[c.actividad.modulo], c.actividad.numero))
     res.fecha_fin = max((c.fin for c in res.actividades), default=None)
+    if cola_fin and res.actividades and fin_proyecto > 0:
+        res.fecha_fin = max(res.fecha_fin, cal.fecha(fin_proyecto - 1))
 
     for mid in orden:
         cs = [calculadas[a.id] for a in por_modulo.get(mid, [])]
         inicio = min((c.inicio for c in cs), default=None)
-        fin = max((c.fin for c in cs), default=None)
+        fin = max((c.espera_fin or c.fin for c in cs), default=None)  # la espera es parte de la ejecución del ítem
         hito = (hitos or {}).get(mid)
         atraso = cal.habiles_entre(hito, fin) if hito and fin and fin > hito else 0
         claves = [f"a{a.id}" for a in por_modulo.get(mid, [])]
-        dias_mod = (max(ef[k] for k in claves) - min(es[k] for k in claves)) if claves else 0
+        dias_mod = (max(ef[k] + espera(nodos[k].actividad) for k in claves) - min(es[k] for k in claves)) if claves else 0
         res.modulos.append(ModuloCalculado(mid, inicio, fin, hito, atraso, dias_mod))
     return res

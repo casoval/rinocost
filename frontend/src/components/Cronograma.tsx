@@ -48,7 +48,6 @@ const JORNADAS: { horas: string; titulo: string }[] = [
 const dmy = (s: string | null) => (s ? s.split('-').reverse().join('/') : '—');
 const ms = (s: string) => Date.parse(`${s}T00:00:00Z`);
 const dias = (a: string, b: string) => Math.round((ms(b) - ms(a)) / 86400000);
-const hoy = () => new Date().toISOString().slice(0, 10);
 const numero = (texto: string) => Number(texto.replace(',', '.'));
 
 type Cambios = Partial<{
@@ -59,7 +58,7 @@ type Cambios = Partial<{
 const bs = (t: string) => Number(t).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
-  const [inicio, setInicio] = useState(hoy());
+  const [inicio, setInicio] = useState('');  // vacío = sin fecha: el plazo se cuenta en días (la mayoría de las propuestas no trae fecha)
   const [horas, setHoras] = useState('8');
   const [personasDef, setPersonasDef] = useState('2');
   const [calendario, setCalendario] = useState<TipoCalendario>('habiles');
@@ -87,7 +86,6 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
     const m = METODOS.find((x) => x.valor === obj) ?? METODOS[3];
     const auto = m.personas === 'auto';  // en este método el programa decide las personas y el tope
     const p = auto ? 1 : Math.floor(numero(personasDef));
-    if (!inicio) throw new Error('Elige la fecha de inicio.');
     if (!(h > 0 && h <= 24)) throw new Error('Las horas de jornada deben estar entre 1 y 24.');
     if (!(p >= 1)) throw new Error('Las personas por actividad deben ser al menos 1.');
     const hitosUsados = cambios?.hitos ?? hitos;
@@ -111,7 +109,7 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
       max_personas: tope,
       costo_indirecto_dia: cDia,
       costo_por_persona: cPersona,
-      fecha_inicio: inicio,
+      fecha_inicio: inicio || null,
       horas_jornada: h,
       personas_por_defecto: p,
       trabaja_sabados: diasLab.includes(5),
@@ -213,15 +211,21 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
   const numeroDe = new Map((resultado?.actividades ?? []).map((x) => [x.item_id, x.numero]));
   const hayEditadas = (resultado?.actividades ?? []).some((x) => x.predecesora_manual);
   const conCostos = numero(costoDia || '0') > 0 || numero(costoPersona || '0') > 0;
+  const sinFecha = !!resultado?.sin_fecha;
+  const enCalendario = resultado?.calendario === 'corridos';  // plazo en días calendario: sin «hábiles» ni horas
+  const fd = (s: string | null) => (s && resultado ? (sinFecha ? `Día ${dias(resultado.fecha_inicio, s) + 1}` : dmy(s)) : '—');
   const total = resultado?.fecha_fin ? dias(resultado.fecha_inicio, resultado.fecha_fin) + 1 : 1;
-  const escala = resultado?.fecha_fin ? marcasDeMes(resultado.fecha_inicio, resultado.fecha_fin, total) : [];
+  const escala = resultado?.fecha_fin
+    ? (sinFecha ? marcasDeSemana(total) : marcasDeMes(resultado.fecha_inicio, resultado.fecha_fin, total)) : [];
   const pct = (n: number) => `${Math.min(Math.max(n, 0), 100)}%`;
 
   return (
     <div className="crono">
       <p className="crono-nota">
-        La duración de cada ítem sale de la mano de obra de su APU: horas-hombre ÷ (personas × horas de jornada), en días
-        hábiles. Solo se programan los ítems cuyo APU tiene <strong>toda</strong> su mano de obra con cantidad.
+        {calendario === 'corridos'
+          ? 'La duración de cada ítem sale de la mano de obra de su APU y de las personas que lo ejecutan, en días calendario.'
+          : 'La duración de cada ítem sale de la mano de obra de su APU: horas-hombre ÷ (personas × horas de jornada), en días hábiles.'}{' '}
+        Solo se programan los ítems cuyo APU tiene <strong>toda</strong> su mano de obra con cantidad.
       </p>
 
       <fieldset className="crono-params crono-metodos" disabled={ocupado}>
@@ -328,7 +332,7 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
           </div>
         )}
         <label className="crono-campo">
-          <span>Inicio de obra</span>
+          <span>Inicio de obra <small>(opcional: sin fecha, el cronograma se cuenta en «Día 1, Día 2…»)</small></span>
           <input type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} />
         </label>
         <div className="crono-campo">
@@ -352,10 +356,10 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
           <span>Contratista <small>(se imprime en el PDF)</small></span>
           <input value={empresa} placeholder="Nombre de tu empresa" onChange={(e) => setEmpresa(e.target.value)} />
         </label>
-        <p className="crono-nota crono-ancho-total">
+        {calendario === 'habiles' && <p className="crono-nota crono-ancho-total">
           Las horas por día valen para los dos calendarios: la duración de cada ítem es horas-hombre ÷ (personas × horas por día).
           Más horas por día (extras o doble turno) acortan los días, pero no cambian las horas-hombre del APU.
-        </p>
+        </p>}
       </fieldset>
 
       <div className="crono-acciones">
@@ -380,10 +384,10 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
         <>
           {resultado.fecha_fin ? (
             <div className="crono-resumen">
-              <div><span>Inicio</span><strong>{dmy(resultado.fecha_inicio)}</strong></div>
-              <div><span>Fin</span><strong>{dmy(resultado.fecha_fin)}</strong></div>
+              <div><span>Inicio</span><strong>{sinFecha ? 'Día 1' : fd(resultado.fecha_inicio)}</strong></div>
+              <div><span>Fin</span><strong>{sinFecha ? `Día ${total}` : fd(resultado.fecha_fin)}</strong></div>
               <div><span>Duración</span><strong>{resultado.dias_calendario} días calendario</strong>
-                <small>{resultado.calendario === 'corridos' ? 'todos los días' : `${resultado.dias_habiles} días hábiles`} · {resultado.horas_jornada} h por día</small></div>
+                <small>{enCalendario ? 'todos los días' : `${resultado.dias_habiles} días hábiles · ${resultado.horas_jornada} h por día`}</small></div>
               {resultado.frentes > 0 && (
                 <div><span>Personal necesario</span><strong>{resultado.personal_total} personas</strong>
                   <small>{resultado.frentes} {resultado.frentes === 1 ? 'frente' : 'frentes'}</small></div>
@@ -412,7 +416,7 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
                   <thead>
                     <tr>
                       <th>Frente</th><th className="c-der">Cuadrilla (personas)</th><th className="c-der">Ítems</th><th>N° de ítems, en orden</th>
-                      <th className="c-der">Horas-hombre</th><th className="c-der">Días hábiles</th><th>Inicio</th><th>Fin</th>
+                      <th className="c-der">Horas-hombre</th><th className="c-der">{enCalendario ? 'Días' : 'Días hábiles'}</th><th>Inicio</th><th>Fin</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -424,8 +428,8 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
                         <td className="crono-lista-num">{f.numeros.join(', ')}</td>
                         <td className="c-der">{Number(f.horas_hombre).toLocaleString('es-BO', { maximumFractionDigits: 0 })}</td>
                         <td className="c-der">{f.dias_habiles}</td>
-                        <td>{dmy(f.inicio)}</td>
-                        <td>{dmy(f.fin)}</td>
+                        <td>{fd(f.inicio)}</td>
+                        <td>{fd(f.fin)}</td>
                       </tr>
                     ))}
                     <tr className="sel">
@@ -445,7 +449,7 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
                 <table className="crono-tabla-opc">
                   <thead>
                     <tr>
-                      <th>Opción</th><th className="c-der">Días calendario</th><th className="c-der">Días hábiles</th><th>Fin</th>
+                      <th>Opción</th><th className="c-der">Días calendario</th>{!enCalendario && <th className="c-der">Días hábiles</th>}<th>Fin</th>
                       <th className="c-der">Personas a la vez</th><th className="c-der">Personal necesario</th>
                       {conCostos && <th className="c-der">Costo plazo + personas (Bs)</th>}
                       {resultado.plazo_maximo !== null && <th>Plazo</th>}
@@ -457,8 +461,8 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
                       <tr key={e.clave} className={e.seleccionado ? 'sel' : undefined}>
                         <td>{e.titulo}</td>
                         <td className="c-der">{e.dias_calendario}</td>
-                        <td className="c-der">{e.dias_habiles}</td>
-                        <td>{dmy(e.fecha_fin)}</td>
+                        {!enCalendario && <td className="c-der">{e.dias_habiles}</td>}
+                        <td>{fd(e.fecha_fin)}</td>
                         <td className="c-der">{e.pico_personas}</td>
                         <td className="c-der">{e.personal_total}</td>
                         {conCostos && <td className="c-der">{bs(e.costo_total)}</td>}
@@ -488,6 +492,7 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
               <p className="crono-leyenda" aria-hidden="true">
                 <span><i className="crono-muestra critica" /> Ruta crítica (sin holgura)</span>
                 <span><i className="crono-muestra" /> Con holgura</span>
+                <span><i className="crono-muestra espera" /> Espera obligatoria (curado, fraguado)</span>
               </p>
               <div className="crono-caja">
                 <table className="crono-tabla">
@@ -502,7 +507,7 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
                       <th className="c-act">Actividad</th>
                       <th className="c-der">Personas</th>
                       <th className="c-der">Horas-hombre</th>
-                      <th className="c-der">Días háb.</th>
+                      <th className="c-der" title="Incluye la espera de curado o fraguado">{enCalendario ? 'Días' : 'Días háb.'}</th>
                       <th title={editaPred ? 'N° de los ítems que deben terminar antes. Puedes cambiarlos.' : 'Ítems que fijan el inicio'}>Predecesoras</th>
                       <th>Inicio</th>
                       <th>Fin</th>
@@ -524,13 +529,13 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
                             <td colSpan={10}>
                               <div className="crono-modulo-info">
                                 <strong>{m.codigo}</strong> <span>{m.nombre}</span>
-                                <span className="tenue"> · {dmy(m.inicio)} – {dmy(m.fin)}</span>
-                                <label className="crono-hito">
+                                <span className="tenue"> · {fd(m.inicio)} – {fd(m.fin)}</span>
+                                {!sinFecha && <label className="crono-hito">
                                   Hito (fecha límite)
                                   <input type="date" defaultValue={m.hito ?? ''} onBlur={(e) => cambiarHito(m.id, e.target.value)} />
-                                </label>
-                                {m.atraso_dias > 0 && <span className="crono-chip mal">atraso: {m.atraso_dias} días hábiles</span>}
-                                {m.hito && m.atraso_dias === 0 && <span className="crono-chip bien">cumple el hito</span>}
+                                </label>}
+                                {m.atraso_dias > 0 && <span className="crono-chip mal">atraso: {m.atraso_dias} días{enCalendario ? '' : ' hábiles'}</span>}
+                                {!sinFecha && m.hito && m.atraso_dias === 0 && <span className="crono-chip bien">cumple el hito</span>}
                               </div>
                             </td>
                           </tr>
@@ -552,7 +557,7 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
                                        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
                               </td>
                               <td className="c-der">{a.horas_hombre}</td>
-                              <td className="c-der">{a.duracion_dias}</td>
+                              <td className="c-der" title={a.espera_dias > 0 ? `${a.duracion_dias} de trabajo + ${a.duracion_total - a.duracion_dias} de espera (curado/fraguado)` : undefined}>{a.duracion_total}</td>
                               <td className="crono-celda-pred">
                                 {editaPred ? (
                                   <>
@@ -573,8 +578,8 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
                                   <span className="crono-pred-lectura">{a.predecesoras.map((id) => numeroDe.get(id)).join(', ') || '—'}</span>
                                 )}
                               </td>
-                              <td>{dmy(a.inicio)}</td>
-                              <td>{dmy(a.fin)}</td>
+                              <td>{fd(a.inicio)}</td>
+                              <td>{fd(a.fin_total ?? a.fin)}</td>
                               <td className="c-der">
                                 {a.critica ? <span className="crono-chip mal">crítica</span> : `${a.holgura_dias} d`}
                               </td>
@@ -589,9 +594,22 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
                                                           100 - (dias(resultado.fecha_inicio, a.inicio) / total) * 100)),
                                     }}
                                     role="img"
-                                    aria-label={`${a.nombre}: del ${dmy(a.inicio)} al ${dmy(a.fin)}`}
-                                    title={`${dmy(a.inicio)} – ${dmy(a.fin)}`}
+                                    aria-label={`${a.nombre}: del ${fd(a.inicio)} al ${fd(a.fin)}`}
+                                    title={`${fd(a.inicio)} – ${fd(a.fin)}`}
                                   />
+                                  {a.espera_dias > 0 && a.espera_fin && (
+                                    <div
+                                      className="crono-espera-barra"
+                                      style={{
+                                        left: pct(((dias(resultado.fecha_inicio, a.fin) + 1) / total) * 100),
+                                        width: pct(Math.min((dias(a.fin, a.espera_fin) / total) * 100,
+                                                            100 - ((dias(resultado.fecha_inicio, a.fin) + 1) / total) * 100)),
+                                      }}
+                                      role="img"
+                                      aria-label={`Espera obligatoria de ${a.nombre}: hasta el ${fd(a.espera_fin)}`}
+                                      title={`Espera obligatoria (curado/fraguado): ${a.espera_dias} días, del ${fd(a.fin)} al ${fd(a.espera_fin)}. Es parte de la ejecución del ítem y corre en paralelo con el resto de la obra.`}
+                                    />
+                                  )}
                                 </div>
                               </td>
                             </tr>
@@ -650,4 +668,13 @@ function marcasDeMes(inicio: string, fin: string, total: number): { clave: strin
 /** Agrupa las filas de un módulo sin agregar elementos al DOM. */
 function FilasModulo({ children }: { children: ReactNode }) {
   return <>{children}</>;
+}
+
+/** Escala del diagrama sin fecha de inicio: una marca por semana («S1», «S2»…), más espaciada si la obra es larga. */
+function marcasDeSemana(total: number): { clave: string; texto: string; izq: number }[] {
+  const semanas = Math.ceil(total / 7);
+  const paso = Math.max(1, Math.ceil(semanas / 12));
+  const marcas: { clave: string; texto: string; izq: number }[] = [];
+  for (let w = 0; w < semanas; w += paso) marcas.push({ clave: `s${w}`, texto: `S${w + 1}`, izq: ((w * 7) / total) * 100 });
+  return marcas;
 }

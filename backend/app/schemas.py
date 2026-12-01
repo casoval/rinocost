@@ -531,7 +531,7 @@ class PrecioRecursoIn(BaseModel):
 
 
 class CronogramaIn(BaseModel):
-    fecha_inicio: date
+    fecha_inicio: Optional[date] = None  # None = sin fecha (la mayoría de las propuestas): el plazo se cuenta en días, «Día 1» = inicio de obra
     horas_jornada: float = Field(8, gt=0, le=24)
     personas_por_defecto: int = Field(2, ge=1, le=500)
     trabaja_sabados: bool = False  # solo si no viene `dias_laborales`: lunes-sábado en lugar de lunes-viernes
@@ -578,6 +578,9 @@ class ActividadCronoOut(BaseModel):
     holgura_dias: int
     critica: bool
     espera_dias: int
+    espera_fin: Optional[date] = None  # último día de la espera obligatoria (curado/fraguado); None si no tiene
+    duracion_total: int = 0  # días del ítem incluida su espera (la espera es parte de su ejecución)
+    fin_total: Optional[date] = None  # último día del ítem incluida su espera
     nota: str
     predecesoras: list[int] = []  # ids de los ítems que fijan su inicio (los que «empujan»)
     predecesoras_definidas: list[int] = []  # «logica_constructiva»: ids de las predecesoras asignadas (propuestas o editadas)
@@ -633,7 +636,8 @@ class EscenarioCronoOut(BaseModel):
 
 
 class CronogramaOut(BaseModel):
-    fecha_inicio: date
+    fecha_inicio: date  # sin fecha de inicio es solo una referencia interna (un lunes): el día N = fecha_inicio + N - 1
+    sin_fecha: bool = False  # True: no hay fechas reales; mostrar «Día N» en lugar de fechas
     fecha_fin: Optional[date]
     dias_habiles: int
     dias_calendario: int = 0

@@ -26,6 +26,20 @@ def _bs(d: Decimal) -> str:
     return f"{d:.2f}"
 
 
+FECHA_REFERENCIA = date(2001, 1, 1)  # un lunes: sin fecha de inicio, el «Día 1» cae en lunes y se cuentan días, no fechas
+
+
+def sin_fecha(datos: CronogramaIn) -> bool:
+    return datos.fecha_inicio is None
+
+
+def con_referencia(datos: CronogramaIn) -> CronogramaIn:
+    """Sin fecha de inicio se calcula sobre una fecha de referencia (lunes), sin feriados ni hitos con fecha."""
+    if datos.fecha_inicio is not None:
+        return datos
+    return datos.model_copy(update={"fecha_inicio": FECHA_REFERENCIA, "feriados": [], "hitos": {}})
+
+
 def calendario_de(datos: CronogramaIn) -> tuple[frozenset, frozenset]:
     """(días de la semana trabajados, feriados) según el tipo de calendario.
 
@@ -74,6 +88,8 @@ def calcular_cronograma(proyecto: Proyecto, datos: CronogramaIn) -> CronogramaOu
     Objetivo «cumplir_plazo» = modo AUTOMÁTICO: el programa decide solo las personas de cada actividad y el tope, con la
     lógica constructiva (cada etapa espera a la anterior; las predecesoras se pueden editar). En los demás objetivos se
     respetan las personas y el tope que indica el usuario."""
+    sin_f = sin_fecha(datos)
+    datos = con_referencia(datos)
     horas = Decimal(str(datos.horas_jornada))
     costos = Costos(Decimal(str(datos.costo_indirecto_dia)), Decimal(str(datos.costo_por_persona)))
     auto = datos.objetivo == "cumplir_plazo"
@@ -168,12 +184,30 @@ def calcular_cronograma(proyecto: Proyecto, datos: CronogramaIn) -> CronogramaOu
             "carpintería → pintura → artefactos → limpieza. La etapa de cada ítem se deduce de su nombre; revísala y corrige "
             "las predecesoras que no correspondan"
             + (f" ({editadas} ítem(s) con predecesoras editadas por ti)." if editadas else "."))
+        con_espera = [c for c in res.actividades if c.actividad.espera_calendario > 0 and c.espera_fin]
+        if con_espera:
+            from ..cronograma.logica import dependen_de
+            dep = dependen_de([c.actividad for c in res.actividades])
+            num = {c.actividad.id: c.actividad.numero for c in res.actividades}
+            partes = []
+            for c in con_espera:
+                esperan = sorted(num[i] for i, bases in dep.items() if c.actividad.id in bases and i in num)
+                esperan += sorted(num[x.actividad.id] for x in res.actividades
+                                  if x.predecesora_manual and c.actividad.id in x.predecesoras_definidas and num[x.actividad.id] not in esperan)
+                quien = (f"la esperan los ítems {', '.join(map(str, esperan))}" if esperan
+                         else "ningún ítem la espera (solo cuenta para el fin de obra)")
+                partes.append(f"ítem {c.actividad.numero}: {c.actividad.espera_calendario} días, {quien}")
+            avisos.append(
+                "Esperas obligatorias del pliego (curado, fraguado, secado), dibujadas rayadas: " + "; ".join(partes) + ". "
+                "Corren en paralelo con el resto de la obra: solo frenan a lo que se construye sobre ese ítem (se deduce del nombre) "
+                "y a lo que definas en «Predecesoras»; la obra no se entrega antes de que terminen. "
+                "Si otro ítem debe esperar un curado y no aparece en la lista, agrégalo en «Predecesoras».")
     elif elegido.personas_agregadas and datos.objetivo != "manual":
         avisos.append(f"Se sumaron {elegido.personas_agregadas} persona(s) en actividades de la ruta crítica "
                       f"(pico de {elegido.pico_personas} personas trabajando el mismo día).")
     for m in modulos:
         if m.atraso_dias and m.fin and m.hito:
-            avisos.append(f"El módulo {m.codigo} ({m.nombre}) termina el {_dmy(m.fin)}, {m.atraso_dias} días hábiles "
+            avisos.append(f"El módulo {m.codigo} ({m.nombre}) termina el {_dmy(m.fin)}, {m.atraso_dias} días {'hábiles ' if datos.calendario == 'habiles' else ''}"
                           f"después de su hito ({_dmy(m.hito)}). Aumenta las personas de las actividades críticas.")
     if sin:
         avisos.append(f"{len(sin)} ítem(s) no se pudieron programar porque su APU no tiene toda la mano de obra "
@@ -184,11 +218,14 @@ def calcular_cronograma(proyecto: Proyecto, datos: CronogramaIn) -> CronogramaOu
     if n_estimados:
         avisos.append(f"{n_estimados} ítem(s) usan horas de mano de obra ESTIMADAS por el modo automático: sus duraciones son "
                       "aproximadas. Revísalas (colores naranja y rojo) en «Armar APU».")
+    if sin_f and datos.calendario == "habiles":
+        avisos.append("Sin fecha de inicio el plazo se cuenta en días: el Día 1 se toma como lunes para saber qué días no se trabajan "
+                      "(no se consideran feriados). Si das la fecha de inicio, se usan fechas y feriados reales.")
     if not res.actividades:
         avisos.append("Todavía no hay ítems programables: carga las cantidades de mano de obra en los APU.")
 
     return CronogramaOut(
-        fecha_inicio=datos.fecha_inicio, fecha_fin=res.fecha_fin, dias_habiles=res.dias_habiles,
+        fecha_inicio=datos.fecha_inicio, sin_fecha=sin_f, fecha_fin=res.fecha_fin, dias_habiles=res.dias_habiles,
         dias_calendario=elegido.dias_calendario, plazo_maximo=datos.plazo_maximo, tipo_plazo=datos.tipo_plazo,
         calendario=datos.calendario, dias_laborales=sorted(semana), horas_jornada=float(horas),
         cumple_plazo=cumple(elegido), objetivo=datos.objetivo if datos.objetivo in escenarios else "manual",
@@ -208,7 +245,8 @@ def calcular_cronograma(proyecto: Proyecto, datos: CronogramaIn) -> CronogramaOu
                 modulo_id=c.actividad.modulo, modulo_codigo=nombre_modulo[c.actividad.modulo].codigo,
                 horas_hombre=f"{c.actividad.horas_hombre:.2f}", personas=c.actividad.personas,
                 duracion_dias=c.duracion, inicio=c.inicio, fin=c.fin, holgura_dias=c.holgura, critica=c.critica,
-                espera_dias=c.actividad.espera_calendario, nota=c.actividad.nota, predecesoras=c.predecesoras,
+                espera_dias=c.actividad.espera_calendario, espera_fin=c.espera_fin, duracion_total=c.duracion + (c.espera_laborables if c.espera_fin else 0),
+                fin_total=c.espera_fin or c.fin, nota=c.actividad.nota, predecesoras=c.predecesoras,
                 predecesoras_definidas=c.predecesoras_definidas, predecesora_manual=c.predecesora_manual,
                 fase=FASES[c.fase] if c.fase >= 0 else "", frente=c.frente)
             for c in res.actividades

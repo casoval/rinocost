@@ -172,6 +172,58 @@ class TestPdfCronograma(unittest.TestCase):
         return exportar_cronograma_pdf({"nombre": proyecto.nombre, "entidad": proyecto.entidad}, out, "MI EMPRESA S.R.L.",
                                        datos.trabaja_sabados, [], datos.tipo_plazo), out
 
+    def test_la_espera_del_pliego_sale_en_la_api_y_en_el_pdf(self):
+        proyecto = _proyecto()
+        meson = proyecto.modulos[0].items[1]
+        meson.descripcion = "MESON H° A° C/REVESTIMIENTO CERAMICA"
+        meson.datos_tecnicos = [NS(tipo="espera", valor="21 dias")]
+        proyecto.modulos[1].items.append(NS(id=99, numero=99, descripcion="INSTALACION CAJONERIA BAJA PARA MESON", cantidad=D(1),
+                                            apu=NS(lineas=[NS(tipo="mano_obra", cantidad=D(16), unidad="h")]), datos_tecnicos=[]))
+        pdf, out = self._pdf(proyecto, secuencia="logica_constructiva")
+        am = next(a for a in out["actividades"] if a["item_id"] == meson.id)
+        caj = next(a for a in out["actividades"] if a["item_id"] == 99)
+        self.assertEqual(am["espera_dias"], 21)
+        self.assertEqual((date.fromisoformat(am["espera_fin"]) - date.fromisoformat(am["fin"])).days, 21)
+        self.assertGreater(date.fromisoformat(caj["inicio"]), date.fromisoformat(am["espera_fin"]))
+        self.assertTrue(any("Esperas obligatorias" in a for a in out["avisos"]))
+        self.assertIn("Espera obligatoria", _texto(pdf))
+        self.assertEqual(am["fin_total"], am["espera_fin"])  # la espera es parte de la ejecución del ítem
+        self.assertGreater(am["duracion_total"], am["duracion_dias"])
+
+    def test_en_dias_calendario_la_duracion_incluye_la_espera_y_no_se_habla_de_habiles(self):
+        proyecto = _proyecto()
+        meson = proyecto.modulos[0].items[1]
+        meson.datos_tecnicos = [NS(tipo="espera", valor="21 dias")]
+        pdf, out = self._pdf(proyecto, secuencia="logica_constructiva", calendario="corridos", tipo_plazo="calendario")
+        am = next(a for a in out["actividades"] if a["item_id"] == meson.id)
+        self.assertEqual(am["duracion_total"], am["duracion_dias"] + 21)
+        t = _texto(pdf)
+        self.assertNotIn("hábiles", t)
+        self.assertNotIn("no laborables", t)
+        self.assertIn("días calendario", t)
+        mod = next(m for m in out["modulos"] if m["id"] == 1)
+        self.assertGreaterEqual(date.fromisoformat(mod["fin"]), date.fromisoformat(am["espera_fin"]))  # el módulo abarca la espera
+
+    def test_sin_fecha_de_inicio_todo_se_cuenta_en_dias(self):
+        proyecto = _proyecto()
+        datos = CronogramaIn(personas_por_defecto=2, plazo_maximo=20, objetivo="cumplir_plazo", secuencia="logica_constructiva",
+                             feriados=[date(2026, 12, 25)], hitos={1: date(2026, 12, 20)})
+        out = calcular_cronograma(proyecto, datos)
+        self.assertTrue(out.sin_fecha)
+        self.assertEqual(out.fecha_inicio.weekday(), 0)  # referencia interna: lunes
+        self.assertTrue(out.cumple_plazo)
+        self.assertIsNone(out.modulos[0].hito)  # los hitos con fecha no aplican sin fecha de inicio
+        pdf = exportar_cronograma_pdf({"nombre": "P"}, out.model_dump(mode="json"), None, False, [], datos.tipo_plazo)
+        t = _texto(pdf)
+        self.assertIn("Duración:", t)
+        self.assertNotIn("Inicio:", t)
+        self.assertNotIn("2001", t)
+
+    def test_con_fecha_de_inicio_sigue_igual(self):
+        out = calcular_cronograma(_proyecto(), _datos())
+        self.assertFalse(out.sin_fecha)
+        self.assertEqual(out.fecha_inicio, date(2026, 12, 7))
+
     def test_es_un_pdf_con_titulo_plazo_y_filas(self):
         pdf, out = self._pdf()
         self.assertTrue(pdf.startswith(b"%PDF"))

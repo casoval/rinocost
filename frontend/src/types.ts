@@ -274,7 +274,7 @@ export type TipoCalendario = 'corridos' | 'habiles';
 export type ObjetivoCrono = 'manual' | 'cumplir_plazo' | 'mas_rapido' | 'menor_costo';
 
 export interface CronogramaIn {
-  fecha_inicio: string;
+  fecha_inicio: string | null;
   horas_jornada: number;
   personas_por_defecto: number;
   trabaja_sabados: boolean;
@@ -312,6 +312,9 @@ export interface ActividadCronoOut {
   holgura_dias: number;
   critica: boolean;
   espera_dias: number;
+  espera_fin: string | null;
+  duracion_total: number;
+  fin_total: string | null;
   nota: string;
   predecesoras: number[];
   predecesoras_definidas: number[];
@@ -368,6 +371,7 @@ export interface SinProgramarOut {
 
 export interface CronogramaOut {
   fecha_inicio: string;
+  sin_fecha: boolean;
   fecha_fin: string | null;
   dias_habiles: number;
   dias_calendario: number;

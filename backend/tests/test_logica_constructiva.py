@@ -1,5 +1,5 @@
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal as D
 
 from app.cronograma import FASES, Actividad, Parametros, asignar_fases, calcular, predecesoras_constructivas
@@ -111,11 +111,58 @@ class TestMotorLogico(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r"ciclo.*2 → 3 → 2|ciclo.*3 → 2 → 3"):
             calcular(OBRA, [1], Parametros(LUNES, secuencia="logica_constructiva"), None, {2: [3], 3: [2]})
 
-    def test_respeta_la_espera_del_pliego_de_la_predecesora(self):
+    def test_respeta_la_espera_del_pliego_cuando_el_item_se_apoya_en_el_otro(self):
         acts = [Actividad(1, 1, 1, "Hormigón", D(16), 2, espera_calendario=14), act(2, "Pintura", 16)]
-        res = calcular(acts, [1], Parametros(LUNES, secuencia="logica_constructiva"))
+        res = calcular(acts, [1], Parametros(LUNES, secuencia="logica_constructiva"), None, {2: [1]})  # predecesora definida a mano
         a, b = res.actividades
         self.assertGreaterEqual((b.inicio - a.fin).days, 14)
+
+    def test_el_curado_del_meson_no_frena_a_los_items_de_las_etapas_siguientes(self):
+        acts = [
+            Actividad(1, 1, 1, "MESON H° A° C/REVESTIMIENTO CERAMICA ESMALTADA", D(16), 2, espera_calendario=21),
+            Actividad(2, 1, 2, "INSTALACION CAJONERIA BAJA PARA MESON", D(16), 2),
+            Actividad(3, 1, 3, "PINTURA LATEX INTERIOR", D(16), 2),
+            Actividad(4, 1, 4, "LIMPIEZA GENERAL Y RETIRO DE ESCOMBROS", D(8), 1),
+        ]
+        res = calcular(acts, [1], Parametros(LUNES, secuencia="logica_constructiva"))
+        meson, caj, pint, limp = res.actividades
+        self.assertLess((pint.inicio - meson.fin).days, 5)  # la pintura no espera los 21 días
+        self.assertGreaterEqual((caj.inicio - meson.fin).days, 21)  # la cajonería sí
+        self.assertEqual(meson.espera_fin, meson.fin + timedelta(days=21))
+        self.assertGreaterEqual(res.fecha_fin, meson.espera_fin)
+
+    def test_el_piso_espera_el_curado_del_contrapiso_y_la_pintura_no(self):
+        acts = [
+            Actividad(1, 1, 1, "CONTRAPISO DE HORMIGON E=8 CM", D(16), 2, espera_calendario=7),
+            Actividad(2, 1, 2, "PISO DE PORCELANATO", D(16), 2),
+            Actividad(3, 1, 3, "INSTALACION ELECTRICA", D(16), 2),
+            Actividad(4, 1, 4, "PINTURA LATEX", D(16), 2),
+        ]
+        res = calcular(acts, [1], Parametros(LUNES, secuencia="logica_constructiva"))
+        contra, piso, elec, pint = res.actividades
+        self.assertGreaterEqual((piso.inicio - contra.fin).days, 7)
+        self.assertLess((elec.inicio - contra.fin).days, 3)
+        self.assertIn(1, piso.predecesoras_definidas)
+
+    def test_sin_espera_en_el_pliego_no_hay_apoyos(self):
+        from app.cronograma.logica import dependen_de
+        acts = [act(1, "CONTRAPISO DE HORMIGON", 16), act(2, "PISO DE PORCELANATO", 16)]
+        self.assertEqual(dependen_de(acts), {})
+
+    def test_la_obra_no_termina_antes_de_que_acabe_el_curado_final(self):
+        acts = [Actividad(1, 1, 1, "Losa H.A.", D(16), 2, espera_calendario=21), act(2, "Instalación eléctrica", 8)]
+        res = calcular(acts, [1], Parametros(LUNES, secuencia="logica_constructiva"))
+        self.assertEqual(res.fecha_fin, res.actividades[0].espera_fin)
+        self.assertTrue(res.actividades[0].critica)
+
+    def test_clasificacion_de_etapas_del_mesón_la_limpieza_y_los_accesorios_de_desague(self):
+        self.assertEqual(fase_por_nombre("MESON H° A° C/REVESTIMIENTO CERAMICA ESMALTADA"), 1)
+        self.assertEqual(fase_por_nombre("MESON DE Hº. Aº. CON REVESTIMIENTO DE PORCELANATO"), 1)
+        self.assertEqual(fase_por_nombre("REVESTIMIENTO DE CERAMICA ESMALTADA NACIONAL"), 3)
+        self.assertEqual(fase_por_nombre("LIMPIEZA GENERAL Y RETIRO DE ESCOMBROS"), 7)
+        self.assertEqual(fase_por_nombre("RETIRO DE PISO DE CERAMICA"), 0)
+        self.assertEqual(fase_por_nombre("ACCESORIOS SISTEMA DESAGUE SANITARIO"), 2)
+        self.assertEqual(fase_por_nombre("LAVAPLATOS ARTEFACTO 1 FREGADERO + 2 DEPOSITOS"), 6)
 
 
 class TestOptimizadorAutomatico(unittest.TestCase):

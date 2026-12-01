@@ -289,9 +289,17 @@ def _hoja_cronograma(wb: Workbook, c: dict) -> None:
     ws["A1"] = "CRONOGRAMA DE EJECUCIÓN"
     ws["A1"].font = Font(bold=True, size=14)
     fin = _fecha(c.get("fecha_fin"))
-    ws["A2"] = (f"Inicio: {_fecha(c['fecha_inicio']):%d/%m/%Y} · Fin: {fin:%d/%m/%Y} · {c['dias_habiles']} días hábiles"
-                if fin else "No hay ítems que se puedan programar todavía.")
-    titulos = ["Ítem", "Actividad", "Personas", "Horas-hombre", "Días háb.", "Inicio", "Fin", "Holgura", "Crítica", "Nota"]
+    sin_f = bool(c.get("sin_fecha"))
+    ref = _fecha(c["fecha_inicio"])
+    dia = lambda d: (d - ref).days + 1 if d else None  # noqa: E731  (sin fecha de inicio: «Día N»)
+    if not fin:
+        ws["A2"] = "No hay ítems que se puedan programar todavía."
+    else:
+        cal = c.get("calendario") == "corridos"  # en días calendario no se habla de días hábiles
+        hab = "" if cal else f" · {c['dias_habiles']} días hábiles"
+        ws["A2"] = (f"Plazo: {dia(fin)} días calendario{hab} (sin fecha de inicio: Día 1 = inicio de obra)" if sin_f
+                    else f"Inicio: {ref:%d/%m/%Y} · Fin: {fin:%d/%m/%Y}{hab}")
+    titulos = ["Ítem", "Actividad", "Personas", "Horas-hombre", "Días" if c.get("calendario") == "corridos" else "Días háb.", "Inicio", "Fin", "Holgura", "Crítica", "Nota"]
     _cabecera(ws, 4, titulos)
     inicio_g = len(titulos) + 1
     lunes0 = None
@@ -301,7 +309,7 @@ def _hoja_cronograma(wb: Workbook, c: dict) -> None:
         lunes0 = ini - timedelta(days=ini.weekday())
         n_sem = min(104, math.ceil(((fin - lunes0).days + 1) / 7))
         for w in range(n_sem):
-            cel = ws.cell(4, inicio_g + w, lunes0 + timedelta(days=7 * w))
+            cel = ws.cell(4, inicio_g + w, f"S{w + 1}" if sin_f else lunes0 + timedelta(days=7 * w))
             cel.number_format = "dd/mm"
             cel.font = Font(bold=True, color="FFFFFF", size=8)
             cel.fill = PatternFill("solid", fgColor=AZUL)
@@ -313,13 +321,14 @@ def _hoja_cronograma(wb: Workbook, c: dict) -> None:
         acts = [a for a in c["actividades"] if a["modulo_id"] == m["id"]]
         if not acts:
             continue
-        hito = f" · hito {_fecha(m['hito']):%d/%m/%Y}" if m.get("hito") else ""
-        atraso = f" · ATRASO de {m['atraso_dias']} días hábiles" if m.get("atraso_dias") else ""
+        hito = f" · hito {_fecha(m['hito']):%d/%m/%Y}" if m.get("hito") and not sin_f else ""
+        atraso = f" · ATRASO de {m['atraso_dias']} días{'' if c.get('calendario') == 'corridos' else ' hábiles'}" if m.get("atraso_dias") else ""
         _banda(ws, r, f"{m['codigo']} {m['nombre']}{hito}{atraso}", len(titulos))
         r += 1
         for a in acts:
-            ini, fi = _fecha(a["inicio"]), _fecha(a["fin"])
-            valores = [a["numero"], a["nombre"], a["personas"], float(a["horas_hombre"]), a["duracion_dias"], ini, fi,
+            ini, fi = _fecha(a["inicio"]), _fecha(a.get("fin_total") or a["fin"])  # el ítem incluye su espera de curado
+            valores = [a["numero"], a["nombre"], a["personas"], float(a["horas_hombre"]), a.get("duracion_total") or a["duracion_dias"],
+                       dia(ini) if sin_f else ini, dia(fi) if sin_f else fi,
                        a["holgura_dias"], "Sí" if a["critica"] else "", a["nota"]]
             for i, v in enumerate(valores, start=1):
                 cel = ws.cell(r, i, v)

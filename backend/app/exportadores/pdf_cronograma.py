@@ -28,6 +28,9 @@ ROJO = colors.HexColor("#C00000")
 ROJO_RELLENO = colors.HexColor("#F4B6B6")
 AZUL_BARRA = colors.HexColor("#2E75B6")
 AZUL_RELLENO = colors.HexColor("#BDD7EE")
+ESPERA_RELLENO = colors.HexColor("#FBE3E1")
+ESPERA_BORDE = colors.HexColor("#D98B86")
+ESPERA_TEXTO = colors.HexColor("#A33A33")
 AZUL_BORDE = colors.HexColor("#5B87BF")
 CAB_FONDO = colors.HexColor("#DCE6F2")
 BANDA = colors.HexColor("#F2F6FB")
@@ -75,7 +78,7 @@ def _recortar(texto: str, fuente: str, tam: float, ancho: float) -> str:
 
 
 class _Fila:
-    __slots__ = ("id", "tipo", "nombre", "dur", "ini", "fin", "preds", "critica", "item_id", "sangria", "etiqueta")
+    __slots__ = ("id", "tipo", "nombre", "dur", "ini", "fin", "preds", "critica", "item_id", "sangria", "etiqueta", "espera_fin", "fin_trabajo", "dur_trabajo")
 
     def __init__(self, **kw):
         for k in self.__slots__:
@@ -98,15 +101,17 @@ def _armar_filas(crono: dict) -> tuple[list[_Fila], int]:
                            ini=dia(m["inicio"]), fin=dia(m["fin"]), preds=[], critica=False, item_id=None, sangria=0))
         siguiente += 1
         for a in acts:
-            f = _Fila(id=siguiente, tipo="tarea", nombre=f"{a['numero']}. {a['nombre']}", dur=a["duracion_dias"],
-                      ini=dia(a["inicio"]), fin=dia(a["fin"]), preds=list(a.get("predecesoras") or []),
+            f = _Fila(id=siguiente, tipo="tarea", nombre=f"{a['numero']}. {a['nombre']}", dur=a.get("duracion_total") or a["duracion_dias"],
+                      dur_trabajo=a["duracion_dias"], fin_trabajo=dia(a["fin"]),
+                      ini=dia(a["inicio"]), fin=dia(a.get("fin_total") or a["fin"]), preds=list(a.get("predecesoras") or []),
                       critica=bool(a["critica"]), item_id=a["item_id"], sangria=1,
-                      etiqueta=f"F{a['frente']}" if (crono.get("frentes") or 0) > 1 and a.get("frente") else "")
+                      etiqueta=f"F{a['frente']}" if (crono.get("frentes") or 0) > 1 and a.get("frente") else "",
+                      espera_fin=dia(a["espera_fin"]) if a.get("espera_fin") else None)
             fila_de_item[a["item_id"]] = f
             filas.append(f)
             siguiente += 1
     total = (_a_fecha(crono["fecha_fin"]) - inicio).days + 1 if crono.get("fecha_fin") else 1
-    ultimas = [f for f in fila_de_item.values() if f.fin == total]
+    ultimas = [f for f in fila_de_item.values() if f.fin == total or f.espera_fin == total]
     filas.append(_Fila(id=siguiente, tipo="hito", nombre="FIN DE OBRA", dur=0, ini=total, fin=total,
                        preds=[f.item_id for f in ultimas], critica=True, item_id=None, sangria=0))
     for f in filas:  # ids de ítem -> Id de fila
@@ -146,6 +151,7 @@ def exportar_cronograma_pdf(
     normal, negrita, cursiva, unicode_ok = _fuentes()
     flecha = "→" if unicode_ok else ">"
     inicio = _a_fecha(crono["fecha_inicio"])
+    sin_fecha = bool(crono.get("sin_fecha"))
     filas, total = _armar_filas(crono)
     tipo = tipo_plazo or crono.get("tipo_plazo") or "calendario"
     plazo_txt = (f"{crono['dias_habiles']} DÍAS HÁBILES" if tipo == "habiles" else f"{total} DÍAS CALENDARIO")
@@ -205,7 +211,9 @@ def exportar_cronograma_pdf(
             if linea2:
                 c.drawString(M, y - 68, _recortar("   ·   ".join(linea2), normal, 8, ANCHO * 0.62))
             fin_txt = _dmy(_a_fecha(crono["fecha_fin"])) if crono.get("fecha_fin") else "—"
-            c.drawRightString(M + ANCHO, y - 68, _limpio(f"Inicio: {_dmy(inicio)}   ·   Fin: {fin_txt}" + (f"   ·   {extra}" if extra else "")))
+            hab = "" if tipo != "habiles" else f"   ·   {crono.get('dias_habiles', 0)} días hábiles"  # en días calendario no se habla de hábiles
+            fechas = (f"Duración: {total} días calendario{hab}" if sin_fecha else f"Inicio: {_dmy(inicio)}   ·   Fin: {fin_txt}")
+            c.drawRightString(M + ANCHO, y - 68, _limpio(fechas + (f"   ·   {extra}" if extra else "")))
             y -= ALTO_TITULO_P1 - 8
         else:
             c.setFillColor(AZUL_TITULO); c.setFont(negrita, 10)
@@ -246,9 +254,20 @@ def exportar_cronograma_pdf(
                 c.setFillColor(GRIS_TEXTO)
                 c.drawCentredString(x_dia(d) + dpx / 2, base + 3.5, str(d))
         else:
-            # meses arriba (por fecha real) y semanas abajo
+            # meses arriba (por fecha real) y semanas abajo; sin fecha de inicio, bloques de 4 semanas
             d = 1
-            while d <= total:
+            while sin_fecha and d <= total:
+                d_fin = min(total, d + 27)
+                x0, x1 = x_dia(d), x_dia(d_fin + 1)
+                if x1 - x0 > 30:
+                    c.setFillColor(AZUL_TITULO); c.setFont(negrita, 7.2)
+                    sem = f"{(d - 1) // 7 + 1}-{(d_fin - 1) // 7 + 1}"
+                    c.drawCentredString((x0 + x1) / 2, top_cab - 9.5, f"Semanas {sem}" if x1 - x0 > 60 else f"S{sem}")
+                c.setStrokeColor(AZUL_BORDE); c.setLineWidth(0.5)
+                c.line(x0, top_cab - ALTO_CAB / 2, x0, top_cab)
+                d = d_fin + 1
+            d = 1
+            while d <= total and not sin_fecha:
                 f_ = inicio + timedelta(days=d - 1)
                 sig_mes = date(f_.year + (f_.month == 12), f_.month % 12 + 1, 1)
                 d_fin = min(total, (sig_mes - inicio).days)
@@ -326,10 +345,32 @@ def exportar_cronograma_pdf(
         # ---- barras ----
         alto_barra = ALTO_FILA - 4.4
         extremos: dict[int, tuple[float, float]] = {}  # Id -> (x inicio, x fin)
+        salida: dict[int, float] = {}  # Id -> x desde donde sale la flecha (fin de la espera/curado si la tiene)
         for f in pag:
             yc = pos[f.id]
-            x_i, x_f = x_dia(f.ini), x_dia(f.fin + 1)
+            fin_obra = f.fin_trabajo if (f.tipo == "tarea" and f.fin_trabajo) else f.fin  # la barra de trabajo termina antes que la espera
+            x_i, x_f = x_dia(f.ini), x_dia(fin_obra + 1)
             extremos[f.id] = (x_i, x_f)
+            salida[f.id] = x_f
+            if f.tipo == "tarea" and f.espera_fin and f.espera_fin > fin_obra:  # espera obligatoria: curado/fraguado, rayada en rojo suave
+                x_e = x_dia(f.espera_fin + 1)
+                salida[f.id] = x_e
+                ancho_e, alto_e, y_e = max(x_e - x_f, 1.2), alto_barra * 0.72, yc - alto_barra * 0.36
+                c.saveState()
+                clip = c.beginPath(); clip.rect(x_f, y_e, ancho_e, alto_e); c.clipPath(clip, stroke=0, fill=0)
+                c.setFillColor(ESPERA_RELLENO); c.rect(x_f, y_e, ancho_e, alto_e, stroke=0, fill=1)
+                c.setStrokeColor(ESPERA_BORDE); c.setLineWidth(0.5)
+                k = -alto_e
+                while k < ancho_e:  # rayado diagonal
+                    c.line(x_f + k, y_e, x_f + k + alto_e, y_e + alto_e); k += 3.2
+                c.restoreState()
+                c.setStrokeColor(ESPERA_BORDE); c.setLineWidth(0.7)
+                c.rect(x_f, y_e, ancho_e, alto_e, stroke=1, fill=0)
+                txt_e = f"espera {f.espera_fin - fin_obra} d"
+                if ancho_e > stringWidth(txt_e, negrita, 6) + 8:
+                    c.setFillColor(colors.white); c.rect((x_f + x_e) / 2 - stringWidth(txt_e, negrita, 6) / 2 - 2, yc - 3.4, stringWidth(txt_e, negrita, 6) + 4, 7, stroke=0, fill=1)
+                    c.setFillColor(ESPERA_TEXTO); c.setFont(negrita, 6)
+                    c.drawCentredString((x_f + x_e) / 2, yc - 2, txt_e)
             if f.tipo == "tarea":
                 c.setFillColor(ROJO_RELLENO if f.critica else AZUL_RELLENO)
                 c.setStrokeColor(ROJO if f.critica else AZUL_BARRA); c.setLineWidth(0.8)
@@ -354,7 +395,7 @@ def exportar_cronograma_pdf(
         enlaces.sort(key=lambda e: bool(criticas[e[1]] and e[0].critica))  # las rojas al final, para que queden encima
         for f, pid in enlaces:
             if True:
-                xp = extremos[pid][1]
+                xp = salida.get(pid, extremos[pid][1])
                 xs = extremos[f.id][0]
                 yp, ys = pos[pid], pos[f.id]
                 roja = criticas[pid] and f.critica
@@ -380,7 +421,7 @@ def exportar_cronograma_pdf(
                 if x_i - stringWidth(txt, negrita, 6.8) - 6 > gx:
                     c.drawRightString(x_i - 3, yc - 2.2, txt)
                 continue
-            txt = _dias(f.dur)
+            txt = _dias(f.dur_trabajo if (f.tipo == "tarea" and f.dur_trabajo) else f.dur)
             w_txt = stringWidth(txt, negrita, 6.4)
             if x_f - x_i > w_txt + 5:
                 c.setFillColor(ROJO if f.critica else AZUL_TITULO); c.setFont(negrita, 6.4)
@@ -397,7 +438,8 @@ def exportar_cronograma_pdf(
         c.setFont(normal, 7.5)
         centro = PAG[0] / 2
         items = [("tarea", "Tarea"), ("crit", "Tarea crítica (ruta crítica, holgura 0)"), ("res", "Resumen de módulo"),
-                 ("hito", "Hito"), ("dep", "Dependencia (fin-inicio)")]
+                 ("espera", "Espera obligatoria (curado)"), ("hito", "Hito"),
+                 ("dep", "Dependencia (fin-inicio)")]
         anchos = [stringWidth(t, normal, 7.5) + 30 for _, t in items]
         x = centro - (sum(anchos) + 14 * (len(items) - 1)) / 2
         for (clave, texto), w in zip(items, anchos):
@@ -405,6 +447,13 @@ def exportar_cronograma_pdf(
                 c.setFillColor(AZUL_RELLENO); c.setStrokeColor(AZUL_BARRA); c.setLineWidth(0.8); c.rect(x, yl - 2, 20, 8, stroke=1, fill=1)
             elif clave == "crit":
                 c.setFillColor(ROJO_RELLENO); c.setStrokeColor(ROJO); c.setLineWidth(0.8); c.rect(x, yl - 2, 20, 8, stroke=1, fill=1)
+            elif clave == "espera":
+                c.saveState(); cl = c.beginPath(); cl.rect(x, yl - 1, 20, 6); c.clipPath(cl, stroke=0, fill=0)
+                c.setFillColor(ESPERA_RELLENO); c.rect(x, yl - 1, 20, 6, stroke=0, fill=1)
+                c.setStrokeColor(ESPERA_BORDE); c.setLineWidth(0.5)
+                for k in range(-6, 22, 3):
+                    c.line(x + k, yl - 1, x + k + 6, yl + 5)
+                c.restoreState(); c.setStrokeColor(ESPERA_BORDE); c.setLineWidth(0.7); c.rect(x, yl - 1, 20, 6, stroke=1, fill=0)
             elif clave == "res":
                 c.setFillColor(GRIS_RESUMEN); c.rect(x, yl + 2, 20, 3.6, stroke=0, fill=1)
             elif clave == "hito":
@@ -420,7 +469,9 @@ def exportar_cronograma_pdf(
             x += w + 14
         c.setFillColor(GRIS_TEXTO); c.setFont(cursiva, 6.5)
         c.drawCentredString(centro, yl - 11, _limpio(
-            "Duración en días hábiles. Comienzo y Fin: día calendario desde el inicio de obra (día 1). Las zonas grises son días no laborables."
+            ("Duración en días calendario (incluye la espera de curado o fraguado). Comienzo y Fin: día desde el inicio de obra (día 1)."
+             if tipo != "habiles" else
+             "Duración en días hábiles (incluye la espera). Comienzo y Fin: día calendario desde el inicio de obra (día 1). Las zonas grises son días no laborables.")
             + (" F1, F2…: frente de trabajo (cada frente hace sus tareas en orden)." if (crono.get("frentes") or 0) > 1 else "")))
         c.setFont(normal, 7.5)
         c.drawString(M, M - 4, _limpio(empresa or "RinoCost"))

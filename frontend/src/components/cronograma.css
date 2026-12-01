@@ -31,6 +31,7 @@
 .crono-leyenda { margin:0; display:flex; gap:18px; flex-wrap:wrap; font-size:.84rem; color:var(--tinta-2, #51636E); }
 .crono-muestra { display:inline-block; width:22px; height:9px; border-radius:3px; vertical-align:middle; margin-right:5px; background:var(--plano, #1D4F91); }
 .crono-muestra.critica { background:var(--error, #B3261E); }
+.crono-muestra.espera, .crono-espera-barra { background:repeating-linear-gradient(45deg, rgba(217,107,100,.55) 0 3px, rgba(217,107,100,.14) 3px 7px); border:1px solid rgba(217,107,100,.7); box-sizing:border-box; }
 
 /* Tabla: se desplaza dentro de su caja; las dos primeras columnas quedan fijas al mover hacia la derecha */
 .crono-caja { overflow:auto; max-height:72vh; border:1px solid var(--linea, #D3DCE1); border-radius:8px; background:var(--superficie, #fff); }
@@ -62,6 +63,7 @@
 .crono-escala span { position:absolute; top:0; transform:none; padding-left:4px; border-left:1px solid var(--linea, #D3DCE1); font-size:.72rem; line-height:18px; white-space:nowrap; text-transform:none; letter-spacing:0; }
 .crono-pista { position:relative; height:26px; overflow:hidden; border-radius:3px; background:var(--papel, #F5F7F8); }
 .crono-barra { position:absolute; top:6px; height:14px; border-radius:3px; background:var(--plano, #1D4F91); }
+.crono-espera-barra { position:absolute; top:8px; height:10px; border-radius:3px; }
 .crono-barra.critica { background:var(--error, #B3261E); }
 
 .crono-chip { display:inline-block; padding:1px 8px; border-radius:999px; font-size:.76rem; font-weight:600; white-space:nowrap; background:var(--info-fondo, #E9EFF3); color:var(--tinta-2, #51636E); }
