@@ -11,7 +11,7 @@ from collections import Counter
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Optional, Sequence
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..costos import ModeloCostos
@@ -19,6 +19,7 @@ from ..db.models import Apu, ApuLinea, Biblioteca, Recurso
 from ..importers.biblioteca_excel import COLUMNAS, ResultadoBiblioteca
 from ..importers.b1_parser import normalizar_unidad
 from ..matching import LineaApuNueva, costos_directos
+from .bibliotecas import costo_apu as costos_directos_apu
 from ..matching.apu_modos import unidad_por_defecto
 from . import costos as costos_srv
 from . import unidades
@@ -204,3 +205,54 @@ def calculo_item(modelo: ModeloCostos, a: Apu) -> Optional[dict]:
 
 def conteo_por_tipo(b: Biblioteca) -> Counter:
     return Counter(r.tipo for r in b.recursos)
+
+
+# ------------------------------------------------------------------ dónde se usa cada recurso y búsqueda en bibliotecas
+TIPOS_BUSQUEDA = ("item", "material", "mano_obra", "equipo")
+
+
+def items_por_recurso(db: Session, b: Biblioteca) -> dict[int, list[tuple[int, str]]]:
+    """Para cada recurso de la biblioteca, los ítems (distintos, en orden) que lo usan: así se sabe de dónde viene."""
+    filas = db.execute(select(ApuLinea.recurso_id, Apu.id, Apu.nombre).join(Apu, Apu.id == ApuLinea.apu_id)
+                       .where(Apu.biblioteca_id == b.id, ApuLinea.recurso_id.is_not(None)).distinct().order_by(Apu.id)).all()
+    out: dict[int, list[tuple[int, str]]] = {}
+    for rid, aid, nombre in filas:
+        out.setdefault(rid, []).append((aid, nombre))
+    return out
+
+
+def _numero(v) -> Optional[str]:
+    return None if v is None else format(Decimal(v).normalize(), "f")
+
+
+def buscar(db: Session, destino: Biblioteca, q: str, tipo: str, alcance: Optional[int] = None, limite: int = 30) -> list[dict]:
+    """Busca ítems (`tipo="item"`) o recursos de un tipo en todas las bibliotecas, o solo en la `alcance`. Marca cuáles ya están en `destino`."""
+    if tipo not in TIPOS_BUSQUEDA:
+        raise ValueError("Busca «item», «material», «mano_obra» o «equipo».")
+    qn = _nombre_normalizado(q) if q and q.strip() else ""
+    if len(qn) < 2:
+        return []
+    out: list[dict] = []
+    if tipo == "item":
+        cons = (select(Apu, Biblioteca).join(Biblioteca, Biblioteca.id == Apu.biblioteca_id).where(Apu.nombre_normalizado.contains(qn)))
+        if alcance is not None:
+            cons = cons.where(Apu.biblioteca_id == alcance)
+        for a, b in db.execute(cons.order_by(Biblioteca.prioridad, Biblioteca.id, Apu.nombre).limit(limite)).all():
+            c = costos_directos_apu(a)
+            out.append({"tipo": "item", "id": a.id, "nombre": a.nombre, "unidad": a.unidad, "biblioteca_id": b.id, "biblioteca_nombre": b.nombre,
+                        "es_de_esta": b.id == destino.id, "ya_esta": b.id == destino.id or _existe_apu(destino, a.nombre, a.unidad),
+                        "valor": None if c is None else f"{c:.2f}", "detalle": f"{len(a.lineas)} {'línea' if len(a.lineas) == 1 else 'líneas'}"})
+        return out
+    cons = (select(Recurso, Biblioteca).join(Biblioteca, Biblioteca.id == Recurso.biblioteca_id)
+            .where(Recurso.tipo == tipo, Recurso.nombre_normalizado.contains(qn)))
+    if alcance is not None:
+        cons = cons.where(Recurso.biblioteca_id == alcance)
+    filas = db.execute(cons.order_by(Biblioteca.prioridad, Biblioteca.id, Recurso.nombre).limit(limite)).all()
+    usos = dict(db.execute(select(ApuLinea.recurso_id, func.count(func.distinct(ApuLinea.apu_id))).where(ApuLinea.recurso_id.in_([r.id for r, _ in filas]))
+                           .group_by(ApuLinea.recurso_id)).all()) if filas else {}
+    for r, b in filas:
+        n = int(usos.get(r.id, 0))
+        out.append({"tipo": r.tipo, "id": r.id, "nombre": r.nombre, "unidad": r.unidad, "biblioteca_id": b.id, "biblioteca_nombre": b.nombre,
+                    "es_de_esta": b.id == destino.id, "ya_esta": b.id == destino.id or _recurso_en(destino, r.tipo, r.nombre, r.unidad) is not None,
+                    "valor": _numero(r.precio_referencia), "detalle": "sin usar en ítems" if n == 0 else f"usado en {n} {'ítem' if n == 1 else 'ítems'}"})
+    return out

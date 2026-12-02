@@ -98,7 +98,7 @@ export function IntercambioBiblioteca({ bid, nombre, onCambio, onMensaje, onCerr
             <input ref={archivo} type="file" accept=".xlsx,.xlsm" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void traerExcel(f); e.target.value = ''; }} />
           </div>
 
-          <p className="tenue">Para traer <strong>materiales, mano de obra o equipo sueltos</strong>, usa las pestañas de cada uno («Traer de tus otras bibliotecas»).</p>
+          <p className="tenue">Para traer de a uno, usa el <strong>buscador 🔎</strong> de cada pestaña (ítems, materiales, mano de obra y equipo): busca en todas las bibliotecas o en una.</p>
         </div>
 
         <div className="intercambio-col">

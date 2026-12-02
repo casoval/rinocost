@@ -421,7 +421,11 @@ export interface ApuOtraOut { id: number; nombre: string; unidad: string; lineas
 export interface ResultadoCopiaOut { agregados: number; omitidos: string[]; biblioteca: BibliotecaOut }
 export interface CalculoLinea { codigo: string; etiqueta: string; porcentaje: string | null; base: string | null; valor: string; seccion: string }
 export interface CalculoItemOut { modelo_clave: string | null; modelo_nombre: string; completo: boolean; directos: Record<TipoRecurso, string> | null; desglose: CalculoLinea[] | null; precio: string | null }
-export interface RecursoBibOut { id: number; tipo: TipoRecurso; nombre: string; unidad: string; precio_referencia: string | null; usos: number; biblioteca_nombre: string | null }
+export interface ItemRefOut { id: number; nombre: string }
+/** `en_items`: ítems distintos de la biblioteca donde se usa (hasta 40); `en_items_total` puede ser mayor. */
+export interface RecursoBibOut { id: number; tipo: TipoRecurso; nombre: string; unidad: string; precio_referencia: string | null; usos: number; biblioteca_nombre: string | null; en_items: ItemRefOut[]; en_items_total: number }
+export type TipoBusqueda = 'item' | TipoRecurso
+export interface ResultadoBusqueda { tipo: TipoBusqueda; id: number; nombre: string; unidad: string; biblioteca_id: number; biblioteca_nombre: string; es_de_esta: boolean; ya_esta: boolean; valor: string | null; detalle: string }
 export interface LineaBibOut { id: number; recurso_id: number | null; tipo: TipoRecurso; descripcion: string; unidad: string; cantidad: string | null; precio_unitario: string | null; importe: string | null; origen_rendimiento: string }
 export interface ApuBibDetalleOut { id: number; biblioteca_id: number; codigo: string | null; nombre: string; unidad: string; grupo_id: number | null; costo_directo: string | null; lineas: LineaBibOut[]; avisos: string[] }
 export interface LineaNueva { recurso_id?: number; tipo?: TipoRecurso; nombre?: string; unidad?: string; cantidad?: string | null; precio_unitario?: string | null; origen_rendimiento?: string }

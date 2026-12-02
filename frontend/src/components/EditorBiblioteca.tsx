@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { api, mensajeDe, urlExportarBiblioteca } from '../api';
 import type { ApuBibDetalleOut, ApuResumenOut, BibliotecaOut, GrupoOut, LineaBibOut, ModeloCostos, RecursoBibOut, TipoRecurso, UnidadOut } from '../types';
 import { CalculoItem } from './CalculoItem';
+import { BuscadorBiblioteca } from './BuscadorBiblioteca';
 import { IntercambioBiblioteca } from './IntercambioBiblioteca';
 import './bibliotecas.css';
 
@@ -128,6 +129,13 @@ export function EditorBiblioteca({ biblioteca, bibliotecas, modelos, onVolver, o
 
   useEffect(() => setLimite(LOTE_ITEMS), [buscar, grupoSel, soloSinUnidad]);  // al cambiar el filtro se vuelve al primer lote
 
+  /** Salta a un ítem desde la pestaña de recursos: lo despliega y lo muestra en pantalla. */
+  const irAItem = (id: number) => {
+    setPestana('items'); setGrupoSel('todos'); setBuscar(''); setSoloSinUnidad(false);
+    setLimite(Math.max(LOTE_ITEMS, apus.length));
+    setAbiertos((a) => (a.includes(id) ? a : [...a, id]));
+    window.setTimeout(() => document.getElementById(`item-bib-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 200);
+  };
   const alternar = (id: number) => setAbiertos((a) => (a.includes(id) ? a.filter((x) => x !== id) : [...a, id]));
   const cerrarItem = (id: number) => { setAbiertos((a) => a.filter((x) => x !== id)); setVentanaId((v) => (v === id ? null : v)); };
   const posVentana = ventanaId == null ? -1 : visibles.findIndex((a) => a.id === ventanaId);
@@ -222,6 +230,7 @@ export function EditorBiblioteca({ biblioteca, bibliotecas, modelos, onVolver, o
           </aside>
 
           <div>
+            <BuscadorBiblioteca bid={bid} tipo="item" bibliotecas={bibliotecas} onMensaje={avisar} onCambio={() => { void recargar().then(onCambio); }} />
             <div className="barra-costo">
               <label className="selector-costo">
                 <span>Ver el costo</span>
@@ -237,7 +246,7 @@ export function EditorBiblioteca({ biblioteca, bibliotecas, modelos, onVolver, o
               </p>
             </div>
             <div className="acciones barra-lista">
-              <input className="campo" aria-label="Buscar ítems" placeholder="Buscar ítem por nombre o código…" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
+              <input className="campo" aria-label="Filtrar los ítems de esta biblioteca" placeholder="Filtrar los ítems de esta biblioteca por nombre o código…" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
               <label className="casilla-inline"><input type="checkbox" checked={soloSinUnidad} onChange={(e) => setSoloSinUnidad(e.target.checked)} /> Solo sin unidad ({apus.filter((a) => !a.unidad).length})</label>
               <button type="button" className="boton primario" onClick={() => void nuevoItem()}>+ Nuevo ítem</button>
             </div>
@@ -246,7 +255,7 @@ export function EditorBiblioteca({ biblioteca, bibliotecas, modelos, onVolver, o
               {visibles.slice(0, limite).map((a) => {
                 const abierto = abiertos.includes(a.id);
                 return (
-                  <li key={a.id} className={abierto ? 'item-fila abierto' : 'item-fila'}>
+                  <li key={a.id} id={`item-bib-${a.id}`} className={abierto ? 'item-fila abierto' : 'item-fila'}>
                     <div className="item-cab">
                       <button type="button" className="item-nombre" aria-expanded={abierto} onClick={() => alternar(a.id)}>
                         <span className="flecha" aria-hidden="true">{abierto ? '▾' : '▸'}</span>
@@ -282,7 +291,7 @@ export function EditorBiblioteca({ biblioteca, bibliotecas, modelos, onVolver, o
           </div>
         </div>
       ) : (
-        <PestanaRecursos key={pestana} bid={bid} tipo={pestana} recursos={recursos.filter((r) => r.tipo === pestana)} unidades={unidadesDe[pestana] ?? []} otras={otras}
+        <PestanaRecursos key={pestana} bid={bid} tipo={pestana} recursos={recursos.filter((r) => r.tipo === pestana)} unidades={unidadesDe[pestana] ?? []} otras={otras} bibliotecas={bibliotecas} numeros={numero} onIrAItem={irAItem}
           onCambio={() => { void recargar().then(onCambio); }} onMensaje={avisar} onError={fallo} />
       )}
       {ventanaId != null && (
@@ -439,15 +448,13 @@ function NuevaLinea({ tipo, etiqueta, recursos, unidades, onAgregar }: {
   );
 }
 
-function PestanaRecursos({ bid, tipo, recursos, unidades, otras, onCambio, onMensaje, onError }: {
-  bid: number; tipo: TipoRecurso; recursos: RecursoBibOut[]; unidades: string[]; otras: BibliotecaOut[]; onCambio: () => void; onMensaje: (t: string, error?: boolean) => void; onError: (e: unknown) => void;
+function PestanaRecursos({ bid, tipo, recursos, unidades, otras, bibliotecas, numeros, onIrAItem, onCambio, onMensaje, onError }: {
+  bid: number; tipo: TipoRecurso; recursos: RecursoBibOut[]; unidades: string[]; otras: BibliotecaOut[]; bibliotecas: BibliotecaOut[]; numeros: Map<number, number>; onIrAItem: (id: number) => void; onCambio: () => void; onMensaje: (t: string, error?: boolean) => void; onError: (e: unknown) => void;
 }) {
   const t = TIPOS.find((x) => x.id === tipo)!;
   const [nombre, setNombre] = useState('');
   const [unidad, setUnidad] = useState('');
   const [precio, setPrecio] = useState('');
-  const [q, setQ] = useState('');
-  const [otrasRec, setOtrasRec] = useState<RecursoBibOut[]>([]);
   const [filtro, setFiltro] = useState('');
   const [limite, setLimite] = useState(LOTE_RECURSOS);
   const [marcados, setMarcados] = useState<number[]>([]);
@@ -455,11 +462,6 @@ function PestanaRecursos({ bid, tipo, recursos, unidades, otras, onCambio, onMen
   useEffect(() => setLimite(LOTE_RECURSOS), [filtro]);
   void unidades;
   const ok = async (f: Promise<unknown>, texto?: string) => { try { await f; onCambio(); if (texto) onMensaje(texto); } catch (e) { onError(e); } };
-  async function buscarOtras(v: string) {
-    setQ(v);
-    if (v.trim().length < 2) { setOtrasRec([]); return; }
-    try { setOtrasRec(await api.edRecursosDeOtras(bid, v, tipo)); } catch (e) { onError(e); }
-  }
   const lista = recursos.filter((r) => !filtro.trim() || r.nombre.toLowerCase().includes(filtro.trim().toLowerCase()));
   const alternar = (id: number) => setMarcados((m) => (m.includes(id) ? m.filter((x) => x !== id) : [...m, id]));
   async function llevar() {
@@ -474,9 +476,10 @@ function PestanaRecursos({ bid, tipo, recursos, unidades, otras, onCambio, onMen
   return (
     <div className={`pestana-recursos t-${tipo}`}>
       <p className="tenue">
-        Tu biblioteca de {t.plural.toLowerCase()}. Se alimenta sola cuando escribes uno nuevo dentro de un ítem, y también puedes crearlos aquí.
+        Tu biblioteca de {t.plural.toLowerCase()}. Se alimenta sola cuando escribes uno nuevo dentro de un ítem, y también puedes crearlos aquí. «Se usa en» te dice de qué ítems viene cada uno.
         Cambiar el nombre, la unidad o el precio actualiza los ítems de esta biblioteca que lo usan (los proyectos ya creados conservan su copia).
       </p>
+      <BuscadorBiblioteca bid={bid} tipo={tipo} bibliotecas={bibliotecas} onMensaje={onMensaje} onCambio={onCambio} />
       <form className="nueva-linea" onSubmit={(e) => { e.preventDefault(); if (nombre.trim() && unidad.trim()) { void ok(api.edCrearRecurso(bid, { tipo, nombre: nombre.trim(), unidad: unidad.trim(), precio_referencia: precio || null }), `«${nombre.trim()}» agregado.`); setNombre(''); setUnidad(''); setPrecio(''); } }}>
         <input className="campo" aria-label={`Nombre del ${t.singular}`} placeholder={`Nuevo ${t.singular}`} value={nombre} onChange={(e) => setNombre(e.target.value)} />
         <input className="campo" list={`u-${tipo}`} aria-label="Unidad" placeholder="Unidad (elige o escribe)" style={{ width: '14em' }} value={unidad} onChange={(e) => setUnidad(e.target.value)} />
@@ -498,7 +501,7 @@ function PestanaRecursos({ bid, tipo, recursos, unidades, otras, onCambio, onMen
         )}
       </div>
       <div className="tabla-caja"><table className="tabla-apu">
-        <thead><tr><th className="n" /><th className="n">N°</th><th>Nombre</th><th>Unidad</th><th className="num">Precio ref.</th><th className="num">Usos</th><th /></tr></thead>
+        <thead><tr><th className="n" /><th className="n">N°</th><th>Nombre</th><th>Unidad</th><th className="num">Precio ref.</th><th title="Los ítems de esta biblioteca donde se usa. Toca uno para abrirlo.">Se usa en (ítems)</th><th /></tr></thead>
         <tbody>
           {lista.length === 0 && <tr><td colSpan={7} className="tenue">Aún no hay {t.plural.toLowerCase()} aquí.</td></tr>}
           {lista.slice(0, limite).map((r, i) => (
@@ -508,7 +511,7 @@ function PestanaRecursos({ bid, tipo, recursos, unidades, otras, onCambio, onMen
               <td><Campo valor={r.nombre} etiqueta={`Nombre de ${r.nombre}`} ancho="100%" onGuardar={(v) => v && void ok(api.edCambiarRecurso(r.id, { nombre: v }))} /></td>
               <td><Campo valor={r.unidad} etiqueta={`Unidad de ${r.nombre}`} lista={`u-${tipo}`} ancho="8em" onGuardar={(v) => v && void ok(api.edCambiarRecurso(r.id, { unidad: v }))} /></td>
               <td className="num"><Campo num valor={r.precio_referencia ?? ''} etiqueta={`Precio de ${r.nombre}`} ancho="7em" onGuardar={(v) => void ok(api.edCambiarRecurso(r.id, { precio_referencia: v === '' ? null : v }))} /></td>
-              <td className="num">{r.usos}</td>
+              <td className="col-usos"><SeUsaEn r={r} numeros={numeros} onIr={onIrAItem} /></td>
               <td><button type="button" className="quitar" aria-label={`Borrar ${r.nombre}`} onClick={() => {
                 if (r.usos === 0 || window.confirm(`«${r.nombre}» se usa en ${r.usos} línea(s). Si lo borras, esas líneas conservan su texto pero dejan de estar ligadas al recurso. ¿Borrar?`)) void ok(api.edBorrarRecurso(r.id, r.usos > 0));
               }}>×</button></td>
@@ -523,18 +526,26 @@ function PestanaRecursos({ bid, tipo, recursos, unidades, otras, onCambio, onMen
           <button type="button" className="boton chico" onClick={() => setLimite(lista.length)}>Mostrar todos</button>
         </p>
       )}
-      <div className="panel traer-recursos">
-        <h3>⬇ Traer de tus otras bibliotecas</h3>
-        <p><input className="campo" aria-label="Buscar en otras bibliotecas" placeholder={`Buscar ${t.singular} en otras bibliotecas…`} value={q} onChange={(e) => void buscarOtras(e.target.value)} /></p>
-        {otrasRec.length > 0 && (
-          <ul className="lista-simple">
-            {otrasRec.map((o) => (
-              <li key={o.id} className="fila-biblioteca"><span><strong>{o.nombre}</strong> <span className="tenue">{o.unidad}{o.precio_referencia ? ` · Bs ${bs(o.precio_referencia)}` : ''} · de «{o.biblioteca_nombre}»</span></span>
-                <button type="button" className="boton chico" onClick={() => void ok(api.edCopiarRecurso(bid, o.id), `«${o.nombre}» traído a esta biblioteca.`)}>Traer</button></li>
-            ))}
-          </ul>
-        )}
-      </div>
+    </div>
+  );
+}
+
+/** Los ítems de esta biblioteca donde se usa un recurso (para saber de dónde viene). Toca uno para abrirlo. */
+function SeUsaEn({ r, numeros, onIr }: { r: RecursoBibOut; numeros: Map<number, number>; onIr: (id: number) => void }) {
+  const [todos, setTodos] = useState(false);
+  if (r.en_items_total === 0) return <span className="sin-uso" title="Ningún ítem de esta biblioteca lo usa todavía">Sin usar en ítems</span>;
+  const mostrados = todos ? r.en_items : r.en_items.slice(0, 3);
+  const ocultos = r.en_items_total - mostrados.length;
+  return (
+    <div className="se-usa-en">
+      {mostrados.map((i) => (
+        <button key={i.id} type="button" className="chip-item" title={`Abrir el ítem «${i.nombre}»`} onClick={() => onIr(i.id)}>
+          <span className="n">{numeros.get(i.id) ?? '·'}</span><span className="nom">{i.nombre}</span>
+        </button>
+      ))}
+      {!todos && ocultos > 0 && <button type="button" className="enlace" onClick={() => setTodos(true)}>+{ocultos} más</button>}
+      {todos && ocultos > 0 && <span className="tenue">y {ocultos} más</span>}
+      {todos && r.en_items.length > 3 && <button type="button" className="enlace" onClick={() => setTodos(false)}>ver menos</button>}
     </div>
   );
 }

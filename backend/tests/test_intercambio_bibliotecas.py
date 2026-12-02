@@ -137,6 +137,58 @@ class TestIntercambio(Base_):
         self.assertEqual(self.c.get(f"/bibliotecas/{bid}/apus", params={"modelo": "perfil:999"}).status_code, 404)
         self.assertEqual(self.c.get(f"/bibliotecas/apus/{a['id']}/calculo", params={"modelo": "xx:1"}).status_code, 404)
 
+    # ---- en qué ítems se usa cada recurso
+    def test_cada_recurso_dice_en_que_items_se_usa(self):
+        bid = self.bib("Origen")
+        a1, a2 = self.item(bid, "MURO", "m2"), self.item(bid, "CONTRAPISO", "m2")
+        for a in (a1, a2):
+            self.linea(a["id"], tipo="material", nombre="Cemento", unidad="Kg", cantidad=10, precio_unitario=1.3)
+        self.linea(a2["id"], tipo="material", nombre="Cemento", unidad="Kg", cantidad=2, precio_unitario=1.3)  # repetido en el mismo ítem
+        self.linea(a1["id"], tipo="material", nombre="Arena", unidad="m3", cantidad=1, precio_unitario=150)
+        self.item(bid, "SIN USO", "m2")
+        mats = {r["nombre"]: r for r in self.c.get(f"/bibliotecas/{bid}/recursos", params={"tipo": "material"}).json()}
+        self.assertEqual([i["nombre"] for i in mats["Cemento"]["en_items"]], ["MURO", "CONTRAPISO"])  # distintos, sin repetir el ítem
+        self.assertEqual((mats["Cemento"]["en_items_total"], mats["Cemento"]["usos"]), (2, 3))
+        self.assertEqual([i["id"] for i in mats["Arena"]["en_items"]], [a1["id"]])
+        self.c.post(f"/bibliotecas/{bid}/recursos", json={"tipo": "material", "nombre": "Grava", "unidad": "m3"})
+        grava = next(r for r in self.c.get(f"/bibliotecas/{bid}/recursos").json() if r["nombre"] == "Grava")
+        self.assertEqual((grava["en_items"], grava["en_items_total"]), ([], 0))
+
+    # ---- buscador: todas las bibliotecas o una
+    def test_buscar_recursos_en_todas_o_en_una_y_marca_lo_que_ya_esta(self):
+        o1, o1a = self.armar("Revista")
+        o2 = self.bib("Mía")
+        i2 = self.item(o2, "REVOQUE", "m2")
+        self.linea(i2["id"], tipo="material", nombre="Ladrillo", unidad="Pza", cantidad=1, precio_unitario=2)
+        dest = self.bib("Destino")
+        self.c.post(f"/bibliotecas/{dest}/recursos", json={"tipo": "material", "nombre": "LADRILLO", "unidad": "Pza"})
+        todas = self.c.get(f"/bibliotecas/{dest}/buscar", params={"q": "ladrillo", "tipo": "material"}).json()
+        self.assertEqual(sorted(r["biblioteca_nombre"] for r in todas), ["Destino", "Mía", "Revista"])
+        self.assertTrue(all(r["ya_esta"] for r in todas))  # Destino ya tiene un ladrillo en Pza
+        self.assertEqual({r["biblioteca_nombre"]: r["es_de_esta"] for r in todas}, {"Destino": True, "Mía": False, "Revista": False})
+        sola = self.c.get(f"/bibliotecas/{dest}/buscar", params={"q": "ladrillo", "tipo": "material", "alcance": str(o1)}).json()
+        self.assertEqual([(r["biblioteca_nombre"], r["valor"], r["detalle"]) for r in sola], [("Revista", "1.5", "usado en 1 ítem")])
+        mo = self.c.get(f"/bibliotecas/{dest}/buscar", params={"q": "albañil", "tipo": "mano_obra"}).json()
+        self.assertEqual([(r["nombre"], r["ya_esta"]) for r in mo], [("Albañil", False)])
+        self.assertEqual(self.c.get(f"/bibliotecas/{dest}/buscar", params={"q": "albañil", "tipo": "material"}).json(), [])  # solo el tipo pedido
+
+    def test_buscar_items_y_traerlos_desde_el_resultado(self):
+        o1, a1 = self.armar("Revista")
+        dest = self.bib("Destino")
+        r = self.c.get(f"/bibliotecas/{dest}/buscar", params={"q": "muro", "tipo": "item"}).json()
+        self.assertEqual([(x["nombre"], x["valor"], x["detalle"], x["ya_esta"]) for x in r], [("MURO DE LADRILLO", "83.00", "3 líneas", False)])
+        self.c.post(f"/bibliotecas/{dest}/apus/copiar", json={"apu_ids": [r[0]["id"]]})
+        despues = self.c.get(f"/bibliotecas/{dest}/buscar", params={"q": "muro", "tipo": "item"}).json()
+        self.assertEqual(sorted((x["biblioteca_nombre"], x["ya_esta"]) for x in despues), [("Destino", True), ("Revista", True)])
+
+    def test_buscar_valida_los_parametros(self):
+        dest = self.bib("Destino")
+        self.assertEqual(self.c.get(f"/bibliotecas/{dest}/buscar", params={"q": "ab", "tipo": "cosa"}).status_code, 422)
+        self.assertEqual(self.c.get(f"/bibliotecas/{dest}/buscar", params={"q": "ab", "alcance": "xx"}).status_code, 422)
+        self.assertEqual(self.c.get(f"/bibliotecas/{dest}/buscar", params={"q": "ab", "alcance": "99999"}).status_code, 404)
+        self.assertEqual(self.c.get(f"/bibliotecas/99999/buscar", params={"q": "ab"}).status_code, 404)
+        self.assertEqual(self.c.get(f"/bibliotecas/{dest}/buscar", params={"q": "a"}).json(), [])  # muy corto: no busca
+
 
 if __name__ == "__main__":
     unittest.main()

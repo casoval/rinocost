@@ -240,14 +240,35 @@ class GrupoIn(BaseModel):
     padre_id: Optional[int] = None
 
 
+class ItemRefOut(BaseModel):
+    id: int
+    nombre: str
+
+
 class RecursoBibOut(BaseModel):
     id: int
     tipo: str
     nombre: str
     unidad: str
     precio_referencia: Optional[str] = None
-    usos: int = 0
+    usos: int = 0                                  # líneas de ítems que lo usan
     biblioteca_nombre: Optional[str] = None
+    en_items: list[ItemRefOut] = []                # ítems (distintos) de esta biblioteca donde se usa, hasta 40
+    en_items_total: int = 0                        # cuántos ítems distintos lo usan (puede ser más que los listados)
+
+
+class ResultadoBusquedaOut(BaseModel):
+    """Un ítem o recurso encontrado en alguna biblioteca, para verlo o traerlo a la biblioteca que se está editando."""
+    tipo: str                                      # item | material | mano_obra | equipo
+    id: int
+    nombre: str
+    unidad: str
+    biblioteca_id: int
+    biblioteca_nombre: str
+    es_de_esta: bool                               # ya es de la biblioteca que se edita
+    ya_esta: bool                                  # esta biblioteca ya tiene uno igual (mismo nombre y unidad)
+    valor: Optional[str] = None                    # costo directo (ítem) o precio de referencia (recurso)
+    detalle: str = ""                              # «6 líneas» (ítem) o «usado en 3 ítems» (recurso)
 
 
 class RecursoBibIn(BaseModel):

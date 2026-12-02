@@ -16,7 +16,7 @@ from ..db.session import get_db
 from ..importers.biblioteca_excel import crear_plantilla_bytes
 from ..schemas import (AlertaFilaOut, ApuBibDetalleOut, ApuBibIn, ApuOtraOut, ApuResumenOut, BibliotecaCambios, BibliotecaIn, BibliotecaOut,
                        CalculoItemOut, CopiarApusIn, GrupoIn, GrupoOut, ImportacionBibliotecaOut, LineaBibIn, LineaBibOut,
-                       OrdenBibliotecasIn, RecursoBibIn, RecursoBibOut, ResultadoCopiaOut)
+                       ItemRefOut, OrdenBibliotecasIn, RecursoBibIn, RecursoBibOut, ResultadoBusquedaOut, ResultadoCopiaOut)
 from ..services import bibliotecas as srv
 from ..services import costos as costos_srv
 from ..services import editor_biblioteca as ed
@@ -123,9 +123,14 @@ def _detalle(a: Apu, avisos: Optional[list[str]] = None) -> ApuBibDetalleOut:
                             costo_directo=None if costo is None else f"{costo:.2f}", lineas=lineas, avisos=avisos or [])
 
 
-def _recurso_out(r: Recurso, usos: int = 0, biblioteca: Optional[str] = None) -> RecursoBibOut:
+MAX_ITEMS_POR_RECURSO = 40
+
+
+def _recurso_out(r: Recurso, usos: int = 0, biblioteca: Optional[str] = None, items: Optional[list] = None) -> RecursoBibOut:
+    items = items or []
     return RecursoBibOut(id=r.id, tipo=r.tipo, nombre=r.nombre, unidad=r.unidad, precio_referencia=_txt(r.precio_referencia),
-                         usos=usos, biblioteca_nombre=biblioteca)
+                         usos=usos, biblioteca_nombre=biblioteca, en_items_total=len(items),
+                         en_items=[ItemRefOut(id=i, nombre=n) for i, n in items[:MAX_ITEMS_POR_RECURSO]])
 
 
 class GrupoCambios(BaseModel):
@@ -203,7 +208,9 @@ def borrar_grupo(grupo_id: int, db: Session = Depends(get_db)):
 # ---- recursos
 @router.get("/{biblioteca_id}/recursos", response_model=list[RecursoBibOut])
 def recursos(biblioteca_id: int, tipo: Optional[str] = None, q: Optional[str] = None, db: Session = Depends(get_db)):
-    return [_recurso_out(r, usos) for r, usos in ed.listar_recursos(db, _o_404(db, biblioteca_id), tipo, q)]
+    b = _o_404(db, biblioteca_id)
+    donde = intercambio.items_por_recurso(db, b)  # en qué ítems se usa cada recurso
+    return [_recurso_out(r, usos, items=donde.get(r.id)) for r, usos in ed.listar_recursos(db, b, tipo, q)]
 
 
 @router.post("/{biblioteca_id}/recursos", response_model=RecursoBibOut, status_code=201)
@@ -364,3 +371,19 @@ def calculo_item(apu_id: int, modelo: Optional[str] = None, db: Session = Depend
         return CalculoItemOut(modelo_clave=modelo, modelo_nombre=m.nombre, completo=False)
     return CalculoItemOut(modelo_clave=modelo, modelo_nombre=m.nombre, completo=True, directos=r["directos"], desglose=r["desglose"],
                           precio=r["precio"])
+
+
+@router.get("/{biblioteca_id}/buscar", response_model=list[ResultadoBusquedaOut])
+def buscar(biblioteca_id: int, q: str = "", tipo: str = "item", alcance: str = "todas", db: Session = Depends(get_db)):
+    """Busca ítems o recursos (según `tipo`) en todas las bibliotecas o solo en una (`alcance` = «todas» o el id de la biblioteca).
+    Cada resultado dice si esta biblioteca ya lo tiene, para poder traerlo."""
+    b = _o_404(db, biblioteca_id)
+    donde: Optional[int] = None
+    if alcance not in ("", "todas"):
+        try:
+            donde = int(alcance)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="El alcance es «todas» o el número de una biblioteca.")
+        _o_404(db, donde)
+    with _errores():
+        return [ResultadoBusquedaOut(**r) for r in intercambio.buscar(db, b, q, tipo, donde)]

@@ -1,6 +1,6 @@
 import type {
   AgregarOut, ApuBusquedaOut, CompletarOut, ConfirmacionOut, PreguntasOut, RespuestaOut, BibliotecaOut, CandidatoOut, RecursoBusquedaOut, Confianza, CronogramaIn, CronogramaOut, CronogramaPdfIn, ImportacionBibliotecaOut, ModoRecursos, ProyectoOut, ProyectoResumen, ProyectoNuevo, ProyectoDatos, ApuLibreOut,
-  ModeloCostos, ApuOtraOut, ResultadoCopiaOut, CalculoItemOut, VincularAutoOut, UnidadOut, EquivalenciaRecursoOut, GrupoOut, ApuResumenOut, RecursoBibOut, ApuBibDetalleOut, LineaNueva, TipoRecurso, HojaB2Out,
+  ModeloCostos, ApuOtraOut, ResultadoBusqueda, TipoBusqueda, ResultadoCopiaOut, CalculoItemOut, VincularAutoOut, UnidadOut, EquivalenciaRecursoOut, GrupoOut, ApuResumenOut, RecursoBibOut, ApuBibDetalleOut, LineaNueva, TipoRecurso, HojaB2Out,
 } from './types';
 
 const BASE = '/api';
@@ -102,6 +102,9 @@ export const api = {
   edCalculoItem: (id: number, modelo: string) => pedir<CalculoItemOut>(`/bibliotecas/apus/${id}/calculo?modelo=${encodeURIComponent(modelo)}`),
   /** Orden de consulta: la primera de la lista queda con prioridad 1, la siguiente con 2… */
   ordenarBibliotecas: (ids: number[]) => pedir<BibliotecaOut[]>('/bibliotecas/orden', J('POST', { ids })),
+  /** Busca ítems o recursos en todas las bibliotecas (`alcance` = 'todas') o solo en una (su id). */
+  edBuscar: (bid: number, q: string, tipo: TipoBusqueda, alcance: string) =>
+    pedir<ResultadoBusqueda[]>(`/bibliotecas/${bid}/buscar?q=${encodeURIComponent(q)}&tipo=${tipo}&alcance=${encodeURIComponent(alcance)}`),
   edApusDeOtras: (bid: number, q: string) => pedir<ApuOtraOut[]>(`/bibliotecas/${bid}/apus-de-otras?q=${encodeURIComponent(q)}`),
   edCopiarItems: (bid: number, apu_ids: number[]) => pedir<ResultadoCopiaOut>(`/bibliotecas/${bid}/apus/copiar`, J('POST', { apu_ids })),
   edFusionarExcel: (bid: number, archivo: File) => {
