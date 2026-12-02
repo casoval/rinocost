@@ -14,10 +14,13 @@ from sqlalchemy import func, select
 from ..db.models import Apu, ApuLinea, Biblioteca, GrupoApu, Recurso
 from ..db.session import get_db
 from ..importers.biblioteca_excel import crear_plantilla_bytes
-from ..schemas import (AlertaFilaOut, ApuBibDetalleOut, ApuBibIn, ApuResumenOut, BibliotecaCambios, BibliotecaIn, BibliotecaOut, GrupoIn,
-                       GrupoOut, ImportacionBibliotecaOut, LineaBibIn, LineaBibOut, RecursoBibIn, RecursoBibOut)
+from ..schemas import (AlertaFilaOut, ApuBibDetalleOut, ApuBibIn, ApuOtraOut, ApuResumenOut, BibliotecaCambios, BibliotecaIn, BibliotecaOut,
+                       CalculoItemOut, CopiarApusIn, GrupoIn, GrupoOut, ImportacionBibliotecaOut, LineaBibIn, LineaBibOut,
+                       OrdenBibliotecasIn, RecursoBibIn, RecursoBibOut, ResultadoCopiaOut)
 from ..services import bibliotecas as srv
+from ..services import costos as costos_srv
 from ..services import editor_biblioteca as ed
+from ..services import intercambio
 from .subida import leer_biblioteca_subida
 
 router = APIRouter(prefix="/bibliotecas", tags=["bibliotecas"])
@@ -55,8 +58,12 @@ def _o_404(db: Session, biblioteca_id: int) -> Biblioteca:
 
 
 @router.get("/{biblioteca_id}/apus", response_model=list[ApuResumenOut])
-def apus(biblioteca_id: int, db: Session = Depends(get_db)):
-    return srv.listar_apus(db, _o_404(db, biblioteca_id))
+def apus(biblioteca_id: int, modelo: Optional[str] = None, db: Session = Depends(get_db)):
+    """Ítems de la biblioteca. Con `modelo` (p. ej. `predefinido:bolivia_b2` o `perfil:3`) cada uno trae también su precio con ese cálculo."""
+    b = _o_404(db, biblioteca_id)
+    with _errores():
+        m = costos_srv.resolver_modelo(db, modelo) if modelo else None
+    return srv.listar_apus(db, b, m)
 
 
 @router.delete("/{biblioteca_id}", status_code=204)
@@ -293,3 +300,67 @@ def borrar_linea(linea_id: int, db: Session = Depends(get_db)):
     ed.borrar_linea(db, l)
     db.refresh(a)
     return _detalle(a)
+
+
+# ======================================================================================================================
+# Llevar y traer: Excel, ítems entre bibliotecas, orden de prioridad y precio con el modelo de cálculo
+# ======================================================================================================================
+@router.post("/orden", response_model=list[BibliotecaOut])
+def ordenar(datos: OrdenBibliotecasIn, db: Session = Depends(get_db)):
+    """Fija el orden de consulta: la primera de `ids` queda con prioridad 1, la siguiente con 2…"""
+    with _errores():
+        intercambio.ordenar_bibliotecas(db, datos.ids)
+    return srv.listar(db)
+
+
+@router.get("/{biblioteca_id}/exportar.xlsx")
+def exportar(biblioteca_id: int, db: Session = Depends(get_db)):
+    """Excel de la biblioteca en el mismo formato que importa la app (para llevarla a otra base)."""
+    b = _o_404(db, biblioteca_id)
+    seguro = "".join(c if c.isalnum() or c in " -_" else "_" for c in b.nombre).strip() or "biblioteca"
+    return Response(content=intercambio.exportar_excel(b), media_type=XLSX,
+                    headers={"Content-Disposition": f'attachment; filename="{seguro}.xlsx"'})
+
+
+@router.post("/{biblioteca_id}/fusionar-excel", response_model=ResultadoCopiaOut, status_code=201)
+def fusionar_excel(biblioteca_id: int, archivo: UploadFile = File(...), db: Session = Depends(get_db)):
+    """Trae a ESTA biblioteca los ítems de un Excel. Los que ya existen (mismo nombre y unidad) se omiten y se avisan."""
+    b = _o_404(db, biblioteca_id)
+    resultado = leer_biblioteca_subida(archivo)
+    agregados, omitidos = intercambio.fusionar_excel(db, b, resultado)
+    avisos = [a.mensaje for a in resultado.alertas if a.nivel != "info"][:20]
+    return ResultadoCopiaOut(agregados=agregados, omitidos=omitidos + avisos, biblioteca=srv.a_biblioteca_out(b))
+
+
+@router.get("/{biblioteca_id}/apus-de-otras", response_model=list[ApuOtraOut])
+def apus_de_otras(biblioteca_id: int, q: str = "", db: Session = Depends(get_db)):
+    _o_404(db, biblioteca_id)
+    out = []
+    for a, nombre in intercambio.buscar_apus_otras(db, q, biblioteca_id):
+        costo = srv.costo_apu(a)
+        out.append(ApuOtraOut(id=a.id, nombre=a.nombre, unidad=a.unidad, lineas=len(a.lineas), costo=None if costo is None else f"{costo:.2f}",
+                              biblioteca_id=a.biblioteca_id, biblioteca_nombre=nombre))
+    return out
+
+
+@router.post("/{biblioteca_id}/apus/copiar", response_model=ResultadoCopiaOut, status_code=201)
+def copiar_apus(biblioteca_id: int, datos: CopiarApusIn, db: Session = Depends(get_db)):
+    """Copia ítems de otras bibliotecas a esta (con sus materiales, mano de obra y equipo). La copia es independiente."""
+    b = _o_404(db, biblioteca_id)
+    if not datos.apu_ids:
+        raise HTTPException(status_code=422, detail="Elige al menos un ítem para traer.")
+    copiados, omitidos = intercambio.copiar_apus(db, b, datos.apu_ids)
+    return ResultadoCopiaOut(agregados=len(copiados), omitidos=omitidos, biblioteca=srv.a_biblioteca_out(b))
+
+
+@router.get("/apus/{apu_id}/calculo", response_model=CalculoItemOut)
+def calculo_item(apu_id: int, modelo: Optional[str] = None, db: Session = Depends(get_db)):
+    """Precio del ítem aplicando un modelo de cálculo (cargas, IVA, gastos generales, utilidad, IT…), con cada paso."""
+    a = _apu_404(db, apu_id)
+    with _errores():
+        m = costos_srv.resolver_modelo(db, modelo)
+    r = intercambio.calculo_item(m, a)
+    if r is None:
+        return CalculoItemOut(modelo_clave=modelo, modelo_nombre=m.nombre, completo=False)
+    return CalculoItemOut(modelo_clave=modelo, modelo_nombre=m.nombre, completo=True, directos=r["directos"], desglose=r["desglose"],
+                          precio=r["precio"])

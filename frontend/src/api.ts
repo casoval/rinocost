@@ -1,6 +1,6 @@
 import type {
   AgregarOut, ApuBusquedaOut, CompletarOut, ConfirmacionOut, PreguntasOut, RespuestaOut, BibliotecaOut, CandidatoOut, RecursoBusquedaOut, Confianza, CronogramaIn, CronogramaOut, CronogramaPdfIn, ImportacionBibliotecaOut, ModoRecursos, ProyectoOut, ProyectoResumen, ProyectoNuevo, ProyectoDatos, ApuLibreOut,
-  ModeloCostos, VincularAutoOut, UnidadOut, EquivalenciaRecursoOut, GrupoOut, ApuResumenOut, RecursoBibOut, ApuBibDetalleOut, LineaNueva, TipoRecurso, HojaB2Out,
+  ModeloCostos, ApuOtraOut, ResultadoCopiaOut, CalculoItemOut, VincularAutoOut, UnidadOut, EquivalenciaRecursoOut, GrupoOut, ApuResumenOut, RecursoBibOut, ApuBibDetalleOut, LineaNueva, TipoRecurso, HojaB2Out,
 } from './types';
 
 const BASE = '/api';
@@ -27,6 +27,8 @@ async function pedir<T>(ruta: string, init?: RequestInit): Promise<T> {
 }
 
 export const URL_PLANTILLA = `${BASE}/bibliotecas/plantilla.xlsx`;
+/** Excel de una biblioteca (mismo formato que se importa), para llevarla a otra base. */
+export const urlExportarBiblioteca = (id: number) => `${BASE}/bibliotecas/${id}/exportar.xlsx`;
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
@@ -95,7 +97,18 @@ export const api = {
   edCrearGrupo: (bid: number, nombre: string, padre_id: number | null) => pedir<GrupoOut>(`/bibliotecas/${bid}/grupos`, J('POST', { nombre, padre_id })),
   edCambiarGrupo: (gid: number, cambios: { nombre?: string }) => pedir<GrupoOut>(`/bibliotecas/grupos/${gid}`, J('PATCH', cambios)),
   edBorrarGrupo: (gid: number) => pedir<void>(`/bibliotecas/grupos/${gid}`, { method: 'DELETE' }),
-  edApusDe: (bid: number) => pedir<ApuResumenOut[]>(`/bibliotecas/${bid}/apus`),
+  /** Ítems de la biblioteca; con `modelo` (clave de un modelo de cálculo) cada uno trae también su precio con ese cálculo. */
+  edApusDe: (bid: number, modelo?: string) => pedir<ApuResumenOut[]>(`/bibliotecas/${bid}/apus${modelo ? `?modelo=${encodeURIComponent(modelo)}` : ''}`),
+  edCalculoItem: (id: number, modelo: string) => pedir<CalculoItemOut>(`/bibliotecas/apus/${id}/calculo?modelo=${encodeURIComponent(modelo)}`),
+  /** Orden de consulta: la primera de la lista queda con prioridad 1, la siguiente con 2… */
+  ordenarBibliotecas: (ids: number[]) => pedir<BibliotecaOut[]>('/bibliotecas/orden', J('POST', { ids })),
+  edApusDeOtras: (bid: number, q: string) => pedir<ApuOtraOut[]>(`/bibliotecas/${bid}/apus-de-otras?q=${encodeURIComponent(q)}`),
+  edCopiarItems: (bid: number, apu_ids: number[]) => pedir<ResultadoCopiaOut>(`/bibliotecas/${bid}/apus/copiar`, J('POST', { apu_ids })),
+  edFusionarExcel: (bid: number, archivo: File) => {
+    const form = new FormData();
+    form.append('archivo', archivo);
+    return pedir<ResultadoCopiaOut>(`/bibliotecas/${bid}/fusionar-excel`, { method: 'POST', body: form });
+  },
   edRecursosDe: (bid: number, tipo?: TipoRecurso) => pedir<RecursoBibOut[]>(`/bibliotecas/${bid}/recursos${tipo ? `?tipo=${tipo}` : ''}`),
   edCrearRecurso: (bid: number, r: { tipo: TipoRecurso; nombre: string; unidad: string; precio_referencia: string | null }) =>
     pedir<RecursoBibOut>(`/bibliotecas/${bid}/recursos`, J('POST', r)),

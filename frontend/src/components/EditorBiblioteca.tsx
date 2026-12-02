@@ -1,12 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { api, mensajeDe } from '../api';
-import type { ApuBibDetalleOut, ApuResumenOut, BibliotecaOut, GrupoOut, LineaBibOut, RecursoBibOut, TipoRecurso, UnidadOut } from '../types';
+import { api, mensajeDe, urlExportarBiblioteca } from '../api';
+import type { ApuBibDetalleOut, ApuResumenOut, BibliotecaOut, GrupoOut, LineaBibOut, ModeloCostos, RecursoBibOut, TipoRecurso, UnidadOut } from '../types';
+import { CalculoItem } from './CalculoItem';
+import { IntercambioBiblioteca } from './IntercambioBiblioteca';
+import './bibliotecas.css';
 
 const TIPOS: { id: TipoRecurso; plural: string; singular: string }[] = [
   { id: 'material', plural: 'Materiales', singular: 'material' },
   { id: 'mano_obra', plural: 'Mano de obra', singular: 'mano de obra' },
   { id: 'equipo', plural: 'Equipo', singular: 'equipo' },
 ];
+const CLAVE_MODELO = 'rinocost.biblioteca.modelo';
+/** Lo último que eligió la persona (solo una comodidad: si el navegador no deja guardar, no pasa nada). */
+const modeloGuardado = () => { try { return window.localStorage.getItem(CLAVE_MODELO) ?? ''; } catch { return ''; } };
+const guardarModelo = (v: string) => { try { window.localStorage.setItem(CLAVE_MODELO, v); } catch { /* sin almacenamiento */ } };
 const ORIGENES = ['manual', 'medido', 'calculado', 'similar', 'comunitario', 'referencial', 'biblioteca'];
 const LOTE_ITEMS = 300;
 const LOTE_RECURSOS = 400;
@@ -55,10 +62,15 @@ function Ventana({ titulo, posicion, onCerrar, onAnterior, onSiguiente, children
   );
 }
 
-interface Props { biblioteca: BibliotecaOut; onVolver: () => void; onCambio: () => void }
+interface Props { biblioteca: BibliotecaOut; bibliotecas: BibliotecaOut[]; modelos: ModeloCostos[]; onVolver: () => void; onCambio: () => void }
 
-export function EditorBiblioteca({ biblioteca, onVolver, onCambio }: Props) {
+export function EditorBiblioteca({ biblioteca, bibliotecas, modelos, onVolver, onCambio }: Props) {
   const bid = biblioteca.id;
+  const otras = bibliotecas.filter((b) => b.id !== bid);
+  const opcionesModelo = modelos.filter((m) => m.clave && m.clave !== 'predefinido:costo_directo');
+  const [modeloClave, setModeloClave] = useState(() => { const g = modeloGuardado(); return opcionesModelo.some((m) => m.clave === g) ? g : ''; });
+  const modeloActual = opcionesModelo.find((m) => m.clave === modeloClave);
+  const [intercambio, setIntercambio] = useState(false);
   const [pestana, setPestana] = useState<'items' | TipoRecurso>('items');
   const [grupos, setGrupos] = useState<GrupoOut[]>([]);
   const [apus, setApus] = useState<ApuResumenOut[]>([]);
@@ -77,9 +89,9 @@ export function EditorBiblioteca({ biblioteca, onVolver, onCambio }: Props) {
   const fallo = (e: unknown) => avisar(mensajeDe(e), true);
 
   const recargar = useCallback(async () => {
-    const [g, a, r, u] = await Promise.all([api.edGrupos(bid), api.edApusDe(bid), api.edRecursosDe(bid), api.edUnidades()]);
+    const [g, a, r, u] = await Promise.all([api.edGrupos(bid), api.edApusDe(bid, modeloClave || undefined), api.edRecursosDe(bid), api.edUnidades()]);
     setGrupos(g); setApus(a); setRecursos(r); setUnidades(u);
-  }, [bid]);
+  }, [bid, modeloClave]);
   useEffect(() => { recargar().catch(fallo); }, [recargar]);
   useEffect(() => {
     if (pestana !== 'items') { setDetalles({}); return; }  // al volver de editar recursos se vuelven a leer
@@ -124,7 +136,9 @@ export function EditorBiblioteca({ biblioteca, onVolver, onCambio }: Props) {
     const d = detalles[id];
     if (!d) return <p className="tenue">Cargando…</p>;
     return (
-      <EditorItem key={d.id} item={d} grupos={grupos} filas={filas} recursos={recursos} unidadesDe={unidadesDe}
+      <EditorItem key={d.id} item={d} grupos={grupos} filas={filas} recursos={recursos} unidadesDe={unidadesDe} otras={otras}
+        modelo={modeloActual ? { clave: modeloActual.clave!, nombre: modeloActual.nombre } : null} numero={numero.get(d.id)}
+        onMensaje={avisar}
         onItem={aplicarItem} onRecargar={() => void recargar().then(onCambio)} onError={fallo}
         onBorrado={() => { cerrarItem(d.id); void recargar().then(onCambio); }}
         onDuplicado={(n) => { setAbiertos((a) => [...a, n.id]); void recargar().then(onCambio); }} />
@@ -146,19 +160,41 @@ export function EditorBiblioteca({ biblioteca, onVolver, onCambio }: Props) {
     if (nombre && nombre !== biblioteca.nombre) { try { await api.edRenombrarBiblioteca(bid, nombre); biblioteca.nombre = nombre; onCambio(); setMsg({ texto: '', error: false }); } catch (e) { fallo(e); } }
   }
 
+  const numero = useMemo(() => new Map(apus.map((a, i) => [a.id, i + 1])), [apus]);
+  const cambiarModelo = (v: string) => { setModeloClave(v); guardarModelo(v); };
+  const conteo = (t: TipoRecurso) => recursos.filter((r) => r.tipo === t).length;
+
   return (
-    <section aria-labelledby="t-ed">
+    <section aria-labelledby="t-ed" className="pantalla-bib editor-bib">
       <p><button type="button" className="boton" onClick={onVolver}>← Mis bibliotecas</button></p>
-      <h2 id="t-ed">{biblioteca.nombre} <button type="button" className="boton chico" onClick={() => void renombrarBiblioteca()}>Renombrar</button></h2>
-      <p className="tenue">
-        Cada ítem tiene solo materiales, mano de obra y equipo. Cargas sociales, impuestos, gastos generales y utilidad los pone el
-        modelo de cálculo que elijas en cada proyecto.
-      </p>
+      <header className="cab-editor">
+        <div>
+          <h2 id="t-ed">{biblioteca.nombre}</h2>
+          <p className="tenue">
+            Cada ítem tiene solo <span className="pastilla t-material">materiales</span> <span className="pastilla t-mano_obra">mano de obra</span> y{' '}
+            <span className="pastilla t-equipo">equipo</span>. Cargas sociales, impuestos, gastos generales y utilidad los pone el modelo de cálculo.
+          </p>
+        </div>
+        <div className="acciones">
+          <button type="button" className="boton" onClick={() => void renombrarBiblioteca()}>Renombrar</button>
+          <a className="boton" href={urlExportarBiblioteca(bid)} download title="Descarga un Excel que puedes importar en otra base">Exportar a Excel</a>
+          <button type="button" className={intercambio ? 'boton primario' : 'boton'} aria-expanded={intercambio} onClick={() => setIntercambio((v) => !v)}>⇄ Traer y llevar</button>
+        </div>
+      </header>
       {msg.texto && <p className={msg.error ? 'mensaje error' : 'mensaje'} role={msg.error ? 'alert' : 'status'}>{msg.texto}</p>}
+      {intercambio && (
+        <IntercambioBiblioteca bid={bid} nombre={biblioteca.nombre} onCerrar={() => setIntercambio(false)} onMensaje={avisar}
+          onCambio={() => { void recargar().then(onCambio); }} />
+      )}
 
       <div className="pestanas" role="tablist">
-        {[{ id: 'items' as const, t: `Ítems (${apus.length})` }, ...TIPOS.map((t) => ({ id: t.id, t: `${t.plural} (${recursos.filter((r) => r.tipo === t.id).length})` }))].map((p) => (
-          <button key={p.id} type="button" role="tab" aria-selected={pestana === p.id} className={pestana === p.id ? 'pestana activa' : 'pestana'} onClick={() => setPestana(p.id)}>{p.t}</button>
+        <button type="button" role="tab" aria-selected={pestana === 'items'} className={pestana === 'items' ? 'pestana t-item activa' : 'pestana t-item'} onClick={() => setPestana('items')}>
+          <span className="punto" aria-hidden="true" />Ítems <span className="cuenta">{apus.length}</span>
+        </button>
+        {TIPOS.map((t) => (
+          <button key={t.id} type="button" role="tab" aria-selected={pestana === t.id} className={pestana === t.id ? `pestana t-${t.id} activa` : `pestana t-${t.id}`} onClick={() => setPestana(t.id)}>
+            <span className="punto" aria-hidden="true" />{t.plural} <span className="cuenta">{conteo(t.id)}</span>
+          </button>
         ))}
       </div>
 
@@ -186,13 +222,27 @@ export function EditorBiblioteca({ biblioteca, onVolver, onCambio }: Props) {
           </aside>
 
           <div>
-            <p className="acciones">
-              <input className="campo" aria-label="Buscar ítems" placeholder="Buscar ítem…" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
-              <label><input type="checkbox" checked={soloSinUnidad} onChange={(e) => setSoloSinUnidad(e.target.checked)} /> Solo sin unidad ({apus.filter((a) => !a.unidad).length})</label>
+            <div className="barra-costo">
+              <label className="selector-costo">
+                <span>Ver el costo</span>
+                <select aria-label="Cómo mostrar el costo de los ítems" value={modeloClave} onChange={(e) => cambiarModelo(e.target.value)}>
+                  <option value="">Solo costo directo (sin indirectos)</option>
+                  {opcionesModelo.map((m) => <option key={m.clave} value={m.clave}>Con cálculo: {m.nombre}</option>)}
+                </select>
+              </label>
+              <p className="tenue">
+                {modeloActual
+                  ? <>Se muestra el <strong>precio</strong> de cada ítem aplicando «{modeloActual.nombre}» (cargas sociales, gastos generales, utilidad, IT…). Abre un ítem para ver el cálculo paso a paso.</>
+                  : <>Se muestra el <strong>costo directo</strong> (materiales + mano de obra + equipo). Elige un cálculo para ver cuánto quedaría con indirectos.</>}
+              </p>
+            </div>
+            <div className="acciones barra-lista">
+              <input className="campo" aria-label="Buscar ítems" placeholder="Buscar ítem por nombre o código…" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
+              <label className="casilla-inline"><input type="checkbox" checked={soloSinUnidad} onChange={(e) => setSoloSinUnidad(e.target.checked)} /> Solo sin unidad ({apus.filter((a) => !a.unidad).length})</label>
               <button type="button" className="boton primario" onClick={() => void nuevoItem()}>+ Nuevo ítem</button>
-            </p>
+            </div>
             <ul className="lista-items">
-              {visibles.length === 0 && <li className="tenue">No hay ítems aquí. Crea uno con «Nuevo ítem».</li>}
+              {visibles.length === 0 && <li className="tenue">No hay ítems aquí. Crea uno con «Nuevo ítem» o tráelos con «Traer y llevar».</li>}
               {visibles.slice(0, limite).map((a) => {
                 const abierto = abiertos.includes(a.id);
                 return (
@@ -200,12 +250,21 @@ export function EditorBiblioteca({ biblioteca, onVolver, onCambio }: Props) {
                     <div className="item-cab">
                       <button type="button" className="item-nombre" aria-expanded={abierto} onClick={() => alternar(a.id)}>
                         <span className="flecha" aria-hidden="true">{abierto ? '▾' : '▸'}</span>
-                        <span>
+                        <span className="num-item" title={`Ítem n.º ${numero.get(a.id)} de la biblioteca`}>{numero.get(a.id)}</span>
+                        <span className="item-texto">
                           <strong>{a.nombre}</strong>
-                          <span className="tenue">{a.unidad ? a.unidad : <span className="sin-unidad">sin unidad</span>} · {a.lineas} líneas · Bs {bs(a.costo)}</span>
+                          <span className="tenue">{a.codigo ? `${a.codigo} · ` : ''}{a.unidad ? <span className="chip-unidad">{a.unidad}</span> : <span className="sin-unidad">sin unidad</span>} · {a.lineas} {a.lineas === 1 ? 'línea' : 'líneas'}</span>
                         </span>
                       </button>
-                      <button type="button" className="boton chico" aria-label={`Abrir ${a.nombre} en una ventana`} onClick={() => setVentanaId(a.id)}>Ventana ⤢</button>
+                      <div className="costos-fila">
+                        <span className="costo"><small>Costo directo</small><strong>{a.costo == null ? '—' : `Bs ${bs(a.costo)}`}</strong></span>
+                        {modeloActual && (
+                          <span className="costo precio" title={`Con «${modeloActual.nombre}»`}>
+                            <small>Precio</small><strong>{a.precio == null ? '—' : `Bs ${bs(a.precio)}`}</strong>
+                          </span>
+                        )}
+                      </div>
+                      <button type="button" className="boton chico" aria-label={`Abrir ${a.nombre} en una ventana`} title="Abrir en una ventana grande" onClick={() => setVentanaId(a.id)}>Ampliar ⤢</button>
                     </div>
                     {abierto && <div className="item-cuerpo">{editorDe(a.id)}</div>}
                   </li>
@@ -223,7 +282,7 @@ export function EditorBiblioteca({ biblioteca, onVolver, onCambio }: Props) {
           </div>
         </div>
       ) : (
-        <PestanaRecursos key={pestana} bid={bid} tipo={pestana} recursos={recursos.filter((r) => r.tipo === pestana)} unidades={unidadesDe[pestana] ?? []}
+        <PestanaRecursos key={pestana} bid={bid} tipo={pestana} recursos={recursos.filter((r) => r.tipo === pestana)} unidades={unidadesDe[pestana] ?? []} otras={otras}
           onCambio={() => { void recargar().then(onCambio); }} onMensaje={avisar} onError={fallo} />
       )}
       {ventanaId != null && (
@@ -241,15 +300,29 @@ export function EditorBiblioteca({ biblioteca, onVolver, onCambio }: Props) {
   );
 }
 
-function EditorItem({ item, grupos, filas, recursos, unidadesDe, onItem, onRecargar, onError, onBorrado, onDuplicado }: {
+function EditorItem({ item, grupos, filas, recursos, unidadesDe, otras, modelo, numero, onMensaje, onItem, onRecargar, onError, onBorrado, onDuplicado }: {
   item: ApuBibDetalleOut; grupos: GrupoOut[]; filas: { g: GrupoOut; nivel: number }[]; recursos: RecursoBibOut[]; unidadesDe: Record<string, string[]>;
+  otras: BibliotecaOut[]; modelo: { clave: string; nombre: string } | null; numero?: number; onMensaje: (t: string, error?: boolean) => void;
   onItem: (d: ApuBibDetalleOut | undefined, avisos?: boolean) => void; onRecargar: () => void; onError: (e: unknown) => void;
   onBorrado: () => void; onDuplicado: (d: ApuBibDetalleOut) => void;
 }) {
+  const [destino, setDestino] = useState('');
+  const [verCalculo, setVerCalculo] = useState(true);
   const guardar = async (c: { nombre?: string; unidad?: string; grupo_id?: number | null; codigo?: string }) => {
     try { onItem(await api.edCambiarItem(item.id, c), false); onRecargar(); } catch (e) { onError(e); }
   };
   const linea = async (f: () => Promise<ApuBibDetalleOut>, avisos = false) => { try { onItem(await f(), avisos); onRecargar(); } catch (e) { onError(e); } };
+  async function copiarA() {
+    const b = otras.find((x) => String(x.id) === destino);
+    if (!b) return;
+    try {
+      const r = await api.edCopiarItems(b.id, [item.id]);
+      onMensaje(r.agregados > 0 ? `«${item.nombre}» copiado a «${b.nombre}».` : (r.omitidos[0] ?? 'No se copió nada.'), r.agregados === 0);
+      setDestino('');
+    } catch (e) { onError(e); }
+  }
+  // cambia cuando se edita una línea: el cálculo con el modelo se vuelve a pedir
+  const firma = item.lineas.map((l) => `${l.id}:${l.cantidad}:${l.precio_unitario}`).join('|');
   void grupos;
   return (
     <article className="tarjeta editor-item" aria-label={`Ítem ${item.nombre}`}>
@@ -260,7 +333,7 @@ function EditorItem({ item, grupos, filas, recursos, unidadesDe, onItem, onRecar
         <label>Grupo
           <select aria-label="Grupo del ítem" value={item.grupo_id ?? ''} onChange={(e) => void guardar({ grupo_id: e.target.value === '' ? null : Number(e.target.value) })}>
             <option value="">— sin grupo —</option>
-            {filas.map(({ g, nivel }) => <option key={g.id} value={g.id}>{'\u00A0'.repeat(nivel * 3)}{g.nombre}</option>)}
+            {filas.map(({ g, nivel }) => <option key={g.id} value={g.id}>{' '.repeat(nivel * 3)}{g.nombre}</option>)}
           </select>
         </label>
       </div>
@@ -269,15 +342,15 @@ function EditorItem({ item, grupos, filas, recursos, unidadesDe, onItem, onRecar
       {TIPOS.map((t) => {
         const ls = item.lineas.filter((l) => l.tipo === t.id);
         return (
-          <div key={t.id} className="bloque-tipo">
-            <h4>{t.plural}</h4>
+          <div key={t.id} className={`bloque-tipo t-${t.id}`}>
+            <h4><span className="punto" aria-hidden="true" />{t.plural}<span className="cuenta">{ls.length}</span></h4>
             {ls.length > 0 && (
               <div className="tabla-caja"><table className="tabla-apu">
-                <thead><tr><th>Descripción</th><th>Unidad</th><th className="num">Cantidad</th><th className="num">Precio</th><th className="num">Importe</th><th>Origen</th><th /></tr></thead>
+                <thead><tr><th className="n">N°</th><th>Descripción</th><th>Unidad</th><th className="num">Cantidad</th><th className="num">Precio</th><th className="num">Importe</th><th>Origen</th><th /></tr></thead>
                 <tbody>
-                  {ls.map((l: LineaBibOut) => (
+                  {ls.map((l: LineaBibOut, i) => (
                     <tr key={l.id}>
-                      <td>{l.descripcion}</td><td>{l.unidad}</td>
+                      <td className="n">{i + 1}</td><td>{l.descripcion}</td><td>{l.unidad}</td>
                       <td className="num"><Campo num valor={l.cantidad ?? ''} etiqueta={`Cantidad de ${l.descripcion}`} ancho="6.5em" onGuardar={(v) => void linea(() => api.edCambiarLinea(l.id, { cantidad: v === '' ? null : v }))} /></td>
                       <td className="num"><Campo num valor={l.precio_unitario ?? ''} etiqueta={`Precio de ${l.descripcion}`} ancho="6.5em" onGuardar={(v) => void linea(() => api.edCambiarLinea(l.id, { precio_unitario: v === '' ? null : v }))} /></td>
                       <td className="num">{bs(l.importe)}</td>
@@ -294,11 +367,38 @@ function EditorItem({ item, grupos, filas, recursos, unidadesDe, onItem, onRecar
           </div>
         );
       })}
-      <p className="total-item"><strong>Costo directo: Bs {bs(item.costo_directo)}</strong> {item.costo_directo == null && <span className="tenue"> (faltan cantidades o precios: no se inventa)</span>}</p>
-      <p className="acciones">
+
+      <div className="resumen-costo">
+        <p className="total-item">
+          <span>Costo directo{numero ? ` · ítem ${numero}` : ''}</span>
+          <strong>Bs {bs(item.costo_directo)}</strong>
+          {item.costo_directo == null && <span className="tenue"> faltan cantidades o precios: no se inventa</span>}
+        </p>
+        {modelo ? (
+          <>
+            <button type="button" className="enlace" aria-expanded={verCalculo} onClick={() => setVerCalculo((v) => !v)}>
+              {verCalculo ? '▾ Ocultar' : '▸ Ver'} el cálculo con «{modelo.nombre}»
+            </button>
+            {verCalculo && <CalculoItem itemId={item.id} modelo={modelo.clave} firma={firma} />}
+          </>
+        ) : (
+          <p className="tenue">¿Cuánto costaría con indirectos? Arriba, en «Ver el costo», elige un cálculo y aquí aparece paso a paso.</p>
+        )}
+      </div>
+
+      <div className="acciones pie-item">
         <button type="button" className="boton" onClick={() => { void api.edDuplicarItem(item.id).then(onDuplicado).catch(onError); }}>Duplicar ítem</button>
-        <button type="button" className="boton peligro" onClick={() => { if (window.confirm(`¿Borrar «${item.nombre}»?`)) void api.edBorrarItem(item.id).then(onBorrado).catch(onError); }}>Borrar ítem</button>
-      </p>
+        {otras.length > 0 && (
+          <span className="llevar-a">
+            <select aria-label="Copiar este ítem a otra biblioteca" value={destino} onChange={(e) => setDestino(e.target.value)}>
+              <option value="">Copiar a otra biblioteca…</option>
+              {otras.map((b) => <option key={b.id} value={b.id}>{b.nombre}</option>)}
+            </select>
+            <button type="button" className="boton" disabled={!destino} onClick={() => void copiarA()}>Copiar</button>
+          </span>
+        )}
+        <button type="button" className="boton peligro-suave" onClick={() => { if (window.confirm(`¿Borrar «${item.nombre}»?`)) void api.edBorrarItem(item.id).then(onBorrado).catch(onError); }}>Borrar ítem</button>
+      </div>
     </article>
   );
 }
@@ -332,52 +432,79 @@ function NuevaLinea({ tipo, etiqueta, recursos, unidades, onAgregar }: {
       <input className="campo" list={`u-${tipo}`} aria-label="Unidad" placeholder="Unidad" style={{ width: '7em' }} value={unidad} onChange={(e) => setUnidad(e.target.value)} />
       <input className="campo-num" inputMode="decimal" aria-label="Cantidad por unidad del ítem" placeholder="Cantidad" style={{ width: '6.5em' }} value={cantidad} onChange={(e) => setCantidad(e.target.value.replace(',', '.'))} />
       <input className="campo-num" inputMode="decimal" aria-label="Precio unitario" placeholder="Precio" style={{ width: '6.5em' }} value={precio} onChange={(e) => setPrecio(e.target.value.replace(',', '.'))} />
-      <button type="button" className="boton" disabled={!puede} onClick={agregar}>Agregar</button>
+      <button type="button" className="boton" disabled={!puede} onClick={agregar}>+ Agregar</button>
       {nombre.trim() !== '' && !existente && <span className="tenue"> Nuevo: se guardará en tu biblioteca de {etiqueta}.</span>}
       {unidades.length === 0 && null}
     </div>
   );
 }
 
-function PestanaRecursos({ bid, tipo, recursos, unidades, onCambio, onMensaje, onError }: {
-  bid: number; tipo: TipoRecurso; recursos: RecursoBibOut[]; unidades: string[]; onCambio: () => void; onMensaje: (t: string) => void; onError: (e: unknown) => void;
+function PestanaRecursos({ bid, tipo, recursos, unidades, otras, onCambio, onMensaje, onError }: {
+  bid: number; tipo: TipoRecurso; recursos: RecursoBibOut[]; unidades: string[]; otras: BibliotecaOut[]; onCambio: () => void; onMensaje: (t: string, error?: boolean) => void; onError: (e: unknown) => void;
 }) {
   const t = TIPOS.find((x) => x.id === tipo)!;
   const [nombre, setNombre] = useState('');
   const [unidad, setUnidad] = useState('');
   const [precio, setPrecio] = useState('');
   const [q, setQ] = useState('');
-  const [otras, setOtras] = useState<RecursoBibOut[]>([]);
+  const [otrasRec, setOtrasRec] = useState<RecursoBibOut[]>([]);
   const [filtro, setFiltro] = useState('');
   const [limite, setLimite] = useState(LOTE_RECURSOS);
+  const [marcados, setMarcados] = useState<number[]>([]);
+  const [destino, setDestino] = useState('');
   useEffect(() => setLimite(LOTE_RECURSOS), [filtro]);
   void unidades;
   const ok = async (f: Promise<unknown>, texto?: string) => { try { await f; onCambio(); if (texto) onMensaje(texto); } catch (e) { onError(e); } };
   async function buscarOtras(v: string) {
     setQ(v);
-    if (v.trim().length < 2) { setOtras([]); return; }
-    try { setOtras(await api.edRecursosDeOtras(bid, v, tipo)); } catch (e) { onError(e); }
+    if (v.trim().length < 2) { setOtrasRec([]); return; }
+    try { setOtrasRec(await api.edRecursosDeOtras(bid, v, tipo)); } catch (e) { onError(e); }
   }
   const lista = recursos.filter((r) => !filtro.trim() || r.nombre.toLowerCase().includes(filtro.trim().toLowerCase()));
+  const alternar = (id: number) => setMarcados((m) => (m.includes(id) ? m.filter((x) => x !== id) : [...m, id]));
+  async function llevar() {
+    const b = otras.find((x) => String(x.id) === destino);
+    if (!b || marcados.length === 0) return;
+    try {
+      for (const id of marcados) await api.edCopiarRecurso(b.id, id);  // uno por uno: los que ya existen allí se reutilizan
+      onMensaje(`${marcados.length} ${t.plural.toLowerCase()} llevado(s) a «${b.nombre}».`);
+      setMarcados([]); setDestino('');
+    } catch (e) { onError(e); }
+  }
   return (
-    <div>
+    <div className={`pestana-recursos t-${tipo}`}>
       <p className="tenue">
         Tu biblioteca de {t.plural.toLowerCase()}. Se alimenta sola cuando escribes uno nuevo dentro de un ítem, y también puedes crearlos aquí.
         Cambiar el nombre, la unidad o el precio actualiza los ítems de esta biblioteca que lo usan (los proyectos ya creados conservan su copia).
       </p>
       <form className="nueva-linea" onSubmit={(e) => { e.preventDefault(); if (nombre.trim() && unidad.trim()) { void ok(api.edCrearRecurso(bid, { tipo, nombre: nombre.trim(), unidad: unidad.trim(), precio_referencia: precio || null }), `«${nombre.trim()}» agregado.`); setNombre(''); setUnidad(''); setPrecio(''); } }}>
         <input className="campo" aria-label={`Nombre del ${t.singular}`} placeholder={`Nuevo ${t.singular}`} value={nombre} onChange={(e) => setNombre(e.target.value)} />
-        <input className="campo" list={`u-${tipo}`} aria-label="Unidad" placeholder="Unidad (elige o escribe)" style={{ width: '10em' }} value={unidad} onChange={(e) => setUnidad(e.target.value)} />
-        <input className="campo-num" inputMode="decimal" aria-label="Precio de referencia" placeholder="Precio (opcional)" style={{ width: '8em' }} value={precio} onChange={(e) => setPrecio(e.target.value.replace(',', '.'))} />
-        <button type="submit" className="boton primario" disabled={!nombre.trim() || !unidad.trim()}>Agregar</button>
+        <input className="campo" list={`u-${tipo}`} aria-label="Unidad" placeholder="Unidad (elige o escribe)" style={{ width: '14em' }} value={unidad} onChange={(e) => setUnidad(e.target.value)} />
+        <input className="campo-num" inputMode="decimal" aria-label="Precio de referencia" placeholder="Precio (opcional)" style={{ width: '11em' }} value={precio} onChange={(e) => setPrecio(e.target.value.replace(',', '.'))} />
+        <button type="submit" className="boton primario" disabled={!nombre.trim() || !unidad.trim()}>+ Agregar</button>
       </form>
-      <p><input className="campo" aria-label="Filtrar" placeholder="Filtrar…" value={filtro} onChange={(e) => setFiltro(e.target.value)} /></p>
+      <div className="acciones barra-lista">
+        <input className="campo" aria-label="Filtrar" placeholder={`Filtrar ${t.plural.toLowerCase()}…`} value={filtro} onChange={(e) => setFiltro(e.target.value)} />
+        {otras.length > 0 && (
+          <span className="llevar-a">
+            <select aria-label="Llevar los marcados a otra biblioteca" value={destino} onChange={(e) => setDestino(e.target.value)}>
+              <option value="">Llevar marcados a…</option>
+              {otras.map((b) => <option key={b.id} value={b.id}>{b.nombre}</option>)}
+            </select>
+            <button type="button" className="boton" disabled={!destino || marcados.length === 0} onClick={() => void llevar()}>
+              {marcados.length === 0 ? 'Llevar' : `Llevar ${marcados.length}`}
+            </button>
+          </span>
+        )}
+      </div>
       <div className="tabla-caja"><table className="tabla-apu">
-        <thead><tr><th>Nombre</th><th>Unidad</th><th className="num">Precio ref.</th><th className="num">Usos</th><th /></tr></thead>
+        <thead><tr><th className="n" /><th className="n">N°</th><th>Nombre</th><th>Unidad</th><th className="num">Precio ref.</th><th className="num">Usos</th><th /></tr></thead>
         <tbody>
-          {lista.length === 0 && <tr><td colSpan={5} className="tenue">Aún no hay {t.plural.toLowerCase()} aquí.</td></tr>}
-          {lista.slice(0, limite).map((r) => (
+          {lista.length === 0 && <tr><td colSpan={7} className="tenue">Aún no hay {t.plural.toLowerCase()} aquí.</td></tr>}
+          {lista.slice(0, limite).map((r, i) => (
             <tr key={r.id}>
+              <td className="n"><input type="checkbox" aria-label={`Marcar ${r.nombre}`} checked={marcados.includes(r.id)} onChange={() => alternar(r.id)} /></td>
+              <td className="n">{i + 1}</td>
               <td><Campo valor={r.nombre} etiqueta={`Nombre de ${r.nombre}`} ancho="100%" onGuardar={(v) => v && void ok(api.edCambiarRecurso(r.id, { nombre: v }))} /></td>
               <td><Campo valor={r.unidad} etiqueta={`Unidad de ${r.nombre}`} lista={`u-${tipo}`} ancho="8em" onGuardar={(v) => v && void ok(api.edCambiarRecurso(r.id, { unidad: v }))} /></td>
               <td className="num"><Campo num valor={r.precio_referencia ?? ''} etiqueta={`Precio de ${r.nombre}`} ancho="7em" onGuardar={(v) => void ok(api.edCambiarRecurso(r.id, { precio_referencia: v === '' ? null : v }))} /></td>
@@ -396,16 +523,18 @@ function PestanaRecursos({ bid, tipo, recursos, unidades, onCambio, onMensaje, o
           <button type="button" className="boton chico" onClick={() => setLimite(lista.length)}>Mostrar todos</button>
         </p>
       )}
-      <h3>Traer de tus otras bibliotecas</h3>
-      <p><input className="campo" aria-label="Buscar en otras bibliotecas" placeholder={`Buscar ${t.singular} en otras bibliotecas…`} value={q} onChange={(e) => void buscarOtras(e.target.value)} /></p>
-      {otras.length > 0 && (
-        <ul className="lista-simple">
-          {otras.map((o) => (
-            <li key={o.id} className="fila-biblioteca"><span><strong>{o.nombre}</strong> <span className="tenue">{o.unidad}{o.precio_referencia ? ` · Bs ${bs(o.precio_referencia)}` : ''} · de «{o.biblioteca_nombre}»</span></span>
-              <button type="button" className="boton chico" onClick={() => void ok(api.edCopiarRecurso(bid, o.id), `«${o.nombre}» traído a esta biblioteca.`)}>Traer</button></li>
-          ))}
-        </ul>
-      )}
+      <div className="panel traer-recursos">
+        <h3>⬇ Traer de tus otras bibliotecas</h3>
+        <p><input className="campo" aria-label="Buscar en otras bibliotecas" placeholder={`Buscar ${t.singular} en otras bibliotecas…`} value={q} onChange={(e) => void buscarOtras(e.target.value)} /></p>
+        {otrasRec.length > 0 && (
+          <ul className="lista-simple">
+            {otrasRec.map((o) => (
+              <li key={o.id} className="fila-biblioteca"><span><strong>{o.nombre}</strong> <span className="tenue">{o.unidad}{o.precio_referencia ? ` · Bs ${bs(o.precio_referencia)}` : ''} · de «{o.biblioteca_nombre}»</span></span>
+                <button type="button" className="boton chico" onClick={() => void ok(api.edCopiarRecurso(bid, o.id), `«${o.nombre}» traído a esta biblioteca.`)}>Traer</button></li>
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }

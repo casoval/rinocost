@@ -82,18 +82,24 @@ def costo_apu(apu: Apu) -> Optional[Decimal]:
 
 
 def a_biblioteca_out(b: Biblioteca) -> BibliotecaOut:
+    tipos = Counter(r.tipo for r in b.recursos)
     return BibliotecaOut(id=b.id, nombre=b.nombre, total_apus=len(b.apus), total_lineas=sum(len(a.lineas) for a in b.apus),
-                         prioridad=b.prioridad if b.prioridad is not None else 100)
+                         prioridad=b.prioridad if b.prioridad is not None else 100,
+                         materiales=tipos["material"], mano_obra=tipos["mano_obra"], equipo=tipos["equipo"])
 
 
 def listar(db: Session) -> list[BibliotecaOut]:
     return [a_biblioteca_out(b) for b in db.scalars(select(Biblioteca).order_by(Biblioteca.prioridad, Biblioteca.id)).all()]
 
 
-def listar_apus(db: Session, biblioteca: Biblioteca) -> list[ApuResumenOut]:
+def listar_apus(db: Session, biblioteca: Biblioteca, modelo=None) -> list[ApuResumenOut]:
+    """`modelo` (un ModeloCostos) agrega el precio unitario de cada ítem con ese cálculo; sin él solo va el costo directo."""
+    from . import intercambio
     out = []
     for a in biblioteca.apus:
         costo = costo_apu(a)
+        precio = None if modelo is None else intercambio.precio_con_modelo(modelo, a)
         out.append(ApuResumenOut(id=a.id, nombre=a.nombre, unidad=a.unidad, codigo=a.codigo, lineas=len(a.lineas),
-                                 costo=None if costo is None else f"{costo:.2f}", grupo_id=a.grupo_id))
+                                 costo=None if costo is None else f"{costo:.2f}", grupo_id=a.grupo_id,
+                                 precio=None if precio is None else f"{precio:.2f}"))
     return out

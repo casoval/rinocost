@@ -186,6 +186,9 @@ class BibliotecaOut(BaseModel):
     total_apus: int
     total_lineas: int
     prioridad: int = 100  # 1 = la primera que se consulta
+    materiales: int = 0  # recursos distintos de cada tipo
+    mano_obra: int = 0
+    equipo: int = 0
 
 
 class ApuResumenOut(BaseModel):
@@ -196,6 +199,7 @@ class ApuResumenOut(BaseModel):
     lineas: int
     costo: Optional[str]
     grupo_id: Optional[int] = None
+    precio: Optional[str] = None  # precio unitario con el modelo de cálculo pedido (solo si se pidió uno)
 
 
 class UnidadOut(BaseModel):
@@ -292,6 +296,40 @@ class LineaBibIn(BaseModel):
     cantidad: Optional[Decimal] = None
     precio_unitario: Optional[Decimal] = None
     origen_rendimiento: str = "manual"
+
+
+class ApuOtraOut(BaseModel):
+    """Un ítem de otra biblioteca, para traerlo a la actual."""
+    id: int
+    nombre: str
+    unidad: str
+    lineas: int
+    costo: Optional[str]
+    biblioteca_id: int
+    biblioteca_nombre: str
+
+
+class CopiarApusIn(BaseModel):
+    apu_ids: list[int]
+
+
+class ResultadoCopiaOut(BaseModel):
+    agregados: int
+    omitidos: list[str]
+    biblioteca: BibliotecaOut
+
+
+class OrdenBibliotecasIn(BaseModel):
+    ids: list[int]
+
+
+class CalculoItemOut(BaseModel):
+    modelo_clave: Optional[str]
+    modelo_nombre: str
+    completo: bool  # false = al ítem le faltan cantidades o precios: no se inventa el precio
+    directos: Optional[dict[str, str]] = None
+    desglose: Optional[list[dict]] = None
+    precio: Optional[str] = None
 
 
 class AlertaFilaOut(BaseModel):

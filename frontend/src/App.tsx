@@ -161,11 +161,11 @@ export default function App() {
         {vista === 'bibliotecas' && !bibAbierta && (
           <Bibliotecas bibliotecas={bibliotecas} onImportar={(f) => void importarBiblioteca(f)} onBorrar={(b) => void borrarBiblioteca(b)}
             onAbrir={setBibAbierta}
-            onPrioridad={(b, n) => { api.edPrioridadBiblioteca(b.id, n).then(() => recargar()).catch((e) => setMensaje({ texto: mensajeDe(e), error: true })); }}
+            onOrden={(ids) => { api.ordenarBibliotecas(ids).then(() => recargar()).catch((e) => setMensaje({ texto: mensajeDe(e), error: true })); }}
             onCrear={(nombre) => { api.edCrearBiblioteca(nombre).then(async (b) => { await recargar(); setBibAbierta(b); }).catch((e) => setMensaje({ texto: mensajeDe(e), error: true })); }} />
         )}
         {vista === 'bibliotecas' && bibAbierta && (
-          <EditorBiblioteca key={bibAbierta.id} biblioteca={bibAbierta} onVolver={() => setBibAbierta(null)} onCambio={() => void recargar()} />
+          <EditorBiblioteca key={bibAbierta.id} biblioteca={bibAbierta} bibliotecas={bibliotecas} modelos={modelos} onVolver={() => setBibAbierta(null)} onCambio={() => void recargar()} />
         )}
         {vista === 'modelos' && <Modelos modelos={modelos} onCambio={() => void recargarModelos()} />}
         {vista === 'configuracion' && <Configuracion />}

@@ -182,6 +182,9 @@ export interface BibliotecaOut {
   total_apus: number;
   total_lineas: number;
   prioridad: number; // 1 = la primera que se consulta
+  materiales: number; // recursos distintos de cada tipo
+  mano_obra: number;
+  equipo: number;
 }
 
 export interface AlertaFilaOut {
@@ -413,7 +416,11 @@ export interface ModeloCostos { clave?: string; propio?: boolean; id?: number | 
 export type TipoRecurso = 'material' | 'mano_obra' | 'equipo';
 export interface UnidadOut { id: number; tipo: string; simbolo: string; nombre: string | null; predefinida: boolean }
 export interface GrupoOut { id: number; nombre: string; padre_id: number | null; orden: number; items: number }
-export interface ApuResumenOut { id: number; nombre: string; unidad: string; codigo: string | null; lineas: number; costo: string | null; grupo_id: number | null }
+export interface ApuResumenOut { id: number; nombre: string; unidad: string; codigo: string | null; lineas: number; costo: string | null; grupo_id: number | null; precio: string | null }
+export interface ApuOtraOut { id: number; nombre: string; unidad: string; lineas: number; costo: string | null; biblioteca_id: number; biblioteca_nombre: string }
+export interface ResultadoCopiaOut { agregados: number; omitidos: string[]; biblioteca: BibliotecaOut }
+export interface CalculoLinea { codigo: string; etiqueta: string; porcentaje: string | null; base: string | null; valor: string; seccion: string }
+export interface CalculoItemOut { modelo_clave: string | null; modelo_nombre: string; completo: boolean; directos: Record<TipoRecurso, string> | null; desglose: CalculoLinea[] | null; precio: string | null }
 export interface RecursoBibOut { id: number; tipo: TipoRecurso; nombre: string; unidad: string; precio_referencia: string | null; usos: number; biblioteca_nombre: string | null }
 export interface LineaBibOut { id: number; recurso_id: number | null; tipo: TipoRecurso; descripcion: string; unidad: string; cantidad: string | null; precio_unitario: string | null; importe: string | null; origen_rendimiento: string }
 export interface ApuBibDetalleOut { id: number; biblioteca_id: number; codigo: string | null; nombre: string; unidad: string; grupo_id: number | null; costo_directo: string | null; lineas: LineaBibOut[]; avisos: string[] }
