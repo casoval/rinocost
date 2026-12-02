@@ -6,6 +6,7 @@ html { font-size:13px; }
   --naranja:#9A4B00; --naranja-fondo:#FDE6D0; --amarillo:#6F5B00; --amarillo-fondo:#FBF3C9;
   --aviso:#8A5700; --aviso-fondo:#FBF1DC; --error:#B3261E; --error-fondo:#FBE6E4; --info-fondo:#E9EEF1;
   --obra:#F0B323;
+  --btn-prim:#1D4F91; --btn-prim-borde:#1D4F91;
   --lat-fondo:#17242D; --lat-tinta:#E9EFF2; --lat-tenue:#93A5B0; --lat-activo:#25384580; --lat-linea:#2C3F4B;
   color-scheme: light dark;
 }
@@ -16,6 +17,7 @@ html { font-size:13px; }
     --naranja:#F0A15C; --naranja-fondo:#3A2615; --amarillo:#E6D36A; --amarillo-fondo:#332E12;
     --aviso:#E7B04F; --aviso-fondo:#2E2614; --error:#F2918A; --error-fondo:#38201E; --info-fondo:#1D2A32;
     --lat-fondo:#0B1217; --lat-linea:#1F2E38;
+    --btn-prim:#2F6FC9; --btn-prim-borde:#5E95E3;  /* azul más profundo: el texto blanco se lee (el --plano claro del modo oscuro no) */
   }
 }
 * { box-sizing: border-box; }
@@ -66,7 +68,7 @@ h3 { font-size:1.05rem; }
 /* ---- botones, campos y mensajes ---- */
 .boton { padding:5px 11px; border:1px solid var(--linea); border-radius:4px; background:var(--superficie); cursor:pointer; }
 .boton:hover { border-color:var(--plano); color:var(--plano); }
-.boton.primario { background:var(--plano); border-color:var(--plano); color:#fff; }
+.boton.primario { background:var(--btn-prim); border-color:var(--btn-prim-borde); color:#fff; }
 .boton.primario:hover { color:#fff; filter:brightness(1.1); }
 .boton.peligro:hover { border-color:var(--error); color:var(--error); }
 .boton.chico { padding:2px 8px; font-size:.92rem; }
