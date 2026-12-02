@@ -189,6 +189,24 @@ class TestIntercambio(Base_):
         self.assertEqual(self.c.get(f"/bibliotecas/99999/buscar", params={"q": "ab"}).status_code, 404)
         self.assertEqual(self.c.get(f"/bibliotecas/{dest}/buscar", params={"q": "a"}).json(), [])  # muy corto: no busca
 
+    def test_lista_completa_de_items_que_usan_un_recurso_sin_limite(self):
+        bid = self.bib("Origen")
+        ids = []
+        for n in range(8):  # más que la vista rápida de la fila
+            a = self.item(bid, f"ITEM {n + 1:02d}", "m2")
+            self.linea(a["id"], tipo="material", nombre="Cemento", unidad="Kg", cantidad=n + 1, precio_unitario=1.3)
+            ids.append(a["id"])
+        self.linea(ids[0], tipo="material", nombre="Cemento", unidad="Kg", cantidad=0.5, precio_unitario=1.3)  # dos líneas en el mismo ítem
+        self.linea(ids[1], tipo="material", nombre="Cemento", unidad="Kg")  # sin cantidad
+        rec = next(r for r in self.c.get(f"/bibliotecas/{bid}/recursos").json() if r["nombre"] == "Cemento")
+        self.assertEqual((len(rec["en_items"]), rec["en_items_total"]), (5, 8))  # la fila solo trae una vista rápida
+        todos = self.c.get(f"/bibliotecas/recursos/{rec['id']}/items").json()
+        self.assertEqual([i["nombre"] for i in todos], [f"ITEM {n:02d}" for n in range(1, 9)])  # los 8, en orden
+        self.assertEqual((todos[0]["cantidad"], todos[0]["lineas"]), ("1.5", 2))                  # 1 + 0.5 en el mismo ítem
+        self.assertEqual(todos[1]["cantidad"], None)                                              # le falta la cantidad: no se inventa
+        self.assertEqual(todos[7]["cantidad"], "8")
+        self.assertEqual(self.c.get("/bibliotecas/recursos/99999/items").status_code, 404)
+
 
 if __name__ == "__main__":
     unittest.main()

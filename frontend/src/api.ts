@@ -1,6 +1,6 @@
 import type {
   AgregarOut, ApuBusquedaOut, CompletarOut, ConfirmacionOut, PreguntasOut, RespuestaOut, BibliotecaOut, CandidatoOut, RecursoBusquedaOut, Confianza, CronogramaIn, CronogramaOut, CronogramaPdfIn, ImportacionBibliotecaOut, ModoRecursos, ProyectoOut, ProyectoResumen, ProyectoNuevo, ProyectoDatos, ApuLibreOut,
-  ModeloCostos, ApuOtraOut, ResultadoBusqueda, TipoBusqueda, ResultadoCopiaOut, CalculoItemOut, VincularAutoOut, UnidadOut, EquivalenciaRecursoOut, GrupoOut, ApuResumenOut, RecursoBibOut, ApuBibDetalleOut, LineaNueva, TipoRecurso, HojaB2Out,
+  ModeloCostos, ApuOtraOut, ItemUsoOut, ResultadoBusqueda, TipoBusqueda, ResultadoCopiaOut, CalculoItemOut, VincularAutoOut, UnidadOut, EquivalenciaRecursoOut, GrupoOut, ApuResumenOut, RecursoBibOut, ApuBibDetalleOut, LineaNueva, TipoRecurso, HojaB2Out,
 } from './types';
 
 const BASE = '/api';
@@ -105,6 +105,8 @@ export const api = {
   /** Busca ítems o recursos en todas las bibliotecas (`alcance` = 'todas') o solo en una (su id). */
   edBuscar: (bid: number, q: string, tipo: TipoBusqueda, alcance: string) =>
     pedir<ResultadoBusqueda[]>(`/bibliotecas/${bid}/buscar?q=${encodeURIComponent(q)}&tipo=${tipo}&alcance=${encodeURIComponent(alcance)}`),
+  /** Todos los ítems que usan un recurso, con la cantidad que lleva cada uno. */
+  edItemsDeRecurso: (id: number) => pedir<ItemUsoOut[]>(`/bibliotecas/recursos/${id}/items`),
   edApusDeOtras: (bid: number, q: string) => pedir<ApuOtraOut[]>(`/bibliotecas/${bid}/apus-de-otras?q=${encodeURIComponent(q)}`),
   edCopiarItems: (bid: number, apu_ids: number[]) => pedir<ResultadoCopiaOut>(`/bibliotecas/${bid}/apus/copiar`, J('POST', { apu_ids })),
   edFusionarExcel: (bid: number, archivo: File) => {

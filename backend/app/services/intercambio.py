@@ -256,3 +256,21 @@ def buscar(db: Session, destino: Biblioteca, q: str, tipo: str, alcance: Optiona
                     "es_de_esta": b.id == destino.id, "ya_esta": b.id == destino.id or _recurso_en(destino, r.tipo, r.nombre, r.unidad) is not None,
                     "valor": _numero(r.precio_referencia), "detalle": "sin usar en ítems" if n == 0 else f"usado en {n} {'ítem' if n == 1 else 'ítems'}"})
     return out
+
+
+def items_de_recurso(db: Session, recurso_id: int) -> list[dict]:
+    """TODOS los ítems que usan un recurso (sin límite), con cuánto de ese recurso lleva cada uno. Para la lista completa de «Se usa en»."""
+    r = db.get(Recurso, recurso_id)
+    if r is None:
+        raise LookupError("Ese recurso ya no existe.")
+    filas = db.execute(select(Apu, ApuLinea.cantidad).join(ApuLinea, ApuLinea.apu_id == Apu.id)
+                       .where(ApuLinea.recurso_id == recurso_id, Apu.biblioteca_id == r.biblioteca_id).order_by(Apu.id, ApuLinea.id)).all()
+    por_item: dict[int, dict] = {}
+    for a, cant in filas:
+        d = por_item.setdefault(a.id, {"id": a.id, "nombre": a.nombre, "codigo": a.codigo, "unidad": a.unidad, "lineas": 0, "_suma": Decimal(0), "_falta": False})
+        d["lineas"] += 1
+        if cant is None:
+            d["_falta"] = True
+        else:
+            d["_suma"] += Decimal(cant)
+    return [{**{k: v for k, v in d.items() if not k.startswith("_")}, "cantidad": None if d["_falta"] else _numero(d["_suma"])} for d in por_item.values()]

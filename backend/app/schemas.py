@@ -253,8 +253,18 @@ class RecursoBibOut(BaseModel):
     precio_referencia: Optional[str] = None
     usos: int = 0                                  # líneas de ítems que lo usan
     biblioteca_nombre: Optional[str] = None
-    en_items: list[ItemRefOut] = []                # ítems (distintos) de esta biblioteca donde se usa, hasta 40
-    en_items_total: int = 0                        # cuántos ítems distintos lo usan (puede ser más que los listados)
+    en_items: list[ItemRefOut] = []                # solo los primeros ítems donde se usa (vista rápida); la lista completa: /recursos/{id}/items
+    en_items_total: int = 0                        # cuántos ítems distintos lo usan
+
+
+class ItemUsoOut(BaseModel):
+    """Un ítem que usa un recurso, con cuánto de ese recurso lleva."""
+    id: int
+    nombre: str
+    codigo: Optional[str] = None
+    unidad: str                                    # unidad del ítem (m2, m3…)
+    lineas: int                                    # veces que el ítem usa el recurso (normalmente 1)
+    cantidad: Optional[str] = None                 # cantidad del recurso por unidad del ítem; None si a alguna línea le falta
 
 
 class ResultadoBusquedaOut(BaseModel):

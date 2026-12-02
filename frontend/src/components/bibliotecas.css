@@ -156,3 +156,18 @@ th.n, td.n { width:2.6em; text-align:center; color:var(--tinta-2); font-variant-
 .chip-item .n { display:grid; place-items:center; min-width:1.7em; height:1.5em; border-radius:7px; background:var(--c-item-f); color:var(--c-item); font-weight:700; font-size:.82rem; }
 .chip-item .nom { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .sin-uso { color:var(--tinta-2); font-style:italic; font-size:.9rem; }
+
+/* ---- lista completa de ítems de un recurso ---- */
+.fila-abierta td { background:var(--info-fondo); }
+.fila-usos > td { padding:0; background:var(--info-fondo); }
+.panel-usos { margin:0; padding:9px 12px 12px; border-top:2px solid var(--c, var(--c-item)); }
+.panel-usos-cab { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin-bottom:7px; }
+.panel-usos-cab .campo { flex:0 1 260px; margin-left:auto; padding:4px 8px; }
+.lista-usos { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(auto-fill,minmax(330px,1fr)); gap:4px; max-height:300px; overflow-y:auto; }
+.fila-uso { all:unset; box-sizing:border-box; width:100%; display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:8px; padding:4px 8px 4px 4px; border:1px solid var(--linea); border-radius:6px; background:var(--superficie); cursor:pointer; font-size:.92rem; }
+.fila-uso:hover { border-color:var(--c-item); background:var(--c-item-f); }
+.fila-uso:focus-visible { outline:2px solid var(--plano); }
+.fila-uso .n { display:grid; place-items:center; min-width:1.9em; height:1.6em; border-radius:7px; background:var(--c-item-f); color:var(--c-item); font-weight:700; font-size:.85rem; }
+.fila-uso .nom { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.fila-uso .cant { color:var(--tinta-2); font-variant-numeric:tabular-nums; white-space:nowrap; font-size:.86rem; }
+.se-usa-en .boton.activo { border-color:var(--plano); color:var(--plano); }

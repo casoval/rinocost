@@ -16,7 +16,7 @@ from ..db.session import get_db
 from ..importers.biblioteca_excel import crear_plantilla_bytes
 from ..schemas import (AlertaFilaOut, ApuBibDetalleOut, ApuBibIn, ApuOtraOut, ApuResumenOut, BibliotecaCambios, BibliotecaIn, BibliotecaOut,
                        CalculoItemOut, CopiarApusIn, GrupoIn, GrupoOut, ImportacionBibliotecaOut, LineaBibIn, LineaBibOut,
-                       ItemRefOut, OrdenBibliotecasIn, RecursoBibIn, RecursoBibOut, ResultadoBusquedaOut, ResultadoCopiaOut)
+                       ItemRefOut, ItemUsoOut, OrdenBibliotecasIn, RecursoBibIn, RecursoBibOut, ResultadoBusquedaOut, ResultadoCopiaOut)
 from ..services import bibliotecas as srv
 from ..services import costos as costos_srv
 from ..services import editor_biblioteca as ed
@@ -123,7 +123,7 @@ def _detalle(a: Apu, avisos: Optional[list[str]] = None) -> ApuBibDetalleOut:
                             costo_directo=None if costo is None else f"{costo:.2f}", lineas=lineas, avisos=avisos or [])
 
 
-MAX_ITEMS_POR_RECURSO = 40
+MAX_ITEMS_POR_RECURSO = 5  # vista rápida en la fila; la lista completa se pide aparte (/recursos/{id}/items)
 
 
 def _recurso_out(r: Recurso, usos: int = 0, biblioteca: Optional[str] = None, items: Optional[list] = None) -> RecursoBibOut:
@@ -387,3 +387,10 @@ def buscar(biblioteca_id: int, q: str = "", tipo: str = "item", alcance: str = "
         _o_404(db, donde)
     with _errores():
         return [ResultadoBusquedaOut(**r) for r in intercambio.buscar(db, b, q, tipo, donde)]
+
+
+@router.get("/recursos/{recurso_id}/items", response_model=list[ItemUsoOut])
+def items_de_recurso(recurso_id: int, db: Session = Depends(get_db)):
+    """Todos los ítems de su biblioteca que usan este recurso, con la cantidad que lleva cada uno (la lista completa de «Se usa en»)."""
+    with _errores():
+        return [ItemUsoOut(**d) for d in intercambio.items_de_recurso(db, recurso_id)]

@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, mensajeDe, urlExportarBiblioteca } from '../api';
-import type { ApuBibDetalleOut, ApuResumenOut, BibliotecaOut, GrupoOut, LineaBibOut, ModeloCostos, RecursoBibOut, TipoRecurso, UnidadOut } from '../types';
+import type { ApuBibDetalleOut, ApuResumenOut, BibliotecaOut, GrupoOut, ItemUsoOut, LineaBibOut, ModeloCostos, RecursoBibOut, TipoRecurso, UnidadOut } from '../types';
 import { CalculoItem } from './CalculoItem';
 import { BuscadorBiblioteca } from './BuscadorBiblioteca';
 import { IntercambioBiblioteca } from './IntercambioBiblioteca';
@@ -455,6 +455,7 @@ function PestanaRecursos({ bid, tipo, recursos, unidades, otras, bibliotecas, nu
   const [limite, setLimite] = useState(LOTE_RECURSOS);
   const [marcados, setMarcados] = useState<number[]>([]);
   const [destino, setDestino] = useState('');
+  const [desplegado, setDesplegado] = useState<number | null>(null);  // recurso cuya lista completa de ítems está abierta
   useEffect(() => setLimite(LOTE_RECURSOS), [filtro]);
   void unidades;
   const ok = async (f: Promise<unknown>, texto?: string) => { try { await f; onCambio(); if (texto) onMensaje(texto); } catch (e) { onError(e); } };
@@ -501,17 +502,22 @@ function PestanaRecursos({ bid, tipo, recursos, unidades, otras, bibliotecas, nu
         <tbody>
           {lista.length === 0 && <tr><td colSpan={7} className="tenue">Aún no hay {t.plural.toLowerCase()} aquí.</td></tr>}
           {lista.slice(0, limite).map((r, i) => (
-            <tr key={r.id}>
+            <Fragment key={r.id}>
+            <tr className={desplegado === r.id ? 'fila-abierta' : undefined}>
               <td className="n"><input type="checkbox" aria-label={`Marcar ${r.nombre}`} checked={marcados.includes(r.id)} onChange={() => alternar(r.id)} /></td>
               <td className="n">{i + 1}</td>
               <td><Campo valor={r.nombre} etiqueta={`Nombre de ${r.nombre}`} ancho="100%" onGuardar={(v) => v && void ok(api.edCambiarRecurso(r.id, { nombre: v }))} /></td>
               <td><Campo valor={r.unidad} etiqueta={`Unidad de ${r.nombre}`} lista={`u-${tipo}`} ancho="8em" onGuardar={(v) => v && void ok(api.edCambiarRecurso(r.id, { unidad: v }))} /></td>
               <td className="num"><Campo num valor={r.precio_referencia ?? ''} etiqueta={`Precio de ${r.nombre}`} ancho="7em" onGuardar={(v) => void ok(api.edCambiarRecurso(r.id, { precio_referencia: v === '' ? null : v }))} /></td>
-              <td className="col-usos"><SeUsaEn r={r} numeros={numeros} onIr={onIrAItem} /></td>
+              <td className="col-usos"><SeUsaEn r={r} numeros={numeros} onIr={onIrAItem} abierto={desplegado === r.id} onAlternar={() => setDesplegado((d) => (d === r.id ? null : r.id))} /></td>
               <td><button type="button" className="quitar" aria-label={`Borrar ${r.nombre}`} onClick={() => {
                 if (r.usos === 0 || window.confirm(`«${r.nombre}» se usa en ${r.usos} línea(s). Si lo borras, esas líneas conservan su texto pero dejan de estar ligadas al recurso. ¿Borrar?`)) void ok(api.edBorrarRecurso(r.id, r.usos > 0));
               }}>×</button></td>
             </tr>
+            {desplegado === r.id && (
+              <tr className="fila-usos"><td colSpan={7}><ItemsDeRecurso r={r} numeros={numeros} onIr={onIrAItem} onCerrar={() => setDesplegado(null)} onError={onError} /></td></tr>
+            )}
+            </Fragment>
           ))}
         </tbody>
       </table></div>
@@ -526,22 +532,71 @@ function PestanaRecursos({ bid, tipo, recursos, unidades, otras, bibliotecas, nu
   );
 }
 
-/** Los ítems de esta biblioteca donde se usa un recurso (para saber de dónde viene). Toca uno para abrirlo. */
-function SeUsaEn({ r, numeros, onIr }: { r: RecursoBibOut; numeros: Map<number, number>; onIr: (id: number) => void }) {
-  const [todos, setTodos] = useState(false);
+/** Vista rápida de dónde se usa un recurso: los primeros ítems y un botón para ver TODOS (cuando son muchos). */
+function SeUsaEn({ r, numeros, onIr, abierto, onAlternar }: {
+  r: RecursoBibOut; numeros: Map<number, number>; onIr: (id: number) => void; abierto: boolean; onAlternar: () => void;
+}) {
   if (r.en_items_total === 0) return <span className="sin-uso" title="Ningún ítem de esta biblioteca lo usa todavía">Sin usar en ítems</span>;
-  const mostrados = todos ? r.en_items : r.en_items.slice(0, 3);
-  const ocultos = r.en_items_total - mostrados.length;
+  const rapidos = r.en_items.slice(0, 3);
+  const faltan = r.en_items_total - rapidos.length;
   return (
     <div className="se-usa-en">
-      {mostrados.map((i) => (
+      {rapidos.map((i) => (
         <button key={i.id} type="button" className="chip-item" title={`Ver el ítem «${i.nombre}» en una ventana`} onClick={() => onIr(i.id)}>
           <span className="n">{numeros.get(i.id) ?? '·'}</span><span className="nom">{i.nombre}</span>
         </button>
       ))}
-      {!todos && ocultos > 0 && <button type="button" className="enlace" onClick={() => setTodos(true)}>+{ocultos} más</button>}
-      {todos && ocultos > 0 && <span className="tenue">y {ocultos} más</span>}
-      {todos && r.en_items.length > 3 && <button type="button" className="enlace" onClick={() => setTodos(false)}>ver menos</button>}
+      <button type="button" className={abierto ? 'boton chico activo' : 'boton chico'} aria-expanded={abierto} onClick={onAlternar}
+        title="Ver la lista completa de ítems que lo usan, con la cantidad de cada uno">
+        {abierto ? '▾ Ocultar la lista' : faltan > 0 ? `▸ Ver los ${r.en_items_total} ítems` : '▸ Ver detalle'}
+      </button>
+    </div>
+  );
+}
+
+/** Lista completa (sin límite) de ítems que usan un recurso: con filtro, scroll y la cantidad que lleva cada uno. Tocar uno lo abre en la ventana. */
+function ItemsDeRecurso({ r, numeros, onIr, onCerrar, onError }: {
+  r: RecursoBibOut; numeros: Map<number, number>; onIr: (id: number) => void; onCerrar: () => void; onError: (e: unknown) => void;
+}) {
+  const [items, setItems] = useState<ItemUsoOut[] | null>(null);
+  const [q, setQ] = useState('');
+  useEffect(() => {
+    let vigente = true;
+    setItems(null);
+    api.edItemsDeRecurso(r.id).then((d) => { if (vigente) setItems(d); }).catch((e) => { if (vigente) onError(e); });
+    return () => { vigente = false; };
+  }, [r.id, r.en_items_total]);  // si cambia cuántos ítems lo usan, se vuelve a pedir
+  const qn = q.trim().toLowerCase();
+  const visibles = (items ?? []).filter((i) => !qn || i.nombre.toLowerCase().includes(qn) || (i.codigo ?? '').toLowerCase().includes(qn));
+  const cant = (c: string | null) => (c == null ? 'sin cantidad' : `${Number(c).toLocaleString('es-BO', { maximumFractionDigits: 4 })} ${r.unidad}`);
+  return (
+    <div className="panel-usos">
+      <div className="panel-usos-cab">
+        <strong>Ítems que usan «{r.nombre}»</strong>
+        <span className="cuenta">{items == null ? '…' : items.length}</span>
+        {items != null && items.length > 8 && (
+          <input type="search" className="campo" aria-label={`Filtrar los ítems que usan ${r.nombre}`} placeholder="Filtrar estos ítems…" value={q} onChange={(e) => setQ(e.target.value)} />
+        )}
+        <button type="button" className="boton chico" onClick={onCerrar}>Cerrar ✕</button>
+      </div>
+      {items == null ? <p className="tenue">Cargando…</p> : (
+        <>
+          {qn && <p className="tenue">{visibles.length} de {items.length} ítems.</p>}
+          {visibles.length === 0 ? <p className="tenue">Ningún ítem coincide.</p> : (
+            <ul className="lista-usos">
+              {visibles.map((i) => (
+                <li key={i.id}>
+                  <button type="button" className="fila-uso" title="Abrir el ítem en una ventana" onClick={() => onIr(i.id)}>
+                    <span className="n">{numeros.get(i.id) ?? '·'}</span>
+                    <span className="nom">{i.nombre}</span>
+                    <span className="cant">{cant(i.cantidad)}{i.unidad ? ` por ${i.unidad}` : ''}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
     </div>
   );
 }
