@@ -95,8 +95,9 @@ export function EditorBiblioteca({ biblioteca, bibliotecas, modelos, onVolver, o
   }, [bid, modeloClave]);
   useEffect(() => { recargar().catch(fallo); }, [recargar]);
   useEffect(() => {
-    if (pestana !== 'items') { setDetalles({}); return; }  // al volver de editar recursos se vuelven a leer
-    const ids = ventanaId != null ? [...abiertos, ventanaId] : abiertos;
+    // La ventana ampliada también se abre desde las pestañas de recursos («Se usa en»): ahí solo hace falta ese ítem.
+    if (pestana !== 'items' && ventanaId == null) { setDetalles({}); return; }  // al volver de editar recursos se vuelven a leer
+    const ids = pestana === 'items' ? (ventanaId != null ? [...abiertos, ventanaId] : abiertos) : [ventanaId!];
     for (const id of ids) {
       if (!detalles[id]) api.edDetalleItem(id).then((d) => setDetalles((p) => ({ ...p, [d.id]: d }))).catch(fallo);
     }
@@ -129,13 +130,8 @@ export function EditorBiblioteca({ biblioteca, bibliotecas, modelos, onVolver, o
 
   useEffect(() => setLimite(LOTE_ITEMS), [buscar, grupoSel, soloSinUnidad]);  // al cambiar el filtro se vuelve al primer lote
 
-  /** Salta a un ítem desde la pestaña de recursos: lo despliega y lo muestra en pantalla. */
-  const irAItem = (id: number) => {
-    setPestana('items'); setGrupoSel('todos'); setBuscar(''); setSoloSinUnidad(false);
-    setLimite(Math.max(LOTE_ITEMS, apus.length));
-    setAbiertos((a) => (a.includes(id) ? a : [...a, id]));
-    window.setTimeout(() => document.getElementById(`item-bib-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 200);
-  };
+  /** Desde la pestaña de recursos («Se usa en»): abre el ítem en la ventana ampliada, sin cambiar de pestaña ni recorrer la lista. */
+  const irAItem = (id: number) => setVentanaId(id);
   const alternar = (id: number) => setAbiertos((a) => (a.includes(id) ? a.filter((x) => x !== id) : [...a, id]));
   const cerrarItem = (id: number) => { setAbiertos((a) => a.filter((x) => x !== id)); setVentanaId((v) => (v === id ? null : v)); };
   const posVentana = ventanaId == null ? -1 : visibles.findIndex((a) => a.id === ventanaId);
@@ -391,7 +387,7 @@ function EditorItem({ item, grupos, filas, recursos, unidadesDe, otras, modelo, 
             {verCalculo && <CalculoItem itemId={item.id} modelo={modelo.clave} firma={firma} />}
           </>
         ) : (
-          <p className="tenue">¿Cuánto costaría con indirectos? Arriba, en «Ver el costo», elige un cálculo y aquí aparece paso a paso.</p>
+          <p className="tenue">¿Cuánto costaría con indirectos? En la pestaña Ítems, en «Ver el costo», elige un cálculo y aquí aparece paso a paso.</p>
         )}
       </div>
 
@@ -539,7 +535,7 @@ function SeUsaEn({ r, numeros, onIr }: { r: RecursoBibOut; numeros: Map<number, 
   return (
     <div className="se-usa-en">
       {mostrados.map((i) => (
-        <button key={i.id} type="button" className="chip-item" title={`Abrir el ítem «${i.nombre}»`} onClick={() => onIr(i.id)}>
+        <button key={i.id} type="button" className="chip-item" title={`Ver el ítem «${i.nombre}» en una ventana`} onClick={() => onIr(i.id)}>
           <span className="n">{numeros.get(i.id) ?? '·'}</span><span className="nom">{i.nombre}</span>
         </button>
       ))}
