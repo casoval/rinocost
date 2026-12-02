@@ -3,6 +3,7 @@ import { api, mensajeDe } from './api';
 import { Bibliotecas } from './components/Bibliotecas';
 import { EditorBiblioteca } from './components/EditorBiblioteca';
 import { Configuracion } from './components/Configuracion';
+import { IndicadorActividad } from './components/IndicadorActividad';
 import { MenuLateral, type Vista } from './components/MenuLateral';
 import { Modelos } from './components/Modelos';
 import { NuevoProyecto } from './components/NuevoProyecto';
@@ -147,6 +148,7 @@ export default function App() {
 
   return (
     <div className="app">
+      <IndicadorActividad />
       <MenuLateral
         vista={vista} onCambiar={cambiarVista} abierto={menuAbierto} onAlternar={() => setMenuAbierto((a) => !a)}
         proyectos={lista} actualId={actual?.id ?? null} onAbrir={(id) => void abrir(id)} onInicio={irAInicio}

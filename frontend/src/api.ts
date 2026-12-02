@@ -3,9 +3,15 @@ import type {
   ModeloCostos, VincularAutoOut, UnidadOut, EquivalenciaRecursoOut, GrupoOut, ApuResumenOut, RecursoBibOut, ApuBibDetalleOut, LineaNueva, TipoRecurso, HojaB2Out,
 } from './types';
 
+import { rastrear } from './actividad';
+
 const BASE = '/api';
 
-async function pedir<T>(ruta: string, init?: RequestInit): Promise<T> {
+function pedir<T>(ruta: string, init?: RequestInit): Promise<T> {
+  return rastrear(ruta, init?.method ?? 'GET', pedirSinRastro<T>(ruta, init));
+}
+
+async function pedirSinRastro<T>(ruta: string, init?: RequestInit): Promise<T> {
   let r: Response;
   try {
     r = await fetch(BASE + ruta, init);
@@ -35,7 +41,11 @@ const J = (metodo: string, cuerpo?: unknown): RequestInit => ({ method: metodo, 
 export type Formulario = 'b1' | 'b2';
 
 /** Pide un archivo a la API y devuelve su contenido; traduce los errores a mensajes claros. */
-async function descargaBlob(ruta: string, opciones: RequestInit): Promise<Blob> {
+function descargaBlob(ruta: string, opciones: RequestInit): Promise<Blob> {
+  return rastrear(ruta, opciones.method ?? 'GET', descargaBlobSinRastro(ruta, opciones));
+}
+
+async function descargaBlobSinRastro(ruta: string, opciones: RequestInit): Promise<Blob> {
   let r: Response;
   try {
     r = await fetch(`${BASE}${ruta}`, opciones);

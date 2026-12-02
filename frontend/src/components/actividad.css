@@ -1,0 +1,35 @@
+/* ---- Actividad de la API: barra superior, aviso flotante y giro en el botón pulsado ---- */
+@keyframes act-giro { to { transform:rotate(360deg); } }
+@keyframes act-barra { 0% { transform:translateX(-100%); } 100% { transform:translateX(350%); } }
+@keyframes act-entra { from { opacity:0; transform:translateY(12px) scale(.97); } to { opacity:1; transform:none; } }
+@keyframes act-trazo { to { stroke-dashoffset:0; } }
+@keyframes act-hecho { 0% { box-shadow:0 0 0 0 color-mix(in srgb, var(--ok) 55%, transparent); } 100% { box-shadow:0 0 0 9px transparent; } }
+
+.act-barra { position:fixed; top:0; left:0; right:0; height:4px; z-index:1000; overflow:hidden; pointer-events:none; opacity:0; transition:opacity .2s; background:color-mix(in srgb, var(--obra) 22%, transparent); }
+.act-barra.visible { opacity:1; }
+.act-barra i { display:block; width:30%; height:100%; border-radius:0 3px 3px 0; background:linear-gradient(90deg, transparent, var(--obra), var(--plano)); animation:act-barra 1.15s ease-in-out infinite; }
+
+.act-region { position:fixed; left:50%; bottom:26px; transform:translateX(-50%); z-index:1000; pointer-events:none; width:max-content; max-width:calc(100vw - 32px); }
+.act-aviso { display:flex; align-items:center; gap:12px; padding:12px 20px 12px 16px; border-radius:12px; background:var(--lat-fondo, #17242D); color:var(--lat-tinta, #E9EFF2);
+  border:1px solid var(--lat-linea, #2C3F4B); border-left:5px solid var(--obra); box-shadow:0 10px 30px rgba(0,0,0,.35); animation:act-entra .22s ease-out; }
+.act-aviso.listo { border-left-color:var(--ok); }
+.act-texto { display:grid; gap:1px; }
+.act-texto strong { font-weight:600; font-size:1rem; }
+.act-texto small { color:var(--lat-tenue, #93A5B0); font-size:.82rem; }
+.act-giro { flex:none; width:22px; height:22px; border-radius:50%; border:3px solid color-mix(in srgb, var(--obra) 30%, transparent); border-top-color:var(--obra); animation:act-giro .75s linear infinite; }
+.act-icono { flex:none; width:26px; height:26px; border-radius:50%; background:var(--ok); display:grid; place-items:center; }
+.act-icono svg { width:18px; height:18px; fill:none; stroke:#fff; stroke-width:2.6; stroke-linecap:round; stroke-linejoin:round; stroke-dasharray:20; stroke-dashoffset:20; animation:act-trazo .35s .08s ease-out forwards; }
+
+/* Botón que acaba de pulsarse: giro mientras trabaja y destello verde al terminar */
+button.cargando { cursor:progress; }
+.boton.cargando, .descarga-opcion.cargando { opacity:1; position:relative; pointer-events:none; }
+.boton.cargando::before, .descarga-opcion.cargando::before { content:""; display:inline-block; width:.85em; height:.85em; margin-right:.55em; vertical-align:-.1em;
+  border:2px solid currentColor; border-right-color:transparent; border-radius:50%; animation:act-giro .7s linear infinite; }
+.boton.hecho, .descarga-opcion.hecho { animation:act-hecho .9s ease-out; border-color:var(--ok); }
+
+@media (prefers-reduced-motion: reduce) {
+  .act-barra i { animation:none; width:100%; opacity:.7; }
+  .act-giro, .boton.cargando::before, .descarga-opcion.cargando::before { animation-duration:2.4s; }
+  .act-aviso, .act-icono svg, .boton.hecho, .descarga-opcion.hecho { animation:none; }
+  .act-icono svg { stroke-dashoffset:0; }
+}
