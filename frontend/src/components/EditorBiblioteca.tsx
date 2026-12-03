@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, mensajeDe, urlExportarBiblioteca } from '../api';
 import type { ApuBibDetalleOut, ApuResumenOut, BibliotecaOut, GrupoOut, ItemUsoOut, LineaBibOut, ModeloCostos, RecursoBibOut, TipoRecurso, UnidadOut } from '../types';
 import { CalculoItem } from './CalculoItem';
@@ -16,8 +16,9 @@ const CLAVE_MODELO = 'rinocost.biblioteca.modelo';
 const modeloGuardado = () => { try { return window.localStorage.getItem(CLAVE_MODELO) ?? ''; } catch { return ''; } };
 const guardarModelo = (v: string) => { try { window.localStorage.setItem(CLAVE_MODELO, v); } catch { /* sin almacenamiento */ } };
 const ORIGENES = ['manual', 'medido', 'calculado', 'similar', 'comunitario', 'referencial', 'biblioteca'];
-const LOTE_ITEMS = 300;
-const LOTE_RECURSOS = 400;
+// Se dibujan pocas filas a la vez: cada fila trae varios campos editables y dibujar cientos de golpe se siente pesado.
+const LOTE_ITEMS = 40;
+const LOTE_RECURSOS = 40;
 const bs = (t: string | null) => (t == null ? '—' : Number(t).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
 /** Campo de texto/número que guarda al salir (blur) solo si cambió. */
@@ -123,10 +124,12 @@ export function EditorBiblioteca({ biblioteca, bibliotecas, modelos, onVolver, o
   const recorrer = (padre: number | null, nivel: number) => hijos(padre).forEach((g) => { filas.push({ g, nivel }); recorrer(g.id, nivel + 1); });
   recorrer(null, 0);
 
-  const q = buscar.trim().toLowerCase();
-  const visibles = apus.filter((a) =>
+  // el texto del filtro se aplica «diferido»: el campo responde al instante y la lista se actualiza después
+  const q = useDeferredValue(buscar.trim().toLowerCase());
+  const visibles = useMemo(() => apus.filter((a) =>
     (grupoSel === 'todos' || (grupoSel === 'sin' ? a.grupo_id == null : a.grupo_id === grupoSel)) &&
-    (!soloSinUnidad || !a.unidad) && (!q || a.nombre.toLowerCase().includes(q) || (a.codigo ?? '').toLowerCase().includes(q)));
+    (!soloSinUnidad || !a.unidad) && (!q || a.nombre.toLowerCase().includes(q) || (a.codigo ?? '').toLowerCase().includes(q))),
+    [apus, grupoSel, soloSinUnidad, q]);
 
   useEffect(() => setLimite(LOTE_ITEMS), [buscar, grupoSel, soloSinUnidad]);  // al cambiar el filtro se vuelve al primer lote
 
@@ -166,7 +169,12 @@ export function EditorBiblioteca({ biblioteca, bibliotecas, modelos, onVolver, o
 
   const numero = useMemo(() => new Map(apus.map((a, i) => [a.id, i + 1])), [apus]);
   const cambiarModelo = (v: string) => { setModeloClave(v); guardarModelo(v); };
-  const conteo = (t: TipoRecurso) => recursos.filter((r) => r.tipo === t).length;
+  const recursosDe = useMemo(() => {
+    const m: Record<TipoRecurso, RecursoBibOut[]> = { material: [], mano_obra: [], equipo: [] };
+    recursos.forEach((r) => m[r.tipo].push(r));
+    return m;
+  }, [recursos]);
+  const conteo = (t: TipoRecurso) => recursosDe[t].length;
 
   return (
     <section aria-labelledby="t-ed" className="pantalla-bib editor-bib">
@@ -287,7 +295,7 @@ export function EditorBiblioteca({ biblioteca, bibliotecas, modelos, onVolver, o
           </div>
         </div>
       ) : (
-        <PestanaRecursos key={pestana} bid={bid} tipo={pestana} recursos={recursos.filter((r) => r.tipo === pestana)} unidades={unidadesDe[pestana] ?? []} otras={otras} bibliotecas={bibliotecas} numeros={numero} onIrAItem={irAItem}
+        <PestanaRecursos key={pestana} bid={bid} tipo={pestana} recursos={recursosDe[pestana]} unidades={unidadesDe[pestana] ?? []} otras={otras} bibliotecas={bibliotecas} numeros={numero} onIrAItem={irAItem}
           onCambio={() => { void recargar().then(onCambio); }} onMensaje={avisar} onError={fallo} />
       )}
       {ventanaId != null && (
@@ -459,7 +467,8 @@ function PestanaRecursos({ bid, tipo, recursos, unidades, otras, bibliotecas, nu
   useEffect(() => setLimite(LOTE_RECURSOS), [filtro]);
   void unidades;
   const ok = async (f: Promise<unknown>, texto?: string) => { try { await f; onCambio(); if (texto) onMensaje(texto); } catch (e) { onError(e); } };
-  const lista = recursos.filter((r) => !filtro.trim() || r.nombre.toLowerCase().includes(filtro.trim().toLowerCase()));
+  const f = useDeferredValue(filtro.trim().toLowerCase());
+  const lista = useMemo(() => recursos.filter((r) => !f || r.nombre.toLowerCase().includes(f)), [recursos, f]);
   const alternar = (id: number) => setMarcados((m) => (m.includes(id) ? m.filter((x) => x !== id) : [...m, id]));
   async function llevar() {
     const b = otras.find((x) => String(x.id) === destino);

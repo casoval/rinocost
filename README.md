@@ -802,6 +802,10 @@ que puedan **bajarla completa**; el sistema debe poder retirar una biblioteca. N
 
 ## 17. Registro de cambios
 
+**3-dic-2026**
+- **Bibliotecas más ágiles:** el servidor ya respondía en <120 ms (biblioteca de 420 ítems / 2.500 líneas); la lentitud era del navegador, que dibujaba 300 ítems o 400 recursos de golpe (≈8.500 elementos y 1.480 campos editables). Ahora se dibujan **40 por vez** («Mostrar más» / «Mostrar todos» siguen), el texto de los filtros se aplica diferido (`useDeferredValue`) y las listas se calculan con `useMemo`. Medido en Chromium: pestaña Materiales 329 → 80 ms; 8.464 → 1.063 elementos.
+- Rescate: se restauraron el cronograma y `schemas.py` / `types.ts` que un commit había borrado.
+
 **2-dic-2026**
 - **Recursos usados en muchos ítems:** la fila muestra los 3 primeros y un botón «Ver los N ítems» que despliega la **lista completa** (sin límite; antes se cortaba en 40): con filtro, scroll y la **cantidad** que lleva cada ítem; tocar uno lo abre en la ventana sin cerrar la lista. Backend: `GET /bibliotecas/recursos/{id}/items`; `en_items` de `/recursos` ahora es solo una vista rápida (5).
 - **Pestañas de materiales / mano de obra / equipo:** nueva columna **«Se usa en (ítems)»**: muestra de qué ítems viene cada recurso (con el número del ítem); tocar uno lo abre. Los que no usa ningún ítem dicen «Sin usar en ítems».
