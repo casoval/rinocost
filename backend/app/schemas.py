@@ -186,6 +186,9 @@ class BibliotecaOut(BaseModel):
     total_apus: int
     total_lineas: int
     prioridad: int = 100  # 1 = la primera que se consulta
+    materiales: int = 0  # recursos distintos de cada tipo
+    mano_obra: int = 0
+    equipo: int = 0
 
 
 class ApuResumenOut(BaseModel):
@@ -196,6 +199,7 @@ class ApuResumenOut(BaseModel):
     lineas: int
     costo: Optional[str]
     grupo_id: Optional[int] = None
+    precio: Optional[str] = None  # precio unitario con el modelo de cálculo pedido (solo si se pidió uno)
 
 
 class UnidadOut(BaseModel):
@@ -236,14 +240,45 @@ class GrupoIn(BaseModel):
     padre_id: Optional[int] = None
 
 
+class ItemRefOut(BaseModel):
+    id: int
+    nombre: str
+
+
 class RecursoBibOut(BaseModel):
     id: int
     tipo: str
     nombre: str
     unidad: str
     precio_referencia: Optional[str] = None
-    usos: int = 0
+    usos: int = 0                                  # líneas de ítems que lo usan
     biblioteca_nombre: Optional[str] = None
+    en_items: list[ItemRefOut] = []                # solo los primeros ítems donde se usa (vista rápida); la lista completa: /recursos/{id}/items
+    en_items_total: int = 0                        # cuántos ítems distintos lo usan
+
+
+class ItemUsoOut(BaseModel):
+    """Un ítem que usa un recurso, con cuánto de ese recurso lleva."""
+    id: int
+    nombre: str
+    codigo: Optional[str] = None
+    unidad: str                                    # unidad del ítem (m2, m3…)
+    lineas: int                                    # veces que el ítem usa el recurso (normalmente 1)
+    cantidad: Optional[str] = None                 # cantidad del recurso por unidad del ítem; None si a alguna línea le falta
+
+
+class ResultadoBusquedaOut(BaseModel):
+    """Un ítem o recurso encontrado en alguna biblioteca, para verlo o traerlo a la biblioteca que se está editando."""
+    tipo: str                                      # item | material | mano_obra | equipo
+    id: int
+    nombre: str
+    unidad: str
+    biblioteca_id: int
+    biblioteca_nombre: str
+    es_de_esta: bool                               # ya es de la biblioteca que se edita
+    ya_esta: bool                                  # esta biblioteca ya tiene uno igual (mismo nombre y unidad)
+    valor: Optional[str] = None                    # costo directo (ítem) o precio de referencia (recurso)
+    detalle: str = ""                              # «6 líneas» (ítem) o «usado en 3 ítems» (recurso)
 
 
 class RecursoBibIn(BaseModel):
@@ -292,6 +327,40 @@ class LineaBibIn(BaseModel):
     cantidad: Optional[Decimal] = None
     precio_unitario: Optional[Decimal] = None
     origen_rendimiento: str = "manual"
+
+
+class ApuOtraOut(BaseModel):
+    """Un ítem de otra biblioteca, para traerlo a la actual."""
+    id: int
+    nombre: str
+    unidad: str
+    lineas: int
+    costo: Optional[str]
+    biblioteca_id: int
+    biblioteca_nombre: str
+
+
+class CopiarApusIn(BaseModel):
+    apu_ids: list[int]
+
+
+class ResultadoCopiaOut(BaseModel):
+    agregados: int
+    omitidos: list[str]
+    biblioteca: BibliotecaOut
+
+
+class OrdenBibliotecasIn(BaseModel):
+    ids: list[int]
+
+
+class CalculoItemOut(BaseModel):
+    modelo_clave: Optional[str]
+    modelo_nombre: str
+    completo: bool  # false = al ítem le faltan cantidades o precios: no se inventa el precio
+    directos: Optional[dict[str, str]] = None
+    desglose: Optional[list[dict]] = None
+    precio: Optional[str] = None
 
 
 class AlertaFilaOut(BaseModel):
