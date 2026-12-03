@@ -84,7 +84,7 @@ export function problemasPaso(m: ModeloCostos, si: number, pi: number, mapa = ma
   if (p.base.length === 0) out.push('Elige sobre qué se calcula (la fórmula está vacía).');
   const validas = new Set(disponibles(m, si, pi, mapa).flatMap((r) => [...mapa.entries()].filter(([, x]) => x.letra === r.letra).map(([k]) => k)));
   const malas = p.base.filter((r) => !validas.has(r));
-  if (malas.length) out.push(`La fórmula usa ${malas.map((r) => mapa.get(r)?.letra ?? r).join(', ')}, que viene después de este concepto: muévelo o quítalo.`);
+  if (malas.length) out.push(`Se calcula sobre «${malas.map((r) => mapa.get(r)?.nombre ?? r).join('», «')}», que viene después: mueve este concepto más abajo o quítalo de la fórmula.`);
   return out;
 }
 
@@ -107,6 +107,9 @@ export function problemasModelo(m: ModeloCostos): string[] {
   return out;
 }
 
+/** «Todo lo anterior»: el total de cada sección que está antes de la `si`. */
+export const todoAnterior = (m: ModeloCostos, si: number): string[] => m.secciones.slice(0, si).map((s) => s.codigo);
+
 const codigoNuevo = (m: ModeloCostos, prefijo: string) => {
   const usados = new Set(m.secciones.flatMap((s) => [s.codigo, ...s.pasos.map((p) => p.codigo)]));
   let n = 1; while (usados.has(`${prefijo}_${n}`)) n++;
@@ -122,11 +125,9 @@ export const tiposLibres = (m: ModeloCostos) => TIPOS_SECCION.filter((t) => !m.s
 
 export function agregarPaso(m: ModeloCostos, si: number): ModeloCostos {
   const x = copia(m); const s = x.secciones[si];
-  const mapa = mapaLetras(x);
-  const dispo = disponibles(x, si, s.pasos.length, mapa);
-  // por defecto: el subtotal de la propia sección (si lo hay) o el último valor anterior
-  const base = s.tipo_recurso ? [directoDe(s)] : dispo.length ? [dispo[dispo.length - 1].ref] : [];
-  s.pasos.push({ codigo: codigoNuevo(x, 'paso'), etiqueta: 'NUEVO CONCEPTO = {pct}% DE …', porcentaje: '0', base, activo: true });
+  // por defecto: el subtotal de la propia sección (si suma recursos) o el total de todo lo anterior
+  const base = s.tipo_recurso ? [directoDe(s)] : [...todoAnterior(x, si), ...s.pasos.map((q) => q.codigo)];
+  s.pasos.push({ codigo: codigoNuevo(x, 'paso'), etiqueta: 'NUEVO CONCEPTO = {pct}%', porcentaje: '0', base, activo: true });
   return x;
 }
 
@@ -145,6 +146,34 @@ export function moverPaso(m: ModeloCostos, si: number, pi: number, d: -1 | 1): M
   if (j < 0 || j >= l.length) return m;
   [l[pi], l[j]] = [l[j], l[pi]];
   return x;
+}
+
+/** Modo simple: agrega un cargo «sobre todo lo anterior» en una sección final de porcentajes (la crea si hace falta). */
+export function agregarCargoFinal(m: ModeloCostos): ModeloCostos {
+  let x = copia(m);
+  const ultima = x.secciones[x.secciones.length - 1];
+  if (!ultima || ultima.tipo_recurso) x = agregarSeccion(x, 'OTROS CARGOS', null);
+  return agregarPaso(x, x.secciones.length - 1);
+}
+
+/** Lo que se ve y se edita del nombre en modo simple: lo que va antes de « = ». */
+export const nombreEditable = (p: PasoModelo) => p.etiqueta.split(' = ')[0];
+
+/** Cambia solo el nombre y conserva el resto de la etiqueta («= {pct}% DEL SUBTOTAL…»). */
+export function renombrarPaso(p: PasoModelo, nombre: string): string {
+  const i = p.etiqueta.indexOf(' = ');
+  return i < 0 ? nombre : `${nombre}${p.etiqueta.slice(i)}`;
+}
+
+/** «Se calcula sobre», en palabras y sin letras. */
+export function baseTexto(m: ModeloCostos, si: number, p: PasoModelo, mapa: Map<string, Ref>): string {
+  if (!p.base.length) return '—';
+  const s = m.secciones[si];
+  // «todo lo anterior»: el total de las secciones previas y, si esta sección solo tiene porcentajes, los conceptos que están antes
+  const previas = [...todoAnterior(m, si), ...(s.tipo_recurso ? [] : s.pasos.slice(0, s.pasos.indexOf(p)).map((q) => q.codigo))];
+  if (previas.length && p.base.length === previas.length && previas.every((c) => p.base.includes(c))) return 'todo lo anterior';
+  const nombres = [...new Set(p.base.map((r) => (mapa.get(r)?.nombre ?? r).replace(/^TOTAL\s+/i, '').toLowerCase()))];
+  return nombres.join(' + ');
 }
 
 export function agregarSeccion(m: ModeloCostos, titulo: string, tipo: string | null): ModeloCostos {

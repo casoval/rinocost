@@ -802,6 +802,21 @@ que puedan **bajarla completa**; el sistema debe poder retirar una biblioteca. N
 
 ## 17. Registro de cambios
 
+**3-dic-2026 (3)**
+- **Modelos de cálculo: modo Simple y modo Experto** (interruptor arriba a la derecha, también dentro de la ventana de edición; se recuerda en el navegador; por defecto *Simple*). *Simple* = lista corta de conceptos con nombre, porcentaje y «Se calcula sobre» en palabras («subtotal mano de obra», «todo lo anterior»), sin letras, fórmulas ni costos de ejemplo; se edita igual de simple (nombre, %, incluir, subir/bajar, borrar, agregar). *Experto* = todo lo anterior (letras, fórmulas con casillas, costos de ejemplo, secciones, decimales).
+- **«+ Nuevo modelo desde cero»**: crea un perfil que solo suma el costo directo y abre la ventana para agregar cargos («Agregar otro cargo» en simple). Los conceptos nuevos se calculan por defecto sobre lo anterior (utilidad incluye gastos generales).
+- Los avisos de error ya no usan letras («Se calcula sobre «X», que viene después…»), para que se entiendan en modo simple.
+
+**3-dic-2026 (2)**
+- **Modelos de cálculo rediseñado y editable.** Pantalla en dos paneles (lista de modelos a la izquierda; lista de fórmulas a la derecha), con una **letra por concepto** (A, B, C…), su porcentaje, la columna «Se calcula sobre» (p. ej. `B + C`) y el importe con **costos de ejemplo** que se escriben ahí mismo (el cálculo lo hace el servidor).
+- **Ventana de edición** (solo para tus perfiles; los modelos base se duplican con «Crear mi perfil con este modelo»): cambiar nombre y porcentaje, elegir la fórmula con casillas (solo se pueden citar conceptos anteriores), subir/bajar, incluir/no incluir, borrar conceptos y secciones, agregar secciones nuevas y fijar los decimales. Los errores se marcan en rojo en su fila y «Guardar» queda desactivado hasta corregirlos; avisa si se cierra con cambios sin guardar.
+- Backend: `POST /modelos-costos/probar` (calcula sin guardar; lo mal armado vuelve como `problemas`, no como error) y 6 pruebas en `test_probar_modelo.py`. `Ventana` pasó a su propio componente (`Ventana.tsx`) y la usan Bibliotecas y Modelos.
+- Verificación: 629 pruebas (15 saltadas), `tsc` y `vite build` sin errores y recorrido en Chromium (claro y oscuro): crear perfil, editar, mover, provocar error, agregar concepto y sección, guardar y reabrir. **Aún no se cambió** la tabla de modelo dentro de cada proyecto (`ModeloProyecto.tsx`).
+
+**3-dic-2026**
+- **Bibliotecas más ágiles:** el servidor ya respondía en <120 ms (biblioteca de 420 ítems / 2.500 líneas); la lentitud era del navegador, que dibujaba 300 ítems o 400 recursos de golpe (≈8.500 elementos y 1.480 campos editables). Ahora se dibujan **40 por vez** («Mostrar más» / «Mostrar todos» siguen), el texto de los filtros se aplica diferido (`useDeferredValue`) y las listas se calculan con `useMemo`. Medido en Chromium: pestaña Materiales 329 → 80 ms; 8.464 → 1.063 elementos.
+- Rescate: se restauraron el cronograma y `schemas.py` / `types.ts` que un commit había borrado.
+
 **2-dic-2026**
 - **Recursos usados en muchos ítems:** la fila muestra los 3 primeros y un botón «Ver los N ítems» que despliega la **lista completa** (sin límite; antes se cortaba en 40): con filtro, scroll y la **cantidad** que lleva cada ítem; tocar uno lo abre en la ventana sin cerrar la lista. Backend: `GET /bibliotecas/recursos/{id}/items`; `en_items` de `/recursos` ahora es solo una vista rápida (5).
 - **Pestañas de materiales / mano de obra / equipo:** nueva columna **«Se usa en (ítems)»**: muestra de qué ítems viene cada recurso (con el número del ítem); tocar uno lo abre. Los que no usa ningún ítem dicen «Sin usar en ítems».
