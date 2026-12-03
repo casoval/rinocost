@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import {
-  agregarPaso, alternarBase, avisoRango, borrarPaso, bs, copia, directoDe, disponibles, etiquetaVista, formulaTexto, mapaLetras, moverPaso,
+  agregarCargoFinal, agregarPaso, alternarBase, baseTexto, nombreEditable, renombrarPaso, avisoRango, borrarPaso, bs, copia, directoDe, disponibles, etiquetaVista, formulaTexto, mapaLetras, moverPaso,
   moverSeccion, borrarSeccion, nombreCorto, problemasPaso, totalDe, usosDePaso, usosDeSeccion,
 } from '../modeloCalculo';
 import type { ModeloCostos, ProbarModeloOut, SeccionModelo } from '../types';
@@ -13,10 +13,16 @@ interface Props {
   modelo: ModeloCostos;
   /** Si falta, la tabla es de solo lectura. */
   onCambiar?: (m: ModeloCostos) => void;
+  /** Modo simple: solo nombre, porcentaje y sobre qué se calcula, sin letras ni fórmulas. */
+  simple?: boolean;
+}
+
+export function PanelFormulas({ modelo, onCambiar, simple = false }: Props) {
+  return simple ? <TablaSimple modelo={modelo} onCambiar={onCambiar} /> : <PanelExperto modelo={modelo} onCambiar={onCambiar} />;
 }
 
 /** La lista de fórmulas de un modelo: una letra por concepto, su porcentaje, sobre qué se calcula y cuánto da con costos de ejemplo. */
-export function PanelFormulas({ modelo, onCambiar }: Props) {
+function PanelExperto({ modelo, onCambiar }: Omit<Props, 'simple'>) {
   const editable = !!onCambiar;
   const [ej, setEj] = useState({ mat: '100', mo: '50', eq: '10' });
   const [res, setRes] = useState<ProbarModeloOut | null>(null);
@@ -244,5 +250,92 @@ function PasoFila({ modelo, mapa, si, pi, letra, problemas, rango, editable, abi
         </tr>
       )}
     </>
+  );
+}
+
+/** Modo simple: una lista corta de conceptos (nombre, %, sobre qué se calcula). Sin letras, sin fórmulas, sin costos de ejemplo. */
+function TablaSimple({ modelo, onCambiar }: Omit<Props, 'simple'>) {
+  const editable = !!onCambiar;
+  const mapa = useMemo(() => mapaLetras(modelo), [modelo]);
+  const editar = (fn: (m: ModeloCostos) => void) => { const x = copia(modelo); fn(x); onCambiar?.(x); };
+  const hayCargos = modelo.secciones.some((s) => !s.tipo_recurso);
+  const sinConceptos = modelo.secciones.every((s) => s.pasos.length === 0);
+  const cols = editable ? 4 : 3;
+  return (
+    <div className="formulas-caja simple">
+      <div className="tabla-caja">
+        <table className="formulas simple" aria-label="Lista de conceptos">
+          <thead>
+            <tr><th>Concepto</th><th className="num">%</th><th>Se calcula sobre</th>{editable && <th className="c-acc">Acciones</th>}</tr>
+          </thead>
+          {modelo.secciones.map((s, si) => (
+            <tbody key={s.codigo} className={`seccion ${s.tipo_recurso ? `t-${s.tipo_recurso}` : 't-otro'}${s.activo ? '' : ' apagada'}`}>
+              <tr className="fila-seccion">
+                <td colSpan={cols}>
+                  <div className="sec-cab">
+                    <strong className="sec-titulo-txt">{s.titulo}</strong>
+                    {s.tipo_recurso && <span className="sec-tipo">{TIPO_TXT[s.tipo_recurso]}</span>}
+                    {!s.activo && <span className="sec-tipo apag">No incluida</span>}
+                  </div>
+                </td>
+              </tr>
+              {s.pasos.length === 0 && s.tipo_recurso && (
+                <tr className="fila-nota"><td colSpan={cols} className="tenue">Se suma sola con lo que usa cada ítem; aquí no hay nada que cambiar.</td></tr>
+              )}
+              {s.pasos.map((p, pi) => {
+                const problemas = editable ? problemasPaso(modelo, si, pi, mapa) : [];
+                const rango = editable ? avisoRango(p) : '';
+                const nombre = nombreEditable(p) || 'concepto';
+                return (
+                  <tr key={p.codigo} className={`fila-paso${p.activo ? '' : ' apagada'}${problemas.length ? ' con-problema' : ''}`}>
+                    <td>
+                      {editable ? (
+                        <>
+                          <input className="campo ancho" aria-label={`Nombre del concepto ${nombre}`} value={nombreEditable(p)}
+                            onChange={(e) => editar((x) => { const q = x.secciones[si].pasos[pi]; q.etiqueta = renombrarPaso(q, e.target.value.toUpperCase()); })} />
+                          {rango && <div className="aviso-rango" role="status">{rango}</div>}
+                          {problemas.map((t) => <div key={t} className="error-fila" role="alert">⚠ {t}</div>)}
+                        </>
+                      ) : <><strong>{nombre}</strong>{!p.activo && <span className="tenue"> (no incluido)</span>}{p.ayuda && <div className="tenue">{p.ayuda}</div>}</>}
+                    </td>
+                    <td className="num">
+                      {editable
+                        ? <label className="pct-caja"><input className="pct" inputMode="decimal" aria-label={`Porcentaje de ${nombre}`} value={p.porcentaje}
+                            onChange={(e) => editar((x) => { x.secciones[si].pasos[pi].porcentaje = e.target.value.replace(',', '.'); })} /> %</label>
+                        : <strong>{Number(p.porcentaje).toLocaleString('es-BO')} %</strong>}
+                    </td>
+                    <td className="sobre">{baseTexto(modelo, si, p, mapa)}</td>
+                    {editable && (
+                      <td className="c-acc">
+                        <label className="casilla-inline" title="Incluir este concepto en el cálculo"><input type="checkbox" checked={p.activo} aria-label={`Incluir ${nombre}`}
+                          onChange={(e) => editar((x) => { x.secciones[si].pasos[pi].activo = e.target.checked; })} /></label>
+                        <button type="button" className="icono" aria-label={`Subir ${nombre}`} title="Subir" disabled={pi === 0} onClick={() => onCambiar?.(moverPaso(modelo, si, pi, -1))}>▲</button>
+                        <button type="button" className="icono" aria-label={`Bajar ${nombre}`} title="Bajar" disabled={pi === s.pasos.length - 1} onClick={() => onCambiar?.(moverPaso(modelo, si, pi, 1))}>▼</button>
+                        <button type="button" className="icono peligro" aria-label={`Borrar ${nombre}`} title="Borrar el concepto" onClick={() => {
+                          const n = usosDePaso(modelo, p.codigo);
+                          if (window.confirm(`¿Borrar «${nombre}»?${n ? ` ${n} concepto(s) se calculan sobre él y lo perderán.` : ''}`)) onCambiar?.(borrarPaso(modelo, si, pi));
+                        }}>🗑</button>
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+              {editable && (
+                <tr className="fila-agregar"><td colSpan={cols}>
+                  <button type="button" className="boton chico" aria-label={`Agregar un concepto a ${s.titulo}`} onClick={() => onCambiar?.(agregarPaso(modelo, si))}>+ Agregar concepto a esta sección</button>
+                </td></tr>
+              )}
+            </tbody>
+          ))}
+          <tfoot>
+            <tr className="fila-precio"><td><strong>PRECIO UNITARIO</strong></td><td className="num" /><td className="tenue">la suma de todo lo anterior</td>{editable && <td />}</tr>
+          </tfoot>
+        </table>
+      </div>
+      {editable && !hayCargos && (
+        <p><button type="button" className="boton" onClick={() => onCambiar?.(agregarCargoFinal(modelo))}>+ Agregar otro cargo (sobre todo lo anterior)</button></p>
+      )}
+      {editable && sinConceptos && <p className="tenue">Este modelo todavía solo suma el costo directo. Agrega cargos como «Gastos generales 10 %» o «Utilidad 10 %».</p>}
+    </div>
   );
 }

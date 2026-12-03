@@ -802,6 +802,11 @@ que puedan **bajarla completa**; el sistema debe poder retirar una biblioteca. N
 
 ## 17. Registro de cambios
 
+**3-dic-2026 (3)**
+- **Modelos de cálculo: modo Simple y modo Experto** (interruptor arriba a la derecha, también dentro de la ventana de edición; se recuerda en el navegador; por defecto *Simple*). *Simple* = lista corta de conceptos con nombre, porcentaje y «Se calcula sobre» en palabras («subtotal mano de obra», «todo lo anterior»), sin letras, fórmulas ni costos de ejemplo; se edita igual de simple (nombre, %, incluir, subir/bajar, borrar, agregar). *Experto* = todo lo anterior (letras, fórmulas con casillas, costos de ejemplo, secciones, decimales).
+- **«+ Nuevo modelo desde cero»**: crea un perfil que solo suma el costo directo y abre la ventana para agregar cargos («Agregar otro cargo» en simple). Los conceptos nuevos se calculan por defecto sobre lo anterior (utilidad incluye gastos generales).
+- Los avisos de error ya no usan letras («Se calcula sobre «X», que viene después…»), para que se entiendan en modo simple.
+
 **3-dic-2026 (2)**
 - **Modelos de cálculo rediseñado y editable.** Pantalla en dos paneles (lista de modelos a la izquierda; lista de fórmulas a la derecha), con una **letra por concepto** (A, B, C…), su porcentaje, la columna «Se calcula sobre» (p. ej. `B + C`) y el importe con **costos de ejemplo** que se escriben ahí mismo (el cálculo lo hace el servidor).
 - **Ventana de edición** (solo para tus perfiles; los modelos base se duplican con «Crear mi perfil con este modelo»): cambiar nombre y porcentaje, elegir la fórmula con casillas (solo se pueden citar conceptos anteriores), subir/bajar, incluir/no incluir, borrar conceptos y secciones, agregar secciones nuevas y fijar los decimales. Los errores se marcan en rojo en su fila y «Guardar» queda desactivado hasta corregirlos; avisa si se cierra con cambios sin guardar.

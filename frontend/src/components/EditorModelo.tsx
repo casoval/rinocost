@@ -3,17 +3,21 @@ import { api, mensajeDe } from '../api';
 import { agregarSeccion, copia, problemasModelo, tiposLibres } from '../modeloCalculo';
 import type { ModeloCostos } from '../types';
 import { PanelFormulas } from './PanelFormulas';
+import { SelectorModo, type ModoModelo } from './SelectorModo';
 import { Ventana } from './Ventana';
 
 interface Props {
   /** El perfil a editar (tiene `id`). Se trabaja sobre una copia: nada cambia hasta pulsar «Guardar». */
   perfil: ModeloCostos;
+  modo: ModoModelo;
+  onModo: (m: ModoModelo) => void;
   onGuardado: (m: ModeloCostos) => void;
   onCerrar: () => void;
 }
 
 /** Ventana para armar las fórmulas de un perfil: conceptos con letra, porcentaje y fórmula, y el resultado con costos de ejemplo. */
-export function EditorModelo({ perfil, onGuardado, onCerrar }: Props) {
+export function EditorModelo({ perfil, modo, onModo, onGuardado, onCerrar }: Props) {
+  const simple = modo === 'simple';
   const original = useMemo(() => JSON.stringify(perfil), [perfil]);
   const [modelo, setModelo] = useState<ModeloCostos>(() => copia(perfil));
   const [guardado, setGuardado] = useState(original);        // lo último que está en el servidor
@@ -64,11 +68,21 @@ export function EditorModelo({ perfil, onGuardado, onCerrar }: Props) {
     <Ventana titulo={`Editar perfil · ${perfil.nombre}`} navegar={false} clase="ancha" pie={pie} onCerrar={onCerrar}
       confirmarCierre={() => !sucio || window.confirm('Tienes cambios sin guardar. ¿Cerrar sin guardarlos?')}>
       <div className="editor-modelo pantalla-mod">
-        <p className="tenue">
-          Cada concepto tiene una <strong>letra</strong>. La columna «Se calcula sobre» dice con qué letras se suma la base del porcentaje
-          (por ejemplo, <em>G = 10 % de A + B + C</em>). Solo puedes usar conceptos que estén <strong>antes</strong>.
-          En el nombre, escribe <code>{'{pct}'}</code> donde quieras que aparezca el porcentaje.
-        </p>
+        <div className="editor-cab">
+          {simple ? (
+            <p className="tenue">
+              Cambia los nombres y porcentajes, y agrega o quita conceptos. Cada porcentaje se calcula sobre lo que dice «Se calcula sobre».
+              Para armar fórmulas distintas, cambia a <strong>Experto</strong>.
+            </p>
+          ) : (
+            <p className="tenue">
+              Cada concepto tiene una <strong>letra</strong>. La columna «Se calcula sobre» dice con qué letras se suma la base del porcentaje
+              (por ejemplo, <em>G = 10 % de A + B + C</em>). Solo puedes usar conceptos que estén <strong>antes</strong>.
+              En el nombre, escribe <code>{'{pct}'}</code> donde quieras que aparezca el porcentaje.
+            </p>
+          )}
+          <SelectorModo modo={modo} onModo={onModo} />
+        </div>
         <div className="datos-modelo">
           <label className="campo-col">Nombre del perfil
             <input className="campo" aria-label="Nombre del perfil" value={modelo.nombre} onChange={(e) => cambiar({ ...modelo, nombre: e.target.value })} />
@@ -76,19 +90,19 @@ export function EditorModelo({ perfil, onGuardado, onCerrar }: Props) {
           <label className="campo-col crece">Descripción <span className="tenue">(opcional)</span>
             <input className="campo" aria-label="Descripción del perfil" value={modelo.descripcion} onChange={(e) => cambiar({ ...modelo, descripcion: e.target.value })} />
           </label>
-          <label className="campo-col">Decimales del precio
+          {!simple && <label className="campo-col">Decimales del precio
             <select aria-label="Decimales del precio" value={modelo.decimales} onChange={(e) => cambiar({ ...modelo, decimales: Number(e.target.value) })}>
               {[0, 1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
-          </label>
+          </label>}
         </div>
 
         {error && <p className="mensaje error" role="alert">{error}</p>}
         {aviso && <p className="mensaje" role="status">{aviso}</p>}
 
-        <PanelFormulas modelo={modelo} onCambiar={cambiar} />
+        <PanelFormulas modelo={modelo} onCambiar={cambiar} simple={simple} />
 
-        <div className="nueva-seccion">
+        {!simple && <div className="nueva-seccion">
           <strong>Agregar una sección</strong>
           <input className="campo" aria-label="Nombre de la sección nueva" placeholder="p. ej. «IMPREVISTOS»" value={nuevaSeccion.titulo}
             onChange={(e) => setNuevaSeccion((n) => ({ ...n, titulo: e.target.value }))} />
@@ -98,7 +112,7 @@ export function EditorModelo({ perfil, onGuardado, onCerrar }: Props) {
           </select>
           <button type="button" className="boton" disabled={!nuevaSeccion.titulo.trim()}
             onClick={() => { cambiar(agregarSeccion(modelo, nuevaSeccion.titulo, nuevaSeccion.tipo || null)); setNuevaSeccion({ titulo: '', tipo: '' }); }}>+ Agregar sección</button>
-        </div>
+        </div>}
 
         {problemas.length > 0 && (
           <div className="aviso-rango" role="status">
