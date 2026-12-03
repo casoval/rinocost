@@ -76,7 +76,7 @@ class TestServicioPlazo(unittest.TestCase):
 
     def test_escenarios_marcan_el_elegido(self):
         out = calcular_cronograma(_proyecto(), _datos(plazo_maximo=30, objetivo="mas_rapido", costo_indirecto_dia=100))
-        self.assertEqual({e.clave for e in out.escenarios}, {"manual", "mas_rapido", "cumplir_plazo", "menor_costo"})
+        self.assertEqual({e.clave for e in out.escenarios}, {"manual", "mas_rapido", "cumplir_plazo", "equilibrado", "menor_costo"})
         self.assertEqual([e.clave for e in out.escenarios if e.seleccionado], ["mas_rapido"])
 
     def test_menor_costo_cuesta_menos_que_el_plan_manual(self):

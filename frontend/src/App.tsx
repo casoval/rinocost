@@ -3,7 +3,6 @@ import { api, mensajeDe } from './api';
 import { Bibliotecas } from './components/Bibliotecas';
 import { EditorBiblioteca } from './components/EditorBiblioteca';
 import { Configuracion } from './components/Configuracion';
-import { IndicadorActividad } from './components/IndicadorActividad';
 import { MenuLateral, type Vista } from './components/MenuLateral';
 import { Modelos } from './components/Modelos';
 import { NuevoProyecto } from './components/NuevoProyecto';
@@ -148,7 +147,6 @@ export default function App() {
 
   return (
     <div className="app">
-      <IndicadorActividad />
       <MenuLateral
         vista={vista} onCambiar={cambiarVista} abierto={menuAbierto} onAlternar={() => setMenuAbierto((a) => !a)}
         proyectos={lista} actualId={actual?.id ?? null} onAbrir={(id) => void abrir(id)} onInicio={irAInicio}
@@ -163,11 +161,11 @@ export default function App() {
         {vista === 'bibliotecas' && !bibAbierta && (
           <Bibliotecas bibliotecas={bibliotecas} onImportar={(f) => void importarBiblioteca(f)} onBorrar={(b) => void borrarBiblioteca(b)}
             onAbrir={setBibAbierta}
-            onPrioridad={(b, n) => { api.edPrioridadBiblioteca(b.id, n).then(() => recargar()).catch((e) => setMensaje({ texto: mensajeDe(e), error: true })); }}
+            onOrden={(ids) => { api.ordenarBibliotecas(ids).then(() => recargar()).catch((e) => setMensaje({ texto: mensajeDe(e), error: true })); }}
             onCrear={(nombre) => { api.edCrearBiblioteca(nombre).then(async (b) => { await recargar(); setBibAbierta(b); }).catch((e) => setMensaje({ texto: mensajeDe(e), error: true })); }} />
         )}
         {vista === 'bibliotecas' && bibAbierta && (
-          <EditorBiblioteca key={bibAbierta.id} biblioteca={bibAbierta} onVolver={() => setBibAbierta(null)} onCambio={() => void recargar()} />
+          <EditorBiblioteca key={bibAbierta.id} biblioteca={bibAbierta} bibliotecas={bibliotecas} modelos={modelos} onVolver={() => setBibAbierta(null)} onCambio={() => void recargar()} />
         )}
         {vista === 'modelos' && <Modelos modelos={modelos} onCambio={() => void recargarModelos()} />}
         {vista === 'configuracion' && <Configuracion />}

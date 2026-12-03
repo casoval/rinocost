@@ -1,18 +1,21 @@
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
+from typing import Optional
 
 from ..cronograma import FASES, Parametros, actividades_del_proyecto
 from ..cronograma.optimizador import Costos, Escenario, Optimizador, Plazo, dias_del_plazo, tope_automatico
 from ..db.models import Proyecto
 from ..matching import estimacion as estimacion_mod
+from .cronograma_forzado import construir_forzado, costo_mano_de_obra
 from ..schemas import (
-    ActividadCronoOut, CronogramaIn, CronogramaOut, EscenarioCronoOut, FrenteCronoOut, ModuloCronoOut, SinProgramarOut,
+    ActividadCronoOut, CronogramaIn, CronogramaOut, EscenarioCronoOut, FrenteCronoOut, ModuloCronoOut, PlazoInfoOut, SinProgramarOut,
 )
 
 _TITULOS = {
     "manual": "Manual: con las personas indicadas",
     "cumplir_plazo": "Por tiempo (automático): personas calculadas para cumplir el plazo",
+    "equilibrado": "Equilibrado (automático): el mejor tiempo sin sumar gente de más",
     "mas_rapido": "Por velocidad: lo más rápido posible",
     "menor_costo": "Por costo: el más barato (plazo vs. personas)",
 }
@@ -65,6 +68,27 @@ def _esperas_criticas(res) -> str:
     return f" En la ruta crítica hay esperas obligatorias del pliego (fraguado, secado) que no se acortan con más gente: {lista}."
 
 
+def _rendimiento_para_plazo(actividades, datos: CronogramaIn, optimizador_auto, rendimiento_actual: Decimal) -> Optional[float]:
+    """Rendimiento (%) con el que la obra, con 1 persona por actividad, ocupa el plazo sin pasarse. None si no se logra (p. ej. si
+    el plazo es tan largo que haría falta un rendimiento menor al 10 %)."""
+    def duracion(pct: int) -> int:
+        f = Decimal(pct) / 100 / rendimiento_actual  # las horas ya vienen ajustadas por el rendimiento actual
+        acts = [replace(a, horas_hombre=a.horas_hombre / f) for a in actividades]
+        return dias_del_plazo(optimizador_auto(acts).manual().resultado, datos.fecha_inicio, datos.tipo_plazo)
+
+    bajo, alto = 10, 100
+    if duracion(bajo) < datos.plazo_maximo:
+        return None  # ni con el rendimiento mínimo (10 %) la obra llega al plazo
+    # la duración baja al subir el rendimiento: se busca el menor % con el que la obra ya no pasa del plazo
+    while alto - bajo > 1:
+        medio = (alto + bajo) // 2
+        if duracion(medio) > datos.plazo_maximo:
+            bajo = medio
+        else:
+            alto = medio
+    return float(alto) if duracion(alto) <= datos.plazo_maximo else None
+
+
 def _titulo(clave: str, e: Escenario) -> str:
     return _TITULOS[clave]
 
@@ -92,8 +116,8 @@ def calcular_cronograma(proyecto: Proyecto, datos: CronogramaIn) -> CronogramaOu
     datos = con_referencia(datos)
     horas = Decimal(str(datos.horas_jornada))
     costos = Costos(Decimal(str(datos.costo_indirecto_dia)), Decimal(str(datos.costo_por_persona)))
-    auto = datos.objetivo == "cumplir_plazo"
-    if auto and datos.plazo_maximo is None:
+    auto = datos.objetivo in ("cumplir_plazo", "equilibrado")  # el programa decide las personas de cada actividad
+    if datos.objetivo == "cumplir_plazo" and datos.plazo_maximo is None:
         raise ValueError("Para «Cumplir el plazo» indica el plazo máximo de la obra.")
     if datos.objetivo == "menor_costo" and costos.indirecto_dia <= 0:
         raise ValueError("Para buscar el menor costo indica el costo indirecto por día de obra (gastos generales diarios).")
@@ -102,7 +126,8 @@ def calcular_cronograma(proyecto: Proyecto, datos: CronogramaIn) -> CronogramaOu
     plazo = Plazo(datos.plazo_maximo, datos.tipo_plazo)
     manuales = {i: list(v) for i, v in datos.predecesoras.items()}
     # Plan del usuario: sus personas, su tope y su secuencia (si la secuencia es la constructiva, con sus predecesoras)
-    actividades, sin = actividades_del_proyecto(proyecto, datos.personas_por_defecto, {} if auto else datos.personas, horas)
+    rendimiento = Decimal(str(datos.rendimiento_pct)) / 100
+    actividades, sin = actividades_del_proyecto(proyecto, datos.personas_por_defecto, {} if auto else datos.personas, horas, rendimiento)
     semana, feriados = calendario_de(datos)
     params = Parametros(datos.fecha_inicio, horas, datos.trabaja_sabados, feriados, datos.secuencia, datos.frentes, semana)
     opt = Optimizador(
@@ -111,20 +136,36 @@ def calcular_cronograma(proyecto: Proyecto, datos: CronogramaIn) -> CronogramaOu
     )
     escenarios: dict[str, Escenario] = {"manual": opt.manual()}
     tope_auto = tope_automatico(actividades, horas)
+    plazo_info: Optional[PlazoInfoOut] = None
+    lento_auto = None  # plan con 1 persona por actividad (el más largo posible); solo si se calculó el plan automático
+    dias_al_100: Optional[int] = None
+
+    def optimizador_auto(acts) -> Optimizador:
+        """Plan automático: parte de 1 persona por actividad, con la lógica constructiva, y suma gente solo donde acorta la ruta crítica."""
+        acts_auto = [replace(a, personas=1) for a in acts]
+        return Optimizador(acts_auto, modulos_orden, replace(params, secuencia="logica_constructiva"), datos.hitos,
+                           {a.id: 1 for a in acts_auto}, tope_auto, plazo, costos, manuales)
+
     if actividades:
         escenarios["mas_rapido"] = opt.mas_rapido()
-        if datos.plazo_maximo is not None:
-            # Plan automático: parte de 1 persona por actividad y suma gente solo donde acorta la ruta crítica.
-            acts_auto = [replace(a, personas=1) for a in actividades]
-            opt_auto = Optimizador(
-                acts_auto, modulos_orden, replace(params, secuencia="logica_constructiva"), datos.hitos,
-                {a.id: 1 for a in acts_auto}, tope_auto, plazo, costos, manuales)
-            escenarios["cumplir_plazo"] = opt_auto.cumplir_plazo()
         if costos.indirecto_dia > 0:
             escenarios["menor_costo"] = opt.menor_costo()
+        # El plan automático (y los límites entre los que se mueve la obra) solo se calcula si hace falta: es el paso más pesado.
+        if datos.objetivo == "equilibrado" or datos.plazo_maximo is not None:
+            opt_auto = optimizador_auto(actividades)
+            equilibrado, lento, rapido_auto = opt_auto.equilibrado()
+            if datos.plazo_maximo is not None:
+                escenarios["cumplir_plazo"] = opt_auto.cumplir_plazo()
+            escenarios["equilibrado"] = equilibrado
+            lento_auto = lento
+            mas_largo = dias_del_plazo(lento.resultado, datos.fecha_inicio, datos.tipo_plazo)
+            plazo_info = PlazoInfoOut(unidad=_unidad(datos.tipo_plazo), mas_largo=mas_largo,
+                                      mas_corto=dias_del_plazo(rapido_auto.resultado, datos.fecha_inicio, datos.tipo_plazo))
+            if datos.plazo_maximo is not None and datos.plazo_maximo > mas_largo:
+                plazo_info.rendimiento_sugerido = _rendimiento_para_plazo(actividades, datos, optimizador_auto, rendimiento)
     elegido = escenarios.get(datos.objetivo, escenarios["manual"])
     res = elegido.resultado
-    es_auto = elegido is escenarios.get("cumplir_plazo")
+    es_auto = elegido is escenarios.get("cumplir_plazo") or elegido is escenarios.get("equilibrado")
     tope_usado = tope_auto if es_auto else datos.max_personas
 
     def cumple(e: Escenario):
@@ -146,6 +187,14 @@ def calcular_cronograma(proyecto: Proyecto, datos: CronogramaIn) -> CronogramaOu
         usado = dias_del_plazo(res, datos.fecha_inicio, datos.tipo_plazo)
         if cumple(elegido):
             avisos.append(f"Cumple el plazo: {usado} {unidad} de {datos.plazo_maximo} permitidos.")
+            if plazo_info is not None and datos.plazo_maximo > plazo_info.mas_largo:
+                sug = plazo_info.rendimiento_sugerido
+                avisos.append(
+                    f"La obra no se puede alargar más: aun con 1 persona por actividad (lo mínimo) dura {plazo_info.mas_largo} {unidad}, "
+                    f"menos que tu plazo de {datos.plazo_maximo}. Para que ocupe el plazo, baja el rendimiento de la mano de obra "
+                    + (f"(con {sug:g} % la obra dura cerca de {datos.plazo_maximo} {unidad})." if sug is not None
+                       else "(el plazo es demasiado largo para lograrlo solo con el rendimiento).")
+                    + " Esto cambia las duraciones del cronograma, no los precios del presupuesto.")
         elif es_auto:
             minimo = usado  # el plan automático ya lleva a su tope todas las actividades que acortan la ruta crítica
             avisos.append(
@@ -171,6 +220,31 @@ def calcular_cronograma(proyecto: Proyecto, datos: CronogramaIn) -> CronogramaOu
             else:
                 avisos.append(f"Con este plan la obra dura {usado} {unidad} y el plazo es {datos.plazo_maximo}. "
                               "Elige el método «Por tiempo» para que se calculen las personas necesarias.")
+    if datos.objetivo == "equilibrado" and es_auto and plazo_info is not None:
+        avisos.append(
+            f"Equilibrado: la obra dura {dias_del_plazo(res, datos.fecha_inicio, datos.tipo_plazo)} {_unidad(datos.tipo_plazo)} con hasta "
+            f"{elegido.pico_personas} personas a la vez. Con 1 persona por actividad serían {plazo_info.mas_largo}; lo más rápido que "
+            f"se puede es {plazo_info.mas_corto}, pero pidiendo mucha más gente. Se eligió el punto donde sumar más personas deja de "
+            "compensar el tiempo que se ahorra.")
+    if datos.rendimiento_pct != 100:
+        avisos.append(
+            f"Rendimiento de la mano de obra al {datos.rendimiento_pct:g} %: las horas-hombre de cada ítem se ajustaron "
+            f"({'más' if datos.rendimiento_pct < 100 else 'menos'} horas por el mismo trabajo). Solo cambia las duraciones; "
+            "los precios del presupuesto no se tocan.")
+    forzado = None
+    if res.actividades:
+        if datos.rendimiento_pct != 100:  # cuánto duraría la obra (1 persona por actividad) si se respetaran los APU al 100 %
+            acts_100 = [replace(a, horas_hombre=a.horas_hombre * rendimiento) for a in actividades]
+            dias_al_100 = dias_del_plazo(optimizador_auto(acts_100).manual().resultado, datos.fecha_inicio, datos.tipo_plazo)
+        ids = {a.id for a in actividades}
+        forzado = construir_forzado(
+            datos=datos, unidad=_unidad(datos.tipo_plazo), dias=dias_del_plazo(res, datos.fecha_inicio, datos.tipo_plazo),
+            cumple=cumple(elegido), pico=elegido.pico_personas, personal_total=elegido.personal_total,
+            horas_hombre=sum((a.horas_hombre for a in actividades), Decimal(0)), plazo_info=plazo_info, dias_al_100=dias_al_100,
+            pico_minimo=lento_auto.pico_personas if lento_auto is not None else None, costo_mo=costo_mano_de_obra(proyecto, ids),
+            indirecto_dia=float(costos.indirecto_dia), equilibrado=escenarios.get("equilibrado"), tope=tope_usado,
+            esperas=[(c.actividad.numero, c.actividad.nombre, c.actividad.espera_calendario) for c in res.actividades if c.actividad.espera_calendario],
+            texto_esperas=_esperas_criticas(res))
     if es_auto:
         cuadrillas = [c.actividad.personas for c in res.actividades]
         avisos.append(
@@ -231,6 +305,7 @@ def calcular_cronograma(proyecto: Proyecto, datos: CronogramaIn) -> CronogramaOu
         cumple_plazo=cumple(elegido), objetivo=datos.objetivo if datos.objetivo in escenarios else "manual",
         pico_personas=elegido.pico_personas, secuencia_usada=elegido.secuencia, frentes=elegido.frentes,
         automatico=es_auto, max_personas_usado=tope_usado, personal_total=elegido.personal_total, frentes_detalle=detalle,
+        rendimiento_pct=datos.rendimiento_pct, plazo_info=plazo_info, forzado=forzado,
         escenarios=[
             EscenarioCronoOut(
                 clave=k, titulo=_titulo(k, e), frentes=e.frentes, personal_total=e.personal_total, dias_calendario=e.dias_calendario, dias_habiles=e.dias_habiles,

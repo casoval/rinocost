@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { api, descargar, mensajeDe, nombreArchivo } from '../api';
-import type { ActividadCronoOut, CronogramaIn, CronogramaOut, ObjetivoCrono, ProyectoOut, Secuencia, TipoCalendario, TipoPlazo } from '../types';
+import type { ActividadCronoOut, CronogramaIn, CronogramaOut, EscalaPdf, ForzadoOut, ObjetivoCrono, PapelPdf, ProyectoOut, RecomendacionTiempoOut, Secuencia, TipoCalendario, TipoPlazo } from '../types';
 import './cronograma.css';
 
 const SECUENCIAS: { valor: Secuencia; titulo: string }[] = [
@@ -20,6 +20,8 @@ interface Metodo {
 const METODOS: Metodo[] = [
   { valor: 'cumplir_plazo', titulo: 'Por tiempo', para: 'Tú pones el plazo y el programa calcula cuántas personas lleva cada actividad para cumplirlo.',
     plazo: 'requerido', personas: 'auto', tope: 'auto', secuencia: 'auto', costos: 'opcional' },
+  { valor: 'equilibrado', titulo: 'Equilibrado', para: 'Busca el mejor tiempo sin desperdiciar gente: suma personas mientras acortan la obra de verdad y se detiene cuando ya casi no compensa. No necesita plazo.',
+    plazo: 'opcional', personas: 'auto', tope: 'auto', secuencia: 'auto', costos: 'opcional' },
   { valor: 'menor_costo', titulo: 'Por costo', para: 'Busca el plan más barato: suma gente mientras lo que ahorras por terminar antes supere lo que cuesta sumarla.',
     plazo: 'opcional', personas: 'tu', tope: 'tu', secuencia: 'tu', costos: 'requerido' },
   { valor: 'mas_rapido', titulo: 'Por velocidad', para: 'Acelera la ruta crítica hasta el tope de personas por actividad: lo más corto posible, y lo que más gente pide.',
@@ -52,10 +54,46 @@ const numero = (texto: string) => Number(texto.replace(',', '.'));
 
 type Cambios = Partial<{
   personas: Record<number, number>; predecesoras: Record<number, number[]>; hitos: Record<number, string>;
-  objetivo: ObjetivoCrono; secuencia: Secuencia; frentes: number;
+  objetivo: ObjetivoCrono; secuencia: Secuencia; frentes: number; rendimiento: number; plazo: string;
 }>;
 
 const bs = (t: string) => Number(t).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function Forzado({ f, ocupado, aplicar }: {
+  f: ForzadoOut; ocupado: boolean; aplicar: (r: RecomendacionTiempoOut) => void;
+}) {
+  const grave = f.alertas.some((a) => a.nivel === 'alta');
+  return (
+    <div className={grave ? 'crono-forzado grave' : 'crono-forzado'} role="alert">
+      <h3>⚠ {f.titulo}</h3>
+      {f.cambios.length > 0 && (
+        <table className="crono-tabla-opc">
+          <thead><tr><th>Qué cambia</th><th>Antes</th><th>Ahora</th></tr></thead>
+          <tbody>{f.cambios.map((c) => <tr key={c.concepto}><td>{c.concepto}</td><td>{c.antes}</td><td><strong>{c.despues}</strong></td></tr>)}</tbody>
+        </table>
+      )}
+      <ul className="crono-forzado-alertas">
+        {f.alertas.map((a) => (
+          <li key={a.titulo} className={`nivel-${a.nivel}`}>
+            <strong>{a.nivel === 'alta' ? 'Importante: ' : a.nivel === 'media' ? 'Ojo: ' : ''}{a.titulo}.</strong> {a.detalle}
+            {a.recomendacion && <div className="crono-forzado-reco">Recomendación: {a.recomendacion}</div>}
+          </li>
+        ))}
+      </ul>
+      {f.recomendaciones.length > 0 && (
+        <div className="crono-forzado-opciones">
+          <strong>Tiempos que conviene probar</strong>
+          {f.recomendaciones.map((r) => (
+            <div key={r.titulo} className="crono-forzado-opcion">
+              <div><strong>{r.titulo}.</strong> {r.detalle}</div>
+              <button type="button" className="boton" disabled={ocupado} onClick={() => aplicar(r)}>Probar esto</button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
   const [inicio, setInicio] = useState('');  // vacío = sin fecha: el plazo se cuenta en días (la mayoría de las propuestas no trae fecha)
@@ -74,7 +112,10 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
   const [frentes, setFrentes] = useState('2');
   const [costoDia, setCostoDia] = useState('');
   const [costoPersona, setCostoPersona] = useState('');
+  const [rendimiento, setRendimiento] = useState('100');  // % de rendimiento de la mano de obra respecto del APU
   const [empresa, setEmpresa] = useState('');
+  const [papel, setPapel] = useState<PapelPdf>('carta');
+  const [escalaPdf, setEscalaPdf] = useState<EscalaPdf>('auto');
   const [resultado, setResultado] = useState<CronogramaOut | null>(null);
   const [error, setError] = useState('');
   const [ocupado, setOcupado] = useState(false);
@@ -83,7 +124,7 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
     const tipoPlazo: TipoPlazo = calendario === 'corridos' ? 'calendario' : 'habiles';
     const h = numero(horas);
     const obj = cambios?.objetivo ?? objetivo;
-    const m = METODOS.find((x) => x.valor === obj) ?? METODOS[3];
+    const m = METODOS.find((x) => x.valor === obj) ?? METODOS[METODOS.length - 1];
     const auto = m.personas === 'auto';  // en este método el programa decide las personas y el tope
     const p = auto ? 1 : Math.floor(numero(personasDef));
     if (!(h > 0 && h <= 24)) throw new Error('Las horas de jornada deben estar entre 1 y 24.');
@@ -93,7 +134,8 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
     const nFrentes = cambios?.frentes ?? Math.floor(numero(frentes));
     if (seq === 'frentes_de_trabajo' && !(nFrentes >= 1)) throw new Error('El número de frentes debe ser al menos 1.');
     if (calendario === 'habiles' && diasLab.length === 0) throw new Error('Marca al menos un día laboral de la semana.');
-    const plazoNum = plazo.trim() === '' ? null : Number(plazo.replace(',', '.'));
+    const plazoTxt = cambios?.plazo ?? plazo;
+    const plazoNum = plazoTxt.trim() === '' ? null : Number(plazoTxt.replace(',', '.'));
     if (plazoNum !== null && !(Number.isInteger(plazoNum) && plazoNum >= 1)) throw new Error('El plazo máximo debe ser un número entero de días (1 o más), o déjalo vacío.');
     const tope = m.tope === 'tu' ? Math.floor(numero(maxPersonas)) : 30;
     if (!(tope >= 1)) throw new Error('El tope de personas por actividad debe ser al menos 1.');
@@ -102,7 +144,10 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
     if (!(cDia >= 0) || !(cPersona >= 0)) throw new Error('Los costos deben ser números de 0 en adelante.');
     if (m.plazo === 'requerido' && plazoNum === null) throw new Error(`Para el método «${m.titulo}» escribe el plazo máximo de la obra.`);
     if (obj === 'menor_costo' && !(cDia > 0)) throw new Error('Para el método «Por costo» escribe el costo por día de obra (gastos generales diarios).');
+    const rend = cambios?.rendimiento ?? numero(rendimiento);
+    if (!(rend >= 10 && rend <= 300)) throw new Error('El rendimiento de la mano de obra debe estar entre 10 % y 300 % (100 % = como dice el APU).');
     return {
+      rendimiento_pct: rend,
       plazo_maximo: plazoNum,
       tipo_plazo: tipoPlazo,  // el plazo se cuenta en los días del calendario elegido
       objetivo: obj,
@@ -130,6 +175,8 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
       setOcupado(true);
       const nuevo = await api.cronograma(proyecto.id, cuerpo(cambios));
       if (cambios?.objetivo) setObjetivo(cambios.objetivo);
+      if (cambios?.rendimiento) setRendimiento(String(cambios.rendimiento));
+      if (cambios?.plazo !== undefined) setPlazo(cambios.plazo);
       if (cambios?.secuencia) setSecuencia(cambios.secuencia);
       if (cambios?.frentes) setFrentes(String(cambios.frentes));
       if (cambios?.predecesoras) setPredecesoras(cambios.predecesoras);
@@ -158,7 +205,7 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
     try {
       setError('');
       setOcupado(true);
-      await api.abrirPdfCronograma(proyecto.id, { ...cuerpo(), empresa: empresa.trim() || null });
+      await api.abrirPdfCronograma(proyecto.id, { ...cuerpo(), empresa: empresa.trim() || null, papel, escala: escalaPdf });
     } catch (e) {
       setError(mensajeDe(e));
     } finally {
@@ -204,7 +251,7 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
   }
 
   const unidadPlazo = calendario === 'corridos' ? 'días calendario' : 'días hábiles';
-  const metodo = METODOS.find((x) => x.valor === objetivo) ?? METODOS[3];
+  const metodo = METODOS.find((x) => x.valor === objetivo) ?? METODOS[METODOS.length - 1];
   const auto = metodo.personas === 'auto';
   const reparto = repartoDe(metodo);
   const editaPred = resultado?.secuencia_usada === 'logica_constructiva';
@@ -249,6 +296,10 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
         <label className="crono-campo">
           <span>Plazo máximo de la obra <small>({unidadPlazo}, {metodo.plazo === 'requerido' ? 'obligatorio' : 'opcional: solo avisa si cumple'})</small></span>
           <input inputMode="numeric" value={plazo} placeholder="Ej.: 33" onChange={(e) => setPlazo(e.target.value)} />
+        </label>
+        <label className="crono-campo">
+          <span>Rendimiento de la mano de obra <small>(%, 100 = como dice el APU; bájalo para alargar la obra)</small></span>
+          <input inputMode="decimal" value={rendimiento} placeholder="100" onChange={(e) => setRendimiento(e.target.value)} />
         </label>
         <label className={metodo.personas === 'auto' ? 'crono-campo bloqueado' : 'crono-campo'}>
           <span>Personas por actividad{metodo.personas === 'auto' && <span className="crono-auto">automático</span>}
@@ -378,6 +429,35 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
           Abrir PDF (diseño Project)
         </button>
       </div>
+      <div className="crono-impresion">
+        <label>Papel del PDF{' '}
+          <select value={papel} onChange={(e) => setPapel(e.target.value as PapelPdf)}>
+            <option value="carta">Carta (21,6 × 27,9 cm)</option>
+            <option value="oficio">Oficio (21,6 × 33 cm)</option>
+            <option value="a4">A4 (21 × 29,7 cm)</option>
+            <option value="a3">A3 (29,7 × 42 cm)</option>
+            <option value="tabloide">Tabloide 11 × 17 pulg.</option>
+          </select>
+        </label>
+        <label>Escala del Gantt{' '}
+          <select value={escalaPdf} onChange={(e) => setEscalaPdf(e.target.value as EscalaPdf)}>
+            <option value="auto">Automática (una hoja si se lee bien; si no, varias)</option>
+            <option value="una_hoja">Todo en una hoja (se comprime)</option>
+            <option value="semanas">Por semanas, en varias hojas</option>
+            <option value="dias">Por días, en varias hojas (más ancho)</option>
+          </select>
+        </label>
+        <details className="crono-consejos">
+          <summary>Consejos para imprimir cronogramas largos</summary>
+          <ul>
+            <li>Papel apaisado y más grande (Oficio, A3 o Tabloide) para que todo el plazo entre en menos hojas; en una impresora común, Carta o A4 y la escala «Por semanas».</li>
+            <li>Con plazos de más de ~90 días, «Automática» reparte el Gantt en hojas seguidas: la primera lleva toda la tabla y las siguientes solo Id y nombre. Cada hoja dice «continúa en la hoja siguiente» para pegarlas de lado.</li>
+            <li>Para pegar en pared o plano, en el visor del PDF imprime con «Tamaño real» (sin «Ajustar a la página») para no perder la escala.</li>
+            <li>Para presentar, usa «Todo en una hoja» solo si el plazo es corto; si no, las barras quedan muy finas.</li>
+            <li>El Excel ya sale configurado para imprimir a un ancho de página, con el encabezado repetido en cada hoja.</li>
+          </ul>
+        </details>
+      </div>
       {error && <p className="mensaje error" role="alert">{error}</p>}
 
       {resultado && (
@@ -407,6 +487,36 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
             </div>
           ) : (
             <p className="crono-nota">Todavía no hay actividades que programar.</p>
+          )}
+          {resultado.forzado && (
+            <Forzado f={resultado.forzado} ocupado={ocupado} aplicar={(r) => void calcular({
+              ...(r.rendimiento !== null ? { rendimiento: r.rendimiento } : {}),
+              ...(r.objetivo !== null ? { objetivo: r.objetivo } : {}),
+              ...(r.plazo !== null && r.objetivo !== 'equilibrado' ? { plazo: String(r.plazo) } : {}),
+            })} />
+          )}
+          {resultado.plazo_info && (
+            <div className="crono-limites">
+              <p>
+                <strong>¿Entre qué duraciones se puede mover la obra?</strong> Con el rendimiento actual ({resultado.rendimiento_pct.toLocaleString('es-BO')} %),
+                no baja de <strong>{resultado.plazo_info.mas_corto}</strong> ni sube de <strong>{resultado.plazo_info.mas_largo}</strong> {resultado.plazo_info.unidad}:
+                el mínimo es con el tope de personas por actividad y el máximo con una sola persona por actividad.
+              </p>
+              {resultado.plazo_maximo !== null && resultado.plazo_maximo > resultado.plazo_info.mas_largo && (
+                <p>
+                  Tu plazo ({resultado.plazo_maximo} {resultado.plazo_info.unidad}) es mayor que lo que dura la obra con la gente mínima, así que la obra termina antes.
+                  {resultado.plazo_info.rendimiento_sugerido !== null
+                    ? <> Para que ocupe el plazo puedes bajar el rendimiento de la mano de obra (más horas por el mismo trabajo): con <strong>{resultado.plazo_info.rendimiento_sugerido} %</strong> dura cerca de {resultado.plazo_maximo}. No cambia los precios del presupuesto.{' '}
+                      <button type="button" className="boton" disabled={ocupado} onClick={() => void calcular({ rendimiento: resultado.plazo_info!.rendimiento_sugerido! })}>
+                        Aplicar {resultado.plazo_info.rendimiento_sugerido} % y recalcular
+                      </button></>
+                    : ' Con un rendimiento mínimo del 10 % tampoco se llega: amplía el plazo o reduce las horas de jornada.'}
+                </p>
+              )}
+              {resultado.rendimiento_pct !== 100 && (
+                <button type="button" className="boton" disabled={ocupado} onClick={() => void calcular({ rendimiento: 100 })}>Volver al 100 %</button>
+              )}
+            </div>
           )}
           {resultado.frentes_detalle.length > 0 && (
             <div className="crono-opciones">

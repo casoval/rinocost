@@ -397,7 +397,7 @@ def cronograma_pdf(proyecto_id: int, datos: CronogramaPdfIn, db: Session = Depen
     semana, feriados = crono_srv.calendario_de(crono_srv.con_referencia(datos))
     contenido = exportar_cronograma_pdf(
         {"nombre": proyecto.nombre, "entidad": proyecto.entidad}, crono, datos.empresa, datos.trabaja_sabados,
-        [f.isoformat() for f in sorted(feriados)], datos.tipo_plazo, sorted(semana))
+        [f.isoformat() for f in sorted(feriados)], datos.tipo_plazo, sorted(semana), datos.papel, datos.escala)
     return Response(
         content=contenido, media_type="application/pdf",
         headers={"Content-Disposition": f'inline; filename="cronograma-{_nombre_seguro(proyecto.nombre)}.pdf"'},

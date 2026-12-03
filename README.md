@@ -21,7 +21,7 @@ uvicorn app.main:app --reload
 cd /d C:\proyectos\presupuestos-app\frontend
 npm install && npm run dev
 ```
-Pruebas: `cd backend` y `python -m unittest discover -s tests` (578 pruebas con 15 saltadas sin los PDF de referencia; con `B1_PDF` y `ESP_PDF` definidos no se salta
+Pruebas: `cd backend` y `python -m unittest discover -s tests` (593 pruebas con 15 saltadas sin los PDF de referencia; con `B1_PDF` y `ESP_PDF` definidos no se salta
 ninguna). Base de datos desde cero: `python -m app.db.init_db --reset` (**borra todo**). Más detalle en la sección 8.
 
 ---
@@ -265,7 +265,7 @@ presupuestos-app/
 │  │  │                          (bolivia_b2, privado_simple, costo_directo), control.py (85 %, garantías)
 │  │  ├─ cronograma/             motor.py (cálculo), puente.py (APU → actividades), optimizador.py (plazo y objetivos), logica.py (etapas y predecesoras constructivas)
 │  │  └─ exportadores/           excel.py, letras.py (importe en letras)
-│  └─ tests/                     28 archivos, 578 pruebas (ver sección 8)
+│  └─ tests/                     29 archivos, 593 pruebas (ver sección 8)
 └─ frontend/
    ├─ package.json, vite.config.ts (proxy /api → http://127.0.0.1:8000), tsconfig.json
    └─ src/
@@ -320,7 +320,8 @@ ubicación, notas) · `POST /{id}/modulos` · `PATCH|DELETE /modulos/{id}` · `P
 `GET /buscar-apus-biblioteca?q=&biblioteca_ids=` (busca ítems de las bibliotecas sin necesitar un ítem de referencia).
 **Regla:** lo que viene del B-1 sigue bloqueado: sus ítems no se editan, no se borran ni se mueven, y un módulo con ítems del B-1 no se renombra ni se borra
 (422 con el motivo). Sí se pueden agregar módulos e ítems propios a un proyecto importado (quedan con `origen = manual` o `biblioteca`).
-Bibliotecas: `GET ""` · `GET /plantilla.xlsx` · `POST /importar-excel` · `GET /{id}/apus` · `DELETE /{id}`.
+Bibliotecas: `GET ""` · `GET /plantilla.xlsx` · `POST /importar-excel` · `GET /{id}/apus?modelo=` (con `modelo` cada ítem trae su `precio` con ese cálculo) · `DELETE /{id}`.
+Llevar y traer (`services/intercambio.py`): `GET /{id}/exportar.xlsx` (mismo formato que se importa) · `POST /{id}/fusionar-excel` (suma los ítems de un Excel a una biblioteca existente; los repetidos —mismo nombre y unidad— se omiten y se avisan) · `GET /{id}/apus-de-otras?q=` y `POST /{id}/apus/copiar` (`{apu_ids}`; copia independiente, reutiliza los recursos que ya existen) · `POST /orden` (`{ids}`: la primera queda con prioridad 1, la siguiente 2…) · `GET /{id}/buscar?q=&tipo=item|material|mano_obra|equipo&alcance=todas|<id>` (busca en todas las bibliotecas o en una y marca lo que esta ya tiene) · `GET /{id}/recursos` ahora trae `en_items` (los ítems donde se usa cada recurso) · `GET /apus/{id}/calculo?modelo=` (costo directo por tipo, cada paso del modelo y el precio; `completo=false` si faltan datos).
 Proyectos (cálculo): `POST /importar-b1` acepta el campo de formulario opcional `modelo` (`predefinido:<codigo>` | `perfil:<id>`;
 sin él, B-2 de Bolivia; 404 si no existe) · `PUT /{id}/modelo-costos` (cuerpo = modelo; valida, guarda y recalcula; 422 con los
 problemas si es inválido).
@@ -800,6 +801,20 @@ que puedan **bajarla completa**; el sistema debe poder retirar una biblioteca. N
 ---
 
 ## 17. Registro de cambios
+
+**2-dic-2026**
+- **Recursos usados en muchos ítems:** la fila muestra los 3 primeros y un botón «Ver los N ítems» que despliega la **lista completa** (sin límite; antes se cortaba en 40): con filtro, scroll y la **cantidad** que lleva cada ítem; tocar uno lo abre en la ventana sin cerrar la lista. Backend: `GET /bibliotecas/recursos/{id}/items`; `en_items` de `/recursos` ahora es solo una vista rápida (5).
+- **Pestañas de materiales / mano de obra / equipo:** nueva columna **«Se usa en (ítems)»**: muestra de qué ítems viene cada recurso (con el número del ítem); tocar uno lo abre. Los que no usa ningún ítem dicen «Sin usar en ítems».
+- **Buscador 🔎 en cada pestaña** (ítems, materiales, mano de obra, equipo): busca el tipo que corresponde en **todas las bibliotecas o en una específica**, dice si esta biblioteca ya tiene uno igual y permite **traerlo** con un botón. Reemplaza al antiguo «Traer de tus otras bibliotecas».
+- Pruebas: 592 (4 nuevas). Recorrido con Chromium real: ver «se usa en», saltar al ítem, buscar por alcance, traer y ver el resultado actualizado.
+
+**1-dic-2026 (4)**
+- **Bibliotecas rediseñadas.** «Mis bibliotecas»: tarjetas con el contenido por tipo (ítems, materiales, mano de obra, equipo) y botones completos; la prioridad ya no es un número suelto (100):
+  ahora es el **orden de consulta** (1º, 2º…) con flechas ▲▼ y una nota que explica para qué sirve (`POST /bibliotecas/orden`). Colores fijos por tipo: material azul, mano de obra verde, equipo naranja.
+- **Editor:** ítems **numerados** (y líneas y recursos con N°), bloques de color por tipo, y «Ver el costo»: por defecto **costo directo**; si eliges un modelo de cálculo, cada ítem muestra también su **precio** y, al abrirlo, el cálculo paso a paso (la persona decide; no se guarda en la biblioteca).
+- **Llevar y traer:** exportar una biblioteca a Excel; sumar un Excel a una existente; traer ítems de otras bibliotecas (con búsqueda y selección); copiar un ítem a otra biblioteca; llevar recursos sueltos marcados a otra biblioteca. Nada se pisa: lo repetido se omite y se informa.
+- Contraste de los botones azules en modo oscuro (antes casi no se leían).
+- Verificación: 593 pruebas del backend (10 nuevas en `test_intercambio_bibliotecas.py`; 15 saltadas), `tsc` y `vite build` sin errores, y un recorrido con **Chromium real** (Playwright) contra el backend real en modo claro y oscuro: lista, editor, precio con modelo, traer un ítem y reordenar. Falta que el usuario lo vea en su equipo.
 
 **1-dic-2026 (3)**
 - **Flecha circular en la pestaña Precios:** si cambias a mano el precio de un recurso, aparece la flecha junto al precio para volver al valor por defecto

@@ -563,11 +563,14 @@ class CronogramaIn(BaseModel):
     # Plazo máximo de la obra y objetivo de la optimización
     plazo_maximo: Optional[int] = Field(None, ge=1, le=5000)  # días máximos de ejecución; None = sin plazo
     tipo_plazo: Literal["calendario", "habiles"] = "calendario"  # en qué días se cuenta el plazo máximo
-    objetivo: Literal["manual", "cumplir_plazo", "mas_rapido", "menor_costo"] = "manual"
+    objetivo: Literal["manual", "cumplir_plazo", "equilibrado", "mas_rapido", "menor_costo"] = "manual"
     max_personas: int = Field(30, ge=1, le=500)  # tope de personas por actividad al acelerar (en «cumplir_plazo» se calcula solo)
     frentes: int = Field(1, ge=1, le=500)  # con secuencia «frentes_de_trabajo»: cuántos frentes en paralelo
     costo_indirecto_dia: float = Field(0, ge=0)  # Bs por día calendario de obra (para «menor costo»)
     costo_por_persona: float = Field(0, ge=0)  # Bs por persona adicional incorporada (para «menor costo»)
+    # Rendimiento de la mano de obra respecto de los APU, en %: 100 = como dice el APU; 70 = la gente rinde 30 % menos (más horas-hombre
+    # por el mismo trabajo) y la obra dura más. Solo cambia las DURACIONES del cronograma, no los precios.
+    rendimiento_pct: float = Field(100, ge=10, le=300)
 
 
     @field_validator("dias_laborales")
@@ -635,7 +638,7 @@ class FrenteCronoOut(BaseModel):
 
 
 class EscenarioCronoOut(BaseModel):
-    clave: str  # manual | cumplir_plazo | mas_rapido | menor_costo
+    clave: str  # manual | cumplir_plazo | equilibrado | mas_rapido | menor_costo
     titulo: str
     frentes: int = 0
     personal_total: int = 0
@@ -649,6 +652,44 @@ class EscenarioCronoOut(BaseModel):
     costo_total: str
     cumple_plazo: Optional[bool]
     seleccionado: bool
+
+
+class CambioForzadoOut(BaseModel):
+    concepto: str
+    antes: str
+    despues: str
+
+
+class AlertaForzadoOut(BaseModel):
+    nivel: Literal["alta", "media", "info"]
+    titulo: str
+    detalle: str
+    recomendacion: Optional[str] = None
+
+
+class RecomendacionTiempoOut(BaseModel):
+    """Un tiempo o ajuste que conviene probar; los campos de acción dicen qué se cambia al aplicarlo."""
+    titulo: str
+    detalle: str
+    plazo: Optional[int] = None  # nuevo plazo máximo, en la unidad del plazo
+    rendimiento: Optional[float] = None  # nuevo rendimiento de la mano de obra, %
+    objetivo: Optional[str] = None  # método a usar
+
+
+class ForzadoOut(BaseModel):
+    """Aviso cuando se fuerza el tiempo de la obra: qué cambia, qué deja de cumplirse y qué tiempos se recomiendan."""
+    titulo: str
+    cambios: list[CambioForzadoOut] = []
+    alertas: list[AlertaForzadoOut] = []
+    recomendaciones: list[RecomendacionTiempoOut] = []
+
+
+class PlazoInfoOut(BaseModel):
+    """Entre qué duraciones se puede mover la obra con el rendimiento actual (en la unidad del plazo)."""
+    unidad: str  # «días calendario» | «días hábiles»
+    mas_corto: int  # con el tope de personas por actividad: no baja de aquí
+    mas_largo: int  # con 1 persona por actividad: no sube de aquí
+    rendimiento_sugerido: Optional[float] = None  # % de rendimiento con el que la obra ocuparía el plazo (solo si el plazo es mayor que `mas_largo`)
 
 
 class CronogramaOut(BaseModel):
@@ -672,6 +713,9 @@ class CronogramaOut(BaseModel):
     personal_total: int = 0  # personal a contratar (suma de las cuadrillas de los frentes)
     frentes_detalle: list[FrenteCronoOut] = []
     escenarios: list[EscenarioCronoOut] = []
+    rendimiento_pct: float = 100
+    plazo_info: Optional[PlazoInfoOut] = None
+    forzado: Optional[ForzadoOut] = None
     actividades: list[ActividadCronoOut]
     modulos: list[ModuloCronoOut]
     sin_programar: list[SinProgramarOut]
@@ -680,6 +724,8 @@ class CronogramaOut(BaseModel):
 
 class CronogramaPdfIn(CronogramaIn):
     empresa: Optional[str] = Field(None, max_length=200)  # contratista que se imprime en el encabezado
+    papel: Literal["carta", "oficio", "a4", "a3", "tabloide"] = "carta"  # siempre apaisado
+    escala: Literal["auto", "una_hoja", "semanas", "dias"] = "auto"  # auto: una hoja si se lee bien, si no por semanas en varias hojas
 
 
 class ExportarIn(BaseModel):

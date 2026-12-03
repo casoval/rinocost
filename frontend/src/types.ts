@@ -281,7 +281,7 @@ export type Secuencia = 'modulos_en_serie' | 'todo_en_serie' | 'todo_en_paralelo
 export type TipoPlazo = 'calendario' | 'habiles';
 /** Calendario de trabajo: «corridos» = todos los días sin excepción; «habiles» = solo los días laborales que se eligen. */
 export type TipoCalendario = 'corridos' | 'habiles';
-export type ObjetivoCrono = 'manual' | 'cumplir_plazo' | 'mas_rapido' | 'menor_costo';
+export type ObjetivoCrono = 'manual' | 'cumplir_plazo' | 'equilibrado' | 'mas_rapido' | 'menor_costo';
 
 export interface CronogramaIn {
   fecha_inicio: string | null;
@@ -302,10 +302,42 @@ export interface CronogramaIn {
   frentes: number;
   costo_indirecto_dia: number;
   costo_por_persona: number;
+  /** Rendimiento de la mano de obra respecto del APU, en % (100 = como dice el APU). Solo cambia las duraciones. */
+  rendimiento_pct: number;
 }
+
+export interface PlazoInfoOut {
+  unidad: string;
+  mas_corto: number;
+  mas_largo: number;
+  rendimiento_sugerido: number | null;
+}
+
+export type PapelPdf = 'carta' | 'oficio' | 'a4' | 'a3' | 'tabloide';
+export type EscalaPdf = 'auto' | 'una_hoja' | 'semanas' | 'dias';
 
 export interface CronogramaPdfIn extends CronogramaIn {
   empresa: string | null;
+  /** Papel (siempre apaisado) y escala del Gantt: si el plazo es largo, se reparte en varias hojas legibles. */
+  papel: PapelPdf;
+  escala: EscalaPdf;
+}
+
+export interface CambioForzadoOut { concepto: string; antes: string; despues: string }
+export interface AlertaForzadoOut { nivel: 'alta' | 'media' | 'info'; titulo: string; detalle: string; recomendacion: string | null }
+export interface RecomendacionTiempoOut {
+  titulo: string;
+  detalle: string;
+  plazo: number | null;
+  rendimiento: number | null;
+  objetivo: ObjetivoCrono | null;
+}
+/** Aviso cuando se fuerza el tiempo de la obra: qué cambia, qué deja de cumplirse y qué tiempos se recomiendan. */
+export interface ForzadoOut {
+  titulo: string;
+  cambios: CambioForzadoOut[];
+  alertas: AlertaForzadoOut[];
+  recomendaciones: RecomendacionTiempoOut[];
 }
 
 export interface ActividadCronoOut {
@@ -380,6 +412,9 @@ export interface SinProgramarOut {
 }
 
 export interface CronogramaOut {
+  rendimiento_pct: number;
+  plazo_info: PlazoInfoOut | null;
+  forzado: ForzadoOut | null;
   fecha_inicio: string;
   sin_fecha: boolean;
   fecha_fin: string | null;

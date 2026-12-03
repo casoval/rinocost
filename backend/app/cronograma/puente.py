@@ -34,9 +34,13 @@ def _esperas(item: Any) -> tuple[int, int, str]:
 
 def actividades_del_proyecto(
     proyecto: Any, personas_defecto: int, personas_por_item: dict[int, int], horas_jornada: Decimal,
+    rendimiento: Decimal = Decimal(1),
 ) -> tuple[list[Actividad], list[tuple[Any, str]]]:
     """Devuelve (actividades, sin_programar). Un ítem solo se programa si su APU tiene mano de obra COMPLETA:
-    nunca se inventa una duración."""
+    nunca se inventa una duración.
+
+    `rendimiento` (1 = como dice el APU; 0,8 = la gente rinde 20 % menos) solo afecta a la DURACIÓN: las horas-hombre del
+    cronograma se dividen entre él. El precio del APU no cambia."""
     actividades: list[Actividad] = []
     sin: list[tuple[Any, str]] = []
     for modulo in proyecto.modulos:
@@ -67,6 +71,9 @@ def actividades_del_proyecto(
             if horas <= 0:
                 sin.append((item, "La mano de obra del APU suma cero horas."))
                 continue
+            if rendimiento != 1:
+                horas = horas / rendimiento
+                notas.append(f"horas-hombre ajustadas a un rendimiento de {(rendimiento * 100).normalize():f} %")
             corridos, minimo, nota_espera = _esperas(item)
             if nota_espera:
                 notas.append(nota_espera)

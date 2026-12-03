@@ -160,6 +160,37 @@ class Optimizador:
     def manual(self) -> Escenario:
         return self._escenario("manual", dict(self.base))
 
+    def equilibrado(self) -> tuple[Escenario, Escenario, Escenario]:
+        """El mejor compromiso entre tiempo y gente: (equilibrado, el más lento, el más rápido).
+
+        Parte de las personas base y suma gente de una en una donde más días ahorra por persona (como «cumplir_plazo», pero sin
+        plazo). De esa trayectoria elige el punto más cercano al «ideal» (la obra más corta con la menos gente), con ambos ejes
+        en la misma escala: ni se queda corto ni sigue sumando gente que casi no acorta nada. En un empate, el de menos gente."""
+        personas = dict(self.base)
+        res = self._calcular(personas)
+        puntos = [(dict(personas), res)]
+        for _ in range(_MAX_PASOS):
+            cands = self._candidatos(res, personas)
+            if not cands:
+                break
+            c, n, _ahorro = max(cands, key=lambda t: (t[2] / (t[1] - personas[t[0].actividad.id]), t[2]))
+            personas[c.actividad.id] = n
+            res = self._calcular(personas)
+            puntos.append((dict(personas), res))
+        tiempos = [dias_calendario(r, self.p.fecha_inicio) for _, r in puntos]
+        gente = [pico_de_personas(r) for _, r in puntos]
+        t0, tmin, g0, gmax = tiempos[0], min(tiempos), gente[0], max(gente)
+
+        def distancia(i: int) -> tuple[float, int]:
+            tn = (tiempos[i] - tmin) / (t0 - tmin) if t0 > tmin else 0.0
+            gn = (gente[i] - g0) / (gmax - g0) if gmax > g0 else 0.0
+            return (tn * tn + gn * gn, gente[i])
+
+        mejor = min(range(len(puntos)), key=distancia)
+        rapido = min(range(len(puntos)), key=lambda i: (tiempos[i], gente[i]))
+        esc = lambda i, clave: self._escenario(clave, puntos[i][0], puntos[i][1])
+        return esc(mejor, "equilibrado"), esc(0, "equilibrado"), esc(rapido, "equilibrado")
+
     def cumplir_plazo(self) -> Escenario:
         if self.plazo.maximo is None:
             raise ValueError("Indica el plazo máximo para usar «Cumplir el plazo».")

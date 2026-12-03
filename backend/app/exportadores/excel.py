@@ -14,6 +14,7 @@ from decimal import Decimal
 from typing import Any, Optional
 
 from openpyxl import Workbook
+from openpyxl.worksheet.properties import PageSetupProperties
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
@@ -357,6 +358,23 @@ def _hoja_cronograma(wb: Workbook, c: dict) -> None:
     ws.freeze_panes = "C5"
 
 
+def _preparar_impresion(wb: Workbook) -> None:
+    """Que al imprimir no se corten columnas: todas las hojas a UN ancho de página (alto libre), márgenes angostos y, en las tablas
+    largas, el encabezado repetido en cada hoja. Cronograma y análisis de precios, apaisados."""
+    for ws in wb.worksheets:
+        ws.page_setup.paperSize = ws.PAPERSIZE_LETTER
+        ws.page_setup.orientation = "landscape" if ws.title in ("Cronograma", "Análisis de precios", "Materiales y recursos") else "portrait"
+        ws.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
+        ws.page_setup.fitToWidth = 1
+        ws.page_setup.fitToHeight = 0  # 0 = tantas hojas de alto como hagan falta
+        ws.page_margins.left = ws.page_margins.right = 0.4
+        ws.page_margins.top = ws.page_margins.bottom = 0.5
+        ws.print_options.horizontalCentered = True
+        if ws.title == "Cronograma":
+            ws.print_title_rows = "4:4"
+        ws.oddFooter.center.text = "Hoja &P de &N"
+
+
 def exportar_xlsx(proyecto: dict, cronograma: Optional[dict] = None, solo: Optional[str] = None) -> bytes:
     """`solo`: None = libro completo; 'b1' = solo el Formulario B-1; 'b2' = solo el análisis de precios (B-2)."""
     if solo not in (None, "b1", "b2"):
@@ -374,6 +392,7 @@ def exportar_xlsx(proyecto: dict, cronograma: Optional[dict] = None, solo: Optio
             _hoja_materiales(wb, proyecto)
             if cronograma:
                 _hoja_cronograma(wb, cronograma)
+    _preparar_impresion(wb)
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()

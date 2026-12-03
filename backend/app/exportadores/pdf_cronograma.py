@@ -17,7 +17,7 @@ from datetime import date, timedelta
 from typing import Iterable, Optional
 
 from reportlab.lib import colors
-from reportlab.lib.pagesizes import landscape, letter
+from reportlab.lib.pagesizes import A3, A4, landscape, legal, letter
 from reportlab.pdfgen import canvas
 from reportlab.pdfbase.pdfmetrics import stringWidth
 
@@ -40,7 +40,13 @@ GRIS_DEP = colors.HexColor("#8C8C8C")
 GRIS_GRILLA = colors.HexColor("#E3E8EF")
 GRIS_NOLAB = colors.HexColor("#EEF0F3")
 
-PAG = landscape(letter)  # 792 × 612
+PAG = landscape(letter)  # 792 × 612 (valor por defecto; cada PDF usa el papel que se pida)
+# Papeles que se pueden elegir (siempre apaisados): el cronograma largo cabe mejor en un papel más grande o repartido en varias hojas.
+PAPELES = {"carta": letter, "oficio": legal, "a4": A4, "a3": A3, "tabloide": (792, 1224)}  # 11 × 17 pulg.
+ESCALAS = ("auto", "una_hoja", "semanas", "dias")
+DPX_MIN_UNA_HOJA = 3.0  # por debajo de ~3 pt por día el Gantt de una sola hoja ya no se lee: «auto» lo reparte en varias hojas
+DPX_SEMANAS = 3.2  # pt por día cuando se reparte en hojas con la escala por semanas (cada semana ≈ 22 pt)
+DPX_DIAS = 6.5  # pt por día con la escala por días (se numera cada día)
 M = 28
 ANCHO = PAG[0] - 2 * M
 ALTO_FILA = 12.6
@@ -144,10 +150,35 @@ def _ruta_critica(crono: dict, flecha: str, ancho: float, fuente: str, tam: floa
     return _recortar("Ruta crítica: " + nombres[0], fuente, tam, ancho)
 
 
+def _tramos(total: int, cap_primera: int, cap_resto: int) -> list[tuple[int, int]]:
+    """Reparte los días 1..total en hojas sucesivas, lo más parejas posible. La primera hoja lleva la tabla completa (cabe menos
+    Gantt) y las siguientes solo Id y nombre (cabe más). Devuelve [(día inicial, día final)]."""
+    cap_primera, cap_resto = max(cap_primera, 1), max(cap_resto, 1)
+    if total <= cap_primera:
+        return [(1, max(total, 1))]
+    n = 1 + math.ceil((total - cap_primera) / cap_resto)
+    primera = min(cap_primera, math.ceil(total / n))
+    resto = total - primera
+    largo = math.ceil(resto / (n - 1))
+    out, d = [(1, primera)], primera + 1
+    while d <= total:
+        out.append((d, min(total, d + largo - 1)))
+        d += largo
+    return out
+
+
 def exportar_cronograma_pdf(
     proyecto: dict, crono: dict, empresa: Optional[str] = None, trabaja_sabados: bool = False,
     feriados: Optional[list] = None, tipo_plazo: Optional[str] = None, dias_laborales: Optional[Iterable[int]] = None,
+    papel: str = "carta", escala: str = "auto",
 ) -> bytes:
+    """`papel`: carta | oficio | a4 | a3 | tabloide (apaisado). `escala`: una_hoja (todo el plazo en el ancho de la hoja, se
+    comprime), semanas o dias (cada día/semana con un ancho fijo y legible; si no cabe, el Gantt sigue en las hojas siguientes) o
+    auto (una hoja si se lee bien; si no, por semanas)."""
+    PAG = landscape(PAPELES.get(papel, letter))
+    ANCHO = PAG[0] - 2 * M
+    ANCHO_GANTT = ANCHO - ANCHO_TABLA
+    ANCHO_TABLA_COMPACTA = COLS[0][1] + COLS[1][1]  # en las hojas de continuación solo se repiten Id y nombre
     normal, negrita, cursiva, unicode_ok = _fuentes()
     flecha = "→" if unicode_ok else ">"
     inicio = _a_fecha(crono["fecha_inicio"])
@@ -158,7 +189,15 @@ def exportar_cronograma_pdf(
     if not crono.get("actividades"):
         plazo_txt = "SIN ACTIVIDADES PROGRAMABLES"
     nolab = _no_laborables(inicio, total, trabaja_sabados, {_a_fecha(f) for f in (feriados or [])}, dias_laborales)
-    dpx = ANCHO_GANTT / max(total, 1)
+    modo = escala if escala in ESCALAS else "auto"
+    if modo == "auto":
+        modo = "una_hoja" if ANCHO_GANTT / max(total, 1) >= DPX_MIN_UNA_HOJA else "semanas"
+    if modo == "una_hoja":
+        dpx = ANCHO_GANTT / max(total, 1)
+        tramos = [(1, max(total, 1))]
+    else:
+        dpx = DPX_DIAS if modo == "dias" else DPX_SEMANAS
+        tramos = _tramos(total, int(ANCHO_GANTT // dpx), int((ANCHO - ANCHO_TABLA_COMPACTA) // dpx))
     modo_dias = dpx >= 6.0
 
     # ---- paginación ----
@@ -176,15 +215,22 @@ def exportar_cronograma_pdf(
     c = canvas.Canvas(buf, pagesize=PAG)
     c.setTitle(_limpio(f"Cronograma - {proyecto.get('nombre', '')}"))
     c.setAuthor("RinoCost")
-    gx = M + ANCHO_TABLA  # origen del Gantt
+    # Una «hoja» = un bloque de filas × un tramo de días. Las hojas de un mismo bloque de filas quedan seguidas, para pegarlas de lado.
+    hojas = [(i, t) for i in range(len(paginas)) for t in range(len(tramos))]
+    gx, d0, d1, cols, ancho_tabla, ancho_g = M + ANCHO_TABLA, 1, max(total, 1), COLS, ANCHO_TABLA, ANCHO_GANTT
 
-    def x_dia(d: float) -> float:  # borde izquierdo del día d (1 = primer día)
-        return gx + (d - 1) * dpx
+    def x_dia(d: float) -> float:  # borde izquierdo del día d (1 = primer día de la hoja actual: d0)
+        return gx + (d - d0) * dpx
 
-    for n_pag, pag in enumerate(paginas, 1):
+    for n_pag, (i_fila, i_tr) in enumerate(hojas, 1):
+        pag = paginas[i_fila]
+        d0, d1 = tramos[i_tr]
+        cols = COLS if i_tr == 0 else COLS[:2]
+        ancho_tabla = sum(w for _, w in cols)
+        gx, ancho_g = M + ancho_tabla, ANCHO - ancho_tabla
         y = PAG[1] - M
         # ---- título ----
-        if n_pag == 1:
+        if i_fila == 0 and i_tr == 0:
             c.setFillColor(AZUL_TITULO); c.setFont(negrita, 19)
             c.drawCentredString(PAG[0] / 2, y - 18, "CRONOGRAMA DE ACTIVIDADES")
             c.setFillColor(ROJO); c.setFont(negrita, 12.5)
@@ -229,7 +275,7 @@ def exportar_cronograma_pdf(
         c.rect(M, base, ANCHO, ALTO_CAB, stroke=0, fill=1)
         c.setFillColor(AZUL_TITULO); c.setFont(negrita, 7.5)
         x = M
-        for i, (titulo, w) in enumerate(COLS):
+        for i, (titulo, w) in enumerate(cols):
             if i == 1:
                 c.drawString(x + 4, base + 9, titulo)
             else:
@@ -239,25 +285,25 @@ def exportar_cronograma_pdf(
             c.line(x, base, x, top_cab)
         # escala
         c.setStrokeColor(colors.HexColor("#A9BEDB")); c.setLineWidth(0.4)
-        c.line(gx, base + ALTO_CAB / 2, gx + ANCHO_GANTT, base + ALTO_CAB / 2)
+        c.line(gx, base + ALTO_CAB / 2, gx + ancho_g, base + ALTO_CAB / 2)
         semanas = math.ceil(total / 7)
         if modo_dias:
-            for w in range(semanas):
-                x0, x1 = x_dia(w * 7 + 1), x_dia(min((w + 1) * 7, total) + 1)
+            for w in range((d0 - 1) // 7, math.ceil(d1 / 7)):
+                x0, x1 = x_dia(max(w * 7 + 1, d0)), x_dia(min((w + 1) * 7, d1) + 1)
                 c.setFillColor(AZUL_TITULO); c.setFont(negrita, 7.5)
                 etq = f"Semana {w + 1}" if x1 - x0 > 34 else f"S{w + 1}"
                 c.drawCentredString((x0 + x1) / 2, top_cab - 9.5, etq)
                 c.setStrokeColor(AZUL_BORDE); c.setLineWidth(0.6)
                 c.line(x0, base, x0, top_cab)
             c.setFont(normal, 6.3)
-            for d in range(1, total + 1):
+            for d in range(d0, d1 + 1):
                 c.setFillColor(GRIS_TEXTO)
                 c.drawCentredString(x_dia(d) + dpx / 2, base + 3.5, str(d))
         else:
             # meses arriba (por fecha real) y semanas abajo; sin fecha de inicio, bloques de 4 semanas
-            d = 1
-            while sin_fecha and d <= total:
-                d_fin = min(total, d + 27)
+            d = d0
+            while sin_fecha and d <= d1:
+                d_fin = min(d1, ((d - 1) // 28 + 1) * 28)
                 x0, x1 = x_dia(d), x_dia(d_fin + 1)
                 if x1 - x0 > 30:
                     c.setFillColor(AZUL_TITULO); c.setFont(negrita, 7.2)
@@ -266,11 +312,11 @@ def exportar_cronograma_pdf(
                 c.setStrokeColor(AZUL_BORDE); c.setLineWidth(0.5)
                 c.line(x0, top_cab - ALTO_CAB / 2, x0, top_cab)
                 d = d_fin + 1
-            d = 1
-            while d <= total and not sin_fecha:
+            d = d0
+            while d <= d1 and not sin_fecha:
                 f_ = inicio + timedelta(days=d - 1)
                 sig_mes = date(f_.year + (f_.month == 12), f_.month % 12 + 1, 1)
-                d_fin = min(total, (sig_mes - inicio).days)
+                d_fin = min(d1, (sig_mes - inicio).days)
                 x0, x1 = x_dia(d), x_dia(d_fin + 1)
                 etq = f"{MESES[f_.month - 1]} {f_.year}" if x1 - x0 > 44 else (MESES[f_.month - 1] if x1 - x0 > 16 else "")
                 c.setFillColor(AZUL_TITULO); c.setFont(negrita, 7.2)
@@ -281,27 +327,30 @@ def exportar_cronograma_pdf(
                 d = d_fin + 1
             paso = max(1, math.ceil(16 / (7 * dpx)))
             c.setFont(normal, 6.3)
-            for w in range(0, semanas, paso):
+            for w in range(((d0 - 1) // 7 // paso) * paso, math.ceil(d1 / 7), paso):
                 etq = f"S{w + 1}"
-                if x_dia(w * 7 + 1) + 1.5 + stringWidth(etq, normal, 6.3) > gx + ANCHO_GANTT:
+                xw = x_dia(max(w * 7 + 1, d0))
+                if w * 7 + 1 < d0 and (w != (d0 - 1) // 7 or x_dia(min((w + 1) * 7, d1) + 1) - xw < 16):
+                    continue  # semana que empezó en la hoja anterior: solo se rotula si queda lugar para la etiqueta
+                if xw + 1.5 + stringWidth(etq, normal, 6.3) > gx + ancho_g:
                     break
                 c.setFillColor(GRIS_TEXTO)
-                c.drawString(x_dia(w * 7 + 1) + 1.5, base + 3.5, etq)
+                c.drawString(xw + 1.5, base + 3.5, etq)
         # ---- cuerpo ----
         y0 = base
         alto_cuerpo = len(pag) * ALTO_FILA
         # sombreado de días no laborables y cuadrícula
-        for d in range(1, total + 1):
+        for d in range(d0, d1 + 1):
             if d in nolab:
                 c.setFillColor(GRIS_NOLAB)
                 c.rect(x_dia(d), y0 - alto_cuerpo, dpx, alto_cuerpo, stroke=0, fill=1)
         c.setStrokeColor(GRIS_GRILLA); c.setLineWidth(0.3)
         if modo_dias:
-            for d in range(1, total + 2):
+            for d in range(d0, d1 + 2):
                 c.line(x_dia(d), y0, x_dia(d), y0 - alto_cuerpo)
         else:
-            for w in range(semanas + 1):
-                if w * 7 + 1 <= total + 1:  # nunca fuera del cuadro del Gantt
+            for w in range((d0 - 1) // 7, math.ceil(d1 / 7) + 1):
+                if d0 <= w * 7 + 1 <= d1 + 1:  # nunca fuera del cuadro del Gantt
                     c.line(x_dia(w * 7 + 1), y0, x_dia(w * 7 + 1), y0 - alto_cuerpo)
         pos: dict[int, float] = {}  # Id de fila -> y del centro (solo las de esta página)
         for i, f in enumerate(pag):
@@ -310,7 +359,7 @@ def exportar_cronograma_pdf(
             pos[f.id] = yc
             if i % 2 == 1:
                 c.setFillColor(BANDA)
-                c.rect(M, yt - ALTO_FILA, ANCHO_TABLA, ALTO_FILA, stroke=0, fill=1)
+                c.rect(M, yt - ALTO_FILA, ancho_tabla, ALTO_FILA, stroke=0, fill=1)
             color = ROJO if (f.critica and f.tipo != "modulo") else colors.black
             c.setFillColor(color)
             fuente = negrita if f.tipo == "modulo" else normal
@@ -328,21 +377,23 @@ def exportar_cronograma_pdf(
                 c.setFont(fuente, 7); c.setFillColor(color)
             c.drawString(x + 3 + 6 * (f.sangria or 0), ty, _recortar(f.nombre, fuente, 7, ancho_nombre)); x += COLS[1][1]
             for texto, w in ((_dias(f.dur), COLS[2][1]), (f"Día {f.ini}", COLS[3][1]), (f"Día {f.fin}", COLS[4][1]),
-                             (";".join(str(p) for p in f.preds), COLS[5][1])):
+                             (";".join(str(p) for p in f.preds), COLS[5][1]))[:len(cols) - 2]:
                 c.drawCentredString(x + w / 2, ty, _recortar(texto, fuente, 7, w - 3)); x += w
         # marco y líneas de la tabla
         c.setStrokeColor(AZUL_BORDE); c.setLineWidth(1)
         c.rect(M, y0 - alto_cuerpo, ANCHO, alto_cuerpo + ALTO_CAB, stroke=1, fill=0)
         c.setLineWidth(0.4); c.setStrokeColor(colors.HexColor("#A9BEDB"))
         x = M
-        for _, w in COLS:
+        for _, w in cols:
             x += w
             c.line(x, y0 - alto_cuerpo, x, y0)
         c.setStrokeColor(AZUL_BORDE); c.setLineWidth(1)
         c.line(gx, y0 - alto_cuerpo, gx, top_cab)
         c.line(M, base, M + ANCHO, base)
 
-        # ---- barras ----
+        # ---- barras (recortadas al cuadro del Gantt: en una hoja de continuación lo que cae fuera de sus días no se dibuja) ----
+        c.saveState()
+        recorte = c.beginPath(); recorte.rect(gx, y0 - alto_cuerpo, ancho_g, alto_cuerpo); c.clipPath(recorte, stroke=0, fill=0)
         alto_barra = ALTO_FILA - 4.4
         extremos: dict[int, tuple[float, float]] = {}  # Id -> (x inicio, x fin)
         salida: dict[int, float] = {}  # Id -> x desde donde sale la flecha (fin de la espera/curado si la tiene)
@@ -428,10 +479,17 @@ def exportar_cronograma_pdf(
                 c.drawCentredString((x_i + x_f) / 2, yc - 2.2, txt)
             else:
                 c.setFillColor(GRIS_TEXTO); c.setFont(normal, 6.4)
-                if x_f + 3 + w_txt <= gx + ANCHO_GANTT:
+                if x_f + 3 + w_txt <= gx + ancho_g:
                     c.drawString(x_f + 3, yc - 2.2, txt)
                 else:
                     c.drawRightString(x_i - 3, yc - 2.2, txt)
+
+        c.restoreState()
+        c.setFillColor(GRIS_TEXTO); c.setFont(cursiva, 6.5)
+        if i_tr > 0:
+            c.drawString(gx + 2, y0 - alto_cuerpo - 9, _limpio(f"← Viene de la hoja anterior (días {d0} a {d1})"))
+        if i_tr < len(tramos) - 1:
+            c.drawRightString(M + ANCHO, y0 - alto_cuerpo - 9, _limpio(f"Continúa en la hoja siguiente (desde el día {tramos[i_tr + 1][0]}) →"))
 
         # ---- leyenda y pie ----
         yl = M + 30
@@ -475,7 +533,8 @@ def exportar_cronograma_pdf(
             + (" F1, F2…: frente de trabajo (cada frente hace sus tareas en orden)." if (crono.get("frentes") or 0) > 1 else "")))
         c.setFont(normal, 7.5)
         c.drawString(M, M - 4, _limpio(empresa or "RinoCost"))
-        c.drawRightString(M + ANCHO, M - 4, _limpio(f"Plazo de ejecución: {plazo_txt.lower()}   ·   Página {n_pag} de {len(paginas)}"))
+        c.drawRightString(M + ANCHO, M - 4, _limpio(f"Plazo de ejecución: {plazo_txt.lower()}   ·   Página {n_pag} de {len(hojas)}"
+                                                            + (f"   ·   Días {d0}–{d1}" if len(tramos) > 1 else "")))
         c.showPage()
     c.save()
     return buf.getvalue()
