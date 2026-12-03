@@ -1,0 +1,525 @@
+export type ModoRecursos = 'pliego' | 'biblioteca' | 'hibrido';
+export type Confianza = 'alta' | 'media' | 'baja';
+/** Qué tan confiable es el dato de una línea que armó el método automático (vacío: lo puso la persona o está pendiente). */
+export type ConfianzaLinea = 'exacta' | 'equivalente' | 'supuesta' | 'estimada' | 'por_defecto';
+/** Semáforo único de confianza: verde (dato real) · amarillo (suposición) · naranja (estimación estadística) · rojo (sin respaldo). */
+export type Semaforo = 'verde' | 'amarillo' | 'naranja' | 'rojo';
+
+/** Lo que estimó el modo automático para un campo: de dónde salió, con qué rango y cuántas muestras. */
+export interface EstimacionCampo { clase: string; minimo: string; maximo: string; n: number; nota: string }
+export interface EstimacionLinea { cantidad?: EstimacionCampo; precio?: EstimacionCampo; editado?: boolean }
+
+export interface ResumenConfianzaOut {
+  items: Record<Semaforo | 'sin_precio', number>;
+  montos: Record<Semaforo, string>;
+}
+
+export interface EquivalenciaRecursoOut { id: number; tipo: TipoRecurso; nombre_a: string; nombre_b: string }
+
+export interface LineaApuOut {
+  id: number;
+  tipo: 'material' | 'mano_obra' | 'equipo';
+  descripcion: string;
+  unidad: string;
+  cantidad: string | null;
+  precio_unitario: string | null;
+  origen_dato: 'pliego' | 'biblioteca' | 'ambos' | 'manual';
+  origen_rendimiento: string;
+  requerido_por_pliego: boolean;
+  estado: 'completo' | 'pendiente';
+  fuente: string | null;
+  confianza: ConfianzaLinea | null;
+  semaforo: Semaforo | null;
+  estimacion: EstimacionLinea | null;
+  /** De dónde sale la cantidad / el precio, en una frase (se muestra al pasar el mouse). */
+  origen_cantidad: string | null;
+  origen_precio: string | null;
+  /** Valor por defecto (biblioteca, pliego o método automático) si la persona lo cambió; con él se muestra la flecha circular. */
+  cantidad_base?: string | null;
+  precio_base?: string | null;
+}
+
+export interface ApuProyectoOut {
+  id: number;
+  origen_apu_id: number | null;
+  estado: 'completo' | 'incompleto' | 'vacio';
+  pendientes: number;
+  costo: string | null; // costo directo
+  precio: string | null; // precio unitario según el modelo de cálculo
+  desglose: { codigo: string; etiqueta: string; porcentaje: string | null; valor: string }[] | null;
+  semaforo: Semaforo | null;
+  lineas: LineaApuOut[];
+}
+
+export interface RecursoProyectoOut {
+  clave: string;
+  tipo: 'material' | 'mano_obra' | 'equipo';
+  nombre: string;
+  unidad: string;
+  usos: number;
+  precio: string | null;
+  estado: 'completo' | 'sin_precio' | 'varios';
+  usado_en: UsoRecursoOut[];
+  importe_total: string | null;
+  precio_restablecible: boolean; // hay un precio por defecto al que volver (flecha circular)
+  precio_base: string | null; // ese precio, si es el mismo en todas las líneas que lo tienen
+}
+
+/** Dónde se usa un recurso: la línea de un ítem del proyecto. */
+export interface UsoRecursoOut {
+  item_id: number;
+  item_numero: number;
+  item_descripcion: string;
+  item_unidad: string;
+  linea_id: number;
+  unidad: string;
+  cantidad: string | null;
+  precio: string | null;
+  importe: string | null;
+  confianza: Semaforo | null;
+  origen_cantidad: string | null;
+  origen_precio: string | null;
+}
+
+export interface RequisitoOut {
+  id: number;
+  tipo: 'material' | 'mano_obra' | 'equipo';
+  nombre: string;
+  unidad: string | null;
+  detalle: string | null;
+  pagina: number;
+  fragmento: string;
+  estado: string;
+}
+
+export interface DatoTecnicoOut {
+  tipo: string;
+  valor: string;
+  fragmento: string;
+  pagina: number;
+}
+
+export interface ItemOut {
+  id: number;
+  numero: number;
+  descripcion: string;
+  unidad: string;
+  unidad_normalizada: string;
+  cantidad: string | null;
+  cantidad_texto: string;
+  pagina: number;
+  bloqueado: boolean;
+  modo_precio: 'pendiente' | 'directo' | 'apu' | 'global';
+  precio_unitario: string | null;
+  total: string | null;
+  tiene_especificacion: boolean;
+  sin_materiales: boolean;
+  requisitos: RequisitoOut[];
+  datos_tecnicos: DatoTecnicoOut[];
+  caracteristicas: string[];
+  apu: ApuProyectoOut | null;
+  vinculo_confianza: Confianza | null;
+  vinculo_confirmado: boolean;
+  semaforo: Semaforo | null; // confianza del precio del ítem (su línea menos confiable)
+  origen: 'b1' | 'manual' | 'biblioteca'; // solo los que no son del B-1 se pueden editar
+}
+
+export interface ModuloOut {
+  id: number;
+  codigo: string;
+  nombre: string;
+  orden: number;
+  items: ItemOut[];
+  total: string;
+  items_con_precio: number;
+  editable: boolean; // ningún ítem viene del B-1: se puede renombrar y borrar
+}
+
+export interface AlertaOut {
+  id: number;
+  item_numero: number | null;
+  origen: 'b1' | 'especificaciones' | 'apu';
+  nivel: 'error' | 'advertencia' | 'info';
+  codigo: string;
+  mensaje: string;
+}
+
+export interface ProyectoOut {
+  id: number;
+  nombre: string;
+  entidad: string | null;
+  ubicacion: string | null;
+  notas: string | null;
+  archivo_b1: string | null;
+  creado_en: string;
+  modulos: ModuloOut[];
+  alertas: AlertaOut[];
+  total: string;
+  total_items: number;
+  items_con_precio: number;
+  items_con_especificacion: number;
+  items_con_apu: number;
+  modo_recursos: ModoRecursos;
+  modelo_costos: ModeloCostos | null;
+  recursos: RecursoProyectoOut[];
+  resumen_confianza: ResumenConfianzaOut | null;
+}
+
+export interface ProyectoResumen {
+  id: number;
+  nombre: string;
+  entidad: string | null;
+  archivo_b1: string | null;
+  creado_en: string;
+  total_modulos: number;
+  total_items: number;
+  total: string;
+}
+
+export interface BibliotecaOut {
+  id: number;
+  nombre: string;
+  total_apus: number;
+  total_lineas: number;
+  prioridad: number; // 1 = la primera que se consulta
+}
+
+export interface AlertaFilaOut {
+  nivel: 'error' | 'advertencia' | 'info';
+  codigo: string;
+  mensaje: string;
+  fila: number | null;
+}
+
+export interface ImportacionBibliotecaOut {
+  biblioteca: BibliotecaOut;
+  alertas: AlertaFilaOut[];
+}
+
+export interface CandidatoOut {
+  apu_id: number;
+  nombre: string;
+  unidad: string;
+  puntaje: number;
+  confianza: Confianza;
+  motivo: 'equivalencia' | 'texto';
+  compatible_unidad: boolean;
+  avisos: string[];
+}
+
+/** Una línea de un ítem de la biblioteca, para elegir cuáles añadir al ítem del proyecto. */
+export interface LineaBibPrevistaOut {
+  id: number;
+  tipo: 'material' | 'mano_obra' | 'equipo';
+  descripcion: string;
+  unidad: string;
+  cantidad: string | null;
+  precio_unitario: string | null;
+  ya_en_item: boolean;
+  accion: 'agregar' | 'completar' | 'sin_cambios';
+  nota: string | null;
+}
+
+export interface ApuBusquedaOut {
+  apu_id: number;
+  nombre: string;
+  unidad: string;
+  codigo: string | null;
+  biblioteca_id: number;
+  biblioteca: string;
+  prioridad: number;
+  puntaje: number;
+  confianza: Confianza;
+  compatible_unidad: boolean;
+  cubiertos: number; // recursos del pliego que trae
+  pedidos: number; // recursos que pide el pliego
+  completitud: number; // 0 a 1: líneas con cantidad y precio
+  costo: string | null;
+  criterios: string[];
+  lineas: LineaBibPrevistaOut[];
+}
+
+export interface RecursoBusquedaOut {
+  recurso_id: number;
+  tipo: 'material' | 'mano_obra' | 'equipo';
+  nombre: string;
+  unidad: string;
+  precio: string | null;
+  biblioteca_id: number;
+  biblioteca: string;
+  prioridad: number;
+  otras_bibliotecas: number;
+  ya_en_item: boolean;
+  cantidad_tipica: string | null;
+  cantidad_minima: string | null;
+  cantidad_maxima: string | null;
+  muestras: number;
+}
+
+export interface AgregarOut {
+  agregadas: number;
+  completadas: number;
+  omitidas: number;
+  avisos: string[];
+  proyecto: ProyectoOut;
+}
+
+export interface VincularAutoOut {
+  vinculados: number;
+  solo_pliego: number;
+  por_revisar: number;
+  sin_candidato: number;
+  omitidos: number;
+  fallidos: number;
+  errores: string[];
+  sin_precio: number;
+  proyecto: ProyectoOut;
+}
+
+export type Secuencia = 'modulos_en_serie' | 'todo_en_serie' | 'todo_en_paralelo' | 'frentes_de_trabajo' | 'logica_constructiva';
+
+export type TipoPlazo = 'calendario' | 'habiles';
+/** Calendario de trabajo: «corridos» = todos los días sin excepción; «habiles» = solo los días laborales que se eligen. */
+export type TipoCalendario = 'corridos' | 'habiles';
+export type ObjetivoCrono = 'manual' | 'cumplir_plazo' | 'equilibrado' | 'mas_rapido' | 'menor_costo';
+
+export interface CronogramaIn {
+  fecha_inicio: string | null;
+  horas_jornada: number;
+  personas_por_defecto: number;
+  trabaja_sabados: boolean;
+  feriados: string[];
+  calendario: TipoCalendario;
+  dias_laborales: number[];  // 0 = lunes … 6 = domingo (solo con calendario «habiles»)
+  secuencia: Secuencia;
+  personas: Record<number, number>;
+  predecesoras: Record<number, number[]>;
+  hitos: Record<number, string>;
+  plazo_maximo: number | null;
+  tipo_plazo: TipoPlazo;
+  objetivo: ObjetivoCrono;
+  max_personas: number;
+  frentes: number;
+  costo_indirecto_dia: number;
+  costo_por_persona: number;
+  /** Rendimiento de la mano de obra respecto del APU, en % (100 = como dice el APU). Solo cambia las duraciones. */
+  rendimiento_pct: number;
+}
+
+export interface PlazoInfoOut {
+  unidad: string;
+  mas_corto: number;
+  mas_largo: number;
+  rendimiento_sugerido: number | null;
+}
+
+export type PapelPdf = 'carta' | 'oficio' | 'a4' | 'a3' | 'tabloide';
+export type EscalaPdf = 'auto' | 'una_hoja' | 'semanas' | 'dias';
+
+export interface CronogramaPdfIn extends CronogramaIn {
+  empresa: string | null;
+  /** Papel (siempre apaisado) y escala del Gantt: si el plazo es largo, se reparte en varias hojas legibles. */
+  papel: PapelPdf;
+  escala: EscalaPdf;
+}
+
+export interface CambioForzadoOut { concepto: string; antes: string; despues: string }
+export interface AlertaForzadoOut { nivel: 'alta' | 'media' | 'info'; titulo: string; detalle: string; recomendacion: string | null }
+export interface RecomendacionTiempoOut {
+  titulo: string;
+  detalle: string;
+  plazo: number | null;
+  rendimiento: number | null;
+  objetivo: ObjetivoCrono | null;
+}
+/** Aviso cuando se fuerza el tiempo de la obra: qué cambia, qué deja de cumplirse y qué tiempos se recomiendan. */
+export interface ForzadoOut {
+  titulo: string;
+  cambios: CambioForzadoOut[];
+  alertas: AlertaForzadoOut[];
+  recomendaciones: RecomendacionTiempoOut[];
+}
+
+export interface ActividadCronoOut {
+  item_id: number;
+  numero: number;
+  nombre: string;
+  modulo_id: number;
+  modulo_codigo: string;
+  horas_hombre: string;
+  personas: number;
+  duracion_dias: number;
+  inicio: string;
+  fin: string;
+  holgura_dias: number;
+  critica: boolean;
+  espera_dias: number;
+  espera_fin: string | null;
+  duracion_total: number;
+  fin_total: string | null;
+  nota: string;
+  predecesoras: number[];
+  predecesoras_definidas: number[];
+  predecesora_manual: boolean;
+  fase: string;
+  frente: number;
+}
+
+export interface FrenteCronoOut {
+  frente: number;
+  personas: number;
+  actividades: number;
+  numeros: number[];
+  horas_hombre: string;
+  dias_habiles: number;
+  inicio: string | null;
+  fin: string | null;
+}
+
+export interface ModuloCronoOut {
+  id: number;
+  codigo: string;
+  nombre: string;
+  inicio: string | null;
+  fin: string | null;
+  hito: string | null;
+  atraso_dias: number;
+  dias_habiles: number;
+}
+
+export interface EscenarioCronoOut {
+  clave: ObjetivoCrono;
+  titulo: string;
+  frentes: number;
+  personal_total: number;
+  dias_calendario: number;
+  dias_habiles: number;
+  fecha_fin: string | null;
+  pico_personas: number;
+  personas_agregadas: number;
+  costo_plazo: string;
+  costo_movilizacion: string;
+  costo_total: string;
+  cumple_plazo: boolean | null;
+  seleccionado: boolean;
+}
+
+export interface SinProgramarOut {
+  item_id: number;
+  numero: number;
+  nombre: string;
+  motivo: string;
+}
+
+export interface CronogramaOut {
+  rendimiento_pct: number;
+  plazo_info: PlazoInfoOut | null;
+  forzado: ForzadoOut | null;
+  fecha_inicio: string;
+  sin_fecha: boolean;
+  fecha_fin: string | null;
+  dias_habiles: number;
+  dias_calendario: number;
+  plazo_maximo: number | null;
+  tipo_plazo: TipoPlazo;
+  calendario: TipoCalendario;
+  dias_laborales: number[];
+  horas_jornada: number;
+  cumple_plazo: boolean | null;
+  objetivo: ObjetivoCrono;
+  pico_personas: number;
+  secuencia_usada: string;
+  frentes: number;
+  automatico: boolean;
+  max_personas_usado: number;
+  personal_total: number;
+  frentes_detalle: FrenteCronoOut[];
+  escenarios: EscenarioCronoOut[];
+  actividades: ActividadCronoOut[];
+  modulos: ModuloCronoOut[];
+  sin_programar: SinProgramarOut[];
+  avisos: string[];
+}
+
+export interface PasoModelo { codigo: string; etiqueta: string; porcentaje: string; base: string[]; activo: boolean; minimo?: string; maximo?: string; ayuda?: string }
+export interface SeccionModelo { codigo: string; titulo: string; tipo_recurso: string | null; activo: boolean; pasos: PasoModelo[] }
+export interface ModeloCostos { clave?: string; propio?: boolean; id?: number | null; codigo: string; nombre: string; descripcion: string; nota: string; decimales: number; secciones: SeccionModelo[] }
+
+export type TipoRecurso = 'material' | 'mano_obra' | 'equipo';
+export interface UnidadOut { id: number; tipo: string; simbolo: string; nombre: string | null; predefinida: boolean }
+export interface GrupoOut { id: number; nombre: string; padre_id: number | null; orden: number; items: number }
+export interface ApuResumenOut { id: number; nombre: string; unidad: string; codigo: string | null; lineas: number; costo: string | null; grupo_id: number | null }
+export interface RecursoBibOut { id: number; tipo: TipoRecurso; nombre: string; unidad: string; precio_referencia: string | null; usos: number; biblioteca_nombre: string | null }
+export interface LineaBibOut { id: number; recurso_id: number | null; tipo: TipoRecurso; descripcion: string; unidad: string; cantidad: string | null; precio_unitario: string | null; importe: string | null; origen_rendimiento: string }
+export interface ApuBibDetalleOut { id: number; biblioteca_id: number; codigo: string | null; nombre: string; unidad: string; grupo_id: number | null; costo_directo: string | null; lineas: LineaBibOut[]; avisos: string[] }
+export interface LineaNueva { recurso_id?: number; tipo?: TipoRecurso; nombre?: string; unidad?: string; cantidad?: string | null; precio_unitario?: string | null; origen_rendimiento?: string }
+
+export interface HojaB2Linea { n: number; id: number | null; descripcion: string; unidad: string; cantidad: string | null; precio_unitario: string | null; costo: string | null }
+export interface HojaB2Paso { codigo: string; etiqueta: string; porcentaje: string; bases: string[]; base_valor: string | null; importe: string | null }
+export interface HojaB2Seccion {
+  numero: number; codigo: string; titulo: string; tipo_recurso: TipoRecurso | null; etiqueta_total: string;
+  lineas: HojaB2Linea[]; subtotal_directo: string | null; pasos: HojaB2Paso[]; total: string | null;
+}
+export interface HojaB2Out {
+  proyecto: string;
+  item: { id: number; numero: number; descripcion: string; unidad: string; cantidad: string | null; cantidad_texto: string };
+  modelo: { codigo: string; nombre: string; decimales: number };
+  tiene_apu: boolean; completo: boolean; pendientes: number;
+  secciones: HojaB2Seccion[];
+  subtotal_por_tipo: Record<TipoRecurso, string>;
+  total_sin_redondeo: string | null; precio_adoptado: string | null;
+  directos: Record<TipoRecurso, string> | null;
+}
+
+// ---- modo semiautomático: cola de preguntas
+export interface OpcionPregunta { id: string; etiqueta: string; detalle: string; semaforo: Semaforo | null; recomendada: boolean }
+export interface LineaPregunta {
+  linea_id: number; tipo: 'material' | 'mano_obra' | 'equipo'; descripcion: string; unidad: string;
+  actual: string | null; propuesta: string | null; minimo: string | null; maximo: string | null; semaforo: Semaforo | null; nota: string;
+}
+export interface ItemAfectado { id: number; numero: number; descripcion: string }
+export interface PreguntaOut {
+  id: string;
+  tipo: 'apu' | 'recurso' | 'precio' | 'cantidad';
+  titulo: string;
+  contexto: string;
+  recurso_tipo: 'material' | 'mano_obra' | 'equipo' | null;
+  items: ItemAfectado[];
+  n_items: number;
+  n_lineas: number;
+  impacto: string;
+  opciones: OpcionPregunta[];
+  lineas: LineaPregunta[];
+  pide_valor: string | null;
+}
+export interface PreguntasOut { total: number; omitidas: number; impacto_total: string; preguntas: PreguntaOut[] }
+export interface RespuestaOut { proyecto: ProyectoOut; restantes: number }
+export interface CompletarOut { lineas: number; items: number; sin_base: number; sin_precio: number; proyecto: ProyectoOut }
+export interface ConfirmacionOut { id: number; dato: 'precio' | 'cantidad'; nombre: string; contexto: string; valor: string; unidad: string | null }
+
+export interface ProyectoNuevo {
+  nombre: string;
+  entidad?: string;
+  ubicacion?: string;
+  notas?: string;
+  modelo?: string;
+}
+
+export interface ProyectoDatos {
+  nombre?: string;
+  entidad?: string | null;
+  ubicacion?: string | null;
+  notas?: string | null;
+}
+
+/** Ítem de biblioteca que se puede traer a un proyecto (búsqueda sin ítem de referencia). */
+export interface ApuLibreOut {
+  apu_id: number;
+  nombre: string;
+  unidad: string;
+  codigo: string | null;
+  biblioteca_id: number;
+  biblioteca: string;
+  lineas: number;
+  costo: string | null;
+}

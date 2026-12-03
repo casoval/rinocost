@@ -1,0 +1,456 @@
+import re
+from pathlib import Path
+from typing import Literal, Optional
+
+from fastapi import Body, APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
+from sqlalchemy.orm import Session
+
+from ..db.models import Item, Modulo, Proyecto
+from ..db.session import get_db
+from ..schemas import (
+    ApuLibreOut, ItemMoverIn, MoverIn, ProyectoDuplicarIn, ItemEditIn, ItemNuevoIn, ItemsDeBibliotecaIn, ModuloEditIn, ModuloIn, ProyectoDatosIn, ProyectoNuevoIn,
+    AgregarDesdeApuIn, AgregarOut, CompletarOut, OmitirIn, PreguntasOut, RespuestaIn, RespuestaOut, AgregarRecursoIn, ApuBusquedaOut, CandidatoOut, RecursoBusquedaOut, CronogramaIn, CronogramaOut, CronogramaPdfIn, ExportarIn, LineaEditIn, LineaNuevaIn, LineaRestablecerIn, PrecioIn, PrecioRecursoIn, ProyectoOut, ProyectoResumen, VincularAutoIn,
+    VincularAutoOut, VincularIn,
+)
+from ..exportadores.excel import exportar_xlsx
+from ..exportadores.pdf import exportar_b1_pdf, exportar_b2_item_pdf, exportar_b2_pdf
+from ..exportadores.pdf_cronograma import exportar_cronograma_pdf
+from ..services import costos as costos_srv
+from ..services import apu as apu_srv
+from ..services import busqueda as busqueda_srv
+from ..services import preguntas as preguntas_srv
+from ..services import cronograma as crono_srv
+from ..services import proyectos as srv
+from ..services.hoja_b2 import construir_hoja_b2
+from .subida import leer_b1_subido, leer_especificaciones_subidas
+
+router = APIRouter(prefix="/proyectos", tags=["proyectos"])
+
+
+def _nombre_seguro(texto: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_-]+", "_", texto).strip("_") or "proyecto"
+
+
+def _o_404(db: Session, proyecto_id: int) -> Proyecto:
+    p = db.get(Proyecto, proyecto_id)
+    if p is None:
+        raise HTTPException(status_code=404, detail="Proyecto no encontrado.")
+    return p
+
+
+@router.get("", response_model=list[ProyectoResumen])
+def listar(db: Session = Depends(get_db)):
+    return srv.listar_resumenes(db)
+
+
+@router.post("", response_model=ProyectoOut, status_code=201)
+def crear_en_blanco(datos: ProyectoNuevoIn, db: Session = Depends(get_db)):
+    """Proyecto vacío para armarlo desde cero (módulos e ítems propios o traídos de las bibliotecas)."""
+    try:
+        definicion = costos_srv.resolver_modelo(db, datos.modelo).a_dict()
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    proyecto = _convertir_errores(lambda: srv.crear_vacio(db, datos.nombre, datos.entidad, datos.ubicacion, datos.notas, definicion))
+    return srv.a_proyecto_out(proyecto)
+
+
+@router.patch("/{proyecto_id}", response_model=ProyectoOut)
+def editar_datos(proyecto_id: int, datos: ProyectoDatosIn, db: Session = Depends(get_db)):
+    """Cambia el nombre, la entidad, la ubicación o las notas del proyecto."""
+    proyecto = _o_404(db, proyecto_id)
+    _convertir_errores(lambda: srv.editar_datos(db, proyecto, datos.model_dump(exclude_unset=True)))
+    return srv.a_proyecto_out(proyecto)
+
+
+@router.post("/{proyecto_id}/modulos", response_model=ProyectoOut, status_code=201)
+def crear_modulo(proyecto_id: int, datos: ModuloIn, db: Session = Depends(get_db)):
+    proyecto = _o_404(db, proyecto_id)
+    _convertir_errores(lambda: srv.crear_modulo(db, proyecto, datos.nombre, datos.codigo))
+    return srv.a_proyecto_out(proyecto)
+
+
+@router.patch("/modulos/{modulo_id}", response_model=ProyectoOut)
+def editar_modulo(modulo_id: int, datos: ModuloEditIn, db: Session = Depends(get_db)):
+    modulo = _convertir_errores(lambda: srv.editar_modulo(db, modulo_id, datos.model_dump(exclude_unset=True)))
+    return srv.a_proyecto_out(db.get(Proyecto, modulo.proyecto_id))
+
+
+@router.delete("/modulos/{modulo_id}", response_model=ProyectoOut)
+def borrar_modulo(modulo_id: int, db: Session = Depends(get_db)):
+    proyecto_id = _convertir_errores(lambda: srv.borrar_modulo(db, modulo_id))
+    return srv.a_proyecto_out(db.get(Proyecto, proyecto_id))
+
+
+@router.post("/modulos/{modulo_id}/items", response_model=ProyectoOut, status_code=201)
+def crear_item(modulo_id: int, datos: ItemNuevoIn, db: Session = Depends(get_db)):
+    item = _convertir_errores(lambda: srv.crear_item(db, modulo_id, datos.descripcion, datos.unidad, datos.cantidad))
+    return srv.a_proyecto_out(db.get(Proyecto, item.modulo.proyecto_id))
+
+
+@router.post("/modulos/{modulo_id}/items/desde-biblioteca", response_model=ProyectoOut, status_code=201)
+def crear_items_desde_biblioteca(modulo_id: int, datos: ItemsDeBibliotecaIn, db: Session = Depends(get_db)):
+    """Trae ítems de las bibliotecas al módulo, cada uno con su análisis de precio copiado."""
+    modulo = db.get(Modulo, modulo_id)
+    if modulo is None:
+        raise HTTPException(status_code=404, detail="Módulo no encontrado.")
+    _convertir_errores(lambda: srv.agregar_desde_biblioteca(db, modulo_id, [(i.apu_id, i.cantidad) for i in datos.items]))
+    return srv.a_proyecto_out(db.get(Proyecto, modulo.proyecto_id))
+
+
+@router.post("/modulos/{modulo_id}/mover", response_model=ProyectoOut)
+def mover_modulo(modulo_id: int, datos: MoverIn, db: Session = Depends(get_db)):
+    """Sube o baja un módulo propio un lugar (los del B-1 conservan el orden de la convocatoria)."""
+    proyecto_id = _convertir_errores(lambda: srv.mover_modulo(db, modulo_id, datos.direccion))
+    return srv.a_proyecto_out(db.get(Proyecto, proyecto_id))
+
+
+@router.post("/items/{item_id}/mover", response_model=ProyectoOut)
+def mover_item(item_id: int, datos: ItemMoverIn, db: Session = Depends(get_db)):
+    """Sube o baja un ítem propio un lugar, o lo pasa al final de otro módulo del mismo proyecto."""
+    proyecto_id = _convertir_errores(lambda: srv.mover_item(db, item_id, datos.direccion, datos.modulo_id))
+    return srv.a_proyecto_out(db.get(Proyecto, proyecto_id))
+
+
+@router.post("/{proyecto_id}/duplicar", response_model=ProyectoOut, status_code=201)
+def duplicar(proyecto_id: int, datos: Optional[ProyectoDuplicarIn] = None, db: Session = Depends(get_db)):
+    """Copia completa del proyecto (módulos, ítems, APU, modelo de cálculo, avisos) con otro nombre."""
+    origen = _o_404(db, proyecto_id)
+    return srv.a_proyecto_out(srv.duplicar(db, origen, datos.nombre if datos else None))
+
+
+@router.patch("/items/{item_id}", response_model=ProyectoOut)
+def editar_item(item_id: int, datos: ItemEditIn, db: Session = Depends(get_db)):
+    """Cambia descripción, unidad o cantidad de un ítem creado aquí (los del B-1 están bloqueados)."""
+    item = _convertir_errores(lambda: srv.editar_item(db, item_id, datos.model_dump(exclude_unset=True)))
+    return srv.a_proyecto_out(db.get(Proyecto, item.modulo.proyecto_id))
+
+
+@router.delete("/items/{item_id}", response_model=ProyectoOut)
+def borrar_item(item_id: int, db: Session = Depends(get_db)):
+    proyecto_id = _convertir_errores(lambda: srv.borrar_item(db, item_id))
+    return srv.a_proyecto_out(db.get(Proyecto, proyecto_id))
+
+
+@router.get("/buscar-apus-biblioteca", response_model=list[ApuLibreOut])
+def buscar_apus_biblioteca(q: str = "", biblioteca_ids: Optional[list[int]] = Query(None), db: Session = Depends(get_db)):
+    """Ítems de las bibliotecas que coinciden con lo escrito, para traerlos a un proyecto."""
+    return busqueda_srv.buscar_apus_libre(db, q, biblioteca_ids)
+
+
+@router.post("/importar-b1", response_model=ProyectoOut, status_code=201)
+def importar_b1(
+    archivo: UploadFile = File(...), nombre: Optional[str] = Form(None), modelo: Optional[str] = Form(None),
+    db: Session = Depends(get_db),
+):
+    """`modelo`: 'predefinido:bolivia_b2' | 'perfil:<id>' (si no se envía, B-2 de Bolivia)."""
+    try:
+        definicion = costos_srv.resolver_modelo(db, modelo).a_dict()
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    resultado = leer_b1_subido(archivo)
+    titulo = (nombre or "").strip() or Path(archivo.filename or "proyecto").stem
+    return srv.a_proyecto_out(srv.crear_desde_b1(db, resultado, titulo, archivo.filename, definicion))
+
+
+@router.get("/{proyecto_id}", response_model=ProyectoOut)
+def obtener(proyecto_id: int, db: Session = Depends(get_db)):
+    return srv.a_proyecto_out(_o_404(db, proyecto_id))
+
+
+@router.post("/{proyecto_id}/especificaciones", response_model=ProyectoOut)
+def importar_especificaciones(proyecto_id: int, archivo: UploadFile = File(...), db: Session = Depends(get_db)):
+    """Lee el PDF de especificaciones y lo asigna a los ítems del proyecto por número de ítem."""
+    proyecto = _o_404(db, proyecto_id)
+    esp = leer_especificaciones_subidas(archivo)
+    srv.guardar_especificaciones(db, proyecto, esp, archivo.filename)
+    return srv.a_proyecto_out(proyecto)
+
+
+@router.delete("/{proyecto_id}", status_code=204)
+def borrar(proyecto_id: int, db: Session = Depends(get_db)):
+    db.delete(_o_404(db, proyecto_id))
+    db.commit()
+    return Response(status_code=204)
+
+
+@router.put("/{proyecto_id}/modelo-costos", response_model=ProyectoOut)
+def fijar_modelo_costos(proyecto_id: int, modelo: dict = Body(...), db: Session = Depends(get_db)):
+    """Guarda el modelo de cálculo del proyecto (copia editada de un predefinido) y recalcula los precios."""
+    proyecto = _o_404(db, proyecto_id)
+    problemas = costos_srv.asignar_modelo(db, proyecto, modelo)
+    if problemas:
+        raise HTTPException(status_code=422, detail=" | ".join(problemas))
+    return srv.a_proyecto_out(proyecto)
+
+
+@router.patch("/items/{item_id}/precio", response_model=ProyectoOut)
+def fijar_precio(item_id: int, datos: PrecioIn, db: Session = Depends(get_db)):
+    try:
+        item = srv.actualizar_precio(db, item_id, datos.precio_unitario)
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    return srv.a_proyecto_out(db.get(Proyecto, item.modulo.proyecto_id))
+
+
+def _item_o_404(db: Session, item_id: int) -> Item:
+    item = db.get(Item, item_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Ítem no encontrado.")
+    return item
+
+
+@router.get("/items/{item_id}/candidatos", response_model=list[CandidatoOut])
+def candidatos(item_id: int, biblioteca_ids: Optional[list[int]] = Query(None), db: Session = Depends(get_db)):
+    """APU de la biblioteca que podrían corresponder al ítem, del más al menos probable."""
+    item = _item_o_404(db, item_id)
+    return [
+        CandidatoOut(apu_id=c.apu_id, nombre=c.nombre, unidad=c.unidad_normalizada, puntaje=c.puntaje,
+                     confianza=c.confianza, motivo=c.motivo, compatible_unidad=c.compatible_unidad, avisos=c.avisos,
+                     biblioteca_id=c.biblioteca_id, prioridad=c.prioridad, cubiertos=c.cubiertos, pedidos=c.pedidos,
+                     completitud=c.completitud, lineas=c.lineas, criterios=c.criterios)
+        for c in apu_srv.candidatos_para_item(db, item, biblioteca_ids)
+    ]
+
+
+# ---- modo semiautomático: cola de preguntas
+@router.get("/{proyecto_id}/preguntas", response_model=PreguntasOut)
+def preguntas(proyecto_id: int, biblioteca_ids: Optional[list[int]] = Query(None), db: Session = Depends(get_db)):
+    """Todo lo que no es dato confiable, como preguntas ordenadas por impacto en el presupuesto."""
+    return preguntas_srv.calcular(db, _o_404(db, proyecto_id), biblioteca_ids)
+
+
+@router.post("/{proyecto_id}/preguntas/responder", response_model=RespuestaOut)
+def responder_pregunta(proyecto_id: int, datos: RespuestaIn, db: Session = Depends(get_db)):
+    """Aplica la respuesta (queda como dato de la persona y se recuerda para todos los proyectos)."""
+    proyecto = _o_404(db, proyecto_id)
+    _convertir_errores(lambda: preguntas_srv.responder(
+        db, proyecto, datos.id, datos.opcion, datos.valor, datos.valores, datos.modo, datos.biblioteca_ids))
+    proyecto = db.get(Proyecto, proyecto_id)
+    return RespuestaOut(proyecto=srv.a_proyecto_out(proyecto),
+                        restantes=preguntas_srv.calcular(db, proyecto, datos.biblioteca_ids).total)
+
+
+@router.post("/{proyecto_id}/preguntas/omitir", response_model=RespuestaOut)
+def omitir_pregunta(proyecto_id: int, datos: OmitirIn, db: Session = Depends(get_db)):
+    proyecto = _o_404(db, proyecto_id)
+    preguntas_srv.omitir(db, proyecto, datos.id)
+    return RespuestaOut(proyecto=srv.a_proyecto_out(proyecto), restantes=preguntas_srv.calcular(db, proyecto).total)
+
+
+@router.post("/{proyecto_id}/preguntas/restaurar", response_model=RespuestaOut)
+def restaurar_preguntas(proyecto_id: int, db: Session = Depends(get_db)):
+    """Vuelve a mostrar las preguntas que se omitieron."""
+    proyecto = _o_404(db, proyecto_id)
+    preguntas_srv.restaurar_omitidas(db, proyecto)
+    return RespuestaOut(proyecto=srv.a_proyecto_out(proyecto), restantes=preguntas_srv.calcular(db, proyecto).total)
+
+
+@router.post("/{proyecto_id}/completar-con-estimaciones", response_model=CompletarOut)
+def completar_con_estimaciones(proyecto_id: int, biblioteca_ids: Optional[list[int]] = Query(None), db: Session = Depends(get_db)):
+    """«Resolver el resto en automático»: estima (y marca) lo que sigue sin cantidad o precio, sin tocar lo respondido."""
+    proyecto = _o_404(db, proyecto_id)
+    r = apu_srv.estimar_pendientes(db, proyecto, biblioteca_ids)
+    return CompletarOut(**r, proyecto=srv.a_proyecto_out(db.get(Proyecto, proyecto_id)))
+
+
+@router.get("/items/{item_id}/buscar-apus", response_model=list[ApuBusquedaOut])
+def buscar_apus(item_id: int, q: str = "", biblioteca_ids: Optional[list[int]] = Query(None), db: Session = Depends(get_db)):
+    """Ítems de las bibliotecas parecidos a lo escrito (o al propio ítem si `q` va vacío), con sus líneas para elegir."""
+    return busqueda_srv.buscar_apus(db, _item_o_404(db, item_id), q, biblioteca_ids)
+
+
+@router.get("/items/{item_id}/buscar-recursos", response_model=list[RecursoBusquedaOut])
+def buscar_recursos(item_id: int, q: str = "", tipo: Optional[str] = None, biblioteca_ids: Optional[list[int]] = Query(None),
+                    db: Session = Depends(get_db)):
+    """Materiales, mano de obra o equipo de las bibliotecas que coinciden con lo escrito."""
+    return _convertir_errores(lambda: busqueda_srv.buscar_recursos(db, _item_o_404(db, item_id), q, tipo, biblioteca_ids))
+
+
+def _agregado(db: Session, item_id: int, resultado: dict) -> AgregarOut:
+    item = db.get(Item, item_id)
+    return AgregarOut(**resultado, proyecto=srv.a_proyecto_out(db.get(Proyecto, item.modulo.proyecto_id)))
+
+
+@router.post("/items/{item_id}/agregar-desde-apu", response_model=AgregarOut)
+def agregar_desde_apu(item_id: int, datos: AgregarDesdeApuIn, db: Session = Depends(get_db)):
+    """Añade al ítem los recursos elegidos de un ítem de la biblioteca (sin duplicar lo que ya tiene)."""
+    item = _item_o_404(db, item_id)
+    return _agregado(db, item_id, _convertir_errores(lambda: busqueda_srv.agregar_desde_apu(db, item, datos.apu_id, datos.linea_ids)))
+
+
+@router.post("/items/{item_id}/agregar-recurso", response_model=AgregarOut)
+def agregar_recurso(item_id: int, datos: AgregarRecursoIn, db: Session = Depends(get_db)):
+    """Añade al ítem un recurso del catálogo de las bibliotecas, con su unidad y su precio."""
+    item = _item_o_404(db, item_id)
+    return _agregado(db, item_id, _convertir_errores(
+        lambda: busqueda_srv.agregar_recurso(db, item, datos.recurso_id, datos.cantidad, datos.precio)))
+
+
+@router.post("/items/{item_id}/vincular", response_model=ProyectoOut)
+def vincular(item_id: int, datos: VincularIn, db: Session = Depends(get_db)):
+    """Copia el APU elegido al ítem, armado según el modo de recursos (pliego, biblioteca o híbrido)."""
+    item = _item_o_404(db, item_id)
+    try:
+        apu_srv.vincular_item(db, item, datos.apu_id, datos.modo, datos.recordar, confianza=datos.confianza, confirmado=True)
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    return srv.a_proyecto_out(db.get(Proyecto, item.modulo.proyecto_id))
+
+
+@router.post("/{proyecto_id}/vincular-auto", response_model=VincularAutoOut)
+def vincular_auto(proyecto_id: int, datos: VincularAutoIn, db: Session = Depends(get_db)):
+    """Modo automático (estimar=true): vincula todo y completa con estimaciones marcadas lo que falte. Con estimar=false vincula solo
+    las coincidencias seguras (confianza alta, misma unidad del B-1) y el resto queda para revisar."""
+    proyecto = _o_404(db, proyecto_id)
+    try:
+        resumen = apu_srv.vincular_automatico(
+            db, proyecto, datos.modo, datos.biblioteca_ids, datos.minimo_confianza, estimar=datos.estimar)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    return VincularAutoOut(**resumen, proyecto=srv.a_proyecto_out(proyecto))
+
+
+def _proyecto_actualizado(db: Session, proyecto_id: int) -> ProyectoOut:
+    return srv.a_proyecto_out(db.get(Proyecto, proyecto_id))
+
+
+def _convertir_errores(accion):
+    try:
+        return accion()
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+@router.patch("/apu-lineas/{linea_id}", response_model=ProyectoOut)
+def editar_linea(linea_id: int, datos: LineaEditIn, db: Session = Depends(get_db)):
+    """Cambia la cantidad (rendimiento o consumo por unidad del ítem), el precio, la unidad o el origen de una línea."""
+    cambios = datos.model_dump(exclude_unset=True)
+    aplicar = cambios.pop("aplicar_precio_a_recurso", True)
+    proyecto_id = _convertir_errores(lambda: apu_srv.editar_linea(db, linea_id, cambios, aplicar))
+    return _proyecto_actualizado(db, proyecto_id)
+
+
+@router.post("/apu-lineas/{linea_id}/restablecer", response_model=ProyectoOut)
+def restablecer_linea(linea_id: int, datos: LineaRestablecerIn, db: Session = Depends(get_db)):
+    """Devuelve la cantidad y/o el precio de una línea al valor por defecto (biblioteca, pliego o método automático)."""
+    proyecto_id = _convertir_errores(lambda: apu_srv.restablecer_linea(db, linea_id, datos.campos, datos.aplicar_precio_a_recurso))
+    return _proyecto_actualizado(db, proyecto_id)
+
+
+@router.delete("/apu-lineas/{linea_id}", response_model=ProyectoOut)
+def eliminar_linea(linea_id: int, db: Session = Depends(get_db)):
+    proyecto_id = _convertir_errores(lambda: apu_srv.eliminar_linea(db, linea_id))
+    return _proyecto_actualizado(db, proyecto_id)
+
+
+@router.post("/items/{item_id}/lineas", response_model=ProyectoOut)
+def agregar_linea(item_id: int, datos: LineaNuevaIn, db: Session = Depends(get_db)):
+    item = _item_o_404(db, item_id)
+    proyecto_id = _convertir_errores(lambda: apu_srv.agregar_linea(
+        db, item, datos.tipo, datos.descripcion, datos.unidad, datos.cantidad, datos.precio_unitario))
+    return _proyecto_actualizado(db, proyecto_id)
+
+
+@router.post("/{proyecto_id}/precio-recurso", response_model=ProyectoOut)
+def precio_recurso(proyecto_id: int, datos: PrecioRecursoIn, db: Session = Depends(get_db)):
+    """Fija el precio de un recurso en todos los APU del proyecto que lo usan."""
+    proyecto = _o_404(db, proyecto_id)
+    _convertir_errores(lambda: apu_srv.fijar_precio_recurso(db, proyecto, datos.clave, datos.precio_unitario))
+    return _proyecto_actualizado(db, proyecto_id)
+
+
+@router.post("/{proyecto_id}/precio-recurso/restablecer", response_model=ProyectoOut)
+def restablecer_precio_recurso(proyecto_id: int, datos: PrecioRecursoIn, db: Session = Depends(get_db)):
+    """Flecha circular de la lista de precios: el recurso vuelve a su precio por defecto en todas las líneas que lo cambiaron."""
+    proyecto = _o_404(db, proyecto_id)
+    _convertir_errores(lambda: apu_srv.restablecer_precio_recurso(db, proyecto, datos.clave))
+    return _proyecto_actualizado(db, proyecto_id)
+
+
+@router.post("/{proyecto_id}/unificar-recursos", response_model=ProyectoOut)
+def unificar_recursos(proyecto_id: int, db: Session = Depends(get_db)):
+    """Un recurso, un precio: iguala en todos los ítems el precio de los recursos que quedaron con precios distintos
+    (p. ej. «Plomero»). No rehace los APU ni toca precios escritos por la persona. Deja un aviso por cada recurso igualado."""
+    proyecto = _o_404(db, proyecto_id)
+    _convertir_errores(lambda: apu_srv.unificar_precios_recursos(db, proyecto))
+    return _proyecto_actualizado(db, proyecto_id)
+
+
+@router.post("/{proyecto_id}/cronograma", response_model=CronogramaOut)
+def cronograma(proyecto_id: int, datos: CronogramaIn, db: Session = Depends(get_db)):
+    """Cronograma desde la mano de obra de los APU: personas, jornada, calendario, secuencia y hitos por módulo."""
+    proyecto = _o_404(db, proyecto_id)
+    return _convertir_errores(lambda: crono_srv.calcular_cronograma(proyecto, datos))
+
+
+@router.post("/{proyecto_id}/cronograma/pdf")
+def cronograma_pdf(proyecto_id: int, datos: CronogramaPdfIn, db: Session = Depends(get_db)):
+    """PDF del cronograma con diseño tipo MS Project (tabla + Gantt, ruta crítica en rojo); se abre en la pestaña."""
+    proyecto = _o_404(db, proyecto_id)
+    crono = _convertir_errores(lambda: crono_srv.calcular_cronograma(proyecto, datos)).model_dump(mode="json")
+    semana, feriados = crono_srv.calendario_de(crono_srv.con_referencia(datos))
+    contenido = exportar_cronograma_pdf(
+        {"nombre": proyecto.nombre, "entidad": proyecto.entidad}, crono, datos.empresa, datos.trabaja_sabados,
+        [f.isoformat() for f in sorted(feriados)], datos.tipo_plazo, sorted(semana), datos.papel, datos.escala)
+    return Response(
+        content=contenido, media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="cronograma-{_nombre_seguro(proyecto.nombre)}.pdf"'},
+    )
+
+
+@router.post("/{proyecto_id}/exportar")
+def exportar(proyecto_id: int, datos: ExportarIn, db: Session = Depends(get_db)):
+    """Excel con el B-1 lleno (precios y literal), resumen, análisis de precios, recursos y, si se pide, cronograma."""
+    proyecto = _o_404(db, proyecto_id)
+    crono = None
+    if datos.cronograma is not None:
+        crono = _convertir_errores(lambda: crono_srv.calcular_cronograma(proyecto, datos.cronograma)).model_dump(mode="json")
+    contenido = exportar_xlsx(srv.a_proyecto_out(proyecto).model_dump(mode="json"), crono, datos.solo)
+    nombre = _nombre_seguro(proyecto.nombre)
+    prefijo = {"b1": "formulario-B1", "b2": "formulario-B2"}.get(datos.solo or "", "presupuesto")
+    return Response(
+        content=contenido,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{prefijo}-{nombre}.xlsx"'},
+    )
+
+
+@router.get("/{proyecto_id}/pdf/{formulario}")
+def exportar_pdf(proyecto_id: int, formulario: Literal["b1", "b2"], db: Session = Depends(get_db)):
+    """PDF listo para imprimir del Formulario B-1 (presupuesto) o B-2 (análisis de precios, uno por ítem), con el formato del DBC."""
+    proyecto = _o_404(db, proyecto_id)
+    datos = srv.a_proyecto_out(proyecto).model_dump(mode="json")
+    contenido = exportar_b1_pdf(datos) if formulario == "b1" else exportar_b2_pdf(datos)
+    return Response(
+        content=contenido, media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="formulario-{formulario.upper()}-{_nombre_seguro(proyecto.nombre)}.pdf"'},  # inline: se abre en la pestaña
+    )
+
+
+@router.get("/items/{item_id}/hoja-b2")
+def hoja_b2_del_item(item_id: int, db: Session = Depends(get_db)):
+    """Hoja B-2 (análisis de precio unitario) de un ítem con el modelo de cálculo del proyecto, calculada en el servidor."""
+    item = _item_o_404(db, item_id)
+    proyecto = db.get(Proyecto, item.modulo.proyecto_id)
+    datos = srv.a_proyecto_out(proyecto).model_dump(mode="json")
+    fila = next((it for m in datos["modulos"] for it in m["items"] if it["id"] == item_id), None)
+    return construir_hoja_b2(datos, fila)
+
+
+@router.get("/items/{item_id}/pdf-b2")
+def pdf_b2_del_item(item_id: int, db: Session = Depends(get_db)):
+    """PDF de la hoja B-2 de un ítem; se abre en el visor del navegador (inline)."""
+    item = _item_o_404(db, item_id)
+    proyecto = db.get(Proyecto, item.modulo.proyecto_id)
+    datos = srv.a_proyecto_out(proyecto).model_dump(mode="json")
+    fila = next((it for m in datos["modulos"] for it in m["items"] if it["id"] == item_id), None)
+    return Response(
+        content=exportar_b2_item_pdf(datos, fila), media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="B2-item{item.numero}-{_nombre_seguro(proyecto.nombre)}.pdf"'},
+    )
