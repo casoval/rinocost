@@ -1,10 +1,11 @@
-import { Fragment, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { api, mensajeDe, urlExportarBiblioteca } from '../api';
 import type { ApuBibDetalleOut, ApuResumenOut, BibliotecaOut, GrupoOut, ItemUsoOut, LineaBibOut, ModeloCostos, RecursoBibOut, TipoRecurso, UnidadOut } from '../types';
 import { CalculoItem } from './CalculoItem';
 import { BuscadorBiblioteca } from './BuscadorBiblioteca';
 import { IntercambioBiblioteca } from './IntercambioBiblioteca';
 import './bibliotecas.css';
+import { Ventana } from './Ventana';
 
 const TIPOS: { id: TipoRecurso; plural: string; singular: string }[] = [
   { id: 'material', plural: 'Materiales', singular: 'material' },
@@ -33,34 +34,6 @@ function Campo({ valor, onGuardar, etiqueta, num, ancho, lista, placeholder }: {
       onChange={(e) => setV(num ? e.target.value.replace(',', '.') : e.target.value)}
       onBlur={() => { if (v.trim() !== valor.trim()) onGuardar(v.trim()); }}
       onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
-  );
-}
-
-/** Ventana por encima de la lista (elemento <dialog> nativo: Esc la cierra y el foco queda dentro). */
-function Ventana({ titulo, posicion, onCerrar, onAnterior, onSiguiente, children }: {
-  titulo: string; posicion: string; onCerrar: () => void; onAnterior?: () => void; onSiguiente?: () => void; children: ReactNode;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    // Solo se abre. NO se cierra en la limpieza: con StrictMode React ejecuta el efecto, la limpieza y el efecto otra vez, y
-    // d.close() dispara el evento «close» (onClose → onCerrar) que cerraba la ventana en cuanto se abría. Al desmontarse,
-    // el <dialog> sale del documento y el navegador libera el modo modal solo.
-    const d = ref.current;
-    if (d && !d.open) d.showModal();
-  }, []);
-  return (
-    <dialog ref={ref} className="ventana" aria-label={titulo} onClose={onCerrar}
-      onClick={(e) => { if (e.target === ref.current) onCerrar(); }}>
-      <header className="ventana-cab">
-        <div className="ventana-titulo"><strong>{titulo}</strong><span className="tenue">{posicion}</span></div>
-        <div className="acciones">
-          <button type="button" className="boton chico" disabled={!onAnterior} onClick={onAnterior}>← Anterior</button>
-          <button type="button" className="boton chico" disabled={!onSiguiente} onClick={onSiguiente}>Siguiente →</button>
-          <button type="button" className="boton chico" onClick={onCerrar}>Cerrar ✕</button>
-        </div>
-      </header>
-      <div className="ventana-cuerpo">{children}</div>
-    </dialog>
   );
 }
 

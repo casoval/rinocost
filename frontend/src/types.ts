@@ -445,7 +445,8 @@ export interface CronogramaOut {
 }
 
 export interface PasoModelo { codigo: string; etiqueta: string; porcentaje: string; base: string[]; activo: boolean; minimo?: string; maximo?: string; ayuda?: string }
-export interface SeccionModelo { codigo: string; titulo: string; tipo_recurso: string | null; activo: boolean; pasos: PasoModelo[] }
+export interface SeccionModelo { codigo: string; titulo: string; tipo_recurso: string | null; activo: boolean; etiqueta_total?: string | null; pasos: PasoModelo[] }
+export interface ProbarModeloOut { problemas: string[]; directos?: Record<string, string>; secciones?: Record<string, string>; lineas?: CalculoLinea[]; total?: string; precio?: string }
 export interface ModeloCostos { clave?: string; propio?: boolean; id?: number | null; codigo: string; nombre: string; descripcion: string; nota: string; decimales: number; secciones: SeccionModelo[] }
 
 export type TipoRecurso = 'material' | 'mano_obra' | 'equipo';
