@@ -1,6 +1,6 @@
 import type {
   AgregarOut, ApuBusquedaOut, CompletarOut, ConfirmacionOut, PreguntasOut, RespuestaOut, BibliotecaOut, CandidatoOut, RecursoBusquedaOut, Confianza, CronogramaIn, CronogramaOut, CronogramaPdfIn, ImportacionBibliotecaOut, ModoRecursos, ProyectoOut, ProyectoResumen, ProyectoNuevo, ProyectoDatos, ApuLibreOut,
-  ModeloCostos, ApuOtraOut, ItemUsoOut, ResultadoBusqueda, TipoBusqueda, ResultadoCopiaOut, CalculoItemOut, VincularAutoOut, UnidadOut, EquivalenciaRecursoOut, GrupoOut, ApuResumenOut, RecursoBibOut, ApuBibDetalleOut, LineaNueva, TipoRecurso, HojaB2Out,
+  ModeloCostos, ProbarModeloOut, ApuOtraOut, ItemUsoOut, ResultadoBusqueda, TipoBusqueda, ResultadoCopiaOut, CalculoItemOut, VincularAutoOut, UnidadOut, EquivalenciaRecursoOut, GrupoOut, ApuResumenOut, RecursoBibOut, ApuBibDetalleOut, LineaNueva, TipoRecurso, HojaB2Out,
 } from './types';
 
 const BASE = '/api';
@@ -137,6 +137,8 @@ export const api = {
   actualizarPerfil: (id: number, nombre: string, modelo: ModeloCostos) =>
     pedir<ModeloCostos>(`/modelos-costos/perfiles/${id}`, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ nombre, modelo }) }),
   borrarPerfil: (id: number) => pedir<void>(`/modelos-costos/perfiles/${id}`, { method: 'DELETE' }),
+  probarModelo: (modelo: ModeloCostos, materiales: string, mano_obra: string, equipo: string) =>
+    pedir<ProbarModeloOut>('/modelos-costos/probar', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ modelo, materiales, mano_obra, equipo }) }),
   modelosCosto: () => pedir<ModeloCostos[]>('/modelos-costos'),
   listar: () => pedir<ProyectoResumen[]>('/proyectos'),
   obtener: (id: number) => pedir<ProyectoOut>(`/proyectos/${id}`),

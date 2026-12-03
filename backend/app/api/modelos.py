@@ -5,6 +5,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from ..costos import obtener_predefinido, validar_modelo
+from ..costos.modelo import ModeloCostos, calcular
 from ..db.session import get_db
 from ..services import costos as srv
 
@@ -20,6 +21,30 @@ class PerfilIn(BaseModel):
 def listar(db: Session = Depends(get_db)) -> list[dict]:
     """Modelos predefinidos + perfiles propios. Al crear un proyecto se copia el elegido."""
     return srv.listar_modelos(db)
+
+
+class ProbarIn(BaseModel):
+    modelo: dict
+    materiales: str = "0"
+    mano_obra: str = "0"
+    equipo: str = "0"
+
+
+@router.post("/probar")
+def probar(datos: ProbarIn) -> dict:
+    """Calcula un modelo SIN guardarlo, con costos directos de ejemplo (para ver el resultado mientras se edita).
+
+    Si el modelo está incompleto o mal armado no es un error de la petición: se devuelven los `problemas` para
+    mostrarlos junto a la tabla y no se calcula nada."""
+    try:
+        m = ModeloCostos.desde_dict(datos.modelo)
+        problemas = validar_modelo(m)
+        if problemas:
+            return {"problemas": problemas}
+        r = calcular(m, datos.materiales, datos.mano_obra, datos.equipo)
+    except (ValueError, KeyError, TypeError, ArithmeticError) as e:
+        return {"problemas": [str(e).strip("'\"") or "El modelo no se puede calcular."]}
+    return {"problemas": [], **r.a_dict()}
 
 
 @router.get("/{codigo}")

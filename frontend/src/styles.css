@@ -317,3 +317,5 @@ button.restablecer:disabled { opacity:.5; cursor:default; }
 .mover-a { font-size:.85rem; max-width:9.5rem; }
 .enlace:disabled { opacity:.35; cursor:default; text-decoration:none; }
 .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+.ventana-pie { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; justify-content:space-between; padding:9px 14px; border-top:1px solid var(--linea); background:var(--papel); }
+dialog.ventana.ancha { width:min(1280px,96vw); }
