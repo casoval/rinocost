@@ -190,7 +190,7 @@ export default function App() {
     <div className="app">
       <MenuLateral
         vista={vista} onCambiar={cambiarVista} abierto={menuAbierto} onAlternar={() => setMenuAbierto((a) => !a)}
-        proyectos={lista} actualId={actual?.id ?? null} onAbrir={(id) => void abrir(id)} onInicio={irAInicio}
+        total={lista.length} enEdicion={actual ? { nombre: actual.nombre, plantilla: !!actual.es_plantilla } : null} onInicio={irAInicio}
       />
 
       <main className="principal">
@@ -258,6 +258,9 @@ const fechaCorta = new Intl.DateTimeFormat('es-BO', { day: '2-digit', month: 'sh
 function Inicio({ proyectos, onAbrir, onNuevo, onDuplicar }: {
   proyectos: ProyectoResumen[]; onAbrir: (id: number) => void; onNuevo: () => void; onDuplicar: (id: number) => void;
 }) {
+  const [busqueda, setBusqueda] = useState('');
+  const q = busqueda.trim().toLowerCase();
+  const visibles = q ? proyectos.filter((p) => `${p.nombre} ${p.entidad ?? ''}`.toLowerCase().includes(q)) : proyectos;
   if (proyectos.length === 0) {
     return (
       <div className="vacio">
@@ -276,10 +279,18 @@ function Inicio({ proyectos, onAbrir, onNuevo, onDuplicar }: {
     <section>
       <header className="cabecera">
         <div>
-          <h2>Mis proyectos</h2>
-          <p className="tenue">{proyectos.length} {proyectos.length === 1 ? 'proyecto' : 'proyectos'}</p>
+          <h2>Proyectos</h2>
+          <p className="tenue">
+            {q ? `${visibles.length} de ${proyectos.length}` : proyectos.length} {proyectos.length === 1 ? 'proyecto' : 'proyectos'}
+          </p>
         </div>
-        <button type="button" className="boton primario" onClick={onNuevo}>＋ Nuevo proyecto</button>
+        <div className="cabecera-der">
+          {proyectos.length > 5 && (
+            <input type="search" className="buscar-proyectos" value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
+                   placeholder="Buscar por nombre o entidad" aria-label="Buscar proyectos" />
+          )}
+          <button type="button" className="boton primario" onClick={onNuevo}>＋ Nuevo proyecto</button>
+        </div>
       </header>
       <div className="tabla-caja">
         <table className="tabla-lista">
@@ -287,7 +298,7 @@ function Inicio({ proyectos, onAbrir, onNuevo, onDuplicar }: {
             <tr><th>Proyecto</th><th>Cliente o entidad</th><th className="num">Módulos</th><th className="num">Ítems</th><th className="num">Total (Bs)</th><th>Creado</th><th><span className="sr-only">Acciones</span></th></tr>
           </thead>
           <tbody>
-            {proyectos.map((p) => (
+            {visibles.map((p) => (
               <tr key={p.id}>
                 <td><button type="button" className="enlace" onClick={() => onAbrir(p.id)}>{p.nombre}</button>{p.archivo_b1 ? '' : <span className="chip manual">en blanco</span>}</td>
                 <td className="tenue">{p.entidad || '—'}</td>
@@ -298,6 +309,7 @@ function Inicio({ proyectos, onAbrir, onNuevo, onDuplicar }: {
                 <td><button type="button" className="enlace" aria-label={`Duplicar ${p.nombre}`} onClick={() => onDuplicar(p.id)}>Duplicar</button></td>
               </tr>
             ))}
+            {visibles.length === 0 && <tr><td colSpan={7} className="tenue">Ningún proyecto coincide con «{busqueda}».</td></tr>}
           </tbody>
         </table>
       </div>

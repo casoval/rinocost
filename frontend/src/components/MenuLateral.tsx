@@ -1,14 +1,11 @@
-import { useState } from 'react';
-import type { ProyectoResumen } from '../types';
-import { useTema, type Tema } from '../tema';
+import { useEstilo, useTema, type Estilo, type Tema } from '../tema';
 import logoClaro from '../assets/logo-claro.png';
 import logoOscuro from '../assets/logo-oscuro.png';
+import logoModerno from '../assets/logo-alt-oscuro.png';
 
 export type Vista = 'proyectos' | 'nuevo' | 'bibliotecas' | 'modelos' | 'configuracion';
 
-const formato = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
-type Dibujo = 'carpeta' | 'libro' | 'calculo' | 'engranaje' | 'mas' | 'sol' | 'luna' | 'auto';
+type Dibujo = 'carpeta' | 'libro' | 'calculo' | 'engranaje' | 'mas' | 'sol' | 'luna' | 'auto' | 'pantalla';
 const TRAZOS: Record<Dibujo, string> = {
   carpeta: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
   libro: 'M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11',
@@ -18,6 +15,7 @@ const TRAZOS: Record<Dibujo, string> = {
   sol: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4',
   luna: 'M20 14.2A8 8 0 1 1 9.8 4a6.3 6.3 0 0 0 10.2 10.2z',
   auto: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 3v18M12 3a9 9 0 0 1 0 18z',
+  pantalla: 'M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM9 20h6M12 17v3',
 };
 
 function Icono({ forma }: { forma: Dibujo }) {
@@ -50,12 +48,16 @@ const SECCIONES: Seccion[] = [
   },
 ];
 
-const MUCHOS = 6; // con más proyectos que esto aparece el filtro
-
 const TEMAS: { id: Tema; texto: string; icono: Dibujo; ayuda: string }[] = [
-  { id: 'auto', texto: 'Auto', icono: 'auto', ayuda: 'Igual que tu dispositivo' },
-  { id: 'claro', texto: 'Claro', icono: 'sol', ayuda: 'Vista clara' },
-  { id: 'oscuro', texto: 'Oscuro', icono: 'luna', ayuda: 'Vista oscura' },
+  { id: 'auto', texto: 'Auto', icono: 'auto', ayuda: 'Combinado: menú oscuro y contenido claro' },
+  { id: 'claro', texto: 'Claro', icono: 'sol', ayuda: 'Todo claro' },
+  { id: 'oscuro', texto: 'Oscuro', icono: 'luna', ayuda: 'Todo oscuro' },
+  { id: 'sistema', texto: 'Sistema', icono: 'pantalla', ayuda: 'Igual que tu dispositivo' },
+];
+
+const ESTILOS: { id: Estilo; texto: string; ayuda: string }[] = [
+  { id: 'clasico', texto: 'Clásico', ayuda: 'Sobrio, en azul' },
+  { id: 'moderno', texto: 'Moderno', ayuda: 'Negro y naranja, más llamativo' },
 ];
 
 interface Props {
@@ -63,17 +65,27 @@ interface Props {
   onCambiar: (v: Vista) => void;
   abierto: boolean;
   onAlternar: () => void;
-  proyectos: ProyectoResumen[];
-  actualId: number | null;
-  onAbrir: (id: number) => void;
+  /** Cuántos proyectos hay (no cuenta las plantillas). */
+  total: number;
+  /** Lo que está abierto ahora: un proyecto o una plantilla (esta no sale en la lista de proyectos). */
+  enEdicion: { nombre: string; plantilla: boolean } | null;
   onInicio: () => void;
 }
 
-export function MenuLateral({ vista, onCambiar, abierto, onAlternar, proyectos, actualId, onAbrir, onInicio }: Props) {
-  const [filtro, setFiltro] = useState('');
+export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEdicion, onInicio }: Props) {
   const [tema, elegirTema] = useTema();
-  const q = filtro.trim().toLowerCase();
-  const visibles = q ? proyectos.filter((p) => `${p.nombre} ${p.entidad ?? ''}`.toLowerCase().includes(q)) : proyectos;
+  const [estilo, elegirEstilo] = useEstilo();
+  const enListado = vista === 'proyectos' && enEdicion === null;
+  // Acceso rápido a lo abierto: debajo de «Proyectos» si es un proyecto y debajo de «Bibliotecas» si es una plantilla
+  const filaAbierta = enEdicion && (
+    <button type="button" className={vista === 'proyectos' ? 'proyecto sub activo' : 'proyecto sub'}
+            aria-current={vista === 'proyectos' ? 'page' : undefined} onClick={() => onCambiar('proyectos')} title={enEdicion.nombre}>
+      <span className="lat-texto">
+        <strong>{enEdicion.nombre}</strong>
+        <span className="tenue">{enEdicion.plantilla ? 'Plantilla abierta' : 'Proyecto abierto'}</span>
+      </span>
+    </button>
+  );
 
   return (
     <>
@@ -83,9 +95,10 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, proyectos, 
       <aside id="menu-lateral" className={abierto ? 'lateral abierto' : 'lateral'}>
         <div className="marca">
           <h1>
-            {/* Se muestra uno u otro según la vista (el CSS oculta el que no corresponde) */}
+            {/* Se muestra un solo logo según el estilo y la apariencia (el CSS oculta los demás) */}
             <img className="logo logo-claro" src={logoClaro} width={720} height={175} alt="RinoCost: presupuesta, planifica, ahorra" />
             <img className="logo logo-oscuro" src={logoOscuro} width={720} height={168} alt="RinoCost: presupuesta, planifica, ahorra" />
+            <img className="logo logo-moderno" src={logoModerno} width={720} height={157} alt="RinoCost: presupuesta, planifica, ahorra" />
           </h1>
         </div>
 
@@ -94,35 +107,20 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, proyectos, 
         </button>
 
         <nav aria-label="Secciones de la aplicación" className="lat-nav">
-          <section className="lat-seccion" aria-labelledby="lat-t-proyectos">
-            <div className="lat-cab">
-              <h2 id="lat-t-proyectos">Mis proyectos{proyectos.length > 0 && <span className="lat-cuenta">{proyectos.length}</span>}</h2>
-              <button type="button" className="lat-enlace" onClick={onInicio}>Ver todos</button>
-            </div>
-            {proyectos.length > MUCHOS && (
-              <input type="search" className="lat-filtro" value={filtro} onChange={(e) => setFiltro(e.target.value)}
-                     placeholder="Filtrar proyectos" aria-label="Filtrar proyectos" />
-            )}
-            {proyectos.length === 0 ? (
-              <p className="lat-vacio">Aún no hay proyectos. Crea uno con el botón amarillo.</p>
-            ) : (
-              <ul className="lat-proyectos">
-                {visibles.map((p) => (
-                  <li key={p.id}>
-                    <button type="button" className={vista === 'proyectos' && actualId === p.id ? 'proyecto activo' : 'proyecto'}
-                            aria-current={vista === 'proyectos' && actualId === p.id ? 'page' : undefined} onClick={() => onAbrir(p.id)}
-                            title={p.nombre}>
-                      <Icono forma="carpeta" />
-                      <span className="lat-texto">
-                        <strong>{p.nombre}</strong>
-                        <span className="tenue">{p.total_items} ítems · Bs {formato.format(Number(p.total))}</span>
-                      </span>
-                    </button>
-                  </li>
-                ))}
-                {visibles.length === 0 && <li className="lat-vacio">Ningún proyecto coincide.</li>}
-              </ul>
-            )}
+          <section className="lat-seccion" aria-label="Proyectos">
+            <ul className="menu">
+              <li>
+                <button type="button" className={enListado ? 'opcion activa' : 'opcion'}
+                        aria-current={enListado ? 'page' : undefined} onClick={onInicio}>
+                  <Icono forma="carpeta" />
+                  <span className="lat-texto">
+                    <strong>Proyectos{total > 0 && <span className="lat-cuenta">{total}</span>}</strong>
+                    <span className="tenue">Todos tus presupuestos</span>
+                  </span>
+                </button>
+                {enEdicion && !enEdicion.plantilla && filaAbierta}
+              </li>
+            </ul>
           </section>
 
           {SECCIONES.map((s) => (
@@ -137,6 +135,7 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, proyectos, 
                       <Icono forma={o.icono} />
                       <span className="lat-texto"><strong>{o.titulo}</strong><span className="tenue">{o.ayuda}</span></span>
                     </button>
+                    {o.id === 'bibliotecas' && enEdicion?.plantilla && filaAbierta}
                   </li>
                 ))}
               </ul>
@@ -144,15 +143,28 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, proyectos, 
           ))}
         </nav>
 
-        <div className="lat-tema" role="radiogroup" aria-label="Apariencia">
-          <span className="lat-tema-titulo">Apariencia</span>
-          <div className="lat-tema-opciones">
-            {TEMAS.map((t) => (
-              <button key={t.id} type="button" role="radio" aria-checked={tema === t.id} title={t.ayuda}
-                      className={tema === t.id ? 'lat-tema-op activo' : 'lat-tema-op'} onClick={() => elegirTema(t.id)}>
-                <Icono forma={t.icono} /> {t.texto}
-              </button>
-            ))}
+        <div className="lat-tema">
+          <div role="radiogroup" aria-label="Apariencia">
+            <span className="lat-tema-titulo">Apariencia</span>
+            <div className="lat-tema-opciones cuatro">
+              {TEMAS.map((t) => (
+                <button key={t.id} type="button" role="radio" aria-checked={tema === t.id} title={t.ayuda}
+                        className={tema === t.id ? 'lat-tema-op activo' : 'lat-tema-op'} onClick={() => elegirTema(t.id)}>
+                  <Icono forma={t.icono} /> {t.texto}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div role="radiogroup" aria-label="Estilo">
+            <span className="lat-tema-titulo">Estilo</span>
+            <div className="lat-tema-opciones dos">
+              {ESTILOS.map((e) => (
+                <button key={e.id} type="button" role="radio" aria-checked={estilo === e.id} title={e.ayuda}
+                        className={estilo === e.id ? 'lat-tema-op activo' : 'lat-tema-op'} onClick={() => elegirEstilo(e.id)}>
+                  {e.texto}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </aside>

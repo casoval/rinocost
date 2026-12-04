@@ -23,8 +23,12 @@ export function Configuracion() {
   }
   return (
     <section aria-labelledby="t-cfg">
-      <h2 id="t-cfg">Configuración</h2>
-      <p className="tenue">Encabezado de la empresa para los formularios (B-2 y demás). Por ahora se guarda en este navegador; todavía no se usa en la exportación.</p>
+      <header className="cabecera">
+        <div>
+          <h2 id="t-cfg">Configuración</h2>
+          <p className="tenue">Encabezado de la empresa para los formularios (B-2 y demás). Por ahora se guarda en este navegador; todavía no se usa en la exportación.</p>
+        </div>
+      </header>
       <form className="formulario panel" onSubmit={guardar}>
         {CAMPOS.map(([k, titulo]) => (
           <label key={k}>{titulo}

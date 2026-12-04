@@ -6,13 +6,18 @@
     <title>RinoCost · Presupuestos de construcción</title>
     <link rel="icon" type="image/png" href="/favicon.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <!-- Fija la vista (clara/oscura) antes de pintar, para que no haya un parpadeo al cargar. Misma lógica que src/tema.ts -->
+    <!-- Fija la vista (clara/oscura) y el estilo antes de pintar, para que no haya un parpadeo al cargar. Misma lógica que src/tema.ts -->
     <script>
       (function () {
         var t = 'auto';
         try { t = localStorage.getItem('rinocost.tema') || 'auto'; } catch (e) {}
-        var oscuro = t === 'oscuro' || (t !== 'claro' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-        document.documentElement.setAttribute('data-tema', oscuro ? 'oscuro' : 'claro');
+        var vista = 'mixto'; // «auto»: menú oscuro y contenido claro
+        if (t === 'claro' || t === 'oscuro') vista = t;
+        else if (t === 'sistema') vista = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'oscuro' : 'claro';
+        document.documentElement.setAttribute('data-tema', vista);
+        var e = 'clasico';
+        try { e = localStorage.getItem('rinocost.estilo') === 'moderno' ? 'moderno' : 'clasico'; } catch (x) {}
+        document.documentElement.setAttribute('data-estilo', e);
       })();
     </script>
   </head>

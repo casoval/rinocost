@@ -66,8 +66,12 @@ export function NuevoProyecto({ modelos, ocupado, onCrearBlanco, onImportarB1, p
 
   return (
     <section className="nuevo">
-      <h2>Nuevo proyecto</h2>
-      <p className="tenue">Elige cómo quieres empezar. Después puedes cambiar el nombre y los datos cuando quieras.</p>
+      <header className="cabecera">
+        <div>
+          <h2>Nuevo proyecto</h2>
+          <p className="tenue">Elige cómo quieres empezar. Después puedes cambiar el nombre y los datos cuando quieras.</p>
+        </div>
+      </header>
 
       <div className="nuevo-opciones" role="radiogroup" aria-label="Cómo empezar el proyecto">
         {OPCIONES.map((o) => (
