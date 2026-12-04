@@ -196,13 +196,13 @@ def a_proyecto_out(p: Proyecto) -> ProyectoOut:
         items_con_especificacion=sum(1 for m in p.modulos for it in m.items if it.especificacion is not None),
         items_con_apu=sum(1 for m in p.modulos for it in m.items if it.apu_id is not None),
         modo_recursos=p.modo_recursos, modelo_costos=p.modelo_costos,
-        recursos=recursos_del_proyecto(p), resumen_confianza=resumen_confianza(p),
+        recursos=recursos_del_proyecto(p), resumen_confianza=resumen_confianza(p), es_plantilla=bool(p.es_plantilla),
     )
 
 
 def listar_resumenes(db: Session) -> list[ProyectoResumen]:
     resumenes = []
-    for p in db.scalars(select(Proyecto).order_by(Proyecto.id.desc())).all():
+    for p in db.scalars(select(Proyecto).where(Proyecto.es_plantilla.isnot(True)).order_by(Proyecto.id.desc())).all():
         out = a_proyecto_out(p)
         resumenes.append(
             ProyectoResumen(id=p.id, nombre=p.nombre, entidad=p.entidad, archivo_b1=p.archivo_b1, creado_en=p.creado_en,
@@ -556,7 +556,7 @@ def _columnas(obj, excluir: set[str]) -> dict:
     return {a.key: getattr(obj, a.key) for a in sa_inspect(type(obj)).mapper.column_attrs if a.key not in excluir}
 
 
-def duplicar(db: Session, origen: Proyecto, nombre: Optional[str] = None) -> Proyecto:
+def duplicar(db: Session, origen: Proyecto, nombre: Optional[str] = None, ajustar=None) -> Proyecto:
     """Copia completa e independiente: módulos, ítems (con lo que traen del pliego), APU con todas sus líneas y marcas de confianza,
     modelo de cálculo, avisos y preguntas omitidas. Cambiar la copia no toca el original y viceversa."""
     titulo = _limpio(nombre, 200) or _limpio(f"{origen.nombre} (copia)", 200)
@@ -589,6 +589,8 @@ def duplicar(db: Session, origen: Proyecto, nombre: Optional[str] = None) -> Pro
         nuevo.alertas.append(AlertaImportacion(**_columnas(a, {"id", "proyecto_id"})))
     for clave in db.scalars(select(PreguntaOmitida.clave).where(PreguntaOmitida.proyecto_id == origen.id)).all():
         db.add(PreguntaOmitida(proyecto_id=nuevo.id, clave=clave))
+    if ajustar is not None:
+        ajustar(nuevo)   # retoques de la copia ANTES de guardar: si algo falla no queda una copia a medias
     db.commit()
     db.refresh(nuevo)
     return nuevo

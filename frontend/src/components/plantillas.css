@@ -1,0 +1,33 @@
+/* Plantillas de proyecto: pestaña en Bibliotecas */
+.pestanas-bib { display:flex; gap:4px; margin-bottom:14px; border-bottom:2px solid var(--linea); }
+.pestana-bib { all:unset; box-sizing:border-box; padding:8px 18px; cursor:pointer; font-weight:600; color:var(--tinta-2); border-bottom:3px solid transparent; margin-bottom:-2px; }
+.pestana-bib:hover { color:var(--plano); }
+.pestana-bib[aria-selected="true"] { color:var(--plano); border-bottom-color:var(--btn-prim); }
+.pestana-bib:focus-visible { outline:2px solid var(--plano); outline-offset:-2px; }
+.pestana-bib .cuenta { margin-left:6px; font-size:.8rem; padding:0 7px; border-radius:10px; background:var(--info-fondo); color:var(--tinta-2); }
+
+.pantalla-pl .boton { display:inline-flex; align-items:center; justify-content:center; min-height:32px; padding:5px 13px; font-weight:500; white-space:nowrap; }
+.pantalla-pl .boton.primario { color:#fff; font-weight:600; }
+.pantalla-pl .boton.primario:hover:not(:disabled) { filter:brightness(1.12); color:#fff; }
+.pantalla-pl .boton:disabled { opacity:.55; }
+.cab-pl { margin-bottom:12px; }
+.cab-pl p { max-width:86ch; margin-top:4px; }
+.pl-crear { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:12px; margin-bottom:16px; }
+.pl-crear .panel { display:grid; gap:8px; align-content:start; padding:12px 14px; }
+.pl-crear h3 { margin:0; }
+.pl-campo { display:grid; gap:3px; font-weight:600; font-size:.92rem; }
+.pl-campo .campo, .pl-campo select { font-weight:400; }
+.pl-vacio { padding:18px; text-align:center; color:var(--tinta-2); }
+.pl-lista { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(auto-fill,minmax(340px,1fr)); gap:12px; }
+.pl-tarjeta { display:grid; gap:8px; align-content:start; padding:12px 14px; border-top:4px solid var(--btn-prim); }
+.pl-cab { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:4px 10px; }
+.pl-cab h3 { margin:0; overflow-wrap:anywhere; }
+.pl-cifras { font-size:.9rem; font-weight:600; color:var(--plano); }
+.pl-desc { margin:0; }
+.pl-modulos { list-style:none; display:flex; flex-wrap:wrap; gap:5px; margin:0; padding:0; }
+.pl-modulos li { font-size:.82rem; padding:2px 9px; border-radius:10px; background:var(--info-fondo); color:var(--tinta-2); }
+.pl-modulos li.mas { background:transparent; border:1px dashed var(--linea); }
+.pl-acc { display:flex; flex-wrap:wrap; gap:6px; margin-top:4px; }
+.pl-edicion { display:grid; gap:8px; }
+.aviso-plantilla { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 14px; padding:9px 12px; margin:0 0 10px; border:1px solid var(--plano); border-left:5px solid var(--btn-prim); border-radius:6px; background:var(--plano-suave); }
+.pl-campo > .tenue { display:inline; font-weight:400; }

@@ -7,7 +7,8 @@ import { MenuLateral, type Vista } from './components/MenuLateral';
 import { Modelos } from './components/Modelos';
 import { NuevoProyecto } from './components/NuevoProyecto';
 import { ProyectoVista } from './components/ProyectoVista';
-import type { BibliotecaOut, ModeloCostos, ProyectoNuevo, ProyectoOut, ProyectoResumen } from './types';
+import type { BibliotecaOut, ModeloCostos, PlantillaOut, ProyectoNuevo, ProyectoOut, ProyectoResumen } from './types';
+import { Plantillas } from './components/Plantillas';
 
 const formato = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -17,15 +18,19 @@ export default function App() {
   const [actual, setActual] = useState<ProyectoOut | null>(null);
   const [mensaje, setMensaje] = useState<{ texto: string; error: boolean }>({ texto: '', error: false });
   const [bibAbierta, setBibAbierta] = useState<BibliotecaOut | null>(null);
+  const [plantillas, setPlantillas] = useState<PlantillaOut[]>([]);
+  const [bibTab, setBibTab] = useState<'bibliotecas' | 'plantillas'>('bibliotecas');
+  const [plantillaElegida, setPlantillaElegida] = useState<number | null>(null);
   const [modelos, setModelos] = useState<ModeloCostos[]>([]);
   const [creando, setCreando] = useState(false);
   const [vista, setVista] = useState<Vista>('proyectos');
   const [menuAbierto, setMenuAbierto] = useState(false);
 
   const recargar = useCallback(async () => {
-    const [proyectos, bibs] = await Promise.all([api.listar(), api.bibliotecas()]);
+    const [proyectos, bibs, plant] = await Promise.all([api.listar(), api.bibliotecas(), api.plantillas()]);
     setLista(proyectos);
     setBibliotecas(bibs);
+    setPlantillas(plant);
   }, []);
 
   const recargarModelos = useCallback(async () => {
@@ -101,6 +106,42 @@ export default function App() {
     }
   }
 
+  /** Crea un proyecto nuevo con todo lo de la plantilla (copia independiente). */
+  async function aplicarPlantilla(id: number, datos: ProyectoNuevo) {
+    try {
+      setCreando(true);
+      setMensaje({ texto: '', error: false });
+      await mostrarNuevo(await api.aplicarPlantilla(id, datos));
+      setPlantillaElegida(null);
+    } catch (e) {
+      setMensaje({ texto: mensajeDe(e), error: true });
+    } finally {
+      setCreando(false);
+    }
+  }
+
+  /** Guarda una copia del proyecto abierto como plantilla (el proyecto no cambia). */
+  async function guardarComoPlantilla() {
+    if (!actual) return;
+    const nombre = window.prompt('Nombre de la plantilla (p. ej. «Casa genérica de 2 plantas»):', actual.nombre)?.trim();
+    if (!nombre) return;
+    try {
+      const t = await api.plantillaDesdeProyecto(actual.id, nombre);
+      await recargar();
+      setMensaje({ texto: `Plantilla «${t.nombre}» guardada con ${t.total_items} ítem(s). La encuentras en Bibliotecas → Plantillas.`, error: false });
+    } catch (e) {
+      setMensaje({ texto: mensajeDe(e), error: true });
+    }
+  }
+
+  function volverAPlantillas() {
+    setActual(null);
+    setBibAbierta(null);
+    setBibTab('plantillas');
+    cambiarVista('bibliotecas');
+    void recargar();
+  }
+
   async function importarBiblioteca(archivo: File) {
     try {
       setMensaje({ texto: `Leyendo ${archivo.name}…`, error: false });
@@ -159,6 +200,21 @@ export default function App() {
           </p>
         )}
         {vista === 'bibliotecas' && !bibAbierta && (
+          <div className="pestanas-bib" role="tablist" aria-label="Bibliotecas y plantillas">
+            <button type="button" role="tab" className="pestana-bib" aria-selected={bibTab === 'bibliotecas'} onClick={() => setBibTab('bibliotecas')}>
+              Bibliotecas<span className="cuenta">{bibliotecas.length}</span>
+            </button>
+            <button type="button" role="tab" className="pestana-bib" aria-selected={bibTab === 'plantillas'} onClick={() => setBibTab('plantillas')}>
+              Plantillas<span className="cuenta">{plantillas.length}</span>
+            </button>
+          </div>
+        )}
+        {vista === 'bibliotecas' && !bibAbierta && bibTab === 'plantillas' && (
+          <Plantillas plantillas={plantillas} proyectos={lista} onCambio={() => void recargar()} onEditar={(id) => void abrir(id)}
+            onUsar={(id) => { setPlantillaElegida(id); cambiarVista('nuevo'); }}
+            onMensaje={(texto, error = false) => setMensaje({ texto, error })} />
+        )}
+        {vista === 'bibliotecas' && !bibAbierta && bibTab === 'bibliotecas' && (
           <Bibliotecas bibliotecas={bibliotecas} onImportar={(f) => void importarBiblioteca(f)} onBorrar={(b) => void borrarBiblioteca(b)}
             onAbrir={setBibAbierta}
             onOrden={(ids) => { api.ordenarBibliotecas(ids).then(() => recargar()).catch((e) => setMensaje({ texto: mensajeDe(e), error: true })); }}
@@ -171,7 +227,8 @@ export default function App() {
         {vista === 'configuracion' && <Configuracion />}
         {vista === 'nuevo' && (
           <NuevoProyecto modelos={modelos} ocupado={creando} onCrearBlanco={(d) => void crearEnBlanco(d)}
-                         onImportarB1={(f, n, m) => void importar(f, n, m)} />
+                         onImportarB1={(f, n, m) => void importar(f, n, m)}
+                         plantillas={plantillas} plantillaInicial={plantillaElegida} onAplicarPlantilla={(id, d) => void aplicarPlantilla(id, d)} />
         )}
         {vista === 'proyectos' &&
           (actual ? (
@@ -184,6 +241,8 @@ export default function App() {
               onActualizar={proyectoActualizado}
               onBorrar={() => void borrar()}
               onDuplicar={() => void duplicar(actual.id)}
+              onGuardarPlantilla={() => void guardarComoPlantilla()}
+              onVolverPlantillas={volverAPlantillas}
             />
           ) : (
             <Inicio proyectos={lista} onAbrir={(id) => void abrir(id)} onNuevo={() => cambiarVista('nuevo')} onDuplicar={(id) => void duplicar(id)} />

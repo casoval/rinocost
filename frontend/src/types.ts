@@ -163,6 +163,18 @@ export interface ProyectoOut {
   modelo_costos: ModeloCostos | null;
   recursos: RecursoProyectoOut[];
   resumen_confianza: ResumenConfianzaOut | null;
+  es_plantilla?: boolean;
+}
+
+/** Plantilla de proyecto: módulos e ítems con cantidades fijas y su análisis de precio, para empezar proyectos nuevos. */
+export interface PlantillaOut {
+  id: number;
+  nombre: string;
+  descripcion: string | null;
+  total_modulos: number;
+  total_items: number;
+  modulos: string[];
+  creado_en: string;
 }
 
 export interface ProyectoResumen {

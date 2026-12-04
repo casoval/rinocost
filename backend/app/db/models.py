@@ -41,6 +41,9 @@ class Proyecto(Base):
     modo_recursos: Mapped[str] = mapped_column(String(20), default="hibrido")  # pliego | biblioteca | hibrido
     modelo_costos: Mapped[Optional[dict]] = mapped_column(JSON)  # copia congelada del modelo de cálculo (None = solo costo directo)
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+    # Una plantilla es un proyecto «de molde» (módulos e ítems con cantidades fijas): no sale en la lista de proyectos y se
+    # administra desde Bibliotecas → Plantillas. Su descripción se guarda en `notas`.
+    es_plantilla: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0", index=True)
 
     modulos: Mapped[list["Modulo"]] = relationship(
         back_populates="proyecto", cascade="all, delete-orphan", order_by="Modulo.orden"
