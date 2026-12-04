@@ -223,7 +223,7 @@ function Inicio({ proyectos, onAbrir, onNuevo, onDuplicar }: {
         <button type="button" className="boton primario" onClick={onNuevo}>＋ Nuevo proyecto</button>
       </header>
       <div className="tabla-caja">
-        <table>
+        <table className="tabla-lista">
           <thead>
             <tr><th>Proyecto</th><th>Cliente o entidad</th><th className="num">Módulos</th><th className="num">Ítems</th><th className="num">Total (Bs)</th><th>Creado</th><th><span className="sr-only">Acciones</span></th></tr>
           </thead>

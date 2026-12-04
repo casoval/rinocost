@@ -3,7 +3,18 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Presupuestos de construcción</title>
+    <title>RinoCost · Presupuestos de construcción</title>
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- Fija la vista (clara/oscura) antes de pintar, para que no haya un parpadeo al cargar. Misma lógica que src/tema.ts -->
+    <script>
+      (function () {
+        var t = 'auto';
+        try { t = localStorage.getItem('rinocost.tema') || 'auto'; } catch (e) {}
+        var oscuro = t === 'oscuro' || (t !== 'claro' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.setAttribute('data-tema', oscuro ? 'oscuro' : 'claro');
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

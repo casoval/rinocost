@@ -25,7 +25,7 @@ export function Configuracion() {
     <section aria-labelledby="t-cfg">
       <h2 id="t-cfg">Configuración</h2>
       <p className="tenue">Encabezado de la empresa para los formularios (B-2 y demás). Por ahora se guarda en este navegador; todavía no se usa en la exportación.</p>
-      <form className="formulario" onSubmit={guardar}>
+      <form className="formulario panel" onSubmit={guardar}>
         {CAMPOS.map(([k, titulo]) => (
           <label key={k}>{titulo}
             <input value={e[k]} onChange={(ev) => { setE({ ...e, [k]: ev.target.value }); setGuardado(false); }} />

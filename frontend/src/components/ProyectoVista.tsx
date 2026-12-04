@@ -403,47 +403,47 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                             <tr className={clase} title={av?.map((a) => a.texto).join('\n')}>
                               <td className="num tenue">{it.numero}</td>
                               <td>
-                                {it.descripcion}
-                                {it.apu && (
-                                  <span className={`chip ${it.apu.estado}`}>APU {it.apu.estado}
-                                    {it.vinculo_confianza && !it.vinculo_confirmado ? ` · auto (${it.vinculo_confianza})` : ''}
-                                  </span>
-                                )}
-                                {it.origen === 'manual' && <span className="chip manual" title="Ítem creado por ti, no viene del B-1">propio</span>}
-                                <ChipSemaforo valor={it.semaforo} />
-                                {' '}
-                                <button type="button" className="enlace" aria-expanded={abierto} onClick={() => alternar(abiertos, setAbiertos, it.id)}>
-                                  {abierto ? 'Ocultar' : 'Ver'} detalle
-                                  {it.tiene_especificacion ? ` (${it.requisitos.length} ${it.requisitos.length === 1 ? 'recurso' : 'recursos'} del pliego)` : ''}
-                                </button>
-                                {it.apu && it.apu.lineas.length > 0 && (
-                                  <button type="button" className="boton-hoja" title="Ver el análisis de precio unitario de este ítem (Formulario B-2)"
-                                          onClick={() => setHojaItem(it.id)}>Hoja B-2</button>
-                                )}
-                                {!it.bloqueado && (
-                                  <>
-                                    {' '}
-                                    <button type="button" className="enlace" disabled={ocupado || m.items[0] === it} aria-label={`Subir el ítem ${it.numero}`}
-                                            title="Subir un lugar" onClick={() => void mover(() => api.moverItem(it.id, { direccion: 'arriba' }))}>▲</button>
-                                    {' '}
-                                    <button type="button" className="enlace" disabled={ocupado || m.items[m.items.length - 1] === it} aria-label={`Bajar el ítem ${it.numero}`}
-                                            title="Bajar un lugar" onClick={() => void mover(() => api.moverItem(it.id, { direccion: 'abajo' }))}>▼</button>
-                                    {' '}
-                                    <button type="button" className="enlace" onClick={() => { setFormModulo(null); setFormItem({ itemId: it.id }); }}>Editar</button>
-                                    {' '}
-                                    <button type="button" className="enlace" onClick={() => void borrarItem(it.id, it.numero)}>Quitar</button>
-                                    {proyecto.modulos.length > 1 && (
+                                <div className="fila-desc">
+                                  <div className="fila-desc-texto">
+                                    {it.descripcion}
+                                    {it.apu && (
+                                      <span className={`chip ${it.apu.estado}`}>APU {it.apu.estado}
+                                        {it.vinculo_confianza && !it.vinculo_confirmado ? ` · auto (${it.vinculo_confianza})` : ''}
+                                      </span>
+                                    )}
+                                    {it.origen === 'manual' && <span className="chip manual" title="Ítem creado por ti, no viene del B-1">propio</span>}
+                                    <ChipSemaforo valor={it.semaforo} />
+                                  </div>
+                                  <div className="fila-acciones">
+                                    <button type="button" className="enlace" aria-expanded={abierto} onClick={() => alternar(abiertos, setAbiertos, it.id)}>
+                                      {abierto ? 'Ocultar' : 'Ver'} detalle
+                                      {it.tiene_especificacion ? ` (${it.requisitos.length} ${it.requisitos.length === 1 ? 'recurso' : 'recursos'} del pliego)` : ''}
+                                    </button>
+                                    {it.apu && it.apu.lineas.length > 0 && (
+                                      <button type="button" className="boton-hoja" title="Ver el análisis de precio unitario de este ítem (Formulario B-2)"
+                                              onClick={() => setHojaItem(it.id)}>Hoja B-2</button>
+                                    )}
+                                    {!it.bloqueado && (
                                       <>
-                                        {' '}
-                                        <select className="mover-a" value="" disabled={ocupado} aria-label={`Mover el ítem ${it.numero} a otro módulo`}
-                                                onChange={(e) => e.target.value && void mover(() => api.moverItem(it.id, { modulo_id: Number(e.target.value) }))}>
-                                          <option value="">Mover a…</option>
-                                          {proyecto.modulos.filter((o) => o.id !== m.id).map((o) => <option key={o.id} value={o.id}>{o.codigo} {o.nombre}</option>)}
-                                        </select>
+                                        <button type="button" className="enlace" onClick={() => { setFormModulo(null); setFormItem({ itemId: it.id }); }}>Editar</button>
+                                        <button type="button" className="enlace quitar-fila" onClick={() => void borrarItem(it.id, it.numero)}>Quitar</button>
+                                        <span className="fila-extra">
+                                          <button type="button" className="enlace" disabled={ocupado || m.items[0] === it} aria-label={`Subir el ítem ${it.numero}`}
+                                                  title="Subir un lugar" onClick={() => void mover(() => api.moverItem(it.id, { direccion: 'arriba' }))}>▲</button>
+                                          <button type="button" className="enlace" disabled={ocupado || m.items[m.items.length - 1] === it} aria-label={`Bajar el ítem ${it.numero}`}
+                                                  title="Bajar un lugar" onClick={() => void mover(() => api.moverItem(it.id, { direccion: 'abajo' }))}>▼</button>
+                                          {proyecto.modulos.length > 1 && (
+                                            <select className="mover-a" value="" disabled={ocupado} aria-label={`Mover el ítem ${it.numero} a otro módulo`}
+                                                    onChange={(e) => e.target.value && void mover(() => api.moverItem(it.id, { modulo_id: Number(e.target.value) }))}>
+                                              <option value="">Mover a…</option>
+                                              {proyecto.modulos.filter((o) => o.id !== m.id).map((o) => <option key={o.id} value={o.id}>{o.codigo} {o.nombre}</option>)}
+                                            </select>
+                                          )}
+                                        </span>
                                       </>
                                     )}
-                                  </>
-                                )}
+                                  </div>
+                                </div>
                                 {hojaItem === it.id && <HojaB2Modal itemId={it.id} onCerrar={() => setHojaItem(null)} />}
                               </td>
                               <td title={it.unidad !== it.unidad_normalizada ? `Se compara como: ${it.unidad_normalizada}` : undefined}>{it.unidad}</td>
@@ -673,7 +673,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
       {pestana === 'avisos' && (
         <ul className="alertas">
           {proyecto.alertas.length === 0 ? (
-            <li><b className="ok">Sin avisos.</b> Las dos lecturas del PDF coinciden.</li>
+            <li><b className="ok">Sin avisos.</b> {proyecto.archivo_b1 ? 'Las dos lecturas del PDF coinciden.' : 'No hay nada que revisar por ahora.'}</li>
           ) : (
             proyecto.alertas.map((a) => (
               <li key={a.id} className={a.nivel}>

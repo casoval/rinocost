@@ -6,13 +6,12 @@
   --c-mo:#2B7A4B;    --c-mo-f:#DDF0E4;
   --c-eq:#A35A00;    --c-eq-f:#FDE8D0;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
+/* vista oscura (atributo data-tema de <html>) */
+:root[data-tema="oscuro"] {
     --c-item:#8DB9F2; --c-item-f:#1B2D42;
     --c-mat:#7DB7F2;  --c-mat-f:#15293B;
     --c-mo:#6CC28C;   --c-mo-f:#1C3327;
     --c-eq:#F0A15C;   --c-eq-f:#3A2615;
-  }
 }
 .t-item      { --c:var(--c-item); --cf:var(--c-item-f); }
 .t-material  { --c:var(--c-mat);  --cf:var(--c-mat-f); }

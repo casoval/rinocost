@@ -1,7 +1,7 @@
 /* Modelos de cálculo: lista de modelos + lista de fórmulas con letras, y la ventana para editarlas.
    Colores por tipo de recurso iguales a los de Bibliotecas (material azul, mano de obra verde, equipo naranja). */
 .pantalla-mod { --c-otro:#6B5B95; --c-otro-f:#ECE8F5; }
-@media (prefers-color-scheme: dark) { .pantalla-mod { --c-otro:#B9A8E6; --c-otro-f:#2A2340; } }
+:root[data-tema="oscuro"] .pantalla-mod { --c-otro:#B9A8E6; --c-otro-f:#2A2340; }
 .pantalla-mod .t-otro { --c:var(--c-otro); --cf:var(--c-otro-f); }
 
 .pantalla-mod .boton { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:32px; padding:5px 13px; white-space:nowrap; font-weight:500; }

@@ -9,7 +9,7 @@
 .act-barra.visible { opacity:1; }
 .act-barra i { display:block; width:30%; height:100%; border-radius:0 3px 3px 0; background:linear-gradient(90deg, transparent, var(--obra), var(--plano)); animation:act-barra 1.15s ease-in-out infinite; }
 
-.act-region { position:fixed; left:50%; bottom:26px; transform:translateX(-50%); z-index:1000; pointer-events:none; width:max-content; max-width:calc(100vw - 32px); }
+.act-region { position:fixed; left:50%; bottom:26px; transform:translateX(-50%); z-index:1000; pointer-events:none; width:max-content; max-width:calc(100vw / var(--escala) - 32px); }
 .act-aviso { display:flex; align-items:center; gap:12px; padding:12px 20px 12px 16px; border-radius:12px; background:var(--lat-fondo, #17242D); color:var(--lat-tinta, #E9EFF2);
   border:1px solid var(--lat-linea, #2C3F4B); border-left:5px solid var(--obra); box-shadow:0 10px 30px rgba(0,0,0,.35); animation:act-entra .22s ease-out; }
 .act-aviso.listo { border-left-color:var(--ok); }

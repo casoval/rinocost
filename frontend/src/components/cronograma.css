@@ -7,7 +7,7 @@
   margin:0; padding:14px 16px 16px; border:1px solid var(--linea, #D3DCE1); border-radius:8px;
   background:var(--superficie, #fff); display:grid; gap:14px 16px; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr));
 }
-.crono-params legend { padding:0 6px; font-size:.82rem; font-weight:600; color:var(--tinta-2, #51636E); text-transform:uppercase; letter-spacing:.04em; }
+.crono-params legend { padding:0 6px; font-size:.95rem; font-weight:650; color:var(--tinta, #17252E); }
 .crono-campo { display:grid; gap:5px; align-content:start; font-size:.88rem; color:var(--tinta-2, #51636E); min-width:0; }
 .crono-campo small { font-weight:400; opacity:.85; }
 .crono-campo input:not([type=checkbox]), .crono-campo select {
@@ -34,7 +34,7 @@
 .crono-muestra.espera, .crono-espera-barra { background:repeating-linear-gradient(45deg, rgba(217,107,100,.55) 0 3px, rgba(217,107,100,.14) 3px 7px); border:1px solid rgba(217,107,100,.7); box-sizing:border-box; }
 
 /* Tabla: se desplaza dentro de su caja; las dos primeras columnas quedan fijas al mover hacia la derecha */
-.crono-caja { overflow:auto; max-height:72vh; border:1px solid var(--linea, #D3DCE1); border-radius:8px; background:var(--superficie, #fff); }
+.crono-caja { overflow:auto; max-height:calc(72vh / var(--escala)); border:1px solid var(--linea, #D3DCE1); border-radius:8px; background:var(--superficie, #fff); }
 .crono-tabla { width:100%; min-width:1000px; table-layout:fixed; border-collapse:separate; border-spacing:0; font-size:.88rem; }
 .crono-tabla th, .crono-tabla td { padding:6px 8px; border-bottom:1px solid var(--linea, #D3DCE1); text-align:left; vertical-align:middle; background:var(--superficie, #fff); }
 .crono-tabla thead th {
@@ -53,7 +53,7 @@
 
 .crono-modulo td { padding:0; background:var(--plano-suave, #E4ECF6); border-bottom:1px solid var(--linea, #D3DCE1); }
 /* La cabecera del módulo se queda a la vista aunque la tabla se desplace de lado */
-.crono-modulo-info { position:sticky; left:0; width:max-content; max-width:calc(100vw - 80px); padding:7px 10px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.crono-modulo-info { position:sticky; left:0; width:max-content; max-width:calc(100vw / var(--escala) - 80px); padding:7px 10px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .crono-hito { display:inline-flex; align-items:center; gap:6px; margin-left:8px; font-size:.82rem; color:var(--tinta-2, #51636E); }
 .crono-hito input { padding:3px 6px; border:1px solid var(--linea, #D3DCE1); border-radius:4px; background:var(--superficie, #fff); color:var(--tinta, #17252E); font:inherit; }
 .crono-mini { width:52px; padding:3px 6px; text-align:right; border:1px solid var(--linea, #D3DCE1); border-radius:4px; background:var(--papel, #F5F7F8); color:var(--tinta, #17252E); font:inherit; }
@@ -110,7 +110,8 @@
 
 /* Métodos de cálculo (tarjetas) */
 .crono-metodos { grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); }
-.crono-metodo { display:grid; gap:4px; align-content:start; padding:10px 12px; border:1px solid var(--linea, #D3DCE1); border-radius:8px; cursor:pointer; background:var(--papel, #F5F7F8); font-size:.85rem; color:var(--tinta-2, #51636E); }
+.crono-metodo { display:grid; gap:4px; align-content:start; padding:10px 12px; border:1px solid var(--linea, #D3DCE1); border-radius:8px; cursor:pointer; background:var(--superficie, #fff); font-size:.85rem; color:var(--tinta-2, #51636E); }
+.crono-metodo:hover { border-color:var(--plano, #1D4F91); }
 .crono-metodo input { position:absolute; opacity:0; pointer-events:none; }
 .crono-metodo strong { font-size:1rem; color:var(--tinta, #17252E); }
 .crono-metodo.sel { border-color:var(--plano, #1D4F91); box-shadow:0 0 0 2px var(--plano-suave, #E4ECF6) inset; background:var(--plano-suave, #E4ECF6); }
