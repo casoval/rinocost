@@ -446,8 +446,7 @@ def hoja_b2_del_item(item_id: int, db: Session = Depends(get_db)):
     """Hoja B-2 (análisis de precio unitario) de un ítem con el modelo de cálculo del proyecto, calculada en el servidor."""
     item = _item_o_404(db, item_id)
     proyecto = db.get(Proyecto, item.modulo.proyecto_id)
-    datos = srv.a_proyecto_out(proyecto).model_dump(mode="json")
-    fila = next((it for m in datos["modulos"] for it in m["items"] if it["id"] == item_id), None)
+    datos, fila = srv.datos_b2_item(proyecto, item)
     return construir_hoja_b2(datos, fila)
 
 
@@ -456,8 +455,7 @@ def pdf_b2_del_item(item_id: int, db: Session = Depends(get_db)):
     """PDF de la hoja B-2 de un ítem; se abre en el visor del navegador (inline)."""
     item = _item_o_404(db, item_id)
     proyecto = db.get(Proyecto, item.modulo.proyecto_id)
-    datos = srv.a_proyecto_out(proyecto).model_dump(mode="json")
-    fila = next((it for m in datos["modulos"] for it in m["items"] if it["id"] == item_id), None)
+    datos, fila = srv.datos_b2_item(proyecto, item)
     return Response(
         content=exportar_b2_item_pdf(datos, fila), media_type="application/pdf",
         headers={"Content-Disposition": f'inline; filename="B2-item{item.numero}-{_nombre_seguro(proyecto.nombre)}.pdf"'},

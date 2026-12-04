@@ -146,6 +146,32 @@ def total_item(item: Item) -> Optional[Decimal]:
     return _redondear(Decimal(item.cantidad) * Decimal(item.precio_unitario))
 
 
+def a_item_out(it: Item) -> ItemOut:
+    """Un ítem listo para la API. Se usa también solo (hoja B-2 y PDF de un ítem) para no armar el proyecto entero."""
+    t = total_item(it)
+    return ItemOut(
+        id=it.id, numero=it.numero, descripcion=it.descripcion, unidad=it.unidad,
+        unidad_normalizada=it.unidad_normalizada,
+        cantidad=None if it.cantidad is None else str(it.cantidad),
+        cantidad_texto=it.cantidad_texto, pagina=it.pagina, bloqueado=it.bloqueado,
+        modo_precio=it.modo_precio, precio_unitario=_dos(it.precio_unitario), total=_dos(t),
+        tiene_especificacion=it.especificacion is not None,
+        sin_materiales=bool(it.especificacion and it.especificacion.sin_materiales),
+        caracteristicas=list((it.especificacion.caracteristicas or []) if it.especificacion else []),
+        requisitos=[
+            RequisitoOut(id=r.id, tipo=r.tipo, nombre=r.nombre, unidad=r.unidad, detalle=r.detalle,
+                         pagina=r.pagina, fragmento=r.fragmento, estado=r.estado)
+            for r in it.requisitos
+        ],
+        datos_tecnicos=[
+            DatoTecnicoOut(tipo=d.tipo, valor=d.valor, fragmento=d.fragmento, pagina=d.pagina)
+            for d in it.datos_tecnicos
+        ],
+        apu=_apu_out(it.apu), vinculo_confianza=it.vinculo_confianza,
+        vinculo_confirmado=it.vinculo_confirmado, semaforo=semaforo_item(it), origen=it.origen or "b1",
+    )
+
+
 def a_proyecto_out(p: Proyecto) -> ProyectoOut:
     modulos, total, n_items, con_precio = [], Decimal("0"), 0, 0
     for m in p.modulos:
@@ -156,29 +182,7 @@ def a_proyecto_out(p: Proyecto) -> ProyectoOut:
                 total_m += t
             if it.precio_unitario is not None:
                 con_m += 1
-            items.append(
-                ItemOut(
-                    id=it.id, numero=it.numero, descripcion=it.descripcion, unidad=it.unidad,
-                    unidad_normalizada=it.unidad_normalizada,
-                    cantidad=None if it.cantidad is None else str(it.cantidad),
-                    cantidad_texto=it.cantidad_texto, pagina=it.pagina, bloqueado=it.bloqueado,
-                    modo_precio=it.modo_precio, precio_unitario=_dos(it.precio_unitario), total=_dos(t),
-                    tiene_especificacion=it.especificacion is not None,
-                    sin_materiales=bool(it.especificacion and it.especificacion.sin_materiales),
-                    caracteristicas=list((it.especificacion.caracteristicas or []) if it.especificacion else []),
-                    requisitos=[
-                        RequisitoOut(id=r.id, tipo=r.tipo, nombre=r.nombre, unidad=r.unidad, detalle=r.detalle,
-                                     pagina=r.pagina, fragmento=r.fragmento, estado=r.estado)
-                        for r in it.requisitos
-                    ],
-                    datos_tecnicos=[
-                        DatoTecnicoOut(tipo=d.tipo, valor=d.valor, fragmento=d.fragmento, pagina=d.pagina)
-                        for d in it.datos_tecnicos
-                    ],
-                    apu=_apu_out(it.apu), vinculo_confianza=it.vinculo_confianza,
-                    vinculo_confirmado=it.vinculo_confirmado, semaforo=semaforo_item(it), origen=it.origen or "b1",
-                )
-            )
+            items.append(a_item_out(it))
         modulos.append(
             ModuloOut(id=m.id, codigo=m.codigo, nombre=m.nombre, orden=m.orden, items=items,
                       total=_dos(total_m) or "0.00", items_con_precio=con_m,
@@ -198,6 +202,13 @@ def a_proyecto_out(p: Proyecto) -> ProyectoOut:
         modo_recursos=p.modo_recursos, modelo_costos=p.modelo_costos,
         recursos=recursos_del_proyecto(p), resumen_confianza=resumen_confianza(p), es_plantilla=bool(p.es_plantilla),
     )
+
+
+def datos_b2_item(proyecto: Proyecto, item: Item) -> tuple[dict, dict]:
+    """(proyecto, ítem) como diccionarios, solo con lo que usan la hoja B-2 y su PDF: nombre y modelo de cálculo del proyecto,
+    y ese ítem. Evita recorrer y serializar todos los ítems del proyecto (miles de consultas) para mostrar uno."""
+    return ({"nombre": proyecto.nombre, "modelo_costos": proyecto.modelo_costos},
+            a_item_out(item).model_dump(mode="json"))
 
 
 def listar_resumenes(db: Session) -> list[ProyectoResumen]:
