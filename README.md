@@ -21,7 +21,7 @@ uvicorn app.main:app --reload
 cd /d C:\proyectos\presupuestos-app\frontend
 npm install && npm run dev
 ```
-Pruebas: `cd backend` y `python -m unittest discover -s tests` (593 pruebas con 15 saltadas sin los PDF de referencia; con `B1_PDF` y `ESP_PDF` definidos no se salta
+Pruebas: `cd backend` y `python -m unittest discover -s tests` (637 pruebas con 15 saltadas sin los PDF de referencia; con `B1_PDF` y `ESP_PDF` definidos no se salta
 ninguna). Base de datos desde cero: `python -m app.db.init_db --reset` (**borra todo**). Más detalle en la sección 8.
 
 ---
@@ -265,7 +265,7 @@ presupuestos-app/
 │  │  │                          (bolivia_b2, privado_simple, costo_directo), control.py (85 %, garantías)
 │  │  ├─ cronograma/             motor.py (cálculo), puente.py (APU → actividades), optimizador.py (plazo y objetivos), logica.py (etapas y predecesoras constructivas)
 │  │  └─ exportadores/           excel.py, letras.py (importe en letras)
-│  └─ tests/                     29 archivos, 593 pruebas (ver sección 8)
+│  └─ tests/                     29 archivos, 637 pruebas (ver sección 8)
 └─ frontend/
    ├─ package.json, vite.config.ts (proxy /api → http://127.0.0.1:8000), tsconfig.json
    └─ src/
@@ -802,6 +802,11 @@ que puedan **bajarla completa**; el sistema debe poder retirar una biblioteca. N
 
 ## 17. Registro de cambios
 
+**3-dic-2026 (4)**
+- **Plantillas de proyecto** (Bibliotecas → pestaña «Plantillas»). Una plantilla es un presupuesto modelo («Casa genérica»): módulos e ítems con **cantidades fijas** y su análisis de precio. Se **crean** de tres formas: desde cero (se arman en el editor de proyectos, trayendo ítems de las bibliotecas), guardando un proyecto existente («Guardar como plantilla», también en la cabecera de cada proyecto) o **duplicando** otra plantilla. También se renombran y eliminan. Al crear un proyecto, la tercera opción es «Desde una plantilla» (modelo de cálculo: el de la plantilla u otro a elegir); lo que se crea es una **copia independiente** con ítems editables y no deja vínculo: eliminar o cambiar la plantilla no toca los proyectos ya creados.
+- Implementación: una plantilla es un proyecto con `proyecto.es_plantilla` (columna nueva, se agrega sola a bases existentes), así reutiliza `proyectos.duplicar`. No aparece en la lista de proyectos. API `/plantillas` (listar, crear vacía, `desde-proyecto`, editar, duplicar, eliminar, `aplicar`); nombres únicos sin importar mayúsculas. 8 pruebas en `test_plantillas.py` (suite: 637, 15 saltadas).
+- Pendiente a propósito: cantidades con **variables y fórmulas** (superficie, pisos…) quedó fuera de esta versión.
+
 **3-dic-2026 (3)**
 - **Modelos de cálculo: modo Simple y modo Experto** (interruptor arriba a la derecha, también dentro de la ventana de edición; se recuerda en el navegador; por defecto *Simple*). *Simple* = lista corta de conceptos con nombre, porcentaje y «Se calcula sobre» en palabras («subtotal mano de obra», «todo lo anterior»), sin letras, fórmulas ni costos de ejemplo; se edita igual de simple (nombre, %, incluir, subir/bajar, borrar, agregar). *Experto* = todo lo anterior (letras, fórmulas con casillas, costos de ejemplo, secciones, decimales).
 - **«+ Nuevo modelo desde cero»**: crea un perfil que solo suma el costo directo y abre la ventana para agregar cargos («Agregar otro cargo» en simple). Los conceptos nuevos se calculan por defecto sobre lo anterior (utilidad incluye gastos generales).
@@ -811,7 +816,7 @@ que puedan **bajarla completa**; el sistema debe poder retirar una biblioteca. N
 - **Modelos de cálculo rediseñado y editable.** Pantalla en dos paneles (lista de modelos a la izquierda; lista de fórmulas a la derecha), con una **letra por concepto** (A, B, C…), su porcentaje, la columna «Se calcula sobre» (p. ej. `B + C`) y el importe con **costos de ejemplo** que se escriben ahí mismo (el cálculo lo hace el servidor).
 - **Ventana de edición** (solo para tus perfiles; los modelos base se duplican con «Crear mi perfil con este modelo»): cambiar nombre y porcentaje, elegir la fórmula con casillas (solo se pueden citar conceptos anteriores), subir/bajar, incluir/no incluir, borrar conceptos y secciones, agregar secciones nuevas y fijar los decimales. Los errores se marcan en rojo en su fila y «Guardar» queda desactivado hasta corregirlos; avisa si se cierra con cambios sin guardar.
 - Backend: `POST /modelos-costos/probar` (calcula sin guardar; lo mal armado vuelve como `problemas`, no como error) y 6 pruebas en `test_probar_modelo.py`. `Ventana` pasó a su propio componente (`Ventana.tsx`) y la usan Bibliotecas y Modelos.
-- Verificación: 629 pruebas (15 saltadas), `tsc` y `vite build` sin errores y recorrido en Chromium (claro y oscuro): crear perfil, editar, mover, provocar error, agregar concepto y sección, guardar y reabrir. **Aún no se cambió** la tabla de modelo dentro de cada proyecto (`ModeloProyecto.tsx`).
+- Verificación: 637 pruebas (15 saltadas), `tsc` y `vite build` sin errores y recorrido en Chromium (claro y oscuro): crear perfil, editar, mover, provocar error, agregar concepto y sección, guardar y reabrir. **Aún no se cambió** la tabla de modelo dentro de cada proyecto (`ModeloProyecto.tsx`).
 
 **3-dic-2026**
 - **Bibliotecas más ágiles:** el servidor ya respondía en <120 ms (biblioteca de 420 ítems / 2.500 líneas); la lentitud era del navegador, que dibujaba 300 ítems o 400 recursos de golpe (≈8.500 elementos y 1.480 campos editables). Ahora se dibujan **40 por vez** («Mostrar más» / «Mostrar todos» siguen), el texto de los filtros se aplica diferido (`useDeferredValue`) y las listas se calculan con `useMemo`. Medido en Chromium: pestaña Materiales 329 → 80 ms; 8.464 → 1.063 elementos.
@@ -829,7 +834,7 @@ que puedan **bajarla completa**; el sistema debe poder retirar una biblioteca. N
 - **Editor:** ítems **numerados** (y líneas y recursos con N°), bloques de color por tipo, y «Ver el costo»: por defecto **costo directo**; si eliges un modelo de cálculo, cada ítem muestra también su **precio** y, al abrirlo, el cálculo paso a paso (la persona decide; no se guarda en la biblioteca).
 - **Llevar y traer:** exportar una biblioteca a Excel; sumar un Excel a una existente; traer ítems de otras bibliotecas (con búsqueda y selección); copiar un ítem a otra biblioteca; llevar recursos sueltos marcados a otra biblioteca. Nada se pisa: lo repetido se omite y se informa.
 - Contraste de los botones azules en modo oscuro (antes casi no se leían).
-- Verificación: 593 pruebas del backend (10 nuevas en `test_intercambio_bibliotecas.py`; 15 saltadas), `tsc` y `vite build` sin errores, y un recorrido con **Chromium real** (Playwright) contra el backend real en modo claro y oscuro: lista, editor, precio con modelo, traer un ítem y reordenar. Falta que el usuario lo vea en su equipo.
+- Verificación: 637 pruebas del backend (10 nuevas en `test_intercambio_bibliotecas.py`; 15 saltadas), `tsc` y `vite build` sin errores, y un recorrido con **Chromium real** (Playwright) contra el backend real en modo claro y oscuro: lista, editor, precio con modelo, traer un ítem y reordenar. Falta que el usuario lo vea en su equipo.
 
 **1-dic-2026 (3)**
 - **Flecha circular en la pestaña Precios:** si cambias a mano el precio de un recurso, aparece la flecha junto al precio para volver al valor por defecto

@@ -1,3 +1,4 @@
+import './plantillas.css';
 import { Fragment, useMemo, useRef, useState } from 'react';
 import { api, descargar, mensajeDe, nombreArchivo } from '../api';
 import type { BibliotecaOut, ModoRecursos, ProyectoDatos, ProyectoOut, ModeloCostos, RecursoProyectoOut } from '../types';
@@ -45,6 +46,8 @@ interface Props {
   onActualizar: (p: ProyectoOut) => void;
   onBorrar: () => void;
   onDuplicar: () => void;
+  onGuardarPlantilla: () => void;
+  onVolverPlantillas: () => void;
 }
 
 /** Texto al pasar el mouse sobre el precio de un recurso: de dónde sale, o en qué ítems difiere. */
@@ -58,7 +61,7 @@ function origenPrecioRecurso(r: RecursoProyectoOut): string {
   return `Un solo precio en ${r.usos} ${r.usos === 1 ? 'ítem' : 'ítems'}.${u?.origen_precio ? ` ${u.origen_precio}` : ''}`;
 }
 
-export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiaron, onActualizar, onBorrar, onDuplicar }: Props) {
+export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiaron, onActualizar, onBorrar, onDuplicar, onGuardarPlantilla, onVolverPlantillas }: Props) {
   const [pestana, setPestana] = useState<Pestana>('presupuesto');
   const [busqueda, setBusqueda] = useState('');
   const [cerrados, setCerrados] = useState<Set<number>>(new Set());
@@ -251,6 +254,12 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
 
   return (
     <section>
+      {proyecto.es_plantilla && (
+        <div className="aviso-plantilla" role="status">
+          <span><strong>Estás editando la plantilla «{proyecto.nombre}».</strong> Los cambios valen para los proyectos que crees desde ahora; los que ya se crearon con ella no cambian.</span>
+          <button type="button" className="boton" onClick={onVolverPlantillas}>← Volver a Plantillas</button>
+        </div>
+      )}
       <header className="cabecera">
         <div>
           <div className="titulo-editable">
@@ -269,8 +278,15 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
         <div className="cabecera-der">
           <div className="acciones">
             <DescargasFormularios proyecto={proyecto} />
-            <button type="button" className="boton" onClick={onDuplicar} title="Crear una copia completa de este proyecto">Duplicar</button>
-            <button type="button" className="boton peligro" onClick={onBorrar}>Eliminar</button>
+            {proyecto.es_plantilla ? (
+              <span className="tenue">Para duplicar o eliminar esta plantilla, usa Bibliotecas → Plantillas.</span>
+            ) : (
+              <>
+                <button type="button" className="boton" onClick={onGuardarPlantilla} title="Guardar una copia de este proyecto como plantilla para empezar otros">Guardar como plantilla</button>
+                <button type="button" className="boton" onClick={onDuplicar} title="Crear una copia completa de este proyecto">Duplicar</button>
+                <button type="button" className="boton peligro" onClick={onBorrar}>Eliminar</button>
+              </>
+            )}
           </div>
           <div className="total-proyecto">
             <span className="tenue">Total del proyecto</span>
