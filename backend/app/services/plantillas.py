@@ -58,7 +58,19 @@ def _como_plantilla(descripcion: Optional[str]):
         p.notas = _descripcion(descripcion)
         p.entidad, p.ubicacion, p.archivo_b1 = None, None, None
         p.alertas.clear()   # los avisos de la importación pertenecen al proyecto original, no al molde
+        for m in p.modulos:   # lo del pliego es de ESE proyecto: la plantilla guarda lo genérico (ítems, cantidades, APU con precios)
+            for it in m.items:
+                it.especificacion = None
+                it.requisitos = []
+                it.datos_tecnicos = []
     return ajustar
+
+
+def _sin_preguntas(db: Session, p: Proyecto) -> Proyecto:
+    db.execute(delete(PreguntaOmitida).where(PreguntaOmitida.proyecto_id == p.id))   # «omitir» era decisión de otro proyecto
+    db.commit()
+    db.refresh(p)
+    return p
 
 
 def crear_vacia(db: Session, nombre: str, descripcion: Optional[str] = None) -> Proyecto:
@@ -76,7 +88,7 @@ def desde_proyecto(db: Session, proyecto: Proyecto, nombre: str, descripcion: Op
     if proyecto.es_plantilla:
         raise ValueError("Eso ya es una plantilla: usa «Duplicar».")
     titulo = _libre(db, _titulo(nombre))
-    return proyectos_srv.duplicar(db, proyecto, titulo, ajustar=_como_plantilla(descripcion))
+    return _sin_preguntas(db, proyectos_srv.duplicar(db, proyecto, titulo, ajustar=_como_plantilla(descripcion)))
 
 
 def duplicar(db: Session, plantilla: Proyecto, nombre: Optional[str] = None) -> Proyecto:
@@ -90,7 +102,7 @@ def duplicar(db: Session, plantilla: Proyecto, nombre: Optional[str] = None) -> 
                 titulo = _libre(db, titulo[:200]); break
             except ValueError:
                 n += 1; titulo = f"{plantilla.nombre} (copia {n})"
-    return proyectos_srv.duplicar(db, plantilla, titulo, ajustar=_como_plantilla(plantilla.notas))
+    return _sin_preguntas(db, proyectos_srv.duplicar(db, plantilla, titulo, ajustar=_como_plantilla(plantilla.notas)))
 
 
 def editar(db: Session, plantilla: Proyecto, cambios: dict) -> Proyecto:

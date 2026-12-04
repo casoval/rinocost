@@ -143,5 +143,35 @@ class TestPlantillas(unittest.TestCase):
         self.assertEqual(self.c.post("/plantillas/desde-proyecto", json={"proyecto_id": p["id"], "nombre": "Casa genérica"}).status_code, 422)  # nombre repetido
 
 
+    def test_plantilla_es_manual_sin_pliego_ni_automatico_ni_cronograma(self):
+        p = self.proyecto_con_items()
+        t = self.guardar(p)
+        pid = t["id"]
+        for ruta, metodo, cuerpo in [
+            ("vincular-auto", "post", {"modo": "biblioteca", "minimo_confianza": "alta", "estimar": True}),
+            ("completar-con-estimaciones", "post", None), ("preguntas", "get", None),
+            ("preguntas/omitir", "post", {"id": "x"}), ("preguntas/restaurar", "post", None),
+            ("cronograma", "post", {}),
+        ]:
+            r = getattr(self.c, metodo)(f"/proyectos/{pid}/{ruta}", **({"json": cuerpo} if cuerpo is not None else {}))
+            self.assertEqual(r.status_code, 422, f"{ruta}: {r.status_code} {r.text}")
+            self.assertIn("plantilla", r.json()["detail"])
+        r = self.c.post(f"/proyectos/{pid}/especificaciones", files={"archivo": ("e.pdf", b"%PDF-1.4", "application/pdf")})
+        self.assertEqual(r.status_code, 422)
+        # el proyecto real sigue pudiendo usar esas funciones
+        self.assertEqual(self.c.get(f"/proyectos/{p['id']}/preguntas").status_code, 200)
+
+    def test_plantilla_guarda_lo_generico_y_conserva_precios_del_apu(self):
+        p = self.proyecto_con_items()
+        antes = self.c.get(f"/proyectos/{p['id']}").json()
+        t = self.guardar(p)
+        d = self.c.get(f"/proyectos/{t['id']}").json()
+        self.assertEqual(d["total"], antes["total"])
+        self.assertEqual(d["items_con_especificacion"], 0)
+        for m in d["modulos"]:
+            for it in m["items"]:
+                self.assertEqual(it["requisitos"], [])
+                self.assertFalse(it["tiene_especificacion"])
+
 if __name__ == "__main__":
     unittest.main()

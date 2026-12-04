@@ -232,7 +232,8 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   const avisos = proyecto.alertas.filter((a) => a.nivel !== 'info');
   const hayError = avisos.some((a) => a.nivel === 'error');
 
-  const pasos: { titulo: string; detalle: string; hecho: boolean; ir: () => void }[] = [
+  const esPlantilla = !!proyecto.es_plantilla;
+  const pasosProyecto: { titulo: string; detalle: string; hecho: boolean; ir: () => void }[] = [
     proyecto.archivo_b1
       ? { titulo: 'Importar el B-1', detalle: `${total} ítems`, hecho: true, ir: () => setPestana('presupuesto') }
       : { titulo: 'Armar los ítems', detalle: total === 0 ? 'Aún sin ítems' : `${total} ítems`, hecho: total > 0, ir: () => setPestana('presupuesto') },
@@ -241,9 +242,16 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
     { titulo: 'Completar precios', detalle: `${proyecto.items_con_precio} de ${total}`, hecho: total > 0 && proyecto.items_con_precio === total, ir: () => setPestana('precios') },
     { titulo: 'Descargar Excel', detalle: 'Presupuesto final', hecho: false, ir: () => void descargarExcel() },
   ];
+  // La plantilla es un molde genérico armado a mano: sin pliego, sin automático/semi, sin cronograma.
+  const pasosPlantilla: typeof pasosProyecto = [
+    { titulo: 'Armar los ítems', detalle: total === 0 ? 'Aún sin ítems' : `${total} ítems`, hecho: total > 0, ir: () => setPestana('presupuesto') },
+    { titulo: 'APU de cada ítem', detalle: `${proyecto.items_con_apu} de ${total}`, hecho: total > 0 && proyecto.items_con_apu === total, ir: () => setPestana('presupuesto') },
+    { titulo: 'Precios', detalle: `${proyecto.items_con_precio} de ${total}`, hecho: total > 0 && proyecto.items_con_precio === total, ir: () => setPestana('precios') },
+  ];
+  const pasos = esPlantilla ? pasosPlantilla : pasosProyecto;
   const actual = pasos.findIndex((p) => !p.hecho);
 
-  const PESTANAS: { id: Pestana; titulo: string; insignia?: number }[] = [
+  const TODAS_PESTANAS: { id: Pestana; titulo: string; insignia?: number }[] = [
     { id: 'presupuesto', titulo: 'Presupuesto' },
     { id: 'apu', titulo: 'Armar APU' },
     { id: 'precios', titulo: 'Precios', insignia: sinPrecioRec || undefined },
@@ -251,6 +259,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
     { id: 'cronograma', titulo: 'Cronograma' },
     { id: 'avisos', titulo: 'Avisos', insignia: avisos.length || undefined },
   ];
+  const PESTANAS = esPlantilla ? TODAS_PESTANAS.filter((t) => ['presupuesto', 'precios', 'calculo'].includes(t.id)) : TODAS_PESTANAS;
 
   return (
     <section>
@@ -299,7 +308,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
         <DatosProyecto proyecto={proyecto} guardando={ocupado} onGuardar={(c) => void guardarDatos(c)} onCancelar={() => setEditandoDatos(false)} />
       )}
 
-      <ResumenConfianza resumen={proyecto.resumen_confianza} />
+      {!esPlantilla && <ResumenConfianza resumen={proyecto.resumen_confianza} />}
 
       <ol className="pasos" aria-label="Avance del presupuesto">
         {pasos.map((p, i) => (
@@ -500,7 +509,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
         </>
       )}
 
-      {pestana === 'apu' && (
+      {!esPlantilla && pestana === 'apu' && (
         <div className="dos-columnas">
           <section className="panel">
             <h3>1. Especificaciones del pliego</h3>
@@ -590,7 +599,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
 
       {pestana === 'precios' && (
         proyecto.recursos.length === 0 ? (
-          <p className="tenue">Aún no hay recursos. Vincula los APU primero (pestaña «Armar APU») y aquí podrás ponerles precio.</p>
+          <p className="tenue">Aún no hay recursos. {esPlantilla ? 'Arma el APU de los ítems en «Presupuesto» → «Ver detalle» y aquí podrás ponerles precio.' : 'Vincula los APU primero (pestaña «Armar APU») y aquí podrás ponerles precio.'}</p>
         ) : (
           <section className="panel">
             <h3>Precios de los recursos ({proyecto.recursos.length}{sinPrecioRec ? ` · ${sinPrecioRec} sin precio completo` : ''})</h3>
@@ -684,9 +693,9 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
         </>
       )}
 
-      {pestana === 'cronograma' && <Cronograma proyecto={proyecto} />}
+      {!esPlantilla && pestana === 'cronograma' && <Cronograma proyecto={proyecto} />}
 
-      {pestana === 'avisos' && (
+      {!esPlantilla && pestana === 'avisos' && (
         <ul className="alertas">
           {proyecto.alertas.length === 0 ? (
             <li><b className="ok">Sin avisos.</b> {proyecto.archivo_b1 ? 'Las dos lecturas del PDF coinciden.' : 'No hay nada que revisar por ahora.'}</li>
