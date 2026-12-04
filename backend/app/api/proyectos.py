@@ -38,6 +38,14 @@ def _o_404(db: Session, proyecto_id: int) -> Proyecto:
     return p
 
 
+def _solo_proyecto(db: Session, proyecto_id: int, que: str) -> Proyecto:
+    """Lo que depende del pliego, del modo automático/semi o del plazo es de un proyecto real, no de una plantilla (que se arma a mano)."""
+    p = _o_404(db, proyecto_id)
+    if p.es_plantilla:
+        raise HTTPException(status_code=422, detail=f"{que} no está disponible en una plantilla: una plantilla se arma a mano, solo con lo genérico.")
+    return p
+
+
 @router.get("", response_model=list[ProyectoResumen])
 def listar(db: Session = Depends(get_db)):
     return srv.listar_resumenes(db)
@@ -160,7 +168,7 @@ def obtener(proyecto_id: int, db: Session = Depends(get_db)):
 @router.post("/{proyecto_id}/especificaciones", response_model=ProyectoOut)
 def importar_especificaciones(proyecto_id: int, archivo: UploadFile = File(...), db: Session = Depends(get_db)):
     """Lee el PDF de especificaciones y lo asigna a los ítems del proyecto por número de ítem."""
-    proyecto = _o_404(db, proyecto_id)
+    proyecto = _solo_proyecto(db, proyecto_id, "Importar especificaciones")
     esp = leer_especificaciones_subidas(archivo)
     srv.guardar_especificaciones(db, proyecto, esp, archivo.filename)
     return srv.a_proyecto_out(proyecto)
@@ -218,13 +226,13 @@ def candidatos(item_id: int, biblioteca_ids: Optional[list[int]] = Query(None), 
 @router.get("/{proyecto_id}/preguntas", response_model=PreguntasOut)
 def preguntas(proyecto_id: int, biblioteca_ids: Optional[list[int]] = Query(None), db: Session = Depends(get_db)):
     """Todo lo que no es dato confiable, como preguntas ordenadas por impacto en el presupuesto."""
-    return preguntas_srv.calcular(db, _o_404(db, proyecto_id), biblioteca_ids)
+    return preguntas_srv.calcular(db, _solo_proyecto(db, proyecto_id, "Las preguntas del modo semi"), biblioteca_ids)
 
 
 @router.post("/{proyecto_id}/preguntas/responder", response_model=RespuestaOut)
 def responder_pregunta(proyecto_id: int, datos: RespuestaIn, db: Session = Depends(get_db)):
     """Aplica la respuesta (queda como dato de la persona y se recuerda para todos los proyectos)."""
-    proyecto = _o_404(db, proyecto_id)
+    proyecto = _solo_proyecto(db, proyecto_id, "Las preguntas del modo semi")
     _convertir_errores(lambda: preguntas_srv.responder(
         db, proyecto, datos.id, datos.opcion, datos.valor, datos.valores, datos.modo, datos.biblioteca_ids))
     proyecto = db.get(Proyecto, proyecto_id)
@@ -234,7 +242,7 @@ def responder_pregunta(proyecto_id: int, datos: RespuestaIn, db: Session = Depen
 
 @router.post("/{proyecto_id}/preguntas/omitir", response_model=RespuestaOut)
 def omitir_pregunta(proyecto_id: int, datos: OmitirIn, db: Session = Depends(get_db)):
-    proyecto = _o_404(db, proyecto_id)
+    proyecto = _solo_proyecto(db, proyecto_id, "Las preguntas del modo semi")
     preguntas_srv.omitir(db, proyecto, datos.id)
     return RespuestaOut(proyecto=srv.a_proyecto_out(proyecto), restantes=preguntas_srv.calcular(db, proyecto).total)
 
@@ -242,7 +250,7 @@ def omitir_pregunta(proyecto_id: int, datos: OmitirIn, db: Session = Depends(get
 @router.post("/{proyecto_id}/preguntas/restaurar", response_model=RespuestaOut)
 def restaurar_preguntas(proyecto_id: int, db: Session = Depends(get_db)):
     """Vuelve a mostrar las preguntas que se omitieron."""
-    proyecto = _o_404(db, proyecto_id)
+    proyecto = _solo_proyecto(db, proyecto_id, "Las preguntas del modo semi")
     preguntas_srv.restaurar_omitidas(db, proyecto)
     return RespuestaOut(proyecto=srv.a_proyecto_out(proyecto), restantes=preguntas_srv.calcular(db, proyecto).total)
 
@@ -250,7 +258,7 @@ def restaurar_preguntas(proyecto_id: int, db: Session = Depends(get_db)):
 @router.post("/{proyecto_id}/completar-con-estimaciones", response_model=CompletarOut)
 def completar_con_estimaciones(proyecto_id: int, biblioteca_ids: Optional[list[int]] = Query(None), db: Session = Depends(get_db)):
     """«Resolver el resto en automático»: estima (y marca) lo que sigue sin cantidad o precio, sin tocar lo respondido."""
-    proyecto = _o_404(db, proyecto_id)
+    proyecto = _solo_proyecto(db, proyecto_id, "Completar con estimaciones")
     r = apu_srv.estimar_pendientes(db, proyecto, biblioteca_ids)
     return CompletarOut(**r, proyecto=srv.a_proyecto_out(db.get(Proyecto, proyecto_id)))
 
@@ -305,7 +313,7 @@ def vincular(item_id: int, datos: VincularIn, db: Session = Depends(get_db)):
 def vincular_auto(proyecto_id: int, datos: VincularAutoIn, db: Session = Depends(get_db)):
     """Modo automático (estimar=true): vincula todo y completa con estimaciones marcadas lo que falte. Con estimar=false vincula solo
     las coincidencias seguras (confianza alta, misma unidad del B-1) y el resto queda para revisar."""
-    proyecto = _o_404(db, proyecto_id)
+    proyecto = _solo_proyecto(db, proyecto_id, "Armar en automático")
     try:
         resumen = apu_srv.vincular_automatico(
             db, proyecto, datos.modo, datos.biblioteca_ids, datos.minimo_confianza, estimar=datos.estimar)
@@ -385,14 +393,14 @@ def unificar_recursos(proyecto_id: int, db: Session = Depends(get_db)):
 @router.post("/{proyecto_id}/cronograma", response_model=CronogramaOut)
 def cronograma(proyecto_id: int, datos: CronogramaIn, db: Session = Depends(get_db)):
     """Cronograma desde la mano de obra de los APU: personas, jornada, calendario, secuencia y hitos por módulo."""
-    proyecto = _o_404(db, proyecto_id)
+    proyecto = _solo_proyecto(db, proyecto_id, "El cronograma")
     return _convertir_errores(lambda: crono_srv.calcular_cronograma(proyecto, datos))
 
 
 @router.post("/{proyecto_id}/cronograma/pdf")
 def cronograma_pdf(proyecto_id: int, datos: CronogramaPdfIn, db: Session = Depends(get_db)):
     """PDF del cronograma con diseño tipo MS Project (tabla + Gantt, ruta crítica en rojo); se abre en la pestaña."""
-    proyecto = _o_404(db, proyecto_id)
+    proyecto = _solo_proyecto(db, proyecto_id, "El cronograma")
     crono = _convertir_errores(lambda: crono_srv.calcular_cronograma(proyecto, datos)).model_dump(mode="json")
     semana, feriados = crono_srv.calendario_de(crono_srv.con_referencia(datos))
     contenido = exportar_cronograma_pdf(

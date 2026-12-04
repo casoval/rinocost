@@ -1,14 +1,18 @@
 import { useRef, useState, type FormEvent } from 'react';
-import type { ModeloCostos, ProyectoNuevo } from '../types';
+import type { ModeloCostos, PlantillaOut, ProyectoNuevo } from '../types';
 import './nuevo.css';
 
-type Como = 'blanco' | 'b1';
+type Como = 'blanco' | 'b1' | 'plantilla';
 
 interface Props {
   modelos: ModeloCostos[];
   ocupado: boolean;
   onCrearBlanco: (datos: ProyectoNuevo) => void;
   onImportarB1: (archivo: File, nombre: string, modelo: string) => void;
+  plantillas: PlantillaOut[];
+  /** Plantilla ya elegida (viene de Bibliotecas → Plantillas → «Usar en un proyecto nuevo»). */
+  plantillaInicial: number | null;
+  onAplicarPlantilla: (id: number, datos: ProyectoNuevo) => void;
 }
 
 const OPCIONES: { id: Como; titulo: string; ayuda: string; pasos: string }[] = [
@@ -24,11 +28,20 @@ const OPCIONES: { id: Como; titulo: string; ayuda: string; pasos: string }[] = [
     ayuda: 'Subes el Formulario B-1 (PDF) y se leen los módulos, ítems, unidades y cantidades.',
     pasos: 'Luego importas las especificaciones del pliego y vinculas tus APU.',
   },
+  {
+    id: 'plantilla',
+    titulo: 'Desde una plantilla',
+    ayuda: 'Empiezas con los módulos, ítems, cantidades y análisis de precio de una plantilla tuya (por ejemplo «Casa genérica»).',
+    pasos: 'Se copia: lo que cambies en el proyecto no cambia la plantilla.',
+  },
 ];
 
 /** Pantalla para empezar un proyecto: en blanco o desde el Formulario B-1. */
-export function NuevoProyecto({ modelos, ocupado, onCrearBlanco, onImportarB1 }: Props) {
-  const [como, setComo] = useState<Como>('blanco');
+export function NuevoProyecto({ modelos, ocupado, onCrearBlanco, onImportarB1, plantillas, plantillaInicial, onAplicarPlantilla }: Props) {
+  const [como, setComo] = useState<Como>(plantillaInicial != null && plantillas.some((p) => p.id === plantillaInicial) ? 'plantilla' : 'blanco');
+  const [plantillaId, setPlantillaId] = useState<string>(plantillaInicial != null ? String(plantillaInicial) : '');
+  const [modeloPl, setModeloPl] = useState('');   // vacío = el modelo de cálculo de la plantilla
+  const elegida = plantillas.find((p) => String(p.id) === plantillaId);
   const [nombre, setNombre] = useState('');
   const [entidad, setEntidad] = useState('');
   const [ubicacion, setUbicacion] = useState('');
@@ -37,12 +50,14 @@ export function NuevoProyecto({ modelos, ocupado, onCrearBlanco, onImportarB1 }:
   const [archivo, setArchivo] = useState<File | null>(null);
   const entrada = useRef<HTMLInputElement>(null);
 
-  const puedeEnviar = !ocupado && (como === 'blanco' ? nombre.trim() !== '' : archivo !== null);
+  const puedeEnviar = !ocupado && (como === 'blanco' ? nombre.trim() !== '' : como === 'plantilla' ? nombre.trim() !== '' && !!elegida : archivo !== null);
 
   function enviar(e: FormEvent) {
     e.preventDefault();
     if (!puedeEnviar) return;
-    if (como === 'blanco') {
+    if (como === 'plantilla' && elegida) {
+      onAplicarPlantilla(elegida.id, { nombre: nombre.trim(), entidad: entidad.trim(), ubicacion: ubicacion.trim(), notas: notas.trim(), modelo: modeloPl });
+    } else if (como === 'blanco') {
       onCrearBlanco({ nombre: nombre.trim(), entidad: entidad.trim(), ubicacion: ubicacion.trim(), notas: notas.trim(), modelo });
     } else if (archivo) {
       onImportarB1(archivo, nombre, modelo);
@@ -66,13 +81,34 @@ export function NuevoProyecto({ modelos, ocupado, onCrearBlanco, onImportarB1 }:
       </div>
 
       <form className="panel nuevo-form" onSubmit={enviar}>
+        {como === 'plantilla' && (
+          <label className="nuevo-campo">
+            <span>Plantilla *</span>
+            {plantillas.length === 0 ? (
+              <span className="tenue">Todavía no tienes plantillas. Créalas en Bibliotecas → Plantillas, o guarda uno de tus proyectos como plantilla.</span>
+            ) : (
+              <>
+                <select aria-label="Plantilla a usar" value={plantillaId} onChange={(e) => setPlantillaId(e.target.value)} required>
+                  <option value="">Elige una plantilla…</option>
+                  {plantillas.map((p) => <option key={p.id} value={p.id}>{p.nombre} · {p.total_items} {p.total_items === 1 ? 'ítem' : 'ítems'}</option>)}
+                </select>
+                {elegida && (
+                  <span className="tenue">
+                    {elegida.descripcion ? `${elegida.descripcion} — ` : ''}{elegida.total_modulos} módulo(s), {elegida.total_items} ítem(s)
+                    {elegida.modulos.length > 0 ? `: ${elegida.modulos.join(', ')}${elegida.total_modulos > elegida.modulos.length ? '…' : ''}` : ''}.
+                  </span>
+                )}
+              </>
+            )}
+          </label>
+        )}
         <label className="nuevo-campo">
-          <span>Nombre del proyecto{como === 'blanco' ? ' *' : ' (opcional: si lo dejas vacío se usa el del archivo)'}</span>
+          <span>Nombre del proyecto{como === 'b1' ? ' (opcional: si lo dejas vacío se usa el del archivo)' : ' *'}</span>
           <input className="campo" value={nombre} onChange={(e) => setNombre(e.target.value)} maxLength={200}
                  placeholder="Ej.: Construcción de vivienda familiar" autoFocus required={como === 'blanco'} />
         </label>
 
-        {como === 'blanco' && (
+        {como !== 'b1' && (
           <>
             <div className="nuevo-fila">
               <label className="nuevo-campo">
@@ -108,7 +144,8 @@ export function NuevoProyecto({ modelos, ocupado, onCrearBlanco, onImportarB1 }:
 
         <label className="nuevo-campo">
           <span>Modelo de cálculo del precio</span>
-          <select value={modelo} onChange={(e) => setModelo(e.target.value)}>
+          <select value={como === 'plantilla' ? modeloPl : modelo} onChange={(e) => (como === 'plantilla' ? setModeloPl(e.target.value) : setModelo(e.target.value))}>
+            {como === 'plantilla' && <option value="">El de la plantilla</option>}
             {modelos.map((m) => (
               <option key={m.clave} value={m.clave}>{m.propio ? `★ ${m.nombre}` : m.nombre}</option>
             ))}
@@ -118,7 +155,7 @@ export function NuevoProyecto({ modelos, ocupado, onCrearBlanco, onImportarB1 }:
 
         <div className="acciones">
           <button type="submit" className="boton primario" disabled={!puedeEnviar}>
-            {ocupado ? 'Creando…' : como === 'blanco' ? 'Crear proyecto' : 'Leer el B-1 y crear el proyecto'}
+            {ocupado ? 'Creando…' : como === 'blanco' ? 'Crear proyecto' : como === 'plantilla' ? 'Crear proyecto desde la plantilla' : 'Leer el B-1 y crear el proyecto'}
           </button>
         </div>
       </form>

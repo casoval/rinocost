@@ -101,3 +101,24 @@ tfoot .fila-precio td { border-top:2px solid var(--btn-prim); border-bottom:0; b
 .estado.sucio { color:var(--aviso); }
 .estado-prob { color:var(--error); }
 .ventana-pie .acciones { display:flex; gap:8px; }
+
+/* interruptor Simple | Experto */
+.cab-linea { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 16px; }
+.cab-modelos { max-width:none; }
+.cab-modelos p { max-width:86ch; }
+.editor-cab { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:8px 16px; }
+.editor-cab p { flex:1 1 420px; margin:0; }
+.modo-sw { display:inline-flex; border:1px solid var(--plano); border-radius:8px; overflow:hidden; flex:none; }
+.modo-op { all:unset; box-sizing:border-box; padding:5px 16px; cursor:pointer; font-weight:600; color:var(--plano); background:var(--superficie); }
+.modo-op + .modo-op { border-left:1px solid var(--plano); }
+.modo-op:hover:not(.activo) { background:var(--plano-suave); }
+.modo-op.activo { background:var(--btn-prim); color:#fff; }
+.modo-op:focus-visible { outline:2px solid var(--plano); outline-offset:2px; }
+
+/* modo simple */
+table.formulas.simple { min-width:560px; }
+table.formulas.simple td { vertical-align:middle; }
+.sobre { color:var(--tinta-2); }
+.pct-caja { display:inline-flex; align-items:center; gap:4px; }
+.fila-nota td { border-bottom:0; padding-left:14px; }
+.formulas-caja.simple .fila-precio td { padding:10px 8px; }

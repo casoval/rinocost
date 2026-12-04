@@ -4,12 +4,15 @@ import { copia, formulaTexto, mapaLetras } from '../modeloCalculo';
 import type { ModeloCostos } from '../types';
 import { EditorModelo } from './EditorModelo';
 import { PanelFormulas } from './PanelFormulas';
+import { SelectorModo, useModoModelo } from './SelectorModo';
 import './modelos.css';
 
 interface Props { modelos: ModeloCostos[]; onCambio: () => void }
 
 /** Modelos de cálculo: a la izquierda la lista, a la derecha las fórmulas del elegido (como el «Normas de cálculo» de otros programas, pero editable). */
 export function Modelos({ modelos, onCambio }: Props) {
+  const [modo, setModo] = useModoModelo();
+  const simple = modo === 'simple';
   const [sel, setSel] = useState<string>('');
   const [editando, setEditando] = useState<ModeloCostos | null>(null);
   const [msg, setMsg] = useState<{ texto: string; error: boolean }>({ texto: '', error: false });
@@ -34,6 +37,17 @@ export function Modelos({ modelos, onCambio }: Props) {
       if (abrir) setEditando(nuevo); else avisar(`Perfil «${nombre}» creado.`);
     } catch (e) { avisar(mensajeDe(e), true); }
   }
+  /** Un modelo en blanco: solo suma el costo directo (materiales, mano de obra y equipo); los cargos los agrega quien lo crea. */
+  async function desdeCero() {
+    const vacio = modelos.find((m) => m.clave === 'predefinido:costo_directo') ?? modelos.find((m) => !m.propio && m.secciones.every((s) => s.pasos.length === 0));
+    if (!vacio) { avisar('No encuentro el modelo base «Solo costo directo» para partir de cero.', true); return; }
+    const nombre = window.prompt('Nombre del modelo nuevo (p. ej. «Obra privada Santa Cruz»):')?.trim();
+    if (!nombre) return;
+    try {
+      const nuevo = await api.crearPerfil(nombre, { ...copia(vacio), nombre, descripcion: '', nota: '' });
+      esperando.current = nuevo.clave ?? `perfil:${nuevo.id}`; onCambio(); setSel(esperando.current); setEditando(nuevo);
+    } catch (e) { avisar(mensajeDe(e), true); }
+  }
   async function borrar(m: ModeloCostos) {
     if (m.id == null || !window.confirm(`¿Eliminar el perfil «${m.nombre}»? Los proyectos que ya lo usan conservan su copia.`)) return;
     try { await api.borrarPerfil(m.id); onCambio(); setSel(''); avisar(`Perfil «${m.nombre}» eliminado.`); } catch (e) { avisar(mensajeDe(e), true); }
@@ -51,7 +65,10 @@ export function Modelos({ modelos, onCambio }: Props) {
   return (
     <section className="pantalla-mod" aria-labelledby="t-mod">
       <header className="cab-modelos">
-        <h2 id="t-mod">Modelos de cálculo</h2>
+        <div className="cab-linea">
+          <h2 id="t-mod">Modelos de cálculo</h2>
+          <SelectorModo modo={modo} onModo={setModo} />
+        </div>
         <p className="tenue">
           Definen cómo se pasa del <strong>costo directo</strong> (materiales, mano de obra y equipo) al <strong>precio unitario</strong>: cargas sociales, impuestos, gastos
           generales, utilidad… Los <em>modelos base</em> no se modifican: crea <strong>tu perfil</strong> a partir de uno y edítalo a tu gusto.
@@ -66,7 +83,8 @@ export function Modelos({ modelos, onCambio }: Props) {
           <ul className="lista-modelos">{base.map(fila)}</ul>
           <h4>Mis perfiles</h4>
           {propios.length === 0 ? <p className="tenue">Aún no tienes perfiles. Elige un modelo y crea el tuyo.</p> : <ul className="lista-modelos">{propios.map(fila)}</ul>}
-          <button type="button" className="boton primario ancho-total" disabled={!actual} onClick={() => actual && void copiar(actual, true)}>+ Nuevo perfil desde el elegido</button>
+          <button type="button" className="boton primario ancho-total" onClick={() => void desdeCero()}>+ Nuevo modelo desde cero</button>
+          <button type="button" className="boton ancho-total" disabled={!actual} onClick={() => actual && void copiar(actual, true)}>Copiar el elegido como mío</button>
         </aside>
 
         {actual && mapa && (
@@ -89,27 +107,31 @@ export function Modelos({ modelos, onCambio }: Props) {
               </div>
             </div>
 
-            <PanelFormulas modelo={actual} />
+            <PanelFormulas modelo={actual} simple={simple} />
 
             <div className="resumen-precio">
               <h4><span className="num-panel">3</span> Cómo se llega al precio</h4>
-              <p>
-                El <strong>precio unitario</strong> es la suma de los totales de cada sección
-                ({actual.secciones.map((s) => mapa.get(s.codigo)?.letra).filter(Boolean).join(' + ') || '—'}), redondeado a <strong>{actual.decimales}</strong> decimales.
-                {actual.secciones.some((s) => s.pasos.length > 0) && <> Cada porcentaje se aplica sobre la suma de las letras de su fórmula; por ejemplo{' '}
-                  {(() => {
-                    const p = actual.secciones.flatMap((s) => s.pasos).find((x) => x.activo);
-                    return p ? <strong>{mapa.get(p.codigo)?.letra} = {Number(p.porcentaje).toLocaleString('es-BO')} % de {formulaTexto(p.base, mapa)}</strong> : null;
-                  })()}.</>}
-              </p>
+              {simple ? (
+                <p>El <strong>precio unitario</strong> es el costo directo más cada concepto de la lista (su porcentaje se aplica sobre lo que dice «Se calcula sobre»), redondeado a <strong>{actual.decimales}</strong> decimales.</p>
+              ) : (
+                <p>
+                  El <strong>precio unitario</strong> es la suma de los totales de cada sección
+                  ({actual.secciones.map((s) => mapa.get(s.codigo)?.letra).filter(Boolean).join(' + ') || '—'}), redondeado a <strong>{actual.decimales}</strong> decimales.
+                  {actual.secciones.some((s) => s.pasos.length > 0) && <> Cada porcentaje se aplica sobre la suma de las letras de su fórmula; por ejemplo{' '}
+                    {(() => {
+                      const p = actual.secciones.flatMap((s) => s.pasos).find((x) => x.activo);
+                      return p ? <strong>{mapa.get(p.codigo)?.letra} = {Number(p.porcentaje).toLocaleString('es-BO')} % de {formulaTexto(p.base, mapa)}</strong> : null;
+                    })()}.</>}
+                </p>
+              )}
               {actual.nota && <p className="tenue nota">{actual.nota}</p>}
-              {!actual.propio && <p className="tenue">Este es un modelo base, así que aquí solo se mira. Para cambiar porcentajes o fórmulas, crea tu perfil con el botón de arriba.</p>}
+              {!actual.propio && <p className="tenue">Este es un modelo base, así que aquí solo se mira. Para cambiar porcentajes, crea tu propio modelo con el botón de arriba.</p>}
             </div>
           </div>
         )}
       </div>
 
-      {editando && <EditorModelo perfil={editando} onGuardado={() => onCambio()} onCerrar={() => setEditando(null)} />}
+      {editando && <EditorModelo perfil={editando} modo={modo} onModo={setModo} onGuardado={() => onCambio()} onCerrar={() => setEditando(null)} />}
     </section>
   );
 }

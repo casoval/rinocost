@@ -163,6 +163,7 @@ class ProyectoOut(BaseModel):
     modelo_costos: Optional[dict] = None
     recursos: list[RecursoProyectoOut] = []
     resumen_confianza: Optional[ResumenConfianzaOut] = None
+    es_plantilla: bool = False
 
 
 class ProyectoResumen(BaseModel):
@@ -872,3 +873,44 @@ class ItemMoverIn(BaseModel):
 
 class ProyectoDuplicarIn(BaseModel):
     nombre: Optional[str] = None
+
+
+# ---- Plantillas de proyecto ---------------------------------------------------
+
+
+class PlantillaOut(BaseModel):
+    id: int
+    nombre: str
+    descripcion: Optional[str] = None
+    total_modulos: int
+    total_items: int
+    modulos: list[str] = []          # nombres de los primeros módulos, para la vista previa
+    creado_en: datetime
+
+
+class PlantillaNuevaIn(BaseModel):
+    nombre: str
+    descripcion: Optional[str] = None
+
+
+class PlantillaDesdeProyectoIn(BaseModel):
+    proyecto_id: int
+    nombre: str
+    descripcion: Optional[str] = None
+
+
+class PlantillaEditIn(BaseModel):
+    nombre: Optional[str] = None
+    descripcion: Optional[str] = None
+
+
+class PlantillaDuplicarIn(BaseModel):
+    nombre: Optional[str] = None
+
+
+class PlantillaAplicarIn(BaseModel):
+    nombre: str
+    entidad: Optional[str] = None
+    ubicacion: Optional[str] = None
+    notas: Optional[str] = None
+    modelo: Optional[str] = None     # clave del modelo de cálculo; vacío = el de la plantilla
