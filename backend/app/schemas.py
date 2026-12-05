@@ -4,6 +4,8 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
+from .exportadores.papel import OrientacionPagina, PapelFormulario
+
 
 class RequisitoOut(BaseModel):
     id: int
@@ -802,6 +804,8 @@ class CronogramaPdfIn(CronogramaIn):
 class ExportarIn(BaseModel):
     cronograma: Optional[CronogramaIn] = None  # si viene, se agrega la hoja de cronograma
     solo: Optional[Literal["b1", "b2"]] = None  # None = libro completo; 'b1' o 'b2' = solo ese formulario
+    papel: PapelFormulario = "carta"  # papel de impresión de las hojas
+    orientacion: Optional[OrientacionPagina] = None  # None = la habitual de cada hoja (B-1 vertical, análisis apaisado)
 
 
 # ---- proyectos en blanco y edición de sus datos, módulos e ítems

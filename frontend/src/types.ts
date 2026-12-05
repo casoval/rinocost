@@ -329,6 +329,13 @@ export interface PlazoInfoOut {
   rendimiento_sugerido: number | null;
 }
 
+/** Papel de los formularios B-1 y B-2 (PDF y Excel). Doble carta = tabloide 11 × 17 pulg. */
+export type PapelFormulario = 'carta' | 'a4' | 'oficio' | 'doble_carta';
+export type OrientacionPagina = 'vertical' | 'horizontal';
+/** `auto`: la orientación habitual de cada formulario (PDF vertical; en Excel, el análisis de precios apaisado). */
+export type OrientacionElegida = 'auto' | OrientacionPagina;
+export interface OpcionesPapel { papel: PapelFormulario; orientacion: OrientacionElegida }
+
 export type PapelPdf = 'carta' | 'oficio' | 'a4' | 'a3' | 'tabloide';
 export type EscalaPdf = 'auto' | 'una_hoja' | 'semanas' | 'dias';
 

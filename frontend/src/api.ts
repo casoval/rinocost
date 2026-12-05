@@ -1,6 +1,6 @@
 import type {
   AgregarOut, ApuBusquedaOut, CompletarOut, ConfirmacionOut, PreguntasOut, RespuestaOut, BibliotecaOut, CandidatoOut, RecursoBusquedaOut, Confianza, CronogramaIn, CronogramaOut, CronogramaPdfIn, ImportacionBibliotecaOut, ModoRecursos, ProyectoOut, ProyectoResumen, ProyectoNuevo, ProyectoDatos, ApuLibreOut,
-  ModeloCostos, AjusteIn, AjusteOut, AjusteAplicadoOut, PlantillaOut, ProbarModeloOut, ApuOtraOut, ItemUsoOut, ResultadoBusqueda, TipoBusqueda, ResultadoCopiaOut, CalculoItemOut, VincularAutoOut, UnidadOut, EquivalenciaRecursoOut, GrupoOut, ApuResumenOut, RecursoBibOut, ApuBibDetalleOut, LineaNueva, TipoRecurso, HojaB2Out,
+  ModeloCostos, AjusteIn, AjusteOut, AjusteAplicadoOut, PlantillaOut, ProbarModeloOut, ApuOtraOut, ItemUsoOut, ResultadoBusqueda, TipoBusqueda, ResultadoCopiaOut, CalculoItemOut, VincularAutoOut, UnidadOut, EquivalenciaRecursoOut, GrupoOut, ApuResumenOut, RecursoBibOut, ApuBibDetalleOut, LineaNueva, TipoRecurso, HojaB2Out, OpcionesPapel,
 } from './types';
 
 const BASE = '/api';
@@ -79,9 +79,18 @@ export async function abrirPdfPorPost(ruta: string, cuerpo: unknown): Promise<vo
   }
 }
 
+/** `?papel=…&orientacion=…` para los PDF de B-1 y B-2; sin opciones, el servidor usa carta vertical. */
+function consultaPapel(opciones?: OpcionesPapel): string {
+  if (!opciones) return '';
+  const q = new URLSearchParams({ papel: opciones.papel });
+  if (opciones.orientacion !== 'auto') q.set('orientacion', opciones.orientacion);
+  return `?${q}`;
+}
+
 export const api = {
-  rutaPdfItem: (itemId: number) => `/proyectos/items/${itemId}/pdf-b2`,
-  rutaPdf: (proyectoId: number, formulario: Formulario) => `/proyectos/${proyectoId}/pdf/${formulario}`,
+  rutaPdfItem: (itemId: number, opciones?: OpcionesPapel) => `/proyectos/items/${itemId}/pdf-b2${consultaPapel(opciones)}`,
+  rutaPdf: (proyectoId: number, formulario: Formulario, opciones?: OpcionesPapel) =>
+    `/proyectos/${proyectoId}/pdf/${formulario}${consultaPapel(opciones)}`,
   hojaB2: (itemId: number) => pedir<HojaB2Out>(`/proyectos/items/${itemId}/hoja-b2`),
   // --- equivalencias de recursos (Plomero = Plomero certificado)
   equivalencias: () => pedir<EquivalenciaRecursoOut[]>('/equivalencias-recursos'),
@@ -234,9 +243,14 @@ export const api = {
   /** PDF del cronograma (diseño tipo MS Project) en una pestaña nueva. */
   abrirPdfCronograma: (proyectoId: number, cuerpo: CronogramaPdfIn) =>
     abrirPdfPorPost(`/proyectos/${proyectoId}/cronograma/pdf`, cuerpo),
-  exportar: (proyectoId: number, cronograma: CronogramaIn | null, solo: Formulario | null = null): Promise<Blob> =>
+  /** Excel del proyecto. Con `opciones`, el papel y la orientación de impresión de las hojas (`auto` = la habitual de cada hoja). */
+  exportar: (proyectoId: number, cronograma: CronogramaIn | null, solo: Formulario | null = null, opciones?: OpcionesPapel): Promise<Blob> =>
     descargaBlob(`/proyectos/${proyectoId}/exportar`, {
-      method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ cronograma, solo }),
+      method: 'POST', headers: JSON_HEADERS,
+      body: JSON.stringify({
+        cronograma, solo, papel: opciones?.papel,
+        orientacion: opciones && opciones.orientacion !== 'auto' ? opciones.orientacion : null,
+      }),
     }),
   /** PDF listo para imprimir del Formulario B-1 (presupuesto) o B-2 (análisis de precios), formato del DBC. */
   bibliotecas: () => pedir<BibliotecaOut[]>('/bibliotecas'),

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { abrirPdf, api, mensajeDe } from '../api';
 import type { HojaB2Out } from '../types';
+import { SelectorPapel, usePapelFormularios } from './SelectorPapel';
 import './hojab2.css';
 
 const num = (v: string | null | undefined, dec = 2) =>
@@ -12,6 +13,7 @@ const TIPOS = { material: 'Materiales', mano_obra: 'Mano de obra', equipo: 'Equi
 export function HojaB2Modal({ itemId, onCerrar }: { itemId: number; onCerrar: () => void }) {
   const [hoja, setHoja] = useState<HojaB2Out | null>(null);
   const [error, setError] = useState('');
+  const [papel, setPapel] = usePapelFormularios();
 
   useEffect(() => {
     let vivo = true;
@@ -38,7 +40,8 @@ export function HojaB2Modal({ itemId, onCerrar }: { itemId: number; onCerrar: ()
             <strong title={hoja?.item.descripcion}>{hoja ? `${hoja.item.numero}. ${hoja.item.descripcion}` : 'Cargando…'}</strong>
           </div>
           <div className="b2-acciones">
-            <button type="button" className="boton primario" onClick={() => abrirPdf(api.rutaPdfItem(itemId))}>Abrir PDF</button>
+            <SelectorPapel opciones={papel} onCambiar={setPapel} />
+            <button type="button" className="boton primario" onClick={() => abrirPdf(api.rutaPdfItem(itemId, papel))}>Abrir PDF</button>
             <button type="button" className="boton" onClick={onCerrar}>Cerrar ✕</button>
           </div>
         </header>

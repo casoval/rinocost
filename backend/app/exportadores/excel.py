@@ -21,6 +21,7 @@ from openpyxl.utils import get_column_letter
 from ..importers.b1_parser import normalizar_unidad
 from ..matching import preparar
 from .letras import numero_a_letras
+from .papel import CODIGO_EXCEL, validar_excel
 
 AZUL, AZUL_SUAVE, GRIS = "1D4F91", "E4ECF6", "F2F2F2"
 _LADO = Side(style="thin", color="BFBFBF")
@@ -358,12 +359,17 @@ def _hoja_cronograma(wb: Workbook, c: dict) -> None:
     ws.freeze_panes = "C5"
 
 
-def _preparar_impresion(wb: Workbook) -> None:
+def _preparar_impresion(wb: Workbook, papel: Optional[str] = None, orientacion: Optional[str] = None) -> None:
     """Que al imprimir no se corten columnas: todas las hojas a UN ancho de página (alto libre), márgenes angostos y, en las tablas
-    largas, el encabezado repetido en cada hoja. Cronograma y análisis de precios, apaisados."""
+    largas, el encabezado repetido en cada hoja. `papel` (carta si no se indica) vale para todas las hojas. Sin `orientacion`,
+    Cronograma, análisis de precios y recursos van apaisados y el resto en vertical; con ella, todas las hojas la siguen."""
+    codigo = CODIGO_EXCEL[papel or "carta"]
     for ws in wb.worksheets:
-        ws.page_setup.paperSize = ws.PAPERSIZE_LETTER
-        ws.page_setup.orientation = "landscape" if ws.title in ("Cronograma", "Análisis de precios", "Materiales y recursos") else "portrait"
+        ws.page_setup.paperSize = codigo
+        if orientacion is not None:
+            ws.page_setup.orientation = "landscape" if orientacion == "horizontal" else "portrait"
+        else:
+            ws.page_setup.orientation = "landscape" if ws.title in ("Cronograma", "Análisis de precios", "Materiales y recursos") else "portrait"
         ws.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
         ws.page_setup.fitToWidth = 1
         ws.page_setup.fitToHeight = 0  # 0 = tantas hojas de alto como hagan falta
@@ -375,10 +381,14 @@ def _preparar_impresion(wb: Workbook) -> None:
         ws.oddFooter.center.text = "Hoja &P de &N"
 
 
-def exportar_xlsx(proyecto: dict, cronograma: Optional[dict] = None, solo: Optional[str] = None) -> bytes:
-    """`solo`: None = libro completo; 'b1' = solo el Formulario B-1; 'b2' = solo el análisis de precios (B-2)."""
+def exportar_xlsx(proyecto: dict, cronograma: Optional[dict] = None, solo: Optional[str] = None,
+                  papel: Optional[str] = None, orientacion: Optional[str] = None) -> bytes:
+    """`solo`: None = libro completo; 'b1' = solo el Formulario B-1; 'b2' = solo el análisis de precios (B-2).
+    `papel` (carta | a4 | oficio | doble_carta) y `orientacion` (vertical | horizontal) configuran la impresión de las hojas;
+    sin ellos: carta y la orientación habitual de cada hoja."""
     if solo not in (None, "b1", "b2"):
         raise ValueError("El formulario debe ser 'b1' o 'b2'.")
+    validar_excel(papel, orientacion)
     wb = Workbook()
     if solo == "b2":
         wb.remove(wb.active)  # el libro nuevo trae una hoja vacía
@@ -392,7 +402,7 @@ def exportar_xlsx(proyecto: dict, cronograma: Optional[dict] = None, solo: Optio
             _hoja_materiales(wb, proyecto)
             if cronograma:
                 _hoja_cronograma(wb, cronograma)
-    _preparar_impresion(wb)
+    _preparar_impresion(wb, papel, orientacion)
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()

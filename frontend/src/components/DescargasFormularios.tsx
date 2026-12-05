@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { abrirPdf, api, descargar, mensajeDe, nombreArchivo, type Formulario } from '../api';
 import type { ProyectoOut } from '../types';
+import { SelectorPapel, usePapelFormularios } from './SelectorPapel';
 import './descargas.css';
 
 type Formato = 'pdf' | 'xlsx';
@@ -10,9 +11,11 @@ const FORMULARIOS: { id: Formulario; titulo: string; detalle: string }[] = [
   { id: 'b2', titulo: 'Formulario B-2', detalle: 'Análisis de precios unitarios (una hoja por ítem)' },
 ];
 
-/** Menú «Descargar»: cada formulario en PDF (listo para imprimir, formato del DBC) o en Excel, y el libro completo. */
+/** Menú «Descargar»: cada formulario en PDF (listo para imprimir, formato del DBC) o en Excel, y el libro completo.
+ *  El papel (carta, A4, oficio, doble carta) y la orientación elegidos arriba valen para todo lo que se descargue desde aquí. */
 export function DescargasFormularios({ proyecto }: { proyecto: Pick<ProyectoOut, 'id' | 'nombre'> }) {
   const [abierto, setAbierto] = useState(false);
+  const [papel, setPapel] = usePapelFormularios();
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [error, setError] = useState('');
   const raiz = useRef<HTMLDivElement>(null);
@@ -29,7 +32,7 @@ export function DescargasFormularios({ proyecto }: { proyecto: Pick<ProyectoOut,
   async function bajar(clave: string, formulario: Formulario | null, formato: Formato) {
     if (formato === 'pdf' && formulario) {  // el PDF se abre en una pestaña nueva; desde ahí se imprime o se guarda
       setError('');
-      abrirPdf(api.rutaPdf(proyecto.id, formulario));
+      abrirPdf(api.rutaPdf(proyecto.id, formulario, papel));
       setAbierto(false);
       return;
     }
@@ -37,7 +40,7 @@ export function DescargasFormularios({ proyecto }: { proyecto: Pick<ProyectoOut,
       setError('');
       setOcupado(clave);
       const base = formulario ? `formulario-${formulario.toUpperCase()}-${proyecto.nombre}` : `presupuesto-${proyecto.nombre}`;
-      const blob = await api.exportar(proyecto.id, null, formulario);
+      const blob = await api.exportar(proyecto.id, null, formulario, papel);
       descargar(blob, nombreArchivo(base, formato));
     } catch (e) {
       setError(mensajeDe(e));
@@ -59,6 +62,11 @@ export function DescargasFormularios({ proyecto }: { proyecto: Pick<ProyectoOut,
       </button>
       {abierto && (
         <div className="descargas-menu" role="menu">
+          <div className="descarga-grupo">
+            <strong>Hoja de impresión</strong>
+            <span className="tenue">Papel y orientación del PDF y del Excel</span>
+            <SelectorPapel opciones={papel} onCambiar={setPapel} />
+          </div>
           {FORMULARIOS.map((f) => (
             <div className="descarga-grupo" key={f.id}>
               <strong>{f.titulo}</strong>

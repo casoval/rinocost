@@ -3,7 +3,7 @@
 > **Este README es el ÚNICO documento del proyecto** (puesta en marcha, contexto, decisiones, estado y hoja de ruta).
 > **Para quien retome el proyecto (persona o asistente de IA):** lee este archivo completo antes de tocar nada.
 > Resume la visión, las decisiones ya tomadas con el usuario, lo que está hecho, lo que se verificó y lo que no,
-> y lo que falta. Última actualización: 5 de diciembre de 2026 (migraciones con Alembic).
+> y lo que falta. Última actualización: 5 de diciembre de 2026 (papel y orientación de B-1/B-2; migraciones con Alembic).
 >
 > **Regla de oro al retomar:** no afirmes que algo funciona si no lo probaste. La sección 9 separa lo que el usuario
 > ya vio funcionando en su computador de lo que solo pasó pruebas automáticas.
@@ -21,7 +21,7 @@ uvicorn app.main:app --reload
 cd /d C:\proyectos\presupuestos-app\frontend
 npm install && npm run dev
 ```
-Pruebas: `cd backend` y `python -m unittest discover -s tests` (674 pruebas con 15 saltadas sin los PDF de referencia; con `B1_PDF` y `ESP_PDF` definidos no se salta
+Pruebas: `cd backend` y `python -m unittest discover -s tests` (692 pruebas con 15 saltadas sin los PDF de referencia; con `B1_PDF` y `ESP_PDF` definidos no se salta
 ninguna). Base de datos desde cero: `python -m app.db.init_db --reset` (**borra todo**). Más detalle en la sección 8.
 
 ---
@@ -217,6 +217,7 @@ usuario lo pruebe en su computador · **[PENDIENTE]** no existe.
 | Cronograma (duraciones, secuencia, ruta crítica, esperas del pliego, hitos por módulo, diagrama) | [POR PROBAR] |
 | Cronograma: plazo máximo (calendario/hábiles), objetivos de tiempo óptimo, comparador de opciones y PDF tipo Project | [POR PROBAR] en pantalla; backend y PDF con pruebas automáticas (PDF revisado a ojo en imagen) |
 | Exportación a Excel (B-1 con precios y literal, resumen, APU, recursos, cronograma) | [POR PROBAR] |
+| **Papel y orientación de B-1 y B-2** (menú «Descargar» y ventana de la hoja B-2): carta, A4, oficio y doble carta; vertical u horizontal; en PDF y en Excel; la elección se recuerda en el navegador | [POR PROBAR] 12 pruebas nuevas (tamaño real de cada página, contenido sin recortes, API y Excel) + recorrido en Chromium real contra el backend real (menú, URL y petición con las opciones) y PDF revisados en imagen. **No se abrió el Excel en Excel/LibreOffice**: solo se comprobó la configuración de página escrita en el archivo. El usuario aún no lo ha visto |
 | Modelo de cálculo del precio (B-2 público, privado simple, solo costo directo): motor, validación, desglose por ítem, Excel con indirectos | [POR PROBAR] 150 pruebas + API probada con cliente de prueba; reproduce las 17 hojas B-2 de la planilla de referencia |
 | Perfiles de cálculo propios (guardar, actualizar, eliminar) y elegir el cálculo al importar el proyecto | [POR PROBAR] |
 | Menú lateral ordenado: botón «Nuevo proyecto», lista de proyectos con filtro, secciones Recursos y Ajustes | [POR PROBAR] compila; el flujo se probó con un navegador simulado (jsdom) contra el backend real; nunca visto en un navegador de verdad |
@@ -266,8 +267,8 @@ presupuestos-app/
 │  │  ├─ costos/                 modelo.py (motor: ModeloCostos/Seccion/Paso, validar_modelo, calcular), predefinidos.py
 │  │  │                          (bolivia_b2, privado_simple, costo_directo), control.py (85 %, garantías)
 │  │  ├─ cronograma/             motor.py (cálculo), puente.py (APU → actividades), optimizador.py (plazo y objetivos), logica.py (etapas y predecesoras constructivas)
-│  │  └─ exportadores/           excel.py, letras.py (importe en letras)
-│  └─ tests/                     30 archivos, 674 pruebas (ver sección 8)
+│  │  └─ exportadores/           excel.py, pdf.py (B-1 y B-2), pdf_cronograma.py, papel.py (papel y orientación de B-1/B-2), letras.py (importe en letras)
+│  └─ tests/                     30 archivos, 692 pruebas (ver sección 8)
 └─ frontend/
    ├─ package.json, vite.config.ts (proxy /api → http://127.0.0.1:8000), tsconfig.json
    └─ src/
@@ -313,7 +314,8 @@ Un ítem hoy pertenece a **un solo módulo** (no se modela «el mismo ítem en v
 Proyectos: `GET ""` · `POST /importar-b1` · `GET /{id}` · `DELETE /{id}` · `POST /{id}/especificaciones` ·
 `PATCH /items/{id}/precio` · `GET /items/{id}/candidatos` · `POST /items/{id}/vincular` · `POST /{id}/vincular-auto` ·
 `POST /items/{id}/lineas` · `PATCH /apu-lineas/{id}` · `DELETE /apu-lineas/{id}` · `POST /{id}/precio-recurso` ·
-`POST /{id}/cronograma` · `POST /{id}/cronograma/pdf` (PDF tipo Project, inline) · `POST /{id}/exportar` (devuelve .xlsx).
+`POST /{id}/cronograma` · `POST /{id}/cronograma/pdf` (PDF tipo Project, inline) · `POST /{id}/exportar` (devuelve .xlsx; cuerpo `{cronograma?, solo?, papel?, orientacion?}`) ·
+`GET /{id}/pdf/{b1|b2}?papel=&orientacion=` y `GET /items/{id}/pdf-b2?papel=&orientacion=` (PDF inline). `papel`: `carta` (predeterminado) · `a4` · `oficio` (8,5 × 13 pulg.) · `doble_carta` (tabloide 11 × 17); `orientacion`: `vertical` (PDF) · `horizontal`; en el Excel, sin `orientacion` cada hoja conserva la suya.
 Proyectos en blanco y su edición: `POST ""` (cuerpo `{nombre, entidad?, ubicacion?, notas?, modelo?}`) · `PATCH /{id}` (nombre, entidad,
 ubicación, notas) · `POST /{id}/modulos` · `PATCH|DELETE /modulos/{id}` · `POST /modulos/{id}/items` · `POST /modulos/{id}/items/desde-biblioteca`
 (`{items:[{apu_id, cantidad?}]}`: cada ítem nace con el nombre y la unidad del APU y con una copia de su análisis) · `PATCH|DELETE /items/{id}` ·
@@ -825,6 +827,7 @@ que puedan **bajarla completa**; el sistema debe poder retirar una biblioteca. N
 ## 17. Registro de cambios
 
 **5-dic-2026**
+- **Papel y orientación de B-1 y B-2.** Antes los PDF salían siempre en carta vertical. Ahora `exportadores/papel.py` define carta, A4, oficio (8,5 × 13 pulg. = 21,6 × 33 cm, «Folio» en Excel) y doble carta (11 × 17 pulg.), vertical u horizontal, y lo usan `pdf.py` y `excel.py`. En el PDF las columnas se reparten proporcionalmente en el ancho útil de la hoja (misma letra: en papel grande entra más, no se agranda) y el encabezado y el número de página siguen los márgenes. En horizontal, el B-2 de un ítem con muchas líneas puede ocupar más de una hoja. Excel: sin orientación se conserva la de siempre (B-1 vertical, análisis de precios, recursos y cronograma apaisados). En la pantalla: `SelectorPapel.tsx` (menú «Descargar» y hoja B-2 del ítem), con la elección guardada en `localStorage`. El cronograma conserva su propio selector de papel (siempre apaisado; allí «oficio» sigue siendo `legal`, 8,5 × 14 pulg.).
 - **Migraciones con Alembic.** `backend/alembic.ini` y `backend/alembic/` (`env.py` toma `DATABASE_URL` y el motor de `app.db.session`; la revisión `0001_esquema_base`). `init_db.crear()` y `reiniciar()` ahora llaman a `migrar()` (`alembic upgrade head`) en vez de `create_all` + `_agregar_columnas_faltantes` (esta se eliminó: su lista pasó a la revisión `0001`). `Base.metadata` tiene convención de nombres para índices y restricciones.
 - La revisión `0001` es **idempotente**: sirve para una base nueva y para una creada antes de Alembic (crea las tablas que falten, agrega las columnas «tardías», da nombre a dos `UNIQUE` sin nombre —`especificacion_item`, `perfil_costos`— y recupera la clave foránea de `apu.grupo_id`) sin perder datos. Su `downgrade` está bloqueado a propósito.
 - **SQLite + claves foráneas:** el entorno de Alembic las apaga mientras migra (reconstruir una tabla borraba en cascada sus hijas; comprobado: sin esto se perdían módulos e ítems) y verifica `foreign_key_check` al terminar.

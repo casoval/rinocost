@@ -17,7 +17,6 @@ from typing import Optional
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
-from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
@@ -25,6 +24,7 @@ from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, 
 
 from ..costos import ModeloCostos, calcular, obtener_predefinido
 from .letras import numero_a_letras
+from .papel import tamano_pagina
 
 # Colores tomados del DBC: encabezado de tabla celeste, bandas de sección azul oscuro.
 AZUL_OSCURO = colors.HexColor("#1F3864")
@@ -35,7 +35,9 @@ GRIS_MODULO = colors.HexColor("#F0F0F0")
 ROJO = colors.HexColor("#B3261E")
 
 MARGEN = 36  # 0,5 pulgada
-ANCHO = letter[0] - 2 * MARGEN  # 540 pt
+# Las tablas están pensadas sobre 540 pt útiles (carta vertical); en otro papel u orientación sus columnas se reparten
+# proporcionalmente en el ancho disponible (ver `_ajustar`), con la misma letra: en papel grande entra más, no se agranda.
+ANCHO_BASE = 540
 
 # ---- Fuentes -----------------------------------------------------------------------------------------------
 # Se prefiere una fuente Unicode (Arial en Windows, Liberation/DejaVu en Linux). Si no hay ninguna se usa Helvetica,
@@ -129,26 +131,38 @@ def _cant(valor: Optional[str], texto_original: str = "") -> str:
 
 # ---- Página -------------------------------------------------------------------------------------------------
 
-def _pie(titulo_corto: str):
+def _ancho_util(pag: tuple[float, float]) -> float:
+    """Ancho que queda entre márgenes en la hoja `pag` (ancho, alto)."""
+    return pag[0] - 2 * MARGEN
+
+
+def _ajustar(anchos: list[float], ancho: float) -> list[float]:
+    """Reparte `ancho` entre las columnas en la misma proporción que `anchos`."""
+    factor = ancho / sum(anchos)
+    return [a * factor for a in anchos]
+
+
+def _pie(titulo_corto: str, pag: tuple[float, float]):
     n = _fuentes()[0]
+    ancho, alto = pag
 
     def dibujar(canvas, doc):
         canvas.saveState()
         canvas.setFont(n, 7.5)
         canvas.setFillColor(GRIS_LINEA)
-        canvas.drawString(MARGEN, letter[1] - 24, _limpio(titulo_corto))
+        canvas.drawString(MARGEN, alto - 24, _limpio(titulo_corto))
         canvas.setStrokeColor(GRIS_LINEA)
         canvas.setLineWidth(0.6)
-        canvas.line(MARGEN, letter[1] - 28, letter[0] - MARGEN, letter[1] - 28)
-        canvas.drawRightString(letter[0] - MARGEN, 22, f"Página {doc.page}")
+        canvas.line(MARGEN, alto - 28, ancho - MARGEN, alto - 28)
+        canvas.drawRightString(ancho - MARGEN, 22, f"Página {doc.page}")
         canvas.restoreState()
 
     return dibujar
 
 
-def _documento(buf: io.BytesIO, titulo: str) -> SimpleDocTemplate:
+def _documento(buf: io.BytesIO, titulo: str, pag: tuple[float, float]) -> SimpleDocTemplate:
     return SimpleDocTemplate(
-        buf, pagesize=letter, leftMargin=MARGEN, rightMargin=MARGEN, topMargin=44, bottomMargin=40,
+        buf, pagesize=pag, leftMargin=MARGEN, rightMargin=MARGEN, topMargin=44, bottomMargin=40,
         title=_limpio(titulo), author="RinoCost",
     )
 
@@ -163,11 +177,13 @@ NOTA_B1 = ("NOTA.- La empresa proponente declara de forma expresa que el present
            "precios unitarios que los señalados en el Formulario B-2.")
 
 
-def exportar_b1_pdf(proyecto: dict) -> bytes:
-    """Formulario B-1 del proyecto, en el formato del DBC."""
+def exportar_b1_pdf(proyecto: dict, papel: str = "carta", orientacion: str = "vertical") -> bytes:
+    """Formulario B-1 del proyecto, en el formato del DBC. `papel`: carta | a4 | oficio | doble_carta;
+    `orientacion`: vertical | horizontal."""
+    pag = tamano_pagina(papel, orientacion)
     est = _estilos()
     buf = io.BytesIO()
-    doc = _documento(buf, f"Formulario B-1 – {proyecto['nombre']}")
+    doc = _documento(buf, f"Formulario B-1 – {proyecto['nombre']}", pag)
     historia: list = [
         _p("FORMULARIO B-1", est["titulo"]),
         _p("PRESUPUESTO POR ÍTEMS Y GENERAL DE LA OBRA", est["titulo"]),
@@ -176,7 +192,7 @@ def exportar_b1_pdf(proyecto: dict) -> bytes:
         Paragraph(f"<b>Proyecto:</b> {_esc(proyecto['nombre'])}", est["celda"]),
         Spacer(1, 6),
     ]
-    anchos = [30, 182, 38, 48, 56, 118, 68]
+    anchos = _ajustar([30, 182, 38, 48, 56, 118, 68], _ancho_util(pag))
     filas: list[list] = [[
         _p("Ítem", est["cab"]), _p("Descripción", est["cab"]), _p("Unidad", est["cab"]), _p("Cantidad", est["cab"]),
         _p("Precio Unitario (Numeral)", est["cab"]), _p("Precio Unitario (Literal)", est["cab"]),
@@ -221,8 +237,8 @@ def exportar_b1_pdf(proyecto: dict) -> bytes:
         historia += [Spacer(1, 4), _p(
             f"Atención: {sin_precio} ítem(s) todavía no tienen precio unitario; el precio total es parcial. "
             "Complete los análisis de precios antes de presentar este formulario.", est["aviso"])]
-    doc.build(historia, onFirstPage=_pie(f"Formulario B-1 · {proyecto['nombre']}"),
-              onLaterPages=_pie(f"Formulario B-1 · {proyecto['nombre']}"))
+    pie = _pie(f"Formulario B-1 · {proyecto['nombre']}", pag)
+    doc.build(historia, onFirstPage=pie, onLaterPages=pie)
     return buf.getvalue()
 
 
@@ -231,7 +247,7 @@ def exportar_b1_pdf(proyecto: dict) -> bytes:
 NOTA_B2 = ("NOTA.- El Proponente declara que el presente Formulario ha sido llenado de acuerdo con las "
            "especificaciones técnicas, aplicando las leyes sociales y tributarias vigentes, y es consistente con el "
            "Formulario B-3.")
-_ANCHOS_B2 = [22, 238, 55, 70, 80, 75]  # N°, descripción, unidad, cantidad, precio productivo, costo total
+_ANCHOS_B2 = [22, 238, 55, 70, 80, 75]  # N°, descripción, unidad, cantidad, precio productivo, costo total (sobre 540 pt)
 
 
 def _costo_linea(l: dict) -> Optional[Decimal]:
@@ -240,8 +256,8 @@ def _costo_linea(l: dict) -> Optional[Decimal]:
     return (Decimal(l["cantidad"]) * Decimal(l["precio_unitario"])).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
-def _bloque_b2(p: dict, it: dict, modelo: dict, est: dict) -> list:
-    """Una hoja del B-2: el análisis de precios de un ítem."""
+def _bloque_b2(p: dict, it: dict, modelo: dict, est: dict, ancho: float = ANCHO_BASE) -> list:
+    """Una hoja del B-2: el análisis de precios de un ítem. `ancho`: espacio útil entre márgenes de la hoja."""
     apu = it["apu"]
     resultado = _calcular_exacto(modelo, apu)  # None si el análisis está incompleto: nunca se inventa un precio
     desglose = {l.codigo: l.valor for l in resultado.lineas} if resultado else {}
@@ -255,7 +271,7 @@ def _bloque_b2(p: dict, it: dict, modelo: dict, est: dict) -> list:
             ("Proyecto", p["nombre"]), ("Actividad", f"{it['numero']}. {it['descripcion']}"),
             ("Cantidad", _cant(it.get("cantidad"), it.get("cantidad_texto", ""))), ("Unidad", it["unidad"]),
             ("Moneda", "Bolivianos"))],
-        colWidths=[110, ANCHO - 110])
+        colWidths=[110, ancho - 110])
     datos.setStyle(TableStyle([
         ("SPAN", (0, 0), (1, 0)), ("BACKGROUND", (0, 0), (1, 0), AZUL_OSCURO),
         ("BACKGROUND", (1, 1), (1, -1), CELESTE_SUAVE), ("BOX", (1, 1), (1, -1), 0.5, GRIS_LINEA),
@@ -306,7 +322,7 @@ def _bloque_b2(p: dict, it: dict, modelo: dict, est: dict) -> list:
         filas.append([_p(s.get("etiqueta_total") or f"TOTAL {s['titulo']}", est["negrita_d"])] + [""] * 4 + [_p(_num(total_seccion), est["negrita_d"])])
         r = len(filas) - 1
         estilo += [("SPAN", (0, r), (4, r)), ("BACKGROUND", (0, r), (-1, r), CELESTE)]
-        tabla = Table(filas, colWidths=_ANCHOS_B2, repeatRows=0)
+        tabla = Table(filas, colWidths=_ajustar(_ANCHOS_B2, ancho), repeatRows=0)
         tabla.setStyle(TableStyle(estilo + [
             ("INNERGRID", (0, 1), (-1, -1), 0.4, GRIS_LINEA), ("BOX", (0, 1), (-1, -1), 0.5, GRIS_LINEA),
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("TOPPADDING", (0, 0), (-1, -1), 1.8),
@@ -320,7 +336,7 @@ def _bloque_b2(p: dict, it: dict, modelo: dict, est: dict) -> list:
     cierre = Table([
         [_p(f"TOTAL PRECIO UNITARIO ({suma})", est["negrita_d"]), _p(_num(total_sin_redondeo, decimales + 2), est["negrita_d"])],
         [_p(f"TOTAL PRECIO UNITARIO ADOPTADO (Con {_palabra_decimales(decimales)} decimales)", est["negrita_d"]), _p(_num(precio, decimales), est["negrita_d"])],
-    ], colWidths=[ANCHO - 75, 75])
+    ], colWidths=[ancho - 75, 75])
     cierre.setStyle(TableStyle([
         ("BOX", (0, 0), (-1, -1), 0.8, AZUL_OSCURO), ("INNERGRID", (0, 0), (-1, -1), 0.5, GRIS_LINEA),
         ("BACKGROUND", (0, 0), (-1, -1), CELESTE), ("TOPPADDING", (0, 0), (-1, -1), 2.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
@@ -354,12 +370,14 @@ def _palabra_decimales(n: int) -> str:
     return {0: "cero (0)", 1: "un (1)", 2: "dos (2)", 3: "tres (3)", 4: "cuatro (4)"}.get(n, f"({n})")
 
 
-def exportar_b2_pdf(proyecto: dict) -> bytes:
-    """Formulario B-2 de cada ítem que tiene análisis de precios (una hoja por ítem), en el formato del DBC."""
+def exportar_b2_pdf(proyecto: dict, papel: str = "carta", orientacion: str = "vertical") -> bytes:
+    """Formulario B-2 de cada ítem que tiene análisis de precios (una hoja por ítem), en el formato del DBC.
+    En horizontal el análisis de un ítem puede ocupar más de una hoja si tiene muchas líneas."""
+    pag = tamano_pagina(papel, orientacion)
     est = _estilos()
     modelo = proyecto.get("modelo_costos") or obtener_predefinido("costo_directo").a_dict()
     buf = io.BytesIO()
-    doc = _documento(buf, f"Formulario B-2 – {proyecto['nombre']}")
+    doc = _documento(buf, f"Formulario B-2 – {proyecto['nombre']}", pag)
     historia: list = []
     omitidos: list[str] = []
     for m in proyecto["modulos"]:
@@ -369,7 +387,7 @@ def exportar_b2_pdf(proyecto: dict) -> bytes:
                 continue
             if historia:
                 historia.append(PageBreak())
-            historia += _bloque_b2(proyecto, it, modelo, est)
+            historia += _bloque_b2(proyecto, it, modelo, est, _ancho_util(pag))
     if not historia:
         historia = [_p("FORMULARIO B-2", est["titulo"]), _p("ANÁLISIS DE PRECIOS UNITARIOS", est["titulo"]), Spacer(1, 12),
                     _p("Todavía no hay ítems con análisis de precios. Vincula un APU o agrega recursos a los ítems y vuelve a descargar.", est["celda"])]
@@ -377,23 +395,24 @@ def exportar_b2_pdf(proyecto: dict) -> bytes:
         historia += [PageBreak(), _p("ÍTEMS SIN ANÁLISIS DE PRECIOS", est["titulo"]), Spacer(1, 6),
                      _p(f"Estos {len(omitidos)} ítem(s) no tienen recursos y no se incluyeron en este documento:", est["celda"]), Spacer(1, 4)]
         historia += [_p(t, est["celda"]) for t in omitidos]
-    doc.build(historia, onFirstPage=_pie(f"Formulario B-2 · {proyecto['nombre']}"),
-              onLaterPages=_pie(f"Formulario B-2 · {proyecto['nombre']}"))
+    pie = _pie(f"Formulario B-2 · {proyecto['nombre']}", pag)
+    doc.build(historia, onFirstPage=pie, onLaterPages=pie)
     return buf.getvalue()
 
 
-def exportar_b2_item_pdf(proyecto: dict, item: dict) -> bytes:
+def exportar_b2_item_pdf(proyecto: dict, item: dict, papel: str = "carta", orientacion: str = "vertical") -> bytes:
     """Hoja B-2 de un solo ítem (la misma que ve el usuario en la ventana), en el formato del DBC."""
+    pag = tamano_pagina(papel, orientacion)
     est = _estilos()
     modelo = proyecto.get("modelo_costos") or obtener_predefinido("costo_directo").a_dict()
     buf = io.BytesIO()
-    doc = _documento(buf, f"Formulario B-2 – ítem {item['numero']} – {proyecto['nombre']}")
+    doc = _documento(buf, f"Formulario B-2 – ítem {item['numero']} – {proyecto['nombre']}", pag)
     if item.get("apu") and item["apu"].get("lineas"):
-        historia = _bloque_b2(proyecto, item, modelo, est)
+        historia = _bloque_b2(proyecto, item, modelo, est, _ancho_util(pag))
     else:
         historia = [_p("FORMULARIO B-2", est["titulo"]), _p("ANÁLISIS DE PRECIOS UNITARIOS", est["titulo"]), Spacer(1, 12),
                     _p(f"El ítem {item['numero']}. {item['descripcion']} todavía no tiene recursos. "
                        "Vincula un APU o agrega recursos y vuelve a abrir la hoja.", est["celda"])]
-    pie = _pie(f"Formulario B-2 · {proyecto['nombre']} · ítem {item['numero']}")
+    pie = _pie(f"Formulario B-2 · {proyecto['nombre']} · ítem {item['numero']}", pag)
     doc.build(historia, onFirstPage=pie, onLaterPages=pie)
     return buf.getvalue()

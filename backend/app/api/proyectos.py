@@ -13,6 +13,7 @@ from ..schemas import (
     VincularAutoOut, VincularIn,
 )
 from ..exportadores.excel import exportar_xlsx
+from ..exportadores.papel import OrientacionPagina, PapelFormulario
 from ..exportadores.pdf import exportar_b1_pdf, exportar_b2_item_pdf, exportar_b2_pdf
 from ..exportadores.pdf_cronograma import exportar_cronograma_pdf
 from ..services import ajuste as ajuste_srv
@@ -441,7 +442,8 @@ def exportar(proyecto_id: int, datos: ExportarIn, db: Session = Depends(get_db))
     crono = None
     if datos.cronograma is not None:
         crono = _convertir_errores(lambda: crono_srv.calcular_cronograma(proyecto, datos.cronograma)).model_dump(mode="json")
-    contenido = exportar_xlsx(srv.a_proyecto_out(proyecto).model_dump(mode="json"), crono, datos.solo)
+    contenido = exportar_xlsx(srv.a_proyecto_out(proyecto).model_dump(mode="json"), crono, datos.solo,
+                              datos.papel, datos.orientacion)
     nombre = _nombre_seguro(proyecto.nombre)
     prefijo = {"b1": "formulario-B1", "b2": "formulario-B2"}.get(datos.solo or "", "presupuesto")
     return Response(
@@ -452,11 +454,14 @@ def exportar(proyecto_id: int, datos: ExportarIn, db: Session = Depends(get_db))
 
 
 @router.get("/{proyecto_id}/pdf/{formulario}")
-def exportar_pdf(proyecto_id: int, formulario: Literal["b1", "b2"], db: Session = Depends(get_db)):
-    """PDF listo para imprimir del Formulario B-1 (presupuesto) o B-2 (análisis de precios, uno por ítem), con el formato del DBC."""
+def exportar_pdf(proyecto_id: int, formulario: Literal["b1", "b2"], papel: PapelFormulario = "carta",
+                 orientacion: OrientacionPagina = "vertical", db: Session = Depends(get_db)):
+    """PDF listo para imprimir del Formulario B-1 (presupuesto) o B-2 (análisis de precios, uno por ítem), con el formato del DBC.
+    `papel`: carta | a4 | oficio | doble_carta. `orientacion`: vertical | horizontal."""
     proyecto = _o_404(db, proyecto_id)
     datos = srv.a_proyecto_out(proyecto).model_dump(mode="json")
-    contenido = exportar_b1_pdf(datos) if formulario == "b1" else exportar_b2_pdf(datos)
+    exportar = exportar_b1_pdf if formulario == "b1" else exportar_b2_pdf
+    contenido = exportar(datos, papel, orientacion)
     return Response(
         content=contenido, media_type="application/pdf",
         headers={"Content-Disposition": f'inline; filename="formulario-{formulario.upper()}-{_nombre_seguro(proyecto.nombre)}.pdf"'},  # inline: se abre en la pestaña
@@ -473,12 +478,13 @@ def hoja_b2_del_item(item_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/items/{item_id}/pdf-b2")
-def pdf_b2_del_item(item_id: int, db: Session = Depends(get_db)):
+def pdf_b2_del_item(item_id: int, papel: PapelFormulario = "carta", orientacion: OrientacionPagina = "vertical",
+                    db: Session = Depends(get_db)):
     """PDF de la hoja B-2 de un ítem; se abre en el visor del navegador (inline)."""
     item = _item_o_404(db, item_id)
     proyecto = db.get(Proyecto, item.modulo.proyecto_id)
     datos, fila = srv.datos_b2_item(proyecto, item)
     return Response(
-        content=exportar_b2_item_pdf(datos, fila), media_type="application/pdf",
+        content=exportar_b2_item_pdf(datos, fila, papel, orientacion), media_type="application/pdf",
         headers={"Content-Disposition": f'inline; filename="B2-item{item.numero}-{_nombre_seguro(proyecto.nombre)}.pdf"'},
     )

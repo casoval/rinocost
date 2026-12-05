@@ -15,3 +15,13 @@
 .descarga-opcion:hover:not(:disabled) { border-color:var(--plano); color:var(--plano); }
 .descarga-opcion:disabled { opacity:.55; cursor:progress; }
 .descargas-menu .mensaje { margin:6px 10px 8px; }
+
+/* Papel y orientación de B-1 y B-2 (menú «Descargar» y ventana de la hoja B-2). */
+.selector-papel { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; }
+.selector-papel label { display:flex; align-items:center; gap:6px; font-size:.88rem; color:var(--tinta-2); }
+.selector-papel select {
+  padding:4px 6px; border:1px solid var(--linea); border-radius:4px; background:var(--superficie); color:var(--tinta); font:inherit; min-width:0; max-width:100%;
+}
+.descargas-menu .selector-papel { display:grid; gap:6px; }
+.descargas-menu .selector-papel label { justify-content:space-between; }
+.descargas-menu .selector-papel select { width:11.5rem; }

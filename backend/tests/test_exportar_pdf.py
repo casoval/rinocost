@@ -105,6 +105,81 @@ class TestPdfB2(unittest.TestCase):
         self.assertNotIn("CARGAS SOCIALES", t)
 
 
+# (ancho, alto) en puntos con la hoja en vertical: carta 8,5×11", A4, oficio 8,5×13" (21,6×33 cm) y doble carta 11×17".
+MEDIDAS = {"carta": (612, 792), "a4": (595.28, 841.89), "oficio": (612, 936), "doble_carta": (792, 1224)}
+
+
+def medidas_paginas(pdf: bytes) -> set[tuple[float, float]]:
+    with pdfplumber.open(io.BytesIO(pdf)) as doc:
+        return {(round(float(p.width), 1), round(float(p.height), 1)) for p in doc.pages}
+
+
+def esperada(papel: str, orientacion: str) -> tuple[float, float]:
+    ancho, alto = MEDIDAS[papel]
+    return (round(alto, 1), round(ancho, 1)) if orientacion == "horizontal" else (round(ancho, 1), round(alto, 1))
+
+
+class TestPapelYOrientacionPdf(unittest.TestCase):
+    """B-1 y B-2 en carta, A4, oficio y doble carta, en vertical y horizontal."""
+
+    def test_por_defecto_es_carta_vertical(self):
+        for exportar in (exportar_b1_pdf, exportar_b2_pdf):
+            self.assertEqual(medidas_paginas(exportar(proyecto())), {(612.0, 792.0)})
+
+    def test_todas_las_combinaciones_de_papel_y_orientacion(self):
+        for papel in MEDIDAS:
+            for orientacion in ("vertical", "horizontal"):
+                for nombre, exportar in (("B-1", exportar_b1_pdf), ("B-2", exportar_b2_pdf)):
+                    with self.subTest(formulario=nombre, papel=papel, orientacion=orientacion):
+                        pdf = exportar(proyecto(), papel, orientacion)
+                        self.assertEqual(medidas_paginas(pdf), {esperada(papel, orientacion)})
+
+    def test_hoja_b2_de_un_item_respeta_papel_y_orientacion(self):
+        from app.exportadores.pdf import exportar_b2_item_pdf
+        p = proyecto()
+        pdf = exportar_b2_item_pdf(p, p["modulos"][0]["items"][0], "oficio", "horizontal")
+        self.assertEqual(medidas_paginas(pdf), {(936.0, 612.0)})
+        self.assertIn("1. MATERIALES", texto(pdf))
+
+    def test_el_contenido_no_cambia_ni_se_recorta(self):
+        base_b1, base_b2 = texto(exportar_b1_pdf(proyecto())), texto(exportar_b2_pdf(proyecto()))
+        for papel in MEDIDAS:
+            for orientacion in ("vertical", "horizontal"):
+                with self.subTest(papel=papel, orientacion=orientacion):
+                    b1 = texto(exportar_b1_pdf(proyecto(), papel, orientacion))
+                    b2 = texto(exportar_b2_pdf(proyecto(), papel, orientacion))
+                    for esperado in ("2.250,00", "Dos mil doscientos cincuenta 00/100 Bolivianos", "CONTRAPISO", "Página 1"):
+                        self.assertIn(esperado, b1)
+                    for esperado in ("1. MATERIALES", "TOTAL PRECIO UNITARIO ADOPTADO", "Cemento portland", "Página 1"):
+                        self.assertIn(esperado, b2)
+                    self.assertEqual(b1.count("FORMULARIO B-1"), base_b1.count("FORMULARIO B-1"))
+                    self.assertEqual(b2.count("FORMULARIO B-2"), base_b2.count("FORMULARIO B-2"))
+
+    def test_las_tablas_ocupan_el_ancho_de_la_hoja_sin_pasarse_del_margen(self):
+        for papel in MEDIDAS:
+            for orientacion in ("vertical", "horizontal"):
+                with self.subTest(papel=papel, orientacion=orientacion):
+                    ancho, _ = esperada(papel, orientacion)
+                    for exportar in (exportar_b1_pdf, exportar_b2_pdf):
+                        with pdfplumber.open(io.BytesIO(exportar(proyecto(), papel, orientacion))) as doc:
+                            xs = [c["x1"] for p in doc.pages for c in p.chars if c["text"].strip()]
+                        self.assertLessEqual(max(xs), ancho - 36 + 0.5)  # nada pasa del margen derecho de 0,5"
+
+    def test_b1_largo_en_horizontal_sigue_paginando_con_encabezado_repetido(self):
+        p = proyecto()
+        item = p["modulos"][0]["items"][0]
+        p["modulos"][0]["items"] = [dict(item, numero=n, id=n) for n in range(1, 80)]
+        with pdfplumber.open(io.BytesIO(exportar_b1_pdf(p, "carta", "horizontal"))) as doc:
+            self.assertGreater(len(doc.pages), 1)  # el B-1 largo sigue paginando (con encabezado repetido)
+            self.assertIn("Ítem", doc.pages[1].extract_text())
+
+    def test_valores_no_validos(self):
+        with self.assertRaises(ValueError):
+            exportar_b1_pdf(proyecto(), "folio")
+        with self.assertRaises(ValueError):
+            exportar_b2_pdf(proyecto(), "carta", "diagonal")
+
+
 class TestApiPdf(unittest.TestCase):
     """Endpoints reales con una base SQLite en memoria."""
 
@@ -161,6 +236,46 @@ class TestApiPdf(unittest.TestCase):
 
     def test_formulario_invalido(self):
         self.assertEqual(self.cliente.get(f"/proyectos/{self.pid}/pdf/b3").status_code, 422)
+
+    def test_pdf_con_papel_y_orientacion(self):
+        for formulario in ("b1", "b2"):
+            r = self.cliente.get(f"/proyectos/{self.pid}/pdf/{formulario}", params={"papel": "doble_carta", "orientacion": "horizontal"})
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertEqual(medidas_paginas(r.content), {(1224.0, 792.0)})
+        r = self.cliente.get(f"/proyectos/{self.pid}/pdf/b1", params={"papel": "oficio"})
+        self.assertEqual(medidas_paginas(r.content), {(612.0, 936.0)})  # sin orientación: vertical
+
+    def test_pdf_del_item_con_papel_y_orientacion(self):
+        item_id = self.proyecto.modulos[0].items[0].id
+        r = self.cliente.get(f"/proyectos/items/{item_id}/pdf-b2", params={"papel": "a4", "orientacion": "horizontal"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(medidas_paginas(r.content), {(841.9, 595.3)})
+
+    def test_papel_u_orientacion_invalidos(self):
+        for params in ({"papel": "folio"}, {"orientacion": "diagonal"}, {"papel": "tabloide"}):
+            self.assertEqual(self.cliente.get(f"/proyectos/{self.pid}/pdf/b1", params=params).status_code, 422, params)
+        item_id = self.proyecto.modulos[0].items[0].id
+        self.assertEqual(self.cliente.get(f"/proyectos/items/{item_id}/pdf-b2", params={"papel": "folio"}).status_code, 422)
+
+    def test_excel_con_papel_y_orientacion(self):
+        from openpyxl import load_workbook
+        esperado = {"carta": "1", "a4": "9", "oficio": "14", "doble_carta": "3"}
+        for papel, codigo in esperado.items():
+            r = self.cliente.post(f"/proyectos/{self.pid}/exportar", json={"solo": "b1", "papel": papel, "orientacion": "horizontal"})
+            self.assertEqual(r.status_code, 200, r.text)
+            ws = load_workbook(io.BytesIO(r.content))["Formulario B-1"]
+            self.assertEqual(str(ws.page_setup.paperSize), codigo)
+            self.assertEqual(ws.page_setup.orientation, "landscape")
+        for malo in ({"papel": "folio"}, {"orientacion": "diagonal"}):
+            self.assertEqual(self.cliente.post(f"/proyectos/{self.pid}/exportar", json=malo).status_code, 422)
+
+    def test_excel_sin_opciones_conserva_el_comportamiento_anterior(self):
+        from openpyxl import load_workbook
+        r = self.cliente.post(f"/proyectos/{self.pid}/exportar", json={})
+        libro = load_workbook(io.BytesIO(r.content))
+        self.assertEqual({str(h.page_setup.paperSize) for h in libro.worksheets}, {"1"})
+        self.assertEqual(libro["Formulario B-1"].page_setup.orientation, "portrait")
+        self.assertEqual(libro["Análisis de precios"].page_setup.orientation, "landscape")
 
     def test_proyecto_inexistente(self):
         self.assertEqual(self.cliente.get("/proyectos/9999/pdf/b1").status_code, 404)

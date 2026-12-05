@@ -6,7 +6,7 @@
 .b2-titulo { display:grid; min-width:0; }
 .b2-titulo strong { font-size:1.05rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .b2-etiqueta { font-size:.78rem; letter-spacing:.04em; text-transform:uppercase; color:var(--tinta-2); }
-.b2-acciones { display:flex; gap:8px; flex:none; }
+.b2-acciones { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:8px 12px; }
 .b2-cuerpo { overflow:auto; padding:14px; display:grid; gap:12px; align-content:start; }
 .b2-cargando { padding:20px; }
 .b2-resumen { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; }
