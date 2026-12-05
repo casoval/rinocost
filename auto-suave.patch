@@ -1,0 +1,98 @@
+diff --git a/frontend/src/styles.css b/frontend/src/styles.css
+index f4c7faf..8b5e717 100644
+--- a/frontend/src/styles.css
++++ b/frontend/src/styles.css
+@@ -28,13 +28,20 @@ html { zoom:var(--escala); }
+     --btn-prim:#2F6FC9; --btn-prim-borde:#5E95E3;  /* azul más profundo: el texto blanco se lee (el --plano claro del modo oscuro no) */
+     color-scheme: dark;
+ }
+-/* Auto (combinado, predeterminado): contenido claro con menú y toques oscuros */
++/* Auto (combinado, predeterminado): todo en tonos suaves y neutros, sin contrastes fuertes.
++   --dk-* son las superficies "de acento" (franja de cabecera, encabezados de tabla, módulos, barras de ventana). */
+ :root[data-tema="mixto"] {
+-  --lat-fondo:#17242D; --lat-tinta:#E9EFF2; --lat-tenue:#93A5B0; --lat-activo:#25384580; --lat-linea:#2C3F4B;
+-  --lat-campo:#0000004d; --lat-acento:#F0B323;
+-  --dk-fondo:#17242D; --dk-fondo-2:#203540; --dk-tinta:#EAF0F3; --dk-tenue:#9FB1BC; --dk-linea:#2E414C;  /* toques oscuros */
++  --dk-fondo:#E4ECF2; --dk-fondo-2:#EEF3F7; --dk-tinta:#1F2D36; --dk-tenue:#52646F; --dk-linea:#CCD7DF;
++}
++/* Menú de Auto (clásico): azul pizarra de tono medio, visible pero sin ser oscuro */
++:root[data-tema="mixto"]:not([data-estilo="moderno"]) {
++  --lat-fondo:#46606F; --lat-tinta:#F1F5F7; --lat-tenue:#D0DBE1; --lat-activo:#ffffff24; --lat-linea:#5E7887;
++  --lat-campo:#00000026; --lat-acento:#F3D58A;
++}
++/* Moderno + Auto: contenido en gris cálido; el menú y el logo son los del estilo Moderno */
++:root[data-estilo="moderno"][data-tema="mixto"] {
++  --dk-fondo:#EAE6E0; --dk-fondo-2:#F3F1ED; --dk-tinta:#25221F; --dk-tenue:#5E5953; --dk-linea:#D8D3CB;
+ }
+-:root[data-estilo="moderno"][data-tema="mixto"] { --dk-fondo:#17181C; --dk-fondo-2:#24262C; --dk-tinta:#F3F4F6; --dk-tenue:#A4AAB4; --dk-linea:#2E3138; }
+ * { box-sizing: border-box; }
+ body { margin:0; background:var(--papel); color:var(--tinta); font:1rem/1.4 "Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif; }
+ button, input, select { font:inherit; color:inherit; }
+@@ -465,49 +472,42 @@ table { font-variant-numeric:tabular-nums; }   /* los dígitos de las columnas n
+ :root[data-estilo="moderno"] .cabecera h2 { letter-spacing:-.01em; }
+ 
+ /* =====================================================================================
+-   Auto (combinado): contenido claro con toques oscuros (<html data-tema="mixto">).
+-   Menú oscuro, franja de cabecera, encabezados de tabla, franjas de módulo y barras de
+-   título de las ventanas. Los colores salen de --dk-* y siguen al estilo (clásico o moderno).
++   Auto (combinado): tonos suaves y neutros, pensados para cualquier usuario (<html data-tema="mixto">).
++   Menú claro grisáceo, franja de cabecera, encabezados de tabla, franjas de módulo y barras de
++   título de ventana en gris azulado muy claro, con texto oscuro. Los colores salen de --lat-* y --dk-*
++   y siguen al estilo (clásico: azulado; moderno: gris cálido).
+    ===================================================================================== */
+ :root[data-tema="mixto"]:not([data-estilo="moderno"]) .lateral {
+-  background:linear-gradient(180deg,#1D2F3A 0%,#17242D 45%,#121D25 100%); border-right-color:transparent;
++  background:linear-gradient(180deg,#4E6978 0%,#46606F 50%,#3F5967 100%); border-right-color:transparent;
+ }
++/* «Nuevo proyecto»: ámbar apagado en vez del amarillo intenso (el estilo Moderno conserva su naranja) */
++:root[data-tema="mixto"]:not([data-estilo="moderno"]) .lat-nuevo { background:#EBCB7E; color:#2A2210; }
+ 
+ /* Franja de cabecera de página (todas las pantallas) */
+ :root[data-tema="mixto"] :is(.cabecera, .cab-pantalla, .cab-modelos, .cab-editor, .cab-pl) {
+   max-width:none;
+   background:linear-gradient(135deg,var(--dk-fondo-2),var(--dk-fondo)); color:var(--dk-tinta);
+-  border-radius:12px; padding:12px 16px; margin-bottom:12px; box-shadow:0 12px 26px -16px #0b141aaa;
++  border:1px solid var(--dk-linea); border-radius:10px; padding:12px 16px; margin-bottom:12px;
++  box-shadow:0 1px 2px #1b283010;
+ }
+-:root[data-tema="mixto"] :is(.cabecera, .cab-pantalla, .cab-modelos, .cab-editor, .cab-pl) h2 { color:#fff; }
++:root[data-tema="mixto"] :is(.cabecera, .cab-pantalla, .cab-modelos, .cab-editor, .cab-pl) h2 { color:var(--dk-tinta); }
+ :root[data-tema="mixto"] :is(.cabecera, .cab-pantalla, .cab-modelos, .cab-editor, .cab-pl) .tenue { color:var(--dk-tenue); }
+-:root[data-tema="mixto"] :is(.cabecera, .cab-pantalla, .cab-modelos, .cab-editor, .cab-pl) .total-proyecto strong { color:#fff; }
+-:root[data-tema="mixto"] :is(.cabecera, .cab-pantalla, .cab-modelos, .cab-editor, .cab-pl) .boton:not(.primario) { background:#ffffff14; border-color:#ffffff33; color:var(--dk-tinta); }
+-:root[data-tema="mixto"] :is(.cabecera, .cab-pantalla, .cab-modelos, .cab-editor, .cab-pl) .boton:not(.primario):hover:not(:disabled) { background:#ffffff26; }
+-:root[data-tema="mixto"] :is(.cabecera, .cab-pantalla, .cab-modelos, .cab-editor, .cab-pl) .boton.peligro { color:#F4A39C; border-color:#f4a39c66; }
+-:root[data-tema="mixto"] :is(.cabecera, .cab-pantalla, .cab-modelos, .cab-editor, .cab-pl) .boton.peligro:hover:not(:disabled) { border-color:#F4A39C; background:#f4a39c24; color:#F4A39C; }
+-:root[data-tema="mixto"]:not([data-estilo="moderno"]) :is(.cabecera, .cab-pantalla, .cab-modelos, .cab-editor, .cab-pl) .boton.primario { background:#2F6FC9; border-color:#5E95E3; }
+-:root[data-tema="mixto"] :is(.cabecera, .cab-pantalla, .cab-modelos, .cab-editor, .cab-pl) .buscar-proyectos { background:#ffffff14; border-color:#ffffff33; color:#fff; }
+-:root[data-tema="mixto"] :is(.cabecera, .cab-pantalla, .cab-modelos, .cab-editor, .cab-pl) .buscar-proyectos::placeholder { color:var(--dk-tenue); }
++:root[data-tema="mixto"] :is(.cabecera, .cab-pantalla, .cab-modelos, .cab-editor, .cab-pl) .total-proyecto strong { color:var(--dk-tinta); }
++:root[data-tema="mixto"] :is(.cabecera, .cab-pantalla, .cab-modelos, .cab-editor, .cab-pl) .buscar-proyectos { background:var(--superficie); border-color:var(--dk-linea); color:var(--tinta); }
++/* El menú «Descargar» cuelga de la cabecera: texto propio, nunca heredado */
++:root[data-tema="mixto"] .descargas-menu { color:var(--tinta); }
+ 
+ /* Encabezados de tabla y franjas de módulo */
+ /* (la Hoja B-2 replica el formulario oficial y conserva sus colores por categoría) */
+-:root[data-tema="mixto"] .tabla-caja thead th:not(.b2-hoja *) { background:var(--dk-fondo); color:var(--dk-tenue); border-bottom-color:var(--dk-linea); }
+-:root[data-tema="mixto"] tr.modulo td, :root[data-tema="mixto"] tr.modulo:hover td { background:var(--dk-fondo-2); }
++:root[data-tema="mixto"] .tabla-caja thead th:not(.b2-hoja *) { background:var(--dk-fondo-2); color:var(--dk-tenue); border-bottom-color:var(--dk-linea); }
++:root[data-tema="mixto"] tr.modulo td, :root[data-tema="mixto"] tr.modulo:hover td { background:var(--dk-fondo); }
+ :root[data-tema="mixto"] tr.modulo .modulo-toggle { color:var(--dk-tinta); }
+ :root[data-tema="mixto"] tr.modulo :is(.tenue, .resumen-modulo) { color:var(--dk-tenue); }
+-:root[data-tema="mixto"] tr.modulo .boton { background:#ffffff14; border-color:#ffffff33; color:var(--dk-tinta); }
+-:root[data-tema="mixto"] tr.modulo .boton:hover:not(:disabled) { background:#ffffff26; }
+ 
+ /* Barras de título de las ventanas */
+-:root[data-tema="mixto"] :is(.ventana-cab, .traer-cab, .b2-barra) { background:var(--dk-fondo); color:var(--dk-tinta); border-bottom-color:var(--dk-linea); }
+-:root[data-tema="mixto"] :is(.ventana-cab, .traer-cab, .b2-barra) :is(h2, h3, strong) { color:#fff; }
++:root[data-tema="mixto"] :is(.ventana-cab, .traer-cab, .b2-barra) { background:var(--dk-fondo-2); color:var(--dk-tinta); border-bottom-color:var(--dk-linea); }
++:root[data-tema="mixto"] :is(.ventana-cab, .traer-cab, .b2-barra) :is(h2, h3, strong) { color:var(--dk-tinta); }
+ :root[data-tema="mixto"] :is(.ventana-cab, .traer-cab, .b2-barra) :is(.tenue, p, .b2-etiqueta) { color:var(--dk-tenue); }
+-:root[data-tema="mixto"] :is(.ventana-cab, .traer-cab, .b2-barra) .boton:not(.primario) { background:#ffffff14; border-color:#ffffff33; color:var(--dk-tinta); }
+-:root[data-tema="mixto"] :is(.ventana-cab, .traer-cab, .b2-barra) .boton:not(.primario):hover:not(:disabled) { background:#ffffff26; }
+ 
+ /* Plantillas y selector Simple/Experto: que sigan los estilos (su CSS usa blanco fijo sobre el color primario) */
+ :root[data-estilo="moderno"] .modo-op.activo { background:linear-gradient(135deg,#FFA21F,#FF5A00); color:#1A0F05; }
+-:root[data-tema="mixto"] :is(.cabecera, .cab-pantalla, .cab-modelos, .cab-editor, .cab-pl) .modo-sw { border-color:#ffffff40; }
+-:root[data-tema="mixto"] :is(.cabecera, .cab-pantalla, .cab-modelos, .cab-editor, .cab-pl) .modo-op:not(.activo) { background:#ffffff14; color:var(--dk-tinta); }
+-:root[data-tema="mixto"] :is(.cabecera, .cab-pantalla, .cab-modelos, .cab-editor, .cab-pl) .modo-op:not(.activo):hover { background:#ffffff26; }
