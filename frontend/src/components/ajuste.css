@@ -45,7 +45,7 @@
 .ajuste-alcance ul { list-style:none; margin:2px 0 4px 22px; padding:0; font-size:.9rem; }
 
 /* Lado derecho */
-.ajuste-der { position:sticky; top:0; min-width:0; }
+.ajuste-der { min-width:0; }
 .ajuste-resumen { border:1px solid var(--linea); border-radius:8px; background:var(--superficie); padding:12px 14px; margin:0 0 12px; transition:opacity .15s; }
 .ajuste-resumen.calculando { opacity:.6; }
 .ajuste-cifras { display:flex; flex-wrap:wrap; gap:10px 22px; align-items:flex-end; }
@@ -75,7 +75,7 @@
 
 .ajuste-vistas { display:flex; flex-wrap:wrap; gap:2px 8px; align-items:center; border-bottom:1px solid var(--linea); margin:0 0 8px; }
 .ajuste-solo { margin-left:auto; font-size:.88rem; }
-.ajuste-tabla { max-height:340px; overflow:auto; }
+
 .tabla-ajuste { width:100%; border-collapse:collapse; font-size:.9rem; }
 .tabla-ajuste th, .tabla-ajuste td { padding:4px 8px; border-bottom:1px solid var(--linea); text-align:left; vertical-align:top; }
 .tabla-ajuste th { position:sticky; top:0; background:var(--papel); font-weight:600; }
@@ -116,3 +116,47 @@
 .ajuste-aviso.dividido { border-left:4px solid var(--aviso); }
 .tabla-ajuste tr.grupo-tipo td { background:var(--papel); font-weight:600; border-top:2px solid var(--linea); }
 .ajuste-vacio { padding:8px 10px; }
+
+/* ===== Diseño de la ventana: alta, sin scroll propio del cuerpo; cada columna se desplaza sola ===== */
+dialog.ventana.ajuste-ventana { height:min(calc(94vh / var(--escala)), 980px); overscroll-behavior:contain; }
+.ajuste-ventana .ventana-cuerpo { padding:0; overflow:hidden; display:flex; flex-direction:column; min-height:0; overscroll-behavior:contain; }
+.ajuste { flex:1; min-height:0; display:grid; grid-template-columns:minmax(340px,430px) minmax(0,1fr); gap:0; align-items:stretch; }
+.ajuste-izq { min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:10px 12px 18px 14px; border-right:1px solid var(--linea); background:var(--papel); }
+.ajuste-der { min-height:0; display:flex; flex-direction:column; overflow:hidden; padding:10px 14px 0 14px; }
+.ajuste-resumen { flex:none; margin:0 0 8px; }
+.ajuste-avisos { max-height:104px; overflow-y:auto; overscroll-behavior:contain; margin-top:4px; }
+.ajuste-vistas { flex:none; margin:0; padding:0; }
+.ajuste-der-scroll { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding:8px 0 14px; }
+.ajuste-der-scroll .tabla-ajuste th { top:0; z-index:1; }
+.ajuste-vistas .pestana { white-space:nowrap; }
+@media (max-width:980px) {
+  .ajuste-ventana .ventana-cuerpo { overflow-y:auto; display:block; }
+  .ajuste { display:block; }
+  .ajuste-izq { overflow:visible; border-right:0; }
+  .ajuste-der { overflow:visible; }
+  .ajuste-der-scroll { overflow:visible; }
+}
+
+/* Secciones plegables */
+.ajuste-seccion { border:1px solid var(--linea); border-radius:8px; background:var(--superficie); margin:0 0 8px; overflow:hidden; }
+.ajuste-seccion-cab { display:flex; align-items:center; gap:8px; width:100%; padding:8px 10px; border:0; background:transparent; color:inherit; cursor:pointer; text-align:left; font:inherit; }
+.ajuste-seccion-cab:hover { background:var(--plano-suave); }
+.ajuste-seccion-cab:focus-visible { outline:2px solid var(--plano); outline-offset:-2px; }
+.ajuste-seccion-cab .chev { width:1em; color:var(--tinta-2); }
+.ajuste-seccion-titulo { font-weight:600; flex:1; min-width:0; }
+.ajuste-seccion-resumen { font-size:.82rem; color:var(--tinta-2); white-space:nowrap; max-width:46%; overflow:hidden; text-overflow:ellipsis; }
+.ajuste-seccion.abierta > .ajuste-seccion-cab { border-bottom:1px solid var(--linea); background:var(--papel); }
+.ajuste-seccion-cuerpo { padding:8px 10px 10px; }
+.ajuste-ayuda { margin:0 0 6px; font-size:.84rem; }
+.ajuste-paso2 { margin:12px 2px 6px; }
+.ajuste-paso2 h3 { margin:0; }
+.ajuste-paso2 p { margin:2px 0 0; font-size:.84rem; }
+.insignia.ok { background:var(--ok-fondo); color:var(--ok); }
+.ajuste-seccion .ajuste-fila { margin:2px 0; }
+.ajuste-lista-rec { max-height:220px; }
+
+/* Más compacto en alto: se ven más cosas sin desplazar */
+.ajuste-meta-opcion { padding:4px 8px; margin:2px 0; }
+.ajuste-metas-titulo { margin:4px 0 2px; font-size:.72rem; }
+.ajuste-metas-grupo { margin:3px 0; }
+.ajuste-seccion-cuerpo { padding:6px 10px 8px; }

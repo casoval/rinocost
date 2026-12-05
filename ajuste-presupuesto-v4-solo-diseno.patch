@@ -1,0 +1,606 @@
+diff --git a/frontend/src/components/AjustePresupuesto.tsx b/frontend/src/components/AjustePresupuesto.tsx
+index 05b287e..e68c427 100644
+--- a/frontend/src/components/AjustePresupuesto.tsx
++++ b/frontend/src/components/AjustePresupuesto.tsx
+@@ -1,5 +1,5 @@
+ import './ajuste.css';
+-import { useEffect, useMemo, useRef, useState } from 'react';
++import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+ import { api, mensajeDe } from '../api';
+ import type { AjusteIn, AjusteOut, PalancaAjuste, PalancaAjusteOut, ProyectoOut, RecursoCambioAjuste, TipoRecurso } from '../types';
+ import { Ventana } from './Ventana';
+@@ -68,6 +68,7 @@ interface Estado {
+ }
+ const ESTADO_VACIO: Estado = { modoMeta: 'probar', valorMeta: '', palancas: {}, puntuales: {}, excluidos: [] };
+ 
++type Vista = 'items' | 'modulos' | 'recursos' | 'conceptos' | 'aporte' | 'variantes';
+ interface Variante { id: number; nombre: string; estado: Estado; total: string; despues_pct: string | null }
+ 
+ interface Props {
+@@ -85,10 +86,11 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
+   const [calculando, setCalculando] = useState(false);
+   const [error, setError] = useState('');
+   const [aplicando, setAplicando] = useState(false);
+-  const [vista, setVista] = useState<'items' | 'modulos' | 'recursos' | 'conceptos'>('items');
++  const [vista, setVista] = useState<Vista>('items');
+   const [soloCambian, setSoloCambian] = useState(true);
+   const [variantes, setVariantes] = useState<Variante[]>([]);
+-  const [alcanceAbierto, setAlcanceAbierto] = useState(false);
++  const [abiertas, setAbiertas] = useState<Record<string, boolean>>({ precios: true });
++  const alternar = (k: string) => setAbiertas((a) => ({ ...a, [k]: !a[k] }));
+   const contador = useRef(0);
+ 
+   const pasosModelo = useMemo(
+@@ -125,6 +127,15 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
+     };
+   }, [estado, referencial, copiaPrevia]);
+ 
++  // La página de fondo no debe moverse mientras esta ventana está abierta: cada columna tiene su propio scroll.
++  useEffect(() => {
++    const el = document.documentElement;
++    const antes = { overflow: el.style.overflow, gutter: el.style.scrollbarGutter };
++    el.style.scrollbarGutter = 'stable';  // sin esto la página «salta» al desaparecer su barra
++    el.style.overflow = 'hidden';
++    return () => { el.style.overflow = antes.overflow; el.style.scrollbarGutter = antes.gutter; };
++  }, []);
++
+   // ---- Cálculo en tiempo real (espera un instante a que termines de escribir; ignora respuestas viejas) ----
+   useEffect(() => {
+     const mio = ++contador.current;
+@@ -196,6 +207,11 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
+     return [...f].sort((a, b) => Math.abs(Number(b.diferencia)) - Math.abs(Number(a.diferencia)));
+   }, [resultado, soloCambian]);
+ 
++  const cuenta = (prefijo: string) => Object.entries(estado.palancas).filter(([k, p]) => p.activa && k.startsWith(prefijo)).length;
++  const nDivididos = resultado?.precios_divididos.length ?? 0;
++  const metaActual = METAS.find((m) => m.id === estado.modoMeta)!;
++  const nMarcadas = Object.values(estado.palancas).filter((p) => p.activa).length + Object.keys(estado.puntuales).length;
++
+   return (
+     <Ventana titulo="Ajustar presupuesto" posicion={proyecto.nombre} navegar={false} clase="ancha ajuste-ventana" onCerrar={onCerrar}
+       pie={
+@@ -205,7 +221,7 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
+             Guardar antes una copia del proyecto (recomendado)
+           </label>
+           <div className="acciones">
+-            <button type="button" className="boton" onClick={() => setEstado({ ...ESTADO_VACIO, modoMeta: estado.modoMeta })}>Quitar todos los cambios</button>
++            <button type="button" className="boton" disabled={nMarcadas === 0 && estado.excluidos.length === 0} onClick={() => setEstado({ ...ESTADO_VACIO, modoMeta: estado.modoMeta })}>Quitar todos los cambios</button>
+             <button type="button" className="boton primario" disabled={!puedeAplicar} onClick={() => void aplicar()}
+                     title={puedeAplicar ? 'Guardar esta variante en el proyecto' : 'Elige qué cambiar y que el resultado sea alcanzable'}>
+               {aplicando ? 'Aplicando…' : 'Aplicar al proyecto'}
+@@ -214,10 +230,10 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
+         </>
+       }>
+       <div className="ajuste">
+-        {/* ============ Columna izquierda: qué quieres lograr y qué cambiar ============ */}
++        {/* ============ Columna izquierda: qué quieres lograr y qué cambiar (con su propio scroll) ============ */}
+         <div className="ajuste-izq">
+-          <section className="ajuste-bloque">
+-            <h3>1. ¿Qué quieres lograr?</h3>
++          <Seccion numero="1" titulo="¿Qué quieres lograr?" abierta={abiertas.meta !== false} onAlternar={() => setAbiertas((a) => ({ ...a, meta: a.meta === false }))}
++                   resumen={estado.modoMeta === 'probar' ? 'sin meta' : metaActual.texto}>
+             <label className="ajuste-campo">
+               <span>Precio referencial (el tope)</span>
+               <span className="ajuste-input">
+@@ -234,12 +250,12 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
+                   {METAS.filter((m) => m.grupo === g).map((m) => {
+                     const activa = estado.modoMeta === m.id;
+                     return (
+-                      <label key={m.id} className={`ajuste-meta-opcion${activa ? ' activa' : ''}`}>
++                      <label key={m.id} className={`ajuste-meta-opcion${activa ? ' activa' : ''}`} title={m.que}>
+                         <input type="radio" name="meta-ajuste" checked={activa} onChange={() => setEstado((st) => ({ ...st, modoMeta: m.id }))} />
+                         <span className="ajuste-meta-texto">
+                           <b>{m.texto}</b>
+-                          <span className="tenue">{m.que}</span>
+-                          <span className="ajuste-meta-ejemplo">{m.ejemplo}</span>
++                          {activa && <span className="tenue">{m.que}</span>}
++                          {activa && <span className="ajuste-meta-ejemplo">{m.ejemplo}</span>}
+                           {activa && m.id !== 'probar' && (
+                             <span className="ajuste-input" onClick={(e) => e.preventDefault()}>
+                               <input inputMode="decimal" aria-label={`${m.texto}: valor`} placeholder={m.id === 'referencial' ? '0' : 'Escribe el valor'} value={estado.valorMeta}
+@@ -247,7 +263,7 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
+                               <i>{m.unidad}</i>
+                             </span>
+                           )}
+-                          {activa && resultado?.meta.objetivo && <span className="ajuste-objetivo">Objetivo: dejar el total {TRADUCCION[m.id].direccion === 'bajar' ? 'en Bs ' : 'en Bs '}{bs(resultado.meta.objetivo)}{TRADUCCION[m.id].direccion === 'bajar' ? ' o menos' : ' o más'}</span>}
++                          {activa && resultado?.meta.objetivo && <span className="ajuste-objetivo">Objetivo: dejar el total en Bs {bs(resultado.meta.objetivo)}{TRADUCCION[m.id].direccion === 'bajar' ? ' o menos' : ' o más'}</span>}
+                         </span>
+                       </label>
+                     );
+@@ -255,109 +271,105 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
+                 </div>
+               ))}
+             </fieldset>
+-          </section>
++          </Seccion>
+ 
+-          <section className="ajuste-bloque">
++          <div className="ajuste-paso2">
+             <h3>2. ¿Qué vas a variar?</h3>
+-            <p className="tenue">
+-              Marca lo que quieras mover. Si dejas el % vacío, el programa calcula el que hace falta para llegar a la meta (el mismo para todas las que dejes vacías);
+-              si escribes uno, queda fijo.
+-            </p>
+-
+-            {GRUPOS_FIJOS.map((g) => (
+-              <div key={g.titulo} className="ajuste-grupo">
+-                <h4>{g.titulo}</h4>
+-                <p className="tenue">{g.ayuda}</p>
++            <p className="tenue">Marca lo que quieras mover. Con el % vacío, el programa calcula el que hace falta; si lo escribes, queda fijo.</p>
++          </div>
++
++          {GRUPOS_FIJOS.map((g, n) => {
++            const clave = n === 0 ? 'precios' : 'rend';
++            const k = n === 0 ? 'precio:' : 'rend:';
++            return (
++              <Seccion key={g.titulo} titulo={g.titulo} abierta={!!abiertas[clave]} onAlternar={() => alternar(clave)} contador={cuenta(k)}>
++                <p className="tenue ajuste-ayuda">{g.ayuda}</p>
+                 {g.filas.filter((f) => f.clave !== 'precio:directo' || hayDirectos).map((f) => (
+                   <FilaPalanca key={f.clave} texto={f.texto} ayuda={f.ayuda} unidad="% de cambio" estado={palanca(f.clave)} salida={salidaDe(f.clave)}
+                                onCambiar={(c) => ponerPalanca(f.clave, c)} />
+                 ))}
+-              </div>
+-            ))}
++              </Seccion>
++            );
++          })}
+ 
++          <Seccion titulo="Porcentajes del cálculo (indirectos)" abierta={!!abiertas.modelo} onAlternar={() => alternar('modelo')} contador={cuenta('modelo:')}>
+             {pasosModelo.length > 0 ? (
+-              <div className="ajuste-grupo">
+-                <h4>Porcentajes del cálculo (indirectos)</h4>
+-                <p className="tenue">Gastos generales, utilidad, impuestos… Escribe el porcentaje nuevo, o déjalo vacío para que el programa lo calcule.</p>
++              <>
++                <p className="tenue ajuste-ayuda">Gastos generales, utilidad, impuestos… Escribe el porcentaje nuevo, o déjalo vacío para que el programa lo calcule.</p>
+                 {pasosModelo.map((p) => (
+                   <FilaPalanca key={p.codigo} texto={etiquetaPaso(p.etiqueta)}
+                                ayuda={`Ahora: ${fmt.format(Number(p.porcentaje))} %${p.minimo !== undefined && p.maximo !== undefined ? ` · rango de referencia ${fmt.format(Number(p.minimo))}–${fmt.format(Number(p.maximo))} %` : ''}`}
+                                unidad="nuevo %" estado={palanca(`modelo:${p.codigo}`)} salida={salidaDe(`modelo:${p.codigo}`)} modelo
+                                onCambiar={(c) => ponerPalanca(`modelo:${p.codigo}`, c)} />
+                 ))}
+-              </div>
++              </>
+             ) : (
+               <p className="ajuste-aviso">Este proyecto no tiene modelo de cálculo, así que no hay gastos generales ni utilidad que variar. Puedes elegir uno en la pestaña «Cálculo».</p>
+             )}
+-
+-            <div className="ajuste-grupo">
+-              <h4>Un recurso en particular</h4>
+-              <p className="tenue">Por ejemplo solo el cemento o solo el albañil. Lo puntual manda sobre lo general de su tipo.</p>
+-              <SelectorRecursos recursos={resultado?.recursos_disponibles ?? []} elegidos={Object.keys(estado.puntuales)} cargando={!resultado}
+-                                onElegir={(clave) => setEstado((st) => ({ ...st, puntuales: { ...st.puntuales, [clave]: { precio: '', cantidad_pct: '' } } }))} />
+-              {Object.entries(estado.puntuales).map(([clave, v]) => {
+-                const rec = proyecto.recursos.find((r) => r.clave === clave);
+-                const salida = resultado?.recursos.find((r) => r.clave === clave);
+-                return (
+-                  <div key={clave} className="ajuste-puntual">
+-                    {resultado?.precios_divididos.filter((d) => d.clave === clave).map((d) => <AvisoDividido key={d.clave} d={d} corto />)}
+-                    <div className="ajuste-puntual-cab">
+-                      <strong>{rec?.nombre ?? clave}</strong>
+-                      <span className="tenue">{rec?.precio ? `precio actual Bs ${bs(rec.precio)}` : 'precios distintos'}</span>
+-                      <button type="button" className="enlace" onClick={() => setEstado((s) => { const p = { ...s.puntuales }; delete p[clave]; return { ...s, puntuales: p }; })}>Quitar</button>
+-                    </div>
+-                    <div className="ajuste-puntual-campos">
+-                      <label><span>Precio nuevo (Bs)</span>
+-                        <input inputMode="decimal" value={v.precio} onChange={(e) => soloNumero(e.target.value) && setEstado((s) => ({ ...s, puntuales: { ...s.puntuales, [clave]: { ...v, precio: e.target.value } } }))} /></label>
+-                      <label><span>Cantidad, % de cambio</span>
+-                        <input inputMode="decimal" value={v.cantidad_pct} onChange={(e) => soloNumero(e.target.value) && setEstado((s) => ({ ...s, puntuales: { ...s.puntuales, [clave]: { ...v, cantidad_pct: e.target.value } } }))} /></label>
+-                      {salida && <span className={`ajuste-efecto ${claseDif(salida.efecto)}`} title={`En ${salida.lineas} líneas`}>{conSigno(salida.efecto)} Bs</span>}
+-                    </div>
++          </Seccion>
++
++          <Seccion titulo="Un recurso en particular" abierta={!!abiertas.recurso} onAlternar={() => alternar('recurso')} contador={Object.keys(estado.puntuales).length}>
++            <p className="tenue ajuste-ayuda">Por ejemplo solo el cemento o solo el albañil. Lo puntual manda sobre lo general de su tipo.</p>
++            <SelectorRecursos recursos={resultado?.recursos_disponibles ?? []} elegidos={Object.keys(estado.puntuales)} cargando={!resultado}
++                              onElegir={(clave) => setEstado((st) => ({ ...st, puntuales: { ...st.puntuales, [clave]: { precio: '', cantidad_pct: '' } } }))} />
++            {Object.entries(estado.puntuales).map(([clave, v]) => {
++              const rec = proyecto.recursos.find((r) => r.clave === clave);
++              const salida = resultado?.recursos.find((r) => r.clave === clave);
++              return (
++                <div key={clave} className="ajuste-puntual">
++                  {resultado?.precios_divididos.filter((d) => d.clave === clave).map((d) => <AvisoDividido key={d.clave} d={d} corto />)}
++                  <div className="ajuste-puntual-cab">
++                    <strong>{rec?.nombre ?? clave}</strong>
++                    <span className="tenue">{rec?.precio ? `precio actual Bs ${bs(rec.precio)}` : 'precios distintos'}</span>
++                    <button type="button" className="enlace" onClick={() => setEstado((st) => { const q = { ...st.puntuales }; delete q[clave]; return { ...st, puntuales: q }; })}>Quitar</button>
++                  </div>
++                  <div className="ajuste-puntual-campos">
++                    <label><span>Precio nuevo (Bs)</span>
++                      <input inputMode="decimal" value={v.precio} onChange={(e) => soloNumero(e.target.value) && setEstado((st) => ({ ...st, puntuales: { ...st.puntuales, [clave]: { ...v, precio: e.target.value } } }))} /></label>
++                    <label><span>Cantidad, % de cambio</span>
++                      <input inputMode="decimal" value={v.cantidad_pct} onChange={(e) => soloNumero(e.target.value) && setEstado((st) => ({ ...st, puntuales: { ...st.puntuales, [clave]: { ...v, cantidad_pct: e.target.value } } }))} /></label>
++                    {salida && <span className={`ajuste-efecto ${claseDif(salida.efecto)}`} title={`En ${salida.lineas} líneas`}>{conSigno(salida.efecto)} Bs</span>}
+                   </div>
++                </div>
++              );
++            })}
++          </Seccion>
++
++          <Seccion titulo="Qué ítems tocar" abierta={!!abiertas.alcance} onAlternar={() => alternar('alcance')}
++                   resumen={estado.excluidos.length > 0 ? `${estado.excluidos.length} fuera` : 'todos'} alerta={nDivididos > 0 ? `⚠ ${nDivididos} con varios precios` : undefined}>
++            <p className="tenue ajuste-ayuda">Los ítems que desmarques no cambian (por ejemplo los que ya negociaste o que no se pueden tocar).</p>
++            <div className="ajuste-alcance">
++              {itemsConPrecio.map((m) => {
++                const ids = m.items.map((i) => i.id);
++                const fuera = ids.filter((i) => estado.excluidos.includes(i)).length;
++                return (
++                  <details key={m.id}>
++                    <summary>
++                      <input type="checkbox" checked={fuera === 0} ref={(el) => { if (el) el.indeterminate = fuera > 0 && fuera < ids.length; }}
++                             aria-label={`Módulo ${m.nombre}`}
++                             onClick={(e) => e.stopPropagation()}
++                             onChange={(e) => setEstado((st) => ({ ...st, excluidos: e.target.checked ? st.excluidos.filter((x) => !ids.includes(x)) : [...new Set([...st.excluidos, ...ids])] }))} />
++                      {m.codigo} {m.nombre}
++                    </summary>
++                    <ul>
++                      {m.items.map((i) => (
++                        <li key={i.id}>
++                          <label>
++                            <input type="checkbox" checked={!estado.excluidos.includes(i.id)}
++                                   onChange={(e) => setEstado((st) => ({ ...st, excluidos: e.target.checked ? st.excluidos.filter((x) => x !== i.id) : [...st.excluidos, i.id] }))} />
++                            {i.numero}. {i.descripcion}
++                          </label>
++                        </li>
++                      ))}
++                    </ul>
++                  </details>
+                 );
+               })}
+             </div>
+-
+-            <div className="ajuste-grupo">
+-              <button type="button" className="ajuste-desplegar" aria-expanded={alcanceAbierto} onClick={() => setAlcanceAbierto((v) => !v)}>
+-                {alcanceAbierto ? '▾' : '▸'} Qué ítems tocar {estado.excluidos.length > 0 && <span className="insignia">{estado.excluidos.length} fuera</span>}{(resultado?.precios_divididos.length ?? 0) > 0 && <span className="insignia error" title="Hay recursos que quedarían con varios precios">⚠ {resultado?.precios_divididos.length} con varios precios</span>}
+-              </button>
+-              {alcanceAbierto && (
+-                <div className="ajuste-alcance">
+-                  <p className="tenue">Los ítems que desmarques no cambian (por ejemplo los que ya negociaste o que no se pueden tocar).</p>
+-                  {itemsConPrecio.map((m) => {
+-                    const ids = m.items.map((i) => i.id);
+-                    const fuera = ids.filter((i) => estado.excluidos.includes(i)).length;
+-                    return (
+-                      <details key={m.id}>
+-                        <summary>
+-                          <input type="checkbox" checked={fuera === 0} ref={(el) => { if (el) el.indeterminate = fuera > 0 && fuera < ids.length; }}
+-                                 aria-label={`Módulo ${m.nombre}`}
+-                                 onClick={(e) => e.stopPropagation()}
+-                                 onChange={(e) => setEstado((s) => ({ ...s, excluidos: e.target.checked ? s.excluidos.filter((x) => !ids.includes(x)) : [...new Set([...s.excluidos, ...ids])] }))} />
+-                          {m.codigo} {m.nombre}
+-                        </summary>
+-                        <ul>
+-                          {m.items.map((i) => (
+-                            <li key={i.id}>
+-                              <label>
+-                                <input type="checkbox" checked={!estado.excluidos.includes(i.id)}
+-                                       onChange={(e) => setEstado((s) => ({ ...s, excluidos: e.target.checked ? s.excluidos.filter((x) => x !== i.id) : [...s.excluidos, i.id] }))} />
+-                                {i.numero}. {i.descripcion}
+-                              </label>
+-                            </li>
+-                          ))}
+-                        </ul>
+-                      </details>
+-                    );
+-                  })}
+-                </div>
+-              )}
+-            </div>
+-          </section>
++          </Seccion>
+         </div>
+ 
+-        {/* ============ Columna derecha: el resultado, antes y después ============ */}
++        {/* ============ Columna derecha: resultado siempre a la vista + pestañas con su propio scroll ============ */}
+         <div className="ajuste-der" aria-live="polite">
+           {error && <p className="mensaje error" role="alert">{error}</p>}
+           {!resultado && !error && <p className="tenue">Calculando…</p>}
+@@ -374,7 +386,6 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
+                     {resultado.diferencia_pct && <span>{conSigno(resultado.diferencia_pct)} %</span>}
+                   </div>
+                 </div>
+-
+                 {resultado.meta.mensaje && (
+                   <p className={`ajuste-meta ${resultado.meta.alcanzada === false ? 'mal' : resultado.meta.alcanzada ? 'bien' : ''}`}>
+                     {resultado.meta.mensaje}
+@@ -383,104 +394,109 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
+                     )}
+                   </p>
+                 )}
+-
+                 {resultado.referencial && <BarraReferencial r={resultado.referencial} />}
+-                {resultado.precios_divididos.map((d) => <AvisoDividido key={d.clave} d={d} />)}
+-                {resultado.avisos.map((a) => <p key={a} className="ajuste-aviso">{a}</p>)}
++                {(resultado.precios_divididos.length > 0 || resultado.avisos.length > 0) && (
++                  <div className="ajuste-avisos">
++                    {resultado.precios_divididos.map((d) => <AvisoDividido key={d.clave} d={d} />)}
++                    {resultado.avisos.map((a) => <p key={a} className="ajuste-aviso">{a}</p>)}
++                  </div>
++                )}
+               </section>
+ 
+-              {resultado.palancas.length + resultado.recursos.length > 0 && (
+-                <section className="ajuste-bloque">
+-                  <h3>Qué aporta cada cosa</h3>
+-                  <p className="tenue">Cada una por separado; juntas se multiplican, por eso la suma puede no coincidir con la diferencia total.</p>
++              <div className="ajuste-vistas" role="tablist">
++                {([['items', 'Por ítem'], ['modulos', 'Por módulo'], ['recursos', 'Por recurso'], ['conceptos', 'Por concepto'],
++                   ['aporte', 'Qué aporta cada cosa'], ['variantes', `Variantes${variantes.length ? ` (${variantes.length})` : ''}`]] as const).map(([id, t]) => (
++                  <button key={id} type="button" role="tab" aria-selected={vista === id} className={vista === id ? 'pestana activa' : 'pestana'} onClick={() => setVista(id)}>{t}</button>
++                ))}
++                {(vista === 'items' || vista === 'recursos') && (
++                  <label className="ajuste-solo"><input type="checkbox" checked={soloCambian} onChange={(e) => setSoloCambian(e.target.checked)} /> Solo los que cambian ({vista === 'recursos' ? resultado.recursos_cambio.filter((r) => r.cambia).length : resultado.items.filter((i) => i.cambia).length})</label>
++                )}
++              </div>
++
++              <div className="ajuste-der-scroll" role="tabpanel">
++                {vista === 'items' && (
+                   <table className="tabla-ajuste">
+-                    <thead><tr><th>Qué cambia</th><th>Cambio</th><th className="num">Ítems</th><th className="num">Efecto (Bs)</th></tr></thead>
++                    <thead><tr><th>Ítem</th><th className="num">Precio antes</th><th className="num">Precio después</th><th className="num">Total antes</th><th className="num">Total después</th><th className="num">Dif.</th></tr></thead>
+                     <tbody>
+-                      {resultado.palancas.map((p) => (
+-                        <tr key={p.clave}>
+-                          <td>{p.etiqueta}{!p.libre ? '' : <span className="etiqueta-auto">calculado</span>}
+-                            {p.aviso && <div className="ajuste-aviso chico">{p.aviso}</div>}
+-                          </td>
+-                          <td>{p.antes != null && p.despues != null ? `${fmt.format(Number(p.antes))} % → ${fmt.format(Number(p.despues))} %` : p.pct != null ? `${conSigno(p.pct)} %` : '—'}
+-                            {p.rendimiento_equivalente && <div className="tenue">rinde {fmt.format(Number(p.rendimiento_equivalente))} % más</div>}</td>
+-                          <td className="num">{p.items_afectados}</td>
+-                          <td className={`num ${claseDif(p.efecto)}`}>{conSigno(p.efecto)}</td>
++                      {filasItems.length === 0 && <tr><td colSpan={6} className="tenue">Ningún ítem cambia todavía. Marca algo a la izquierda.</td></tr>}
++                      {filasItems.map((i) => (
++                        <tr key={i.id} className={i.cambia ? 'cambia' : ''}>
++                          <td><b>{i.numero}.</b> {i.descripcion} <span className="tenue">({fmt.format(Number(i.cantidad))} {i.unidad})</span></td>
++                          <td className="num">{bs(i.precio_antes)}</td><td className="num">{bs(i.precio_despues)}</td>
++                          <td className="num">{bs(i.total_antes)}</td><td className="num">{bs(i.total_despues)}</td>
++                          <td className={`num ${claseDif(i.diferencia)}`}>{conSigno(i.diferencia)}</td>
+                         </tr>
+                       ))}
+-                      {resultado.recursos.map((r) => (
+-                        <tr key={r.clave}><td>Solo «{r.nombre}»</td><td>puntual</td><td className="num">{r.lineas}</td><td className={`num ${claseDif(r.efecto)}`}>{conSigno(r.efecto)}</td></tr>
+-                      ))}
+                     </tbody>
+                   </table>
+-                </section>
+-              )}
+-
+-              <section className="ajuste-bloque">
+-                <div className="ajuste-vistas" role="tablist">
+-                  {([['items', 'Por ítem'], ['modulos', 'Por módulo'], ['recursos', 'Por recurso'], ['conceptos', 'Por concepto']] as const).map(([id, t]) => (
+-                    <button key={id} type="button" role="tab" aria-selected={vista === id} className={vista === id ? 'pestana activa' : 'pestana'} onClick={() => setVista(id)}>{t}</button>
+-                  ))}
+-                  {(vista === 'items' || vista === 'recursos') && (
+-                    <label className="ajuste-solo"><input type="checkbox" checked={soloCambian} onChange={(e) => setSoloCambian(e.target.checked)} /> Solo los que cambian ({vista === 'recursos' ? resultado.recursos_cambio.filter((r) => r.cambia).length : resultado.items.filter((i) => i.cambia).length})</label>
+-                  )}
+-                </div>
+-                <div className="tabla-caja ajuste-tabla">
+-                  {vista === 'items' && (
+-                    <table className="tabla-ajuste">
+-                      <thead><tr><th>Ítem</th><th className="num">Precio antes</th><th className="num">Precio después</th><th className="num">Total antes</th><th className="num">Total después</th><th className="num">Dif.</th></tr></thead>
+-                      <tbody>
+-                        {filasItems.length === 0 && <tr><td colSpan={6} className="tenue">Ningún ítem cambia todavía. Marca algo a la izquierda.</td></tr>}
+-                        {filasItems.map((i) => (
+-                          <tr key={i.id} className={i.cambia ? 'cambia' : ''}>
+-                            <td><b>{i.numero}.</b> {i.descripcion} <span className="tenue">({fmt.format(Number(i.cantidad))} {i.unidad})</span></td>
+-                            <td className="num">{bs(i.precio_antes)}</td><td className="num">{bs(i.precio_despues)}</td>
+-                            <td className="num">{bs(i.total_antes)}</td><td className="num">{bs(i.total_despues)}</td>
+-                            <td className={`num ${claseDif(i.diferencia)}`}>{conSigno(i.diferencia)}</td>
+-                          </tr>
+-                        ))}
+-                      </tbody>
+-                    </table>
+-                  )}
+-                  {vista === 'modulos' && (
+-                    <table className="tabla-ajuste">
+-                      <thead><tr><th>Módulo</th><th className="num">Antes</th><th className="num">Después</th><th className="num">Diferencia</th></tr></thead>
+-                      <tbody>{resultado.modulos.map((m) => (
+-                        <tr key={m.id}><td>{m.codigo} {m.nombre}</td><td className="num">{bs(m.antes)}</td><td className="num">{bs(m.despues)}</td><td className={`num ${claseDif(m.diferencia)}`}>{conSigno(m.diferencia)}</td></tr>
+-                      ))}</tbody>
+-                    </table>
+-                  )}
+-                  {vista === 'recursos' && <TablaRecursos filas={resultado.recursos_cambio} soloCambian={soloCambian} />}
+-                  {vista === 'conceptos' && (
+-                    <table className="tabla-ajuste">
+-                      <thead><tr><th>Concepto (todo el proyecto)</th><th className="num">Antes</th><th className="num">Después</th><th className="num">Diferencia</th></tr></thead>
+-                      <tbody>{resultado.conceptos.map((c) => (
+-                        <tr key={c.codigo} className={Number(c.diferencia) !== 0 ? 'cambia' : ''}><td>{c.etiqueta.replace(/\s*=.*$/, '')}</td><td className="num">{bs(c.antes)}</td><td className="num">{bs(c.despues)}</td><td className={`num ${claseDif(c.diferencia)}`}>{conSigno(c.diferencia)}</td></tr>
+-                      ))}</tbody>
+-                    </table>
+-                  )}
+-                </div>
+-              </section>
+-
+-              <section className="ajuste-bloque">
+-                <h3>Variantes para comparar</h3>
+-                <p className="tenue">Guarda la combinación actual, prueba otra, y compáralas. Solo viven mientras esta ventana está abierta.</p>
+-                <button type="button" className="boton" onClick={guardarVariante}>＋ Guardar esta combinación</button>
+-                {variantes.length > 0 && (
+-                  <table className="tabla-ajuste variantes">
+-                    <thead><tr><th>Variante</th><th className="num">Total</th>{resultado.referencial && <th className="num">% del referencial</th>}<th /></tr></thead>
+-                    <tbody>{variantes.map((v) => (
+-                      <tr key={v.id}>
+-                        <td>{v.nombre}</td><td className="num">{bs(v.total)}</td>
+-                        {resultado.referencial && <td className="num">{v.despues_pct ? `${fmt.format(Number(v.despues_pct))} %` : '—'}</td>}
+-                        <td className="num">
+-                          <button type="button" className="enlace" onClick={() => setEstado(JSON.parse(JSON.stringify(v.estado)) as Estado)}>Cargar</button>{' '}
+-                          <button type="button" className="enlace quitar-fila" onClick={() => setVariantes((x) => x.filter((y) => y.id !== v.id))}>Borrar</button>
+-                        </td>
+-                      </tr>
++                )}
++                {vista === 'modulos' && (
++                  <table className="tabla-ajuste">
++                    <thead><tr><th>Módulo</th><th className="num">Antes</th><th className="num">Después</th><th className="num">Diferencia</th></tr></thead>
++                    <tbody>{resultado.modulos.map((m) => (
++                      <tr key={m.id}><td>{m.codigo} {m.nombre}</td><td className="num">{bs(m.antes)}</td><td className="num">{bs(m.despues)}</td><td className={`num ${claseDif(m.diferencia)}`}>{conSigno(m.diferencia)}</td></tr>
+                     ))}</tbody>
+                   </table>
+                 )}
+-              </section>
++                {vista === 'recursos' && <TablaRecursos filas={resultado.recursos_cambio} soloCambian={soloCambian} />}
++                {vista === 'conceptos' && (
++                  <table className="tabla-ajuste">
++                    <thead><tr><th>Concepto (todo el proyecto)</th><th className="num">Antes</th><th className="num">Después</th><th className="num">Diferencia</th></tr></thead>
++                    <tbody>{resultado.conceptos.map((c) => (
++                      <tr key={c.codigo} className={Number(c.diferencia) !== 0 ? 'cambia' : ''}><td>{c.etiqueta.replace(/\s*=.*$/, '')}</td><td className="num">{bs(c.antes)}</td><td className="num">{bs(c.despues)}</td><td className={`num ${claseDif(c.diferencia)}`}>{conSigno(c.diferencia)}</td></tr>
++                    ))}</tbody>
++                  </table>
++                )}
++                {vista === 'aporte' && (
++                  resultado.palancas.length + resultado.recursos.length === 0 ? (
++                    <p className="tenue ajuste-vacio">Todavía no marcaste nada que variar.</p>
++                  ) : (
++                    <>
++                      <p className="tenue ajuste-ayuda">Cada una por separado; juntas se multiplican, por eso la suma puede no coincidir con la diferencia total.</p>
++                      <table className="tabla-ajuste">
++                        <thead><tr><th>Qué cambia</th><th>Cambio</th><th className="num">Ítems</th><th className="num">Efecto (Bs)</th></tr></thead>
++                        <tbody>
++                          {resultado.palancas.map((p) => (
++                            <tr key={p.clave}>
++                              <td>{p.etiqueta}{!p.libre ? '' : <span className="etiqueta-auto">calculado</span>}
++                                {p.aviso && <div className="ajuste-aviso chico">{p.aviso}</div>}
++                              </td>
++                              <td>{p.antes != null && p.despues != null ? `${fmt.format(Number(p.antes))} % → ${fmt.format(Number(p.despues))} %` : p.pct != null ? `${conSigno(p.pct)} %` : '—'}
++                                {p.rendimiento_equivalente && <div className="tenue">rinde {fmt.format(Number(p.rendimiento_equivalente))} % más</div>}</td>
++                              <td className="num">{p.items_afectados}</td>
++                              <td className={`num ${claseDif(p.efecto)}`}>{conSigno(p.efecto)}</td>
++                            </tr>
++                          ))}
++                          {resultado.recursos.map((r) => (
++                            <tr key={r.clave}><td>Solo «{r.nombre}»</td><td>puntual</td><td className="num">{r.lineas}</td><td className={`num ${claseDif(r.efecto)}`}>{conSigno(r.efecto)}</td></tr>
++                          ))}
++                        </tbody>
++                      </table>
++                    </>
++                  )
++                )}
++                {vista === 'variantes' && (
++                  <>
++                    <p className="tenue ajuste-ayuda">Guarda la combinación actual, prueba otra y compáralas. Solo viven mientras esta ventana está abierta.</p>
++                    <button type="button" className="boton" onClick={guardarVariante}>＋ Guardar esta combinación</button>
++                    {variantes.length > 0 && (
++                      <table className="tabla-ajuste variantes">
++                        <thead><tr><th>Variante</th><th className="num">Total</th>{resultado.referencial && <th className="num">% del referencial</th>}<th /></tr></thead>
++                        <tbody>{variantes.map((v) => (
++                          <tr key={v.id}>
++                            <td>{v.nombre}</td><td className="num">{bs(v.total)}</td>
++                            {resultado.referencial && <td className="num">{v.despues_pct ? `${fmt.format(Number(v.despues_pct))} %` : '—'}</td>}
++                            <td className="num">
++                              <button type="button" className="enlace" onClick={() => setEstado(JSON.parse(JSON.stringify(v.estado)) as Estado)}>Cargar</button>{' '}
++                              <button type="button" className="enlace quitar-fila" onClick={() => setVariantes((x) => x.filter((y) => y.id !== v.id))}>Borrar</button>
++                            </td>
++                          </tr>
++                        ))}</tbody>
++                      </table>
++                    )}
++                  </>
++                )}
++              </div>
+             </>
+           )}
+         </div>
+@@ -489,6 +505,24 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
+   );
+ }
+ 
++/** Sección plegable de la columna izquierda: el título muestra cuántas cosas hay marcadas dentro, para no tener que abrirla. */
++function Seccion({ numero, titulo, abierta, onAlternar, contador, resumen, alerta, children }: {
++  numero?: string; titulo: string; abierta: boolean; onAlternar: () => void; contador?: number; resumen?: string; alerta?: string; children: ReactNode;
++}) {
++  return (
++    <section className={`ajuste-seccion${abierta ? ' abierta' : ''}`}>
++      <button type="button" className="ajuste-seccion-cab" aria-expanded={abierta} onClick={onAlternar}>
++        <span className="chev" aria-hidden="true">{abierta ? '▾' : '▸'}</span>
++        <span className="ajuste-seccion-titulo">{numero ? `${numero}. ` : ''}{titulo}</span>
++        {contador !== undefined && contador > 0 && <span className="insignia ok">{contador} marcad{contador === 1 ? 'o' : 'os'}</span>}
++        {resumen && <span className="ajuste-seccion-resumen">{resumen}</span>}
++        {alerta && <span className="insignia error">{alerta}</span>}
++      </button>
++      {abierta && <div className="ajuste-seccion-cuerpo">{children}</div>}
++    </section>
++  );
++}
++
+ // ---------------------------------------------------------------------------------------------------------
+ 
+ function FilaPalanca({ texto, ayuda, unidad, estado, salida, onCambiar, modelo }: {
+@@ -498,9 +532,9 @@ function FilaPalanca({ texto, ayuda, unidad, estado, salida, onCambiar, modelo }
+   const libre = estado.activa && !tieneNumero(estado.texto);
+   return (
+     <div className={`ajuste-fila${estado.activa ? ' activa' : ''}`}>
+-      <label className="ajuste-fila-marca">
++      <label className="ajuste-fila-marca" title={ayuda}>
+         <input type="checkbox" checked={estado.activa} onChange={(e) => onCambiar({ activa: e.target.checked })} />
+-        <span><b>{texto}</b><span className="tenue">{ayuda}</span></span>
++        <span><b>{texto}</b>{estado.activa && <span className="tenue">{ayuda}</span>}</span>
+       </label>
+       {estado.activa && (
+         <div className="ajuste-fila-valor">
+diff --git a/frontend/src/components/ajuste.css b/frontend/src/components/ajuste.css
+index 8763c9b..03d3747 100644
+--- a/frontend/src/components/ajuste.css
++++ b/frontend/src/components/ajuste.css
+@@ -45,7 +45,7 @@
+ .ajuste-alcance ul { list-style:none; margin:2px 0 4px 22px; padding:0; font-size:.9rem; }
+ 
+ /* Lado derecho */
+-.ajuste-der { position:sticky; top:0; min-width:0; }
++.ajuste-der { min-width:0; }
+ .ajuste-resumen { border:1px solid var(--linea); border-radius:8px; background:var(--superficie); padding:12px 14px; margin:0 0 12px; transition:opacity .15s; }
+ .ajuste-resumen.calculando { opacity:.6; }
+ .ajuste-cifras { display:flex; flex-wrap:wrap; gap:10px 22px; align-items:flex-end; }
+@@ -75,7 +75,7 @@
+ 
+ .ajuste-vistas { display:flex; flex-wrap:wrap; gap:2px 8px; align-items:center; border-bottom:1px solid var(--linea); margin:0 0 8px; }
+ .ajuste-solo { margin-left:auto; font-size:.88rem; }
+-.ajuste-tabla { max-height:340px; overflow:auto; }
++
+ .tabla-ajuste { width:100%; border-collapse:collapse; font-size:.9rem; }
+ .tabla-ajuste th, .tabla-ajuste td { padding:4px 8px; border-bottom:1px solid var(--linea); text-align:left; vertical-align:top; }
+ .tabla-ajuste th { position:sticky; top:0; background:var(--papel); font-weight:600; }
+@@ -116,3 +116,47 @@
+ .ajuste-aviso.dividido { border-left:4px solid var(--aviso); }
+ .tabla-ajuste tr.grupo-tipo td { background:var(--papel); font-weight:600; border-top:2px solid var(--linea); }
+ .ajuste-vacio { padding:8px 10px; }
++
++/* ===== Diseño de la ventana: alta, sin scroll propio del cuerpo; cada columna se desplaza sola ===== */
++dialog.ventana.ajuste-ventana { height:min(calc(94vh / var(--escala)), 980px); overscroll-behavior:contain; }
++.ajuste-ventana .ventana-cuerpo { padding:0; overflow:hidden; display:flex; flex-direction:column; min-height:0; overscroll-behavior:contain; }
++.ajuste { flex:1; min-height:0; display:grid; grid-template-columns:minmax(340px,430px) minmax(0,1fr); gap:0; align-items:stretch; }
++.ajuste-izq { min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:10px 12px 18px 14px; border-right:1px solid var(--linea); background:var(--papel); }
++.ajuste-der { min-height:0; display:flex; flex-direction:column; overflow:hidden; padding:10px 14px 0 14px; }
++.ajuste-resumen { flex:none; margin:0 0 8px; }
++.ajuste-avisos { max-height:104px; overflow-y:auto; overscroll-behavior:contain; margin-top:4px; }
++.ajuste-vistas { flex:none; margin:0; padding:0; }
++.ajuste-der-scroll { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding:8px 0 14px; }
++.ajuste-der-scroll .tabla-ajuste th { top:0; z-index:1; }
++.ajuste-vistas .pestana { white-space:nowrap; }
++@media (max-width:980px) {
++  .ajuste-ventana .ventana-cuerpo { overflow-y:auto; display:block; }
++  .ajuste { display:block; }
++  .ajuste-izq { overflow:visible; border-right:0; }
++  .ajuste-der { overflow:visible; }
++  .ajuste-der-scroll { overflow:visible; }
++}
++
++/* Secciones plegables */
++.ajuste-seccion { border:1px solid var(--linea); border-radius:8px; background:var(--superficie); margin:0 0 8px; overflow:hidden; }
++.ajuste-seccion-cab { display:flex; align-items:center; gap:8px; width:100%; padding:8px 10px; border:0; background:transparent; color:inherit; cursor:pointer; text-align:left; font:inherit; }
++.ajuste-seccion-cab:hover { background:var(--plano-suave); }
++.ajuste-seccion-cab:focus-visible { outline:2px solid var(--plano); outline-offset:-2px; }
++.ajuste-seccion-cab .chev { width:1em; color:var(--tinta-2); }
++.ajuste-seccion-titulo { font-weight:600; flex:1; min-width:0; }
++.ajuste-seccion-resumen { font-size:.82rem; color:var(--tinta-2); white-space:nowrap; max-width:46%; overflow:hidden; text-overflow:ellipsis; }
++.ajuste-seccion.abierta > .ajuste-seccion-cab { border-bottom:1px solid var(--linea); background:var(--papel); }
++.ajuste-seccion-cuerpo { padding:8px 10px 10px; }
++.ajuste-ayuda { margin:0 0 6px; font-size:.84rem; }
++.ajuste-paso2 { margin:12px 2px 6px; }
++.ajuste-paso2 h3 { margin:0; }
++.ajuste-paso2 p { margin:2px 0 0; font-size:.84rem; }
++.insignia.ok { background:var(--ok-fondo); color:var(--ok); }
++.ajuste-seccion .ajuste-fila { margin:2px 0; }
++.ajuste-lista-rec { max-height:220px; }
++
++/* Más compacto en alto: se ven más cosas sin desplazar */
++.ajuste-meta-opcion { padding:4px 8px; margin:2px 0; }
++.ajuste-metas-titulo { margin:4px 0 2px; font-size:.72rem; }
++.ajuste-metas-grupo { margin:3px 0; }
++.ajuste-seccion-cuerpo { padding:6px 10px 8px; }
