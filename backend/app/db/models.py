@@ -2,8 +2,12 @@
 
 Ya incluye lo que se usa hoy (proyecto, módulos, ítems del B-1, alertas) y la base
 de lo que viene (regiones, bibliotecas, recursos con precio por región, APU con
-origen por línea). Mientras el esquema cambie seguido, se reinicia con:
-    python -m app.db.init_db --reset
+origen por línea).
+
+Si cambias algo aquí (tabla, columna, índice), crea su migración desde backend/:
+    alembic revision --autogenerate -m "qué cambia"      (revisa el archivo generado en alembic/versions/)
+Se aplica sola al arrancar la app, o a mano con:  alembic upgrade head
+La prueba tests/test_migraciones.py falla si olvidas la migración. Empezar de cero (BORRA todo):  python -m app.db.init_db --reset
 """
 from datetime import date, datetime, timezone
 from typing import Optional

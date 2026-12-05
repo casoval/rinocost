@@ -1,7 +1,15 @@
-"""Crea (o reinicia) las tablas.   python -m app.db.init_db [--reset]"""
-import argparse
+"""Pone la base al día con las migraciones de Alembic (o la reinicia).   python -m app.db.init_db [--reset]
 
+El esquema ya NO se crea con create_all: lo manejan las migraciones de backend/alembic/versions.
+Para cambiar una tabla: edita models.py y ejecuta, desde backend/,   alembic revision --autogenerate -m "qué cambia"
+"""
+import argparse
+from pathlib import Path
+
+from alembic import command
+from alembic.config import Config
 from sqlalchemy import inspect, select, text
+from sqlalchemy.engine import Engine
 
 from . import models
 from .base import Base
@@ -10,25 +18,25 @@ from .session import DATABASE_URL, SessionLocal, engine
 DEPARTAMENTOS = ["La Paz", "Cochabamba", "Santa Cruz", "Oruro", "Potosí", "Chuquisaca", "Tarija", "Beni", "Pando"]
 
 
-def _agregar_columnas_faltantes() -> None:
-    """Agrega columnas nuevas a tablas que ya existen (create_all no lo hace), para no perder los proyectos."""
-    insp = inspect(engine)
-    nuevas = {
-        "proyecto": [("modelo_costos", "JSON"), ("ubicacion", "VARCHAR(200)"), ("notas", "TEXT"), ("es_plantilla", "BOOLEAN DEFAULT FALSE"),
-                     ("precio_referencial", "NUMERIC(18, 2)")],
-        "apu": [("grupo_id", "INTEGER")],
-        "biblioteca": [("prioridad", "INTEGER DEFAULT 100")],
-        "recurso": [("precio_referencia", "NUMERIC(18, 4)")],
-        "apu_linea": [("confianza", "VARCHAR(12)"), ("estimacion", "TEXT"), ("valores_base", "TEXT")],
-    }
-    with engine.begin() as con:
-        for tabla, columnas in nuevas.items():
-            if not insp.has_table(tabla):
-                continue
-            existentes = {c["name"] for c in insp.get_columns(tabla)}
-            for nombre, tipo in columnas:
-                if nombre not in existentes:
-                    con.execute(text(f"ALTER TABLE {tabla} ADD COLUMN {nombre} {tipo}"))
+RAIZ_BACKEND = Path(__file__).resolve().parents[2]  # la carpeta backend/
+
+
+def _config_alembic() -> Config:
+    cfg = Config(str(RAIZ_BACKEND / "alembic.ini"))
+    cfg.set_main_option("script_location", str(RAIZ_BACKEND / "alembic"))  # absoluta: no depende de dónde se ejecute
+    return cfg
+
+
+def migrar(eng: Engine | None = None) -> None:
+    """Aplica todas las migraciones pendientes (`alembic upgrade head`). Sirve igual para:
+    una base nueva (la crea), una base creada antes de Alembic (la completa sin tocar sus datos) y una base ya al día (no hace nada).
+    Con `eng` se migra otra base (las pruebas); sin él, la de la app."""
+    eng = eng or engine
+    cfg = _config_alembic()
+    with eng.connect() as con:
+        cfg.attributes["connection"] = con
+        command.upgrade(cfg, "head")
+        con.commit()
 
 
 # Bibliotecas en las que NINGÚN recurso tiene precio de referencia: así quedaron las importadas desde Excel antes de que
@@ -64,8 +72,7 @@ def reparar_datos() -> None:
 
 def crear() -> None:
     equivalencias_nuevas = not inspect(engine).has_table("equivalencia_recurso")
-    Base.metadata.create_all(engine)
-    _agregar_columnas_faltantes()
+    migrar()
     reparar_datos()
     from ..services import equivalencias, unidades
     with SessionLocal() as db:
@@ -75,8 +82,11 @@ def crear() -> None:
 
 
 def reiniciar() -> None:
+    """BORRA todo (incluido el control de versiones de Alembic) y vuelve a crear la base con las migraciones."""
     Base.metadata.drop_all(engine)
-    Base.metadata.create_all(engine)
+    with engine.begin() as con:
+        con.execute(text("DROP TABLE IF EXISTS alembic_version"))
+    migrar()
     from ..services import equivalencias
     with SessionLocal() as db:
         equivalencias.sembrar(db)

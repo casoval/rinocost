@@ -3,7 +3,7 @@
 > **Este README es el ÚNICO documento del proyecto** (puesta en marcha, contexto, decisiones, estado y hoja de ruta).
 > **Para quien retome el proyecto (persona o asistente de IA):** lee este archivo completo antes de tocar nada.
 > Resume la visión, las decisiones ya tomadas con el usuario, lo que está hecho, lo que se verificó y lo que no,
-> y lo que falta. Última actualización: 1 de diciembre de 2026 (proyecto en blanco, datos del proyecto editables, menú lateral ordenado).
+> y lo que falta. Última actualización: 5 de diciembre de 2026 (migraciones con Alembic).
 >
 > **Regla de oro al retomar:** no afirmes que algo funciona si no lo probaste. La sección 9 separa lo que el usuario
 > ya vio funcionando en su computador de lo que solo pasó pruebas automáticas.
@@ -21,7 +21,7 @@ uvicorn app.main:app --reload
 cd /d C:\proyectos\presupuestos-app\frontend
 npm install && npm run dev
 ```
-Pruebas: `cd backend` y `python -m unittest discover -s tests` (639 pruebas con 15 saltadas sin los PDF de referencia; con `B1_PDF` y `ESP_PDF` definidos no se salta
+Pruebas: `cd backend` y `python -m unittest discover -s tests` (674 pruebas con 15 saltadas sin los PDF de referencia; con `B1_PDF` y `ESP_PDF` definidos no se salta
 ninguna). Base de datos desde cero: `python -m app.db.init_db --reset` (**borra todo**). Más detalle en la sección 8.
 
 ---
@@ -195,8 +195,8 @@ exacta/equivalente/supuesta, que siguen existiendo internamente)
 - **PDF del cronograma con diseño tipo MS Project** (tabla + Gantt, ruta crítica en rojo, flechas de dependencia), en pestaña nueva.
 
 **Tecnología:** FastAPI + SQLAlchemy 2 (SQLite por defecto; PostgreSQL opcional) + React 18 + TypeScript + Vite.
-Sin Alembic todavía: `create_all` crea tablas nuevas y `init_db._agregar_columnas_faltantes()` agrega **columnas nuevas** a
-tablas existentes (hoy solo `proyecto.modelo_costos`); Alembic cuando el esquema se estabilice.
+Migraciones con **Alembic** (`backend/alembic/`): todo cambio de esquema es una revisión versionada; al arrancar la app se aplican
+solas (ver sección 8). Ya no se usa `create_all` ni `_agregar_columnas_faltantes`.
 
 ---
 
@@ -249,6 +249,7 @@ presupuestos-app/
 ├─ docker-compose.yml            PostgreSQL opcional
 ├─ backend/
 │  ├─ requirements.txt
+│  ├─ alembic.ini, alembic/   migraciones (env.py, versions/0001_esquema_base.py)
 │  ├─ app/
 │  │  ├─ main.py                 FastAPI: arranque, GET /, GET /salud, POST /importar/b1 (vista previa sin guardar); incluye los routers
 │  │  ├─ schemas.py              modelos Pydantic de entrada/salida de la API
@@ -266,7 +267,7 @@ presupuestos-app/
 │  │  │                          (bolivia_b2, privado_simple, costo_directo), control.py (85 %, garantías)
 │  │  ├─ cronograma/             motor.py (cálculo), puente.py (APU → actividades), optimizador.py (plazo y objetivos), logica.py (etapas y predecesoras constructivas)
 │  │  └─ exportadores/           excel.py, letras.py (importe en letras)
-│  └─ tests/                     29 archivos, 639 pruebas (ver sección 8)
+│  └─ tests/                     30 archivos, 674 pruebas (ver sección 8)
 └─ frontend/
    ├─ package.json, vite.config.ts (proxy /api → http://127.0.0.1:8000), tsconfig.json
    └─ src/
@@ -454,8 +455,27 @@ npm run dev
 ```
 Pantalla: `http://localhost:5173` · API: `http://127.0.0.1:8000/docs`.
 La base es `backend/presupuestos.db` (SQLite). Empezar de cero: `python -m app.db.init_db --reset` (**borra todo**).
-El esquema crea tablas nuevas y solo agrega las columnas registradas en `_agregar_columnas_faltantes`; para cualquier otro cambio
-en una tabla existente hay que reiniciar la base (aún no hay Alembic).
+
+**Migraciones de la base (Alembic).** El esquema lo manejan las revisiones de `backend/alembic/versions/`. Al arrancar, la app (o
+`python -m app.db.init_db`) ejecuta el equivalente a `alembic upgrade head`: crea una base nueva, **completa una base anterior a
+Alembic sin tocar sus datos** y no hace nada si ya está al día. La revisión `0001` es el esquema base y es idempotente a propósito
+(crea solo lo que falte y agrega las columnas que antes se agregaban a mano). No se puede deshacer (borraría todo).
+
+Para **cambiar una tabla** (CMD, desde `backend`, con el entorno virtual activado):
+```bat
+:: 1) Edita backend\app\db\models.py
+:: 2) Genera la migración (compara tus modelos con tu base, que debe estar al día: arranca la app una vez antes)
+alembic revision --autogenerate -m "agregar columnas personalizadas"
+:: 3) REVISA el archivo nuevo en backend\alembic\versions\ (Alembic no entiende renombres: los ve como borrar + crear)
+:: 4) Aplícala (también se aplica sola al arrancar la app)
+alembic upgrade head
+```
+Otros comandos: `alembic current` (versión de tu base) · `alembic history` · `alembic check` (¿models.py y migraciones coinciden?) ·
+`alembic upgrade head --sql` (solo muestra el SQL, sin ejecutar). La base sale de `DATABASE_URL`, igual que la app.
+**Reglas:** (1) nunca edites una revisión ya aplicada: crea otra nueva; (2) `tests/test_migraciones.py` falla si cambias `models.py`
+y olvidas la migración; (3) en SQLite las migraciones desactivan las claves foráneas mientras corren (si no, reconstruir una tabla
+borraría en cascada sus tablas hijas; hay una prueba que lo vigila) y comprueban `foreign_key_check` al final; (4) en producción con
+PostgreSQL usa `AUTO_CREATE_DB=0` y ejecuta `alembic upgrade head` una sola vez al desplegar.
 
 **Pruebas** (desde `backend`): `python -m unittest discover -s tests`. Total: **186** (con los parches de validación, del lector de la revista y del editor) (lector B-1 15, especificaciones
 20, motor de coincidencia 17, modos de recursos 10, Excel de bibliotecas 8, cronograma 22, exportación 9, base de datos
@@ -591,7 +611,7 @@ elegir, usar y bajar bibliotecas.
   estadísticas (mediana y rango por región) y términos de uso (consultar a un abogado sobre bases de terceros).
 - Planillas de avance y certificados, control de obra, subcontratos, nivelación de recursos, modo sin conexión, vista móvil.
 
-**Transversal pendiente:** cuentas de usuario y autenticación, planes y cobros, migraciones con Alembic, pasar a
+**Transversal pendiente:** cuentas de usuario y autenticación, planes y cobros, pasar a
 PostgreSQL en producción, despliegue, respaldos.
 
 ### Estado por área (detalle)
@@ -639,7 +659,7 @@ PostgreSQL en producción, despliegue, respaldos.
 - No hay autenticación: cualquier persona que alcance la API puede leer y borrar todo. **No exponer a internet así.**
 - El precio en letras del Excel no se actualiza si se cambia un precio dentro del archivo.
 - `precio_recurso` y `proyecto.region_id` existen pero no se usan; `static/index.html` es una pantalla antigua.
-- Sin migraciones; sin pruebas del frontend ni de la API con servidor real (solo lógica y servicios).
+- Sin pruebas del frontend ni de la API con servidor real (solo lógica y servicios).
 - El frontend se compiló con los tipos reales de React y `vite build` (26-nov), pero no se ha probado en un navegador ni tiene pruebas.
 - El modelo de cálculo es **uno por proyecto**; el precio directo manual de un ítem no pasa por él; el Excel muestra los indirectos como valores.
 - El `precio_referencia` del recurso es provisional: la lista de precios por ciudad (etapa C) lo reemplaza. La lista de ítems del editor muestra hasta 300 a la vez (usa el buscador); no hay deshacer.
@@ -648,7 +668,7 @@ PostgreSQL en producción, despliegue, respaldos.
   En un proyecto armado desde cero el N° de cada ítem sigue el orden en pantalla y se renumera solo; si el proyecto tiene ítems del B-1, especificaciones
   o avisos ligados por número, la numeración no se toca (los ítems nuevos siguen desde el mayor número). Cambiar la unidad de un ítem traído de la biblioteca no cambia su APU.
 - Los datos de empresa de «Configuración» se guardan en el navegador (`localStorage`) y todavía no se usan en la exportación.
-- La migración ligera solo conoce la columna `proyecto.modelo_costos`.
+- Alembic no detecta **renombres** de tabla o columna (los ve como borrar + crear y perdería datos): al revisar una migración autogenerada, cámbialos a mano por `op.rename_table` / `batch_op.alter_column(new_column_name=…)`.
 
 ---
 
@@ -803,6 +823,12 @@ que puedan **bajarla completa**; el sistema debe poder retirar una biblioteca. N
 ---
 
 ## 17. Registro de cambios
+
+**5-dic-2026**
+- **Migraciones con Alembic.** `backend/alembic.ini` y `backend/alembic/` (`env.py` toma `DATABASE_URL` y el motor de `app.db.session`; la revisión `0001_esquema_base`). `init_db.crear()` y `reiniciar()` ahora llaman a `migrar()` (`alembic upgrade head`) en vez de `create_all` + `_agregar_columnas_faltantes` (esta se eliminó: su lista pasó a la revisión `0001`). `Base.metadata` tiene convención de nombres para índices y restricciones.
+- La revisión `0001` es **idempotente**: sirve para una base nueva y para una creada antes de Alembic (crea las tablas que falten, agrega las columnas «tardías», da nombre a dos `UNIQUE` sin nombre —`especificacion_item`, `perfil_costos`— y recupera la clave foránea de `apu.grupo_id`) sin perder datos. Su `downgrade` está bloqueado a propósito.
+- **SQLite + claves foráneas:** el entorno de Alembic las apaga mientras migra (reconstruir una tabla borraba en cascada sus hijas; comprobado: sin esto se perdían módulos e ítems) y verifica `foreign_key_check` al terminar.
+- Verificado en SQLite y en **PostgreSQL 16 real**: base nueva, base anterior a Alembic con datos y `alembic check` sin diferencias. Pruebas nuevas: `tests/test_migraciones.py` (6). Suite: 674, 15 saltadas.
 
 - **3-dic-2026 (5)** — Las plantillas son moldes genéricos y se arman a mano: al editarlas no hay Cronograma, Avisos, «Armar APU» (pliego, automático, semi), ni resumen de confianza; solo Presupuesto, Precios y Cálculo. Al guardar un proyecto como plantilla se quitan especificaciones, requisitos del pliego, datos técnicos y preguntas omitidas (se conservan ítems, cantidades y APU con precios). El backend responde 422 si se intenta usar esas funciones en una plantilla.
 
