@@ -7,7 +7,7 @@ if HAY:
     from decimal import Decimal
 
     from fastapi.testclient import TestClient
-    from sqlalchemy import create_engine, select
+    from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
     from sqlalchemy.pool import StaticPool
 
@@ -217,6 +217,58 @@ class Simular(Base_):
             r = aj.simular(q, AjusteIn.model_validate({"palancas": {"precio:material": {"pct": "-10"}}}))
             self.assertTrue(any("no tiene modelo" in a for a in r.avisos))
 
+    def test_cemento_con_dos_precios_por_dejar_items_fuera(self):
+        cem = apu_srv.clave_recurso("material", "Cemento")
+        piso = self.p.modulos[0].items[1]
+        r = aj.simular(self.p, AjusteIn.model_validate({"recursos": [{"clave": cem, "precio_pct": "-20"}], "items_excluidos": [piso.id]}))
+        self.assertEqual(len(r.precios_divididos), 1)
+        d = r.precios_divididos[0]
+        self.assertEqual((d.nombre, d.items_cambian, d.items_fuera, d.numeros_fuera), ("Cemento", 1, 1, [piso.numero]))
+        self.assertEqual(d.precios, ["1.2", "1.5"])
+        # lo mismo si el cambio es general (precio de materiales) en vez de puntual
+        r2 = aj.simular(self.p, AjusteIn.model_validate({"palancas": {"precio:material": {"pct": "-10"}}, "items_excluidos": [piso.id]}))
+        self.assertIn("Cemento", [x.nombre for x in r2.precios_divididos])
+
+    def test_sin_exclusiones_o_sin_cambio_no_hay_aviso_de_precios(self):
+        cem = apu_srv.clave_recurso("material", "Cemento")
+        piso = self.p.modulos[0].items[1]
+        self.assertEqual(aj.simular(self.p, AjusteIn.model_validate({"recursos": [{"clave": cem, "precio_pct": "-20"}]})).precios_divididos, [])
+        # el ítem excluido no usa pintura: la pintura no queda dividida
+        r = aj.simular(self.p, AjusteIn.model_validate({"palancas": {"precio:material": {"pct": "-10"}}, "items_excluidos": [piso.id]}))
+        self.assertNotIn("Pintura", [x.nombre for x in r.precios_divididos])
+        # nada cambia en el recurso (cantidad, no precio): sin aviso
+        self.assertEqual(aj.simular(self.p, AjusteIn.model_validate({"palancas": {"rend:material": {"pct": "-10"}}, "items_excluidos": [piso.id]})).precios_divididos, [])
+
+    def test_recursos_disponibles_de_todos_los_tipos_ordenados_por_peso(self):
+        r = aj.simular(self.p, AjusteIn())
+        tipos = {x.tipo for x in r.recursos_disponibles}
+        self.assertEqual(tipos, {"material", "mano_obra", "equipo"})
+        pesos = [Decimal(x.peso) for x in r.recursos_disponibles]
+        self.assertEqual(pesos, sorted(pesos, reverse=True))
+        cemento = next(x for x in r.recursos_disponibles if x.nombre == "Cemento")
+        self.assertEqual(cemento.usos, 2)
+        # el peso de todos los recursos suma lo que cuestan los ítems con análisis (el ítem de precio escrito a mano no tiene recursos)
+        con_apu = Decimal(r.total_antes) - Decimal("1000")
+        self.assertAlmostEqual(float(sum(pesos)), float(con_apu), delta=2.0)
+        self.assertAlmostEqual(float(sum(Decimal(x.peso_pct) for x in r.recursos_disponibles)), float(con_apu / Decimal(r.total_antes) * 100), delta=0.1)
+
+    def test_recursos_disponibles_respeta_los_items_excluidos(self):
+        piso = self.p.modulos[0].items[1]
+        r = aj.simular(self.p, AjusteIn.model_validate({"items_excluidos": [piso.id]}))
+        self.assertEqual(next(x for x in r.recursos_disponibles if x.nombre == "Cemento").usos, 1)
+
+    def test_vista_por_recurso(self):
+        r = aj.simular(self.p, AjusteIn.model_validate({"palancas": {"precio:mano_obra": {"pct": "-10"}}}))
+        mo = [x for x in r.recursos_cambio if x.tipo == "mano_obra"]
+        self.assertTrue(mo and all(x.cambia for x in mo))
+        self.assertTrue(all(not x.cambia for x in r.recursos_cambio if x.tipo != "mano_obra"))
+        alba = next(x for x in mo if x.nombre == "Albañil")
+        self.assertAlmostEqual(float(alba.precio_despues) / float(alba.precio_antes), 0.9, places=3)
+        self.assertEqual(alba.cantidad_antes, alba.cantidad_despues)
+        self.assertEqual(Decimal(alba.diferencia), Decimal(alba.importe_despues) - Decimal(alba.importe_antes))
+        orden = [x.tipo for x in r.recursos_cambio]  # materiales, mano de obra y equipo, en bloques
+        self.assertEqual(orden, sorted(orden, key=["material", "mano_obra", "equipo"].index))
+
     def test_simular_no_guarda(self):
         antes = self.total()
         aj.simular(self.p, AjusteIn.model_validate({"palancas": {"precio:material": {"pct": "-30"}}}))
@@ -300,6 +352,18 @@ class Api(Base_):
         self.assertEqual(r.json()["precio_referencial"], "250000.00")
         self.assertEqual(self.c.patch(f"/proyectos/{self.p.id}", json={"precio_referencial": "-5"}).status_code, 422)
         self.assertIsNone(self.c.patch(f"/proyectos/{self.p.id}", json={"precio_referencial": ""}).json()["precio_referencial"])
+
+    def test_el_precio_referencial_viaja_a_la_copia_pero_no_a_la_plantilla(self):
+        from app.services import plantillas
+        self.p.precio_referencial = Decimal("20000")
+        self.db.commit()
+        copia = srv.duplicar(self.db, self.p, "Copia")
+        self.assertEqual(Decimal(copia.precio_referencial), Decimal("20000"))
+        molde = plantillas.desde_proyecto(self.db, self.p, "Molde")
+        self.assertIsNone(molde.precio_referencial)
+        nuevo = plantillas.aplicar(self.db, molde, "Obra nueva")
+        self.assertIsNone(nuevo.precio_referencial)
+        self.assertEqual(Decimal(self.p.precio_referencial), Decimal("20000"))  # el original no cambia
 
     def test_no_disponible_en_plantilla(self):
         self.p.es_plantilla = True

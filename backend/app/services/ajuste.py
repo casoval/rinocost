@@ -30,8 +30,8 @@ from sqlalchemy.orm import Session
 from ..costos import ModeloCostos, calcular, controlar_propuesta, validar_modelo
 from ..db.models import Item, Proyecto
 from ..schemas import (
-    AjusteAplicadoOut, AjusteIn, AjusteOut, ConceptoAjusteOut, ItemAjusteOut, ModuloAjusteOut, PalancaOut, RecursoAjusteOut,
-    ReferencialAjusteOut, ResultadoMetaOut,
+    AjusteAplicadoOut, AjusteIn, AjusteOut, ConceptoAjusteOut, ItemAjusteOut, ModuloAjusteOut, PalancaOut, PrecioDivididoOut,
+    RecursoAjusteOut, RecursoCambioOut, RecursoDisponibleOut, ReferencialAjusteOut, ResultadoMetaOut,
 )
 from . import apu as apu_srv
 from . import costos as costos_srv
@@ -80,6 +80,7 @@ class _Linea:
     nombre: str
     cantidad: Decimal
     precio: Decimal
+    unidad: str = ""
 
 
 @dataclass
@@ -110,7 +111,7 @@ def _leer(proyecto: Proyecto) -> tuple[list[_Item], int]:
                         cantidad=Decimal(it.cantidad), precio_actual=Decimal(it.precio_unitario))
             if it.apu is not None:
                 lineas = [_Linea(l.id, l.tipo, apu_srv.clave_recurso(l.tipo, l.descripcion), l.descripcion,
-                                 Decimal(l.cantidad), Decimal(l.precio_unitario))
+                                 Decimal(l.cantidad), Decimal(l.precio_unitario), l.unidad or "")
                           for l in it.apu.lineas if l.cantidad is not None and l.precio_unitario is not None]
                 if len(lineas) != len(it.apu.lineas) or not lineas:  # APU incompleto: el ítem no tiene precio por APU
                     sin_precio += 1
@@ -589,6 +590,77 @@ def _items_afectados(items: list[_Item], clave: str, f: _Factores) -> int:
     return n
 
 
+def _recursos_disponibles(items: list[_Item], f: _Factores, coef: _Coeficientes, total: Decimal) -> list[RecursoDisponibleOut]:
+    """Todos los recursos de los ítems que SÍ se tocan, del que más pesa al que menos. El peso es lo que ese recurso aporta al total
+    del proyecto con los indirectos incluidos (cantidad del ítem × cantidad × precio × lo que el modelo le suma): es lo que mueve
+    el total si el recurso cambia un 100 %; con un cambio de 5 % mueve la vigésima parte."""
+    grupos: dict[str, dict] = {}
+    for it in items:
+        if it.clase != "apu" or it.id in f.excluidos:
+            continue
+        for l in it.lineas:
+            g = grupos.setdefault(l.clave, {"nombre": l.nombre, "tipo": l.tipo, "unidad": l.unidad, "peso": _CERO, "items": set(), "precios": set()})
+            g["peso"] += it.cantidad * l.cantidad * l.precio * coef.k[l.tipo]
+            g["items"].add(it.id)
+            g["precios"].add(l.precio)
+    out = [RecursoDisponibleOut(clave=k, nombre=g["nombre"], tipo=g["tipo"], unidad=g["unidad"],
+                                precio=format(next(iter(g["precios"])).normalize(), "f") if len(g["precios"]) == 1 else None,
+                                usos=len(g["items"]), peso=_bs(g["peso"]),
+                                peso_pct=str((g["peso"] / total * _CIEN).quantize(_DOS, rounding=ROUND_HALF_UP)) if total else "0.00")
+           for k, g in grupos.items()]
+    out.sort(key=lambda r: (-Decimal(r.peso), r.nombre.lower()))
+    return out
+
+
+def _recursos_cambio(items: list[_Item], f: _Factores) -> list[RecursoCambioOut]:
+    """Cada recurso antes y después (costo directo: sin cargas, gastos generales ni utilidad)."""
+    grupos: dict[str, dict] = {}
+    for it in items:
+        if it.clase != "apu":
+            continue
+        for l in it.lineas:
+            c1, p1 = (l.cantidad, l.precio) if it.id in f.excluidos else _linea_nueva(l, f)
+            g = grupos.setdefault(l.clave, {"nombre": l.nombre, "tipo": l.tipo, "unidad": l.unidad, "q0": _CERO, "q1": _CERO, "i0": _CERO, "i1": _CERO})
+            g["q0"] += it.cantidad * l.cantidad
+            g["q1"] += it.cantidad * c1
+            g["i0"] += it.cantidad * l.cantidad * l.precio
+            g["i1"] += it.cantidad * c1 * p1
+    orden = {t: i for i, t in enumerate(TIPOS)}
+    out = []
+    for k, g in grupos.items():
+        medio = lambda imp, q: (imp / q) if q else _CERO  # noqa: E731
+        out.append(RecursoCambioOut(
+            clave=k, nombre=g["nombre"], tipo=g["tipo"], unidad=g["unidad"], cantidad_antes=format(g["q0"].quantize(_CUATRO).normalize(), "f"),
+            cantidad_despues=format(g["q1"].quantize(_CUATRO).normalize(), "f"), precio_antes=_bs(medio(g["i0"], g["q0"])),
+            precio_despues=_bs(medio(g["i1"], g["q1"])), importe_antes=_bs(g["i0"]), importe_despues=_bs(g["i1"]),
+            diferencia=_bs(g["i1"] - g["i0"]), cambia=g["i1"] != g["i0"] or g["q1"] != g["q0"]))
+    out.sort(key=lambda r: (orden.get(r.tipo, 9), -abs(Decimal(r.diferencia)), -Decimal(r.importe_antes), r.nombre.lower()))
+    return out
+
+
+def _precios_divididos(items: list[_Item], f: _Factores) -> list[PrecioDivididoOut]:
+    """Recursos que quedarían con MÁS precios distintos que ahora porque algunos ítems se dejaron fuera del cambio."""
+    grupos: dict[str, dict] = {}
+    for it in items:
+        if it.clase != "apu":
+            continue
+        fuera = it.id in f.excluidos
+        for l in it.lineas:
+            p1 = l.precio if fuera else _linea_nueva(l, f)[1]
+            g = grupos.setdefault(l.clave, {"nombre": l.nombre, "tipo": l.tipo, "antes": set(), "despues": set(), "cambian": set(), "fuera": {}})
+            g["antes"].add(l.precio)
+            g["despues"].add(p1)
+            if fuera:
+                g["fuera"][it.id] = it.numero
+            elif p1 != l.precio:
+                g["cambian"].add(it.id)
+    out = [PrecioDivididoOut(clave=k, nombre=g["nombre"], tipo=g["tipo"], precios=[format(p.normalize(), "f") for p in sorted(g["despues"])],
+                             items_cambian=len(g["cambian"]), items_fuera=len(g["fuera"]), numeros_fuera=sorted(g["fuera"].values()))
+           for k, g in grupos.items() if g["fuera"] and g["cambian"] and len(g["despues"]) > len(g["antes"])]
+    out.sort(key=lambda r: r.nombre.lower())
+    return out
+
+
 def simular(proyecto: Proyecto, ajuste: AjusteIn) -> AjusteOut:
     """Calcula en memoria cómo quedaría el presupuesto. No guarda nada."""
     r = _resolver_todo(proyecto, ajuste)
@@ -676,7 +748,9 @@ def simular(proyecto: Proyecto, ajuste: AjusteIn) -> AjusteOut:
         total_antes=_bs(total_antes), total_despues=_bs(total_despues), diferencia=_bs(diferencia),
         diferencia_pct=None if total_antes == 0 else str((diferencia / total_antes * _CIEN).quantize(_DOS, rounding=ROUND_HALF_UP)),
         meta=r.meta, referencial=ref_out, palancas=palancas, recursos=recursos_out, modulos=modulos_out, items=items_out,
-        conceptos=conceptos_out, avisos=r.avisos, items_sin_precio=r.sin_precio, lineas_cambiadas=_contar_lineas(r.items, r.factores))
+        conceptos=conceptos_out, avisos=r.avisos, items_sin_precio=r.sin_precio, lineas_cambiadas=_contar_lineas(r.items, r.factores),
+        recursos_disponibles=_recursos_disponibles(r.items, r.factores, coef0, total_antes),
+        recursos_cambio=_recursos_cambio(r.items, r.factores), precios_divididos=_precios_divididos(r.items, r.factores))
 
 
 # ---- Aplicar ---------------------------------------------------------------------------------------------------

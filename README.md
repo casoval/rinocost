@@ -955,6 +955,12 @@ efecto en tiempo real (antes / después, por ítem, módulo y concepto) y recié
 - No hay deshacer propio, y las variantes de la ventana viven solo mientras está abierta (no se guardan en la base).
 - El efecto «por palanca» se mide con esa palanca sola; juntas se multiplican, por eso la suma no tiene por qué dar la diferencia total.
 - Un ítem con precio guardado distinto al recalculado con el modelo actual se avisa; aquí se usa el recalculado.
+- **Un recurso con varios precios:** si se cambia el precio de un recurso (puntual o por tipo) y se dejan ítems fuera, esos ítems conservan el precio anterior y el recurso queda con
+  más precios distintos que antes. La ventana lo **avisa** (resumen, tarjeta del recurso, insignia en «Qué ítems tocar» y el cuadro de confirmar), pero no lo impide (puede ser intencional).
+  Solo se avisa por **precio**; con cantidades/rendimientos no.
+- **Lista de recursos:** `AjusteOut.recursos_disponibles` trae TODOS los recursos de los ítems que se tocan, ordenados por **peso** = cantidad del ítem × cantidad × precio × lo que el modelo
+  le suma (cargas, gastos generales, utilidad…). Es lo que mueve el total por cada 100 % de cambio; la pantalla muestra «cada 10 % ≈ Bs …». Respeta los ítems excluidos.
+- **Pestaña «Por recurso»** (`recursos_cambio`): cantidad total, precio medio ponderado e importe antes/después, en bloques por tipo con subtotal. Es **costo directo** (sin indirectos).
 
 **Ideas para después:** guardar variantes con nombre en la base; metas distintas por módulo; reparto ponderado (que el % libre no sea uniforme); sensibilidad («qué recurso mueve más
 el total»); exportar la comparación de variantes a Excel/PDF; usar la antigüedad del referencial (art. 16).

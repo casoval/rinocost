@@ -1,7 +1,7 @@
 import './ajuste.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, mensajeDe } from '../api';
-import type { AjusteIn, AjusteOut, PalancaAjuste, PalancaAjusteOut, ProyectoOut, RecursoProyectoOut } from '../types';
+import type { AjusteIn, AjusteOut, PalancaAjuste, PalancaAjusteOut, ProyectoOut, RecursoCambioAjuste, TipoRecurso } from '../types';
 import { Ventana } from './Ventana';
 
 const fmt = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -13,15 +13,25 @@ const soloNumero = (t: string) => /^-?\d*[.,]?\d*$/.test(t);
 const tieneNumero = (t: string) => t.trim() !== '' && t.trim() !== '-' && !Number.isNaN(Number(t.replace(',', '.')));
 
 type ModoMeta = 'probar' | 'bajar_pct' | 'subir_pct' | 'bajar_monto' | 'subir_monto' | 'menor_que' | 'subir_hasta' | 'referencial';
-const METAS: { id: ModoMeta; texto: string; unidad: string; ayuda: string }[] = [
-  { id: 'bajar_pct', texto: 'Bajar un porcentaje', unidad: '%', ayuda: 'Ej.: bajar el total un 5 %.' },
-  { id: 'bajar_monto', texto: 'Bajar un monto fijo', unidad: 'Bs', ayuda: 'Ej.: bajar 12.000 Bs.' },
-  { id: 'menor_que', texto: 'Dejar el total menor que…', unidad: 'Bs', ayuda: 'El total queda igual o por debajo de ese número.' },
-  { id: 'referencial', texto: 'Quedar bajo el precio referencial', unidad: '% debajo', ayuda: '0 = justo en el referencial; 2 = un 2 % por debajo.' },
-  { id: 'subir_pct', texto: 'Subir un porcentaje', unidad: '%', ayuda: 'Para aumentar el presupuesto.' },
-  { id: 'subir_monto', texto: 'Subir un monto fijo', unidad: 'Bs', ayuda: '' },
-  { id: 'subir_hasta', texto: 'Subir el total hasta…', unidad: 'Bs', ayuda: 'El total queda igual o por encima de ese número.' },
-  { id: 'probar', texto: 'Solo probar, sin meta', unidad: '', ayuda: 'Tú escribes cada cambio y ves qué pasa.' },
+const METAS: { id: ModoMeta; grupo: string; texto: string; unidad: string; que: string; ejemplo: string }[] = [
+  { id: 'bajar_pct', grupo: 'Bajar el presupuesto', texto: 'Bajar un porcentaje', unidad: '%',
+    que: 'El total baja ese porcentaje respecto al total actual.', ejemplo: 'Escribes 5: un presupuesto de Bs 100.000 pasa a Bs 95.000.' },
+  { id: 'bajar_monto', grupo: 'Bajar el presupuesto', texto: 'Bajar un monto fijo', unidad: 'Bs',
+    que: 'Le resta al total una cantidad en bolivianos.', ejemplo: 'Escribes 12000: de Bs 100.000 pasa a Bs 88.000.' },
+  { id: 'menor_que', grupo: 'Bajar el presupuesto', texto: 'Dejar el total menor que…', unidad: 'Bs',
+    que: 'Tú pones el tope y el programa baja lo justo para quedar igual o por debajo. Úsalo cuando el cliente te da un monto máximo.',
+    ejemplo: 'Escribes 95000: el total queda en 95.000 o menos.' },
+  { id: 'referencial', grupo: 'Bajar el presupuesto', texto: 'Quedar bajo el precio referencial', unidad: '% debajo',
+    que: 'Usa como tope el precio referencial que escribiste arriba. El valor es cuánto por debajo de él quieres quedar.',
+    ejemplo: '0 = justo en el referencial; 2 = un 2 % por debajo. Ojo: por debajo del 85 % piden garantía adicional.' },
+  { id: 'subir_pct', grupo: 'Subir el presupuesto', texto: 'Subir un porcentaje', unidad: '%',
+    que: 'El total sube ese porcentaje. Sirve si encontraste partidas subestimadas o el cliente tiene más fondos.', ejemplo: 'Escribes 8: de Bs 100.000 pasa a Bs 108.000.' },
+  { id: 'subir_monto', grupo: 'Subir el presupuesto', texto: 'Subir un monto fijo', unidad: 'Bs',
+    que: 'Le suma al total una cantidad en bolivianos.', ejemplo: 'Escribes 5000: de Bs 100.000 pasa a Bs 105.000.' },
+  { id: 'subir_hasta', grupo: 'Subir el presupuesto', texto: 'Subir el total hasta…', unidad: 'Bs',
+    que: 'Tú pones el número y el programa sube lo justo para quedar igual o por encima.', ejemplo: 'Escribes 110000: el total queda en 110.000 o más.' },
+  { id: 'probar', grupo: 'Sin meta', texto: 'Solo probar, sin meta', unidad: '',
+    que: 'No hay objetivo. Tú escribes cada cambio en el paso 2 y ves qué pasa con el total.', ejemplo: 'Útil para explorar antes de decidir una meta.' },
 ];
 const TRADUCCION: Record<ModoMeta, { tipo: AjusteIn['meta']['tipo']; direccion: 'bajar' | 'subir' }> = {
   probar: { tipo: 'ninguna', direccion: 'bajar' }, bajar_pct: { tipo: 'porcentaje', direccion: 'bajar' }, subir_pct: { tipo: 'porcentaje', direccion: 'subir' },
@@ -75,10 +85,9 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
   const [calculando, setCalculando] = useState(false);
   const [error, setError] = useState('');
   const [aplicando, setAplicando] = useState(false);
-  const [vista, setVista] = useState<'items' | 'modulos' | 'conceptos'>('items');
+  const [vista, setVista] = useState<'items' | 'modulos' | 'recursos' | 'conceptos'>('items');
   const [soloCambian, setSoloCambian] = useState(true);
   const [variantes, setVariantes] = useState<Variante[]>([]);
-  const [busquedaRec, setBusquedaRec] = useState('');
   const [alcanceAbierto, setAlcanceAbierto] = useState(false);
   const contador = useRef(0);
 
@@ -164,7 +173,7 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
     if (!resultado) return;
     const ok = window.confirm(
       `Se guardará en el proyecto: el total pasa de Bs ${bs(resultado.total_antes)} a Bs ${bs(resultado.total_despues)} (${conSigno(resultado.diferencia)}).\n` +
-      `${resultado.lineas_cambiadas} líneas de análisis cambian.${copiaPrevia ? '\nAntes se guardará una copia del proyecto tal como está.' : '\nNo se guardará copia: no habrá cómo volver atrás.'}\n\n¿Aplicar?`,
+      `${resultado.lineas_cambiadas} líneas de análisis cambian.${resultado.precios_divididos.length ? `\n\nOJO: ${resultado.precios_divididos.map((d) => `«${d.nombre}» quedará con ${d.precios.length} precios (${d.precios.map(bs).join(' y ')})`).join('; ')}, porque dejaste ítems fuera del cambio.` : ''}${copiaPrevia ? '\nAntes se guardará una copia del proyecto tal como está.' : '\nNo se guardará copia: no habrá cómo volver atrás.'}\n\n¿Aplicar?`,
     );
     if (!ok) return;
     setAplicando(true);
@@ -177,16 +186,9 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
     }
   }
 
-  const meta = METAS.find((m) => m.id === estado.modoMeta)!;
   const hayCambios = Object.values(estado.palancas).some((p) => p.activa) || Object.keys(estado.puntuales).length > 0;
   const imposible = resultado?.meta.alcanzada === false && resultado.meta.pct_libre == null && Object.values(pedido.palancas).some((p) => p.pct == null && p.valor == null);
   const puedeAplicar = !!resultado && hayCambios && Number(resultado.diferencia) !== 0 && !imposible && !calculando && !aplicando;
-
-  const recursosFiltrados = useMemo(() => {
-    const q = busquedaRec.trim().toLowerCase();
-    if (!q) return [] as RecursoProyectoOut[];
-    return proyecto.recursos.filter((r) => !estado.puntuales[r.clave] && r.nombre.toLowerCase().includes(q)).slice(0, 8);
-  }, [busquedaRec, proyecto.recursos, estado.puntuales]);
 
   const filasItems = useMemo(() => {
     const todas = resultado?.items ?? [];
@@ -224,23 +226,35 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
                 <i>Bs</i>
               </span>
             </label>
-            <label className="ajuste-campo">
-              <span>Meta</span>
-              <select value={estado.modoMeta} onChange={(e) => setEstado((s) => ({ ...s, modoMeta: e.target.value as ModoMeta }))}>
-                {METAS.map((m) => <option key={m.id} value={m.id}>{m.texto}</option>)}
-              </select>
-            </label>
-            {estado.modoMeta !== 'probar' && (
-              <label className="ajuste-campo">
-                <span>{estado.modoMeta === 'referencial' ? 'Cuánto por debajo' : 'Valor'}</span>
-                <span className="ajuste-input">
-                  <input inputMode="decimal" placeholder={estado.modoMeta === 'referencial' ? '0' : ''} value={estado.valorMeta}
-                         onChange={(e) => soloNumero(e.target.value) && setEstado((s) => ({ ...s, valorMeta: e.target.value }))} />
-                  <i>{meta.unidad}</i>
-                </span>
-              </label>
-            )}
-            {meta.ayuda && <p className="tenue">{meta.ayuda}</p>}
+            <fieldset className="ajuste-metas">
+              <legend>Meta</legend>
+              {['Bajar el presupuesto', 'Subir el presupuesto', 'Sin meta'].map((g) => (
+                <div key={g} className="ajuste-metas-grupo">
+                  <span className="ajuste-metas-titulo">{g}</span>
+                  {METAS.filter((m) => m.grupo === g).map((m) => {
+                    const activa = estado.modoMeta === m.id;
+                    return (
+                      <label key={m.id} className={`ajuste-meta-opcion${activa ? ' activa' : ''}`}>
+                        <input type="radio" name="meta-ajuste" checked={activa} onChange={() => setEstado((st) => ({ ...st, modoMeta: m.id }))} />
+                        <span className="ajuste-meta-texto">
+                          <b>{m.texto}</b>
+                          <span className="tenue">{m.que}</span>
+                          <span className="ajuste-meta-ejemplo">{m.ejemplo}</span>
+                          {activa && m.id !== 'probar' && (
+                            <span className="ajuste-input" onClick={(e) => e.preventDefault()}>
+                              <input inputMode="decimal" aria-label={`${m.texto}: valor`} placeholder={m.id === 'referencial' ? '0' : 'Escribe el valor'} value={estado.valorMeta}
+                                     onChange={(e) => soloNumero(e.target.value) && setEstado((st) => ({ ...st, valorMeta: e.target.value }))} />
+                              <i>{m.unidad}</i>
+                            </span>
+                          )}
+                          {activa && resultado?.meta.objetivo && <span className="ajuste-objetivo">Objetivo: dejar el total {TRADUCCION[m.id].direccion === 'bajar' ? 'en Bs ' : 'en Bs '}{bs(resultado.meta.objetivo)}{TRADUCCION[m.id].direccion === 'bajar' ? ' o menos' : ' o más'}</span>}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              ))}
+            </fieldset>
           </section>
 
           <section className="ajuste-bloque">
@@ -279,23 +293,14 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
             <div className="ajuste-grupo">
               <h4>Un recurso en particular</h4>
               <p className="tenue">Por ejemplo solo el cemento o solo el albañil. Lo puntual manda sobre lo general de su tipo.</p>
-              <input type="search" className="ajuste-buscar" placeholder="Buscar un recurso del proyecto…" value={busquedaRec} onChange={(e) => setBusquedaRec(e.target.value)} />
-              {recursosFiltrados.length > 0 && (
-                <ul className="ajuste-sugerencias">
-                  {recursosFiltrados.map((r) => (
-                    <li key={r.clave}>
-                      <button type="button" onClick={() => { setEstado((s) => ({ ...s, puntuales: { ...s.puntuales, [r.clave]: { precio: '', cantidad_pct: '' } } })); setBusquedaRec(''); }}>
-                        <span>{r.nombre}</span><span className="tenue">{r.tipo === 'material' ? 'Material' : r.tipo === 'mano_obra' ? 'Mano de obra' : 'Equipo'} · {r.precio ? `Bs ${bs(r.precio)}` : 'varios precios'} · en {r.usos} ítems</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <SelectorRecursos recursos={resultado?.recursos_disponibles ?? []} elegidos={Object.keys(estado.puntuales)} cargando={!resultado}
+                                onElegir={(clave) => setEstado((st) => ({ ...st, puntuales: { ...st.puntuales, [clave]: { precio: '', cantidad_pct: '' } } }))} />
               {Object.entries(estado.puntuales).map(([clave, v]) => {
                 const rec = proyecto.recursos.find((r) => r.clave === clave);
                 const salida = resultado?.recursos.find((r) => r.clave === clave);
                 return (
                   <div key={clave} className="ajuste-puntual">
+                    {resultado?.precios_divididos.filter((d) => d.clave === clave).map((d) => <AvisoDividido key={d.clave} d={d} corto />)}
                     <div className="ajuste-puntual-cab">
                       <strong>{rec?.nombre ?? clave}</strong>
                       <span className="tenue">{rec?.precio ? `precio actual Bs ${bs(rec.precio)}` : 'precios distintos'}</span>
@@ -315,7 +320,7 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
 
             <div className="ajuste-grupo">
               <button type="button" className="ajuste-desplegar" aria-expanded={alcanceAbierto} onClick={() => setAlcanceAbierto((v) => !v)}>
-                {alcanceAbierto ? '▾' : '▸'} Qué ítems tocar {estado.excluidos.length > 0 && <span className="insignia">{estado.excluidos.length} fuera</span>}
+                {alcanceAbierto ? '▾' : '▸'} Qué ítems tocar {estado.excluidos.length > 0 && <span className="insignia">{estado.excluidos.length} fuera</span>}{(resultado?.precios_divididos.length ?? 0) > 0 && <span className="insignia error" title="Hay recursos que quedarían con varios precios">⚠ {resultado?.precios_divididos.length} con varios precios</span>}
               </button>
               {alcanceAbierto && (
                 <div className="ajuste-alcance">
@@ -380,6 +385,7 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
                 )}
 
                 {resultado.referencial && <BarraReferencial r={resultado.referencial} />}
+                {resultado.precios_divididos.map((d) => <AvisoDividido key={d.clave} d={d} />)}
                 {resultado.avisos.map((a) => <p key={a} className="ajuste-aviso">{a}</p>)}
               </section>
 
@@ -411,11 +417,11 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
 
               <section className="ajuste-bloque">
                 <div className="ajuste-vistas" role="tablist">
-                  {([['items', 'Por ítem'], ['modulos', 'Por módulo'], ['conceptos', 'Por concepto']] as const).map(([id, t]) => (
+                  {([['items', 'Por ítem'], ['modulos', 'Por módulo'], ['recursos', 'Por recurso'], ['conceptos', 'Por concepto']] as const).map(([id, t]) => (
                     <button key={id} type="button" role="tab" aria-selected={vista === id} className={vista === id ? 'pestana activa' : 'pestana'} onClick={() => setVista(id)}>{t}</button>
                   ))}
-                  {vista === 'items' && (
-                    <label className="ajuste-solo"><input type="checkbox" checked={soloCambian} onChange={(e) => setSoloCambian(e.target.checked)} /> Solo los que cambian ({resultado.items.filter((i) => i.cambia).length})</label>
+                  {(vista === 'items' || vista === 'recursos') && (
+                    <label className="ajuste-solo"><input type="checkbox" checked={soloCambian} onChange={(e) => setSoloCambian(e.target.checked)} /> Solo los que cambian ({vista === 'recursos' ? resultado.recursos_cambio.filter((r) => r.cambia).length : resultado.items.filter((i) => i.cambia).length})</label>
                   )}
                 </div>
                 <div className="tabla-caja ajuste-tabla">
@@ -443,6 +449,7 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
                       ))}</tbody>
                     </table>
                   )}
+                  {vista === 'recursos' && <TablaRecursos filas={resultado.recursos_cambio} soloCambian={soloCambian} />}
                   {vista === 'conceptos' && (
                     <table className="tabla-ajuste">
                       <thead><tr><th>Concepto (todo el proyecto)</th><th className="num">Antes</th><th className="num">Después</th><th className="num">Diferencia</th></tr></thead>
@@ -543,5 +550,110 @@ function BarraReferencial({ r }: { r: NonNullable<AjusteOut['referencial']> }) {
       </p>
       {r.avisos.map((a) => <p key={a} className="tenue">{a}</p>)}
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------------
+
+const NOMBRE_TIPO: Record<TipoRecurso, string> = { material: 'Materiales', mano_obra: 'Mano de obra', equipo: 'Equipo y maquinaria' };
+const sinTildes = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/** Aviso: un recurso quedaría con varios precios porque algunos ítems no entran en el cambio. */
+function AvisoDividido({ d, corto = false }: { d: AjusteOut['precios_divididos'][number]; corto?: boolean }) {
+  const fuera = d.numeros_fuera.length > 6 ? `${d.numeros_fuera.slice(0, 6).join(', ')}…` : d.numeros_fuera.join(', ');
+  return (
+    <p className="ajuste-aviso dividido" role="alert">
+      <b>⚠ «{d.nombre}» quedará con {d.precios.length} precios distintos ({d.precios.map((p) => `Bs ${bs(p)}`).join(' y ')}).</b>{' '}
+      Cambia en {d.items_cambian} {d.items_cambian === 1 ? 'ítem' : 'ítems'} y se queda como estaba en {d.items_fuera} que dejaste fuera (n.º {fuera}).
+      {!corto && ' Si no quieres dos precios del mismo recurso, vuelve a marcar esos ítems en «Qué ítems tocar».'}
+    </p>
+  );
+}
+
+/** Lista COMPLETA de recursos (sin tener que buscar), con buscador y filtro por tipo. Los que más pesan en el precio final van primero. */
+function SelectorRecursos({ recursos, elegidos, cargando, onElegir }: {
+  recursos: AjusteOut['recursos_disponibles']; elegidos: string[]; cargando: boolean; onElegir: (clave: string) => void;
+}) {
+  const [tipo, setTipo] = useState<'todos' | TipoRecurso>('todos');
+  const [q, setQ] = useState('');
+  const [abierta, setAbierta] = useState(true);
+  const libres = recursos.filter((r) => !elegidos.includes(r.clave));
+  const cuenta = (t: 'todos' | TipoRecurso) => libres.filter((r) => t === 'todos' || r.tipo === t).length;
+  const texto = sinTildes(q.trim());
+  const filas = libres.filter((r) => (tipo === 'todos' || r.tipo === tipo) && (!texto || sinTildes(r.nombre).includes(texto)));
+  const mayor = Math.max(1, ...recursos.map((r) => Number(r.peso)));
+  return (
+    <div className="ajuste-selector">
+      <button type="button" className="ajuste-desplegar" aria-expanded={abierta} onClick={() => setAbierta((v) => !v)}>
+        {abierta ? '▾' : '▸'} Lista de recursos ({libres.length})
+      </button>
+      {abierta && (
+        <>
+          <div className="ajuste-chips" role="group" aria-label="Tipo de recurso">
+            {(['todos', 'material', 'mano_obra', 'equipo'] as const).map((t) => (
+              <button key={t} type="button" className={`ajuste-chip${tipo === t ? ' activo' : ''}`} aria-pressed={tipo === t} onClick={() => setTipo(t)}>
+                {t === 'todos' ? 'Todos' : NOMBRE_TIPO[t]} <span>{cuenta(t)}</span>
+              </button>
+            ))}
+          </div>
+          <input type="search" className="ajuste-buscar" placeholder="Filtrar por nombre (opcional)…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <p className="tenue ajuste-orden">Ordenados por lo que pesan en el precio final (con indirectos): los de arriba son los que más mueven el total.</p>
+          {cargando && <p className="tenue">Calculando…</p>}
+          {!cargando && filas.length === 0 && <p className="tenue">{libres.length === 0 ? 'Ya elegiste todos los recursos.' : 'Ningún recurso coincide.'}</p>}
+          <ul className="ajuste-lista-rec">
+            {filas.map((r) => (
+              <li key={r.clave}>
+                <button type="button" onClick={() => onElegir(r.clave)} title="Agregar para cambiarlo por separado">
+                  <span className="rec-nombre"><b>{r.nombre}</b><span className="tenue">{NOMBRE_TIPO[r.tipo]} · {r.precio ? `Bs ${bs(r.precio)}${r.unidad ? ` / ${r.unidad}` : ''}` : 'varios precios'} · en {r.usos} {r.usos === 1 ? 'ítem' : 'ítems'}</span></span>
+                  <span className="rec-peso">
+                    <b>{fmt.format(Number(r.peso_pct))} %</b>
+                    <span className="tenue" title="Lo que se movería el total por cada 10 % de cambio en este recurso">cada 10 % ≈ Bs {fmt.format(Number(r.peso) / 10)}</span>
+                    <i style={{ width: `${Math.max(2, (Number(r.peso) / mayor) * 100)}%` }} />
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Recursos antes y después, en bloques por tipo con su subtotal. Es costo directo: sin cargas, gastos generales ni utilidad. */
+function TablaRecursos({ filas, soloCambian }: { filas: RecursoCambioAjuste[]; soloCambian: boolean }) {
+  const visibles = soloCambian ? filas.filter((r) => r.cambia) : filas;
+  if (visibles.length === 0) return <p className="tenue ajuste-vacio">Ningún recurso cambia todavía. Marca algo a la izquierda.</p>;
+  return (
+    <table className="tabla-ajuste">
+      <thead>
+        <tr><th>Recurso</th><th className="num">Cantidad total</th><th className="num">Precio medio antes</th><th className="num">Precio medio después</th>
+          <th className="num">Importe antes</th><th className="num">Importe después</th><th className="num">Dif.</th></tr>
+      </thead>
+      {(['material', 'mano_obra', 'equipo'] as const).map((t) => {
+        const del = visibles.filter((r) => r.tipo === t);
+        if (del.length === 0) return null;
+        const suma = (campo: 'importe_antes' | 'importe_despues' | 'diferencia') => del.reduce((a, r) => a + Number(r[campo]), 0);
+        const dif = suma('diferencia');
+        return (
+          <tbody key={t}>
+            <tr className="grupo-tipo">
+              <td colSpan={4}>{NOMBRE_TIPO[t]} <span className="tenue">({del.length})</span></td>
+              <td className="num">{fmt.format(suma('importe_antes'))}</td><td className="num">{fmt.format(suma('importe_despues'))}</td>
+              <td className={`num ${claseDif(String(dif))}`}>{conSigno(String(dif))}</td>
+            </tr>
+            {del.map((r) => (
+              <tr key={r.clave} className={r.cambia ? 'cambia' : ''}>
+                <td>{r.nombre}{r.unidad && <span className="tenue"> ({r.unidad})</span>}</td>
+                <td className="num">{r.cantidad_antes === r.cantidad_despues ? fmt.format(Number(r.cantidad_antes)) : `${fmt.format(Number(r.cantidad_antes))} → ${fmt.format(Number(r.cantidad_despues))}`}</td>
+                <td className="num">{bs(r.precio_antes)}</td><td className="num">{bs(r.precio_despues)}</td>
+                <td className="num">{bs(r.importe_antes)}</td><td className="num">{bs(r.importe_despues)}</td>
+                <td className={`num ${claseDif(r.diferencia)}`}>{conSigno(r.diferencia)}</td>
+              </tr>
+            ))}
+          </tbody>
+        );
+      })}
+    </table>
   );
 }

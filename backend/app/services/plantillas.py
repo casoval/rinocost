@@ -57,6 +57,7 @@ def _como_plantilla(descripcion: Optional[str]):
         p.es_plantilla = True
         p.notas = _descripcion(descripcion)
         p.entidad, p.ubicacion, p.archivo_b1 = None, None, None
+        p.precio_referencial = None   # el tope es de ESA licitación, no del molde
         p.alertas.clear()   # los avisos de la importación pertenecen al proyecto original, no al molde
         for m in p.modulos:   # lo del pliego es de ESE proyecto: la plantilla guarda lo genérico (ítems, cantidades, APU con precios)
             for it in m.items:

@@ -1,0 +1,678 @@
+diff --git a/README.md b/README.md
+index 93baccb..a13f4e8 100644
+--- a/README.md
++++ b/README.md
+@@ -929,6 +929,12 @@ efecto en tiempo real (antes / después, por ítem, módulo y concepto) y recié
+ - No hay deshacer propio, y las variantes de la ventana viven solo mientras está abierta (no se guardan en la base).
+ - El efecto «por palanca» se mide con esa palanca sola; juntas se multiplican, por eso la suma no tiene por qué dar la diferencia total.
+ - Un ítem con precio guardado distinto al recalculado con el modelo actual se avisa; aquí se usa el recalculado.
++- **Un recurso con varios precios:** si se cambia el precio de un recurso (puntual o por tipo) y se dejan ítems fuera, esos ítems conservan el precio anterior y el recurso queda con
++  más precios distintos que antes. La ventana lo **avisa** (resumen, tarjeta del recurso, insignia en «Qué ítems tocar» y el cuadro de confirmar), pero no lo impide (puede ser intencional).
++  Solo se avisa por **precio**; con cantidades/rendimientos no.
++- **Lista de recursos:** `AjusteOut.recursos_disponibles` trae TODOS los recursos de los ítems que se tocan, ordenados por **peso** = cantidad del ítem × cantidad × precio × lo que el modelo
++  le suma (cargas, gastos generales, utilidad…). Es lo que mueve el total por cada 100 % de cambio; la pantalla muestra «cada 10 % ≈ Bs …». Respeta los ítems excluidos.
++- **Pestaña «Por recurso»** (`recursos_cambio`): cantidad total, precio medio ponderado e importe antes/después, en bloques por tipo con subtotal. Es **costo directo** (sin indirectos).
+ 
+ **Ideas para después:** guardar variantes con nombre en la base; metas distintas por módulo; reparto ponderado (que el % libre no sea uniforme); sensibilidad («qué recurso mueve más
+ el total»); exportar la comparación de variantes a Excel/PDF; usar la antigüedad del referencial (art. 16).
+diff --git a/backend/app/schemas.py b/backend/app/schemas.py
+index 80fa602..eee8197 100644
+--- a/backend/app/schemas.py
++++ b/backend/app/schemas.py
+@@ -1028,6 +1028,45 @@ class ResultadoMetaOut(BaseModel):
+     mensaje: str = ""
+ 
+ 
++class RecursoDisponibleOut(BaseModel):
++    """Un recurso del proyecto que se puede cambiar, con lo que pesa en el precio final (con indirectos)."""
++    clave: str
++    nombre: str
++    tipo: str
++    unidad: str = ""
++    precio: Optional[str] = None  # solo si todas sus líneas tienen el mismo precio
++    usos: int
++    peso: str  # Bs del total del proyecto que dependen de este recurso
++    peso_pct: str
++
++
++class RecursoCambioOut(BaseModel):
++    """Un recurso antes y después: cantidad total, precio medio e importe (costo directo, sin indirectos)."""
++    clave: str
++    nombre: str
++    tipo: str
++    unidad: str = ""
++    cantidad_antes: str
++    cantidad_despues: str
++    precio_antes: str
++    precio_despues: str
++    importe_antes: str
++    importe_despues: str
++    diferencia: str
++    cambia: bool
++
++
++class PrecioDivididoOut(BaseModel):
++    """Un recurso que quedaría con varios precios porque algunos ítems se dejaron fuera del cambio."""
++    clave: str
++    nombre: str
++    tipo: str
++    precios: list[str]
++    items_cambian: int
++    items_fuera: int
++    numeros_fuera: list[int]
++
++
+ class AjusteOut(BaseModel):
+     total_antes: str
+     total_despues: str
+@@ -1043,6 +1082,9 @@ class AjusteOut(BaseModel):
+     avisos: list[str] = []
+     items_sin_precio: int = 0
+     lineas_cambiadas: int = 0
++    recursos_disponibles: list[RecursoDisponibleOut] = []
++    recursos_cambio: list[RecursoCambioOut] = []
++    precios_divididos: list[PrecioDivididoOut] = []
+ 
+ 
+ class AjusteAplicadoOut(BaseModel):
+diff --git a/backend/app/services/ajuste.py b/backend/app/services/ajuste.py
+index f6869bb..2935e32 100644
+--- a/backend/app/services/ajuste.py
++++ b/backend/app/services/ajuste.py
+@@ -30,8 +30,8 @@ from sqlalchemy.orm import Session
+ from ..costos import ModeloCostos, calcular, controlar_propuesta, validar_modelo
+ from ..db.models import Item, Proyecto
+ from ..schemas import (
+-    AjusteAplicadoOut, AjusteIn, AjusteOut, ConceptoAjusteOut, ItemAjusteOut, ModuloAjusteOut, PalancaOut, RecursoAjusteOut,
+-    ReferencialAjusteOut, ResultadoMetaOut,
++    AjusteAplicadoOut, AjusteIn, AjusteOut, ConceptoAjusteOut, ItemAjusteOut, ModuloAjusteOut, PalancaOut, PrecioDivididoOut,
++    RecursoAjusteOut, RecursoCambioOut, RecursoDisponibleOut, ReferencialAjusteOut, ResultadoMetaOut,
+ )
+ from . import apu as apu_srv
+ from . import costos as costos_srv
+@@ -80,6 +80,7 @@ class _Linea:
+     nombre: str
+     cantidad: Decimal
+     precio: Decimal
++    unidad: str = ""
+ 
+ 
+ @dataclass
+@@ -110,7 +111,7 @@ def _leer(proyecto: Proyecto) -> tuple[list[_Item], int]:
+                         cantidad=Decimal(it.cantidad), precio_actual=Decimal(it.precio_unitario))
+             if it.apu is not None:
+                 lineas = [_Linea(l.id, l.tipo, apu_srv.clave_recurso(l.tipo, l.descripcion), l.descripcion,
+-                                 Decimal(l.cantidad), Decimal(l.precio_unitario))
++                                 Decimal(l.cantidad), Decimal(l.precio_unitario), l.unidad or "")
+                           for l in it.apu.lineas if l.cantidad is not None and l.precio_unitario is not None]
+                 if len(lineas) != len(it.apu.lineas) or not lineas:  # APU incompleto: el ítem no tiene precio por APU
+                     sin_precio += 1
+@@ -589,6 +590,77 @@ def _items_afectados(items: list[_Item], clave: str, f: _Factores) -> int:
+     return n
+ 
+ 
++def _recursos_disponibles(items: list[_Item], f: _Factores, coef: _Coeficientes, total: Decimal) -> list[RecursoDisponibleOut]:
++    """Todos los recursos de los ítems que SÍ se tocan, del que más pesa al que menos. El peso es lo que ese recurso aporta al total
++    del proyecto con los indirectos incluidos (cantidad del ítem × cantidad × precio × lo que el modelo le suma): es lo que mueve
++    el total si el recurso cambia un 100 %; con un cambio de 5 % mueve la vigésima parte."""
++    grupos: dict[str, dict] = {}
++    for it in items:
++        if it.clase != "apu" or it.id in f.excluidos:
++            continue
++        for l in it.lineas:
++            g = grupos.setdefault(l.clave, {"nombre": l.nombre, "tipo": l.tipo, "unidad": l.unidad, "peso": _CERO, "items": set(), "precios": set()})
++            g["peso"] += it.cantidad * l.cantidad * l.precio * coef.k[l.tipo]
++            g["items"].add(it.id)
++            g["precios"].add(l.precio)
++    out = [RecursoDisponibleOut(clave=k, nombre=g["nombre"], tipo=g["tipo"], unidad=g["unidad"],
++                                precio=format(next(iter(g["precios"])).normalize(), "f") if len(g["precios"]) == 1 else None,
++                                usos=len(g["items"]), peso=_bs(g["peso"]),
++                                peso_pct=str((g["peso"] / total * _CIEN).quantize(_DOS, rounding=ROUND_HALF_UP)) if total else "0.00")
++           for k, g in grupos.items()]
++    out.sort(key=lambda r: (-Decimal(r.peso), r.nombre.lower()))
++    return out
++
++
++def _recursos_cambio(items: list[_Item], f: _Factores) -> list[RecursoCambioOut]:
++    """Cada recurso antes y después (costo directo: sin cargas, gastos generales ni utilidad)."""
++    grupos: dict[str, dict] = {}
++    for it in items:
++        if it.clase != "apu":
++            continue
++        for l in it.lineas:
++            c1, p1 = (l.cantidad, l.precio) if it.id in f.excluidos else _linea_nueva(l, f)
++            g = grupos.setdefault(l.clave, {"nombre": l.nombre, "tipo": l.tipo, "unidad": l.unidad, "q0": _CERO, "q1": _CERO, "i0": _CERO, "i1": _CERO})
++            g["q0"] += it.cantidad * l.cantidad
++            g["q1"] += it.cantidad * c1
++            g["i0"] += it.cantidad * l.cantidad * l.precio
++            g["i1"] += it.cantidad * c1 * p1
++    orden = {t: i for i, t in enumerate(TIPOS)}
++    out = []
++    for k, g in grupos.items():
++        medio = lambda imp, q: (imp / q) if q else _CERO  # noqa: E731
++        out.append(RecursoCambioOut(
++            clave=k, nombre=g["nombre"], tipo=g["tipo"], unidad=g["unidad"], cantidad_antes=format(g["q0"].quantize(_CUATRO).normalize(), "f"),
++            cantidad_despues=format(g["q1"].quantize(_CUATRO).normalize(), "f"), precio_antes=_bs(medio(g["i0"], g["q0"])),
++            precio_despues=_bs(medio(g["i1"], g["q1"])), importe_antes=_bs(g["i0"]), importe_despues=_bs(g["i1"]),
++            diferencia=_bs(g["i1"] - g["i0"]), cambia=g["i1"] != g["i0"] or g["q1"] != g["q0"]))
++    out.sort(key=lambda r: (orden.get(r.tipo, 9), -abs(Decimal(r.diferencia)), -Decimal(r.importe_antes), r.nombre.lower()))
++    return out
++
++
++def _precios_divididos(items: list[_Item], f: _Factores) -> list[PrecioDivididoOut]:
++    """Recursos que quedarían con MÁS precios distintos que ahora porque algunos ítems se dejaron fuera del cambio."""
++    grupos: dict[str, dict] = {}
++    for it in items:
++        if it.clase != "apu":
++            continue
++        fuera = it.id in f.excluidos
++        for l in it.lineas:
++            p1 = l.precio if fuera else _linea_nueva(l, f)[1]
++            g = grupos.setdefault(l.clave, {"nombre": l.nombre, "tipo": l.tipo, "antes": set(), "despues": set(), "cambian": set(), "fuera": {}})
++            g["antes"].add(l.precio)
++            g["despues"].add(p1)
++            if fuera:
++                g["fuera"][it.id] = it.numero
++            elif p1 != l.precio:
++                g["cambian"].add(it.id)
++    out = [PrecioDivididoOut(clave=k, nombre=g["nombre"], tipo=g["tipo"], precios=[format(p.normalize(), "f") for p in sorted(g["despues"])],
++                             items_cambian=len(g["cambian"]), items_fuera=len(g["fuera"]), numeros_fuera=sorted(g["fuera"].values()))
++           for k, g in grupos.items() if g["fuera"] and g["cambian"] and len(g["despues"]) > len(g["antes"])]
++    out.sort(key=lambda r: r.nombre.lower())
++    return out
++
++
+ def simular(proyecto: Proyecto, ajuste: AjusteIn) -> AjusteOut:
+     """Calcula en memoria cómo quedaría el presupuesto. No guarda nada."""
+     r = _resolver_todo(proyecto, ajuste)
+@@ -676,7 +748,9 @@ def simular(proyecto: Proyecto, ajuste: AjusteIn) -> AjusteOut:
+         total_antes=_bs(total_antes), total_despues=_bs(total_despues), diferencia=_bs(diferencia),
+         diferencia_pct=None if total_antes == 0 else str((diferencia / total_antes * _CIEN).quantize(_DOS, rounding=ROUND_HALF_UP)),
+         meta=r.meta, referencial=ref_out, palancas=palancas, recursos=recursos_out, modulos=modulos_out, items=items_out,
+-        conceptos=conceptos_out, avisos=r.avisos, items_sin_precio=r.sin_precio, lineas_cambiadas=_contar_lineas(r.items, r.factores))
++        conceptos=conceptos_out, avisos=r.avisos, items_sin_precio=r.sin_precio, lineas_cambiadas=_contar_lineas(r.items, r.factores),
++        recursos_disponibles=_recursos_disponibles(r.items, r.factores, coef0, total_antes),
++        recursos_cambio=_recursos_cambio(r.items, r.factores), precios_divididos=_precios_divididos(r.items, r.factores))
+ 
+ 
+ # ---- Aplicar ---------------------------------------------------------------------------------------------------
+diff --git a/backend/app/services/plantillas.py b/backend/app/services/plantillas.py
+index 4e32d8e..2a007d1 100644
+--- a/backend/app/services/plantillas.py
++++ b/backend/app/services/plantillas.py
+@@ -57,6 +57,7 @@ def _como_plantilla(descripcion: Optional[str]):
+         p.es_plantilla = True
+         p.notas = _descripcion(descripcion)
+         p.entidad, p.ubicacion, p.archivo_b1 = None, None, None
++        p.precio_referencial = None   # el tope es de ESA licitación, no del molde
+         p.alertas.clear()   # los avisos de la importación pertenecen al proyecto original, no al molde
+         for m in p.modulos:   # lo del pliego es de ESE proyecto: la plantilla guarda lo genérico (ítems, cantidades, APU con precios)
+             for it in m.items:
+diff --git a/backend/tests/test_ajuste.py b/backend/tests/test_ajuste.py
+index 54bd60b..e24bc84 100644
+--- a/backend/tests/test_ajuste.py
++++ b/backend/tests/test_ajuste.py
+@@ -7,7 +7,7 @@ if HAY:
+     from decimal import Decimal
+ 
+     from fastapi.testclient import TestClient
+-    from sqlalchemy import create_engine, select
++    from sqlalchemy import create_engine
+     from sqlalchemy.orm import sessionmaker
+     from sqlalchemy.pool import StaticPool
+ 
+@@ -217,6 +217,58 @@ class Simular(Base_):
+             r = aj.simular(q, AjusteIn.model_validate({"palancas": {"precio:material": {"pct": "-10"}}}))
+             self.assertTrue(any("no tiene modelo" in a for a in r.avisos))
+ 
++    def test_cemento_con_dos_precios_por_dejar_items_fuera(self):
++        cem = apu_srv.clave_recurso("material", "Cemento")
++        piso = self.p.modulos[0].items[1]
++        r = aj.simular(self.p, AjusteIn.model_validate({"recursos": [{"clave": cem, "precio_pct": "-20"}], "items_excluidos": [piso.id]}))
++        self.assertEqual(len(r.precios_divididos), 1)
++        d = r.precios_divididos[0]
++        self.assertEqual((d.nombre, d.items_cambian, d.items_fuera, d.numeros_fuera), ("Cemento", 1, 1, [piso.numero]))
++        self.assertEqual(d.precios, ["1.2", "1.5"])
++        # lo mismo si el cambio es general (precio de materiales) en vez de puntual
++        r2 = aj.simular(self.p, AjusteIn.model_validate({"palancas": {"precio:material": {"pct": "-10"}}, "items_excluidos": [piso.id]}))
++        self.assertIn("Cemento", [x.nombre for x in r2.precios_divididos])
++
++    def test_sin_exclusiones_o_sin_cambio_no_hay_aviso_de_precios(self):
++        cem = apu_srv.clave_recurso("material", "Cemento")
++        piso = self.p.modulos[0].items[1]
++        self.assertEqual(aj.simular(self.p, AjusteIn.model_validate({"recursos": [{"clave": cem, "precio_pct": "-20"}]})).precios_divididos, [])
++        # el ítem excluido no usa pintura: la pintura no queda dividida
++        r = aj.simular(self.p, AjusteIn.model_validate({"palancas": {"precio:material": {"pct": "-10"}}, "items_excluidos": [piso.id]}))
++        self.assertNotIn("Pintura", [x.nombre for x in r.precios_divididos])
++        # nada cambia en el recurso (cantidad, no precio): sin aviso
++        self.assertEqual(aj.simular(self.p, AjusteIn.model_validate({"palancas": {"rend:material": {"pct": "-10"}}, "items_excluidos": [piso.id]})).precios_divididos, [])
++
++    def test_recursos_disponibles_de_todos_los_tipos_ordenados_por_peso(self):
++        r = aj.simular(self.p, AjusteIn())
++        tipos = {x.tipo for x in r.recursos_disponibles}
++        self.assertEqual(tipos, {"material", "mano_obra", "equipo"})
++        pesos = [Decimal(x.peso) for x in r.recursos_disponibles]
++        self.assertEqual(pesos, sorted(pesos, reverse=True))
++        cemento = next(x for x in r.recursos_disponibles if x.nombre == "Cemento")
++        self.assertEqual(cemento.usos, 2)
++        # el peso de todos los recursos suma lo que cuestan los ítems con análisis (el ítem de precio escrito a mano no tiene recursos)
++        con_apu = Decimal(r.total_antes) - Decimal("1000")
++        self.assertAlmostEqual(float(sum(pesos)), float(con_apu), delta=2.0)
++        self.assertAlmostEqual(float(sum(Decimal(x.peso_pct) for x in r.recursos_disponibles)), float(con_apu / Decimal(r.total_antes) * 100), delta=0.1)
++
++    def test_recursos_disponibles_respeta_los_items_excluidos(self):
++        piso = self.p.modulos[0].items[1]
++        r = aj.simular(self.p, AjusteIn.model_validate({"items_excluidos": [piso.id]}))
++        self.assertEqual(next(x for x in r.recursos_disponibles if x.nombre == "Cemento").usos, 1)
++
++    def test_vista_por_recurso(self):
++        r = aj.simular(self.p, AjusteIn.model_validate({"palancas": {"precio:mano_obra": {"pct": "-10"}}}))
++        mo = [x for x in r.recursos_cambio if x.tipo == "mano_obra"]
++        self.assertTrue(mo and all(x.cambia for x in mo))
++        self.assertTrue(all(not x.cambia for x in r.recursos_cambio if x.tipo != "mano_obra"))
++        alba = next(x for x in mo if x.nombre == "Albañil")
++        self.assertAlmostEqual(float(alba.precio_despues) / float(alba.precio_antes), 0.9, places=3)
++        self.assertEqual(alba.cantidad_antes, alba.cantidad_despues)
++        self.assertEqual(Decimal(alba.diferencia), Decimal(alba.importe_despues) - Decimal(alba.importe_antes))
++        orden = [x.tipo for x in r.recursos_cambio]  # materiales, mano de obra y equipo, en bloques
++        self.assertEqual(orden, sorted(orden, key=["material", "mano_obra", "equipo"].index))
++
+     def test_simular_no_guarda(self):
+         antes = self.total()
+         aj.simular(self.p, AjusteIn.model_validate({"palancas": {"precio:material": {"pct": "-30"}}}))
+@@ -301,6 +353,18 @@ class Api(Base_):
+         self.assertEqual(self.c.patch(f"/proyectos/{self.p.id}", json={"precio_referencial": "-5"}).status_code, 422)
+         self.assertIsNone(self.c.patch(f"/proyectos/{self.p.id}", json={"precio_referencial": ""}).json()["precio_referencial"])
+ 
++    def test_el_precio_referencial_viaja_a_la_copia_pero_no_a_la_plantilla(self):
++        from app.services import plantillas
++        self.p.precio_referencial = Decimal("20000")
++        self.db.commit()
++        copia = srv.duplicar(self.db, self.p, "Copia")
++        self.assertEqual(Decimal(copia.precio_referencial), Decimal("20000"))
++        molde = plantillas.desde_proyecto(self.db, self.p, "Molde")
++        self.assertIsNone(molde.precio_referencial)
++        nuevo = plantillas.aplicar(self.db, molde, "Obra nueva")
++        self.assertIsNone(nuevo.precio_referencial)
++        self.assertEqual(Decimal(self.p.precio_referencial), Decimal("20000"))  # el original no cambia
++
+     def test_no_disponible_en_plantilla(self):
+         self.p.es_plantilla = True
+         self.db.commit()
+diff --git a/frontend/src/components/AjustePresupuesto.tsx b/frontend/src/components/AjustePresupuesto.tsx
+index 2ae2543..05b287e 100644
+--- a/frontend/src/components/AjustePresupuesto.tsx
++++ b/frontend/src/components/AjustePresupuesto.tsx
+@@ -1,7 +1,7 @@
+ import './ajuste.css';
+ import { useEffect, useMemo, useRef, useState } from 'react';
+ import { api, mensajeDe } from '../api';
+-import type { AjusteIn, AjusteOut, PalancaAjuste, PalancaAjusteOut, ProyectoOut, RecursoProyectoOut } from '../types';
++import type { AjusteIn, AjusteOut, PalancaAjuste, PalancaAjusteOut, ProyectoOut, RecursoCambioAjuste, TipoRecurso } from '../types';
+ import { Ventana } from './Ventana';
+ 
+ const fmt = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+@@ -13,15 +13,25 @@ const soloNumero = (t: string) => /^-?\d*[.,]?\d*$/.test(t);
+ const tieneNumero = (t: string) => t.trim() !== '' && t.trim() !== '-' && !Number.isNaN(Number(t.replace(',', '.')));
+ 
+ type ModoMeta = 'probar' | 'bajar_pct' | 'subir_pct' | 'bajar_monto' | 'subir_monto' | 'menor_que' | 'subir_hasta' | 'referencial';
+-const METAS: { id: ModoMeta; texto: string; unidad: string; ayuda: string }[] = [
+-  { id: 'bajar_pct', texto: 'Bajar un porcentaje', unidad: '%', ayuda: 'Ej.: bajar el total un 5 %.' },
+-  { id: 'bajar_monto', texto: 'Bajar un monto fijo', unidad: 'Bs', ayuda: 'Ej.: bajar 12.000 Bs.' },
+-  { id: 'menor_que', texto: 'Dejar el total menor que…', unidad: 'Bs', ayuda: 'El total queda igual o por debajo de ese número.' },
+-  { id: 'referencial', texto: 'Quedar bajo el precio referencial', unidad: '% debajo', ayuda: '0 = justo en el referencial; 2 = un 2 % por debajo.' },
+-  { id: 'subir_pct', texto: 'Subir un porcentaje', unidad: '%', ayuda: 'Para aumentar el presupuesto.' },
+-  { id: 'subir_monto', texto: 'Subir un monto fijo', unidad: 'Bs', ayuda: '' },
+-  { id: 'subir_hasta', texto: 'Subir el total hasta…', unidad: 'Bs', ayuda: 'El total queda igual o por encima de ese número.' },
+-  { id: 'probar', texto: 'Solo probar, sin meta', unidad: '', ayuda: 'Tú escribes cada cambio y ves qué pasa.' },
++const METAS: { id: ModoMeta; grupo: string; texto: string; unidad: string; que: string; ejemplo: string }[] = [
++  { id: 'bajar_pct', grupo: 'Bajar el presupuesto', texto: 'Bajar un porcentaje', unidad: '%',
++    que: 'El total baja ese porcentaje respecto al total actual.', ejemplo: 'Escribes 5: un presupuesto de Bs 100.000 pasa a Bs 95.000.' },
++  { id: 'bajar_monto', grupo: 'Bajar el presupuesto', texto: 'Bajar un monto fijo', unidad: 'Bs',
++    que: 'Le resta al total una cantidad en bolivianos.', ejemplo: 'Escribes 12000: de Bs 100.000 pasa a Bs 88.000.' },
++  { id: 'menor_que', grupo: 'Bajar el presupuesto', texto: 'Dejar el total menor que…', unidad: 'Bs',
++    que: 'Tú pones el tope y el programa baja lo justo para quedar igual o por debajo. Úsalo cuando el cliente te da un monto máximo.',
++    ejemplo: 'Escribes 95000: el total queda en 95.000 o menos.' },
++  { id: 'referencial', grupo: 'Bajar el presupuesto', texto: 'Quedar bajo el precio referencial', unidad: '% debajo',
++    que: 'Usa como tope el precio referencial que escribiste arriba. El valor es cuánto por debajo de él quieres quedar.',
++    ejemplo: '0 = justo en el referencial; 2 = un 2 % por debajo. Ojo: por debajo del 85 % piden garantía adicional.' },
++  { id: 'subir_pct', grupo: 'Subir el presupuesto', texto: 'Subir un porcentaje', unidad: '%',
++    que: 'El total sube ese porcentaje. Sirve si encontraste partidas subestimadas o el cliente tiene más fondos.', ejemplo: 'Escribes 8: de Bs 100.000 pasa a Bs 108.000.' },
++  { id: 'subir_monto', grupo: 'Subir el presupuesto', texto: 'Subir un monto fijo', unidad: 'Bs',
++    que: 'Le suma al total una cantidad en bolivianos.', ejemplo: 'Escribes 5000: de Bs 100.000 pasa a Bs 105.000.' },
++  { id: 'subir_hasta', grupo: 'Subir el presupuesto', texto: 'Subir el total hasta…', unidad: 'Bs',
++    que: 'Tú pones el número y el programa sube lo justo para quedar igual o por encima.', ejemplo: 'Escribes 110000: el total queda en 110.000 o más.' },
++  { id: 'probar', grupo: 'Sin meta', texto: 'Solo probar, sin meta', unidad: '',
++    que: 'No hay objetivo. Tú escribes cada cambio en el paso 2 y ves qué pasa con el total.', ejemplo: 'Útil para explorar antes de decidir una meta.' },
+ ];
+ const TRADUCCION: Record<ModoMeta, { tipo: AjusteIn['meta']['tipo']; direccion: 'bajar' | 'subir' }> = {
+   probar: { tipo: 'ninguna', direccion: 'bajar' }, bajar_pct: { tipo: 'porcentaje', direccion: 'bajar' }, subir_pct: { tipo: 'porcentaje', direccion: 'subir' },
+@@ -75,10 +85,9 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
+   const [calculando, setCalculando] = useState(false);
+   const [error, setError] = useState('');
+   const [aplicando, setAplicando] = useState(false);
+-  const [vista, setVista] = useState<'items' | 'modulos' | 'conceptos'>('items');
++  const [vista, setVista] = useState<'items' | 'modulos' | 'recursos' | 'conceptos'>('items');
+   const [soloCambian, setSoloCambian] = useState(true);
+   const [variantes, setVariantes] = useState<Variante[]>([]);
+-  const [busquedaRec, setBusquedaRec] = useState('');
+   const [alcanceAbierto, setAlcanceAbierto] = useState(false);
+   const contador = useRef(0);
+ 
+@@ -164,7 +173,7 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
+     if (!resultado) return;
+     const ok = window.confirm(
+       `Se guardará en el proyecto: el total pasa de Bs ${bs(resultado.total_antes)} a Bs ${bs(resultado.total_despues)} (${conSigno(resultado.diferencia)}).\n` +
+-      `${resultado.lineas_cambiadas} líneas de análisis cambian.${copiaPrevia ? '\nAntes se guardará una copia del proyecto tal como está.' : '\nNo se guardará copia: no habrá cómo volver atrás.'}\n\n¿Aplicar?`,
++      `${resultado.lineas_cambiadas} líneas de análisis cambian.${resultado.precios_divididos.length ? `\n\nOJO: ${resultado.precios_divididos.map((d) => `«${d.nombre}» quedará con ${d.precios.length} precios (${d.precios.map(bs).join(' y ')})`).join('; ')}, porque dejaste ítems fuera del cambio.` : ''}${copiaPrevia ? '\nAntes se guardará una copia del proyecto tal como está.' : '\nNo se guardará copia: no habrá cómo volver atrás.'}\n\n¿Aplicar?`,
+     );
+     if (!ok) return;
+     setAplicando(true);
+@@ -177,17 +186,10 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
+     }
+   }
+ 
+-  const meta = METAS.find((m) => m.id === estado.modoMeta)!;
+   const hayCambios = Object.values(estado.palancas).some((p) => p.activa) || Object.keys(estado.puntuales).length > 0;
+   const imposible = resultado?.meta.alcanzada === false && resultado.meta.pct_libre == null && Object.values(pedido.palancas).some((p) => p.pct == null && p.valor == null);
+   const puedeAplicar = !!resultado && hayCambios && Number(resultado.diferencia) !== 0 && !imposible && !calculando && !aplicando;
+ 
+-  const recursosFiltrados = useMemo(() => {
+-    const q = busquedaRec.trim().toLowerCase();
+-    if (!q) return [] as RecursoProyectoOut[];
+-    return proyecto.recursos.filter((r) => !estado.puntuales[r.clave] && r.nombre.toLowerCase().includes(q)).slice(0, 8);
+-  }, [busquedaRec, proyecto.recursos, estado.puntuales]);
+-
+   const filasItems = useMemo(() => {
+     const todas = resultado?.items ?? [];
+     const f = soloCambian ? todas.filter((i) => i.cambia) : todas;
+@@ -224,23 +226,35 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
+                 <i>Bs</i>
+               </span>
+             </label>
+-            <label className="ajuste-campo">
+-              <span>Meta</span>
+-              <select value={estado.modoMeta} onChange={(e) => setEstado((s) => ({ ...s, modoMeta: e.target.value as ModoMeta }))}>
+-                {METAS.map((m) => <option key={m.id} value={m.id}>{m.texto}</option>)}
+-              </select>
+-            </label>
+-            {estado.modoMeta !== 'probar' && (
+-              <label className="ajuste-campo">
+-                <span>{estado.modoMeta === 'referencial' ? 'Cuánto por debajo' : 'Valor'}</span>
+-                <span className="ajuste-input">
+-                  <input inputMode="decimal" placeholder={estado.modoMeta === 'referencial' ? '0' : ''} value={estado.valorMeta}
+-                         onChange={(e) => soloNumero(e.target.value) && setEstado((s) => ({ ...s, valorMeta: e.target.value }))} />
+-                  <i>{meta.unidad}</i>
+-                </span>
+-              </label>
+-            )}
+-            {meta.ayuda && <p className="tenue">{meta.ayuda}</p>}
++            <fieldset className="ajuste-metas">
++              <legend>Meta</legend>
++              {['Bajar el presupuesto', 'Subir el presupuesto', 'Sin meta'].map((g) => (
++                <div key={g} className="ajuste-metas-grupo">
++                  <span className="ajuste-metas-titulo">{g}</span>
++                  {METAS.filter((m) => m.grupo === g).map((m) => {
++                    const activa = estado.modoMeta === m.id;
++                    return (
++                      <label key={m.id} className={`ajuste-meta-opcion${activa ? ' activa' : ''}`}>
++                        <input type="radio" name="meta-ajuste" checked={activa} onChange={() => setEstado((st) => ({ ...st, modoMeta: m.id }))} />
++                        <span className="ajuste-meta-texto">
++                          <b>{m.texto}</b>
++                          <span className="tenue">{m.que}</span>
++                          <span className="ajuste-meta-ejemplo">{m.ejemplo}</span>
++                          {activa && m.id !== 'probar' && (
++                            <span className="ajuste-input" onClick={(e) => e.preventDefault()}>
++                              <input inputMode="decimal" aria-label={`${m.texto}: valor`} placeholder={m.id === 'referencial' ? '0' : 'Escribe el valor'} value={estado.valorMeta}
++                                     onChange={(e) => soloNumero(e.target.value) && setEstado((st) => ({ ...st, valorMeta: e.target.value }))} />
++                              <i>{m.unidad}</i>
++                            </span>
++                          )}
++                          {activa && resultado?.meta.objetivo && <span className="ajuste-objetivo">Objetivo: dejar el total {TRADUCCION[m.id].direccion === 'bajar' ? 'en Bs ' : 'en Bs '}{bs(resultado.meta.objetivo)}{TRADUCCION[m.id].direccion === 'bajar' ? ' o menos' : ' o más'}</span>}
++                        </span>
++                      </label>
++                    );
++                  })}
++                </div>
++              ))}
++            </fieldset>
+           </section>
+ 
+           <section className="ajuste-bloque">
+@@ -279,23 +293,14 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
+             <div className="ajuste-grupo">
+               <h4>Un recurso en particular</h4>
+               <p className="tenue">Por ejemplo solo el cemento o solo el albañil. Lo puntual manda sobre lo general de su tipo.</p>
+-              <input type="search" className="ajuste-buscar" placeholder="Buscar un recurso del proyecto…" value={busquedaRec} onChange={(e) => setBusquedaRec(e.target.value)} />
+-              {recursosFiltrados.length > 0 && (
+-                <ul className="ajuste-sugerencias">
+-                  {recursosFiltrados.map((r) => (
+-                    <li key={r.clave}>
+-                      <button type="button" onClick={() => { setEstado((s) => ({ ...s, puntuales: { ...s.puntuales, [r.clave]: { precio: '', cantidad_pct: '' } } })); setBusquedaRec(''); }}>
+-                        <span>{r.nombre}</span><span className="tenue">{r.tipo === 'material' ? 'Material' : r.tipo === 'mano_obra' ? 'Mano de obra' : 'Equipo'} · {r.precio ? `Bs ${bs(r.precio)}` : 'varios precios'} · en {r.usos} ítems</span>
+-                      </button>
+-                    </li>
+-                  ))}
+-                </ul>
+-              )}
++              <SelectorRecursos recursos={resultado?.recursos_disponibles ?? []} elegidos={Object.keys(estado.puntuales)} cargando={!resultado}
++                                onElegir={(clave) => setEstado((st) => ({ ...st, puntuales: { ...st.puntuales, [clave]: { precio: '', cantidad_pct: '' } } }))} />
+               {Object.entries(estado.puntuales).map(([clave, v]) => {
+                 const rec = proyecto.recursos.find((r) => r.clave === clave);
+                 const salida = resultado?.recursos.find((r) => r.clave === clave);
+                 return (
+                   <div key={clave} className="ajuste-puntual">
++                    {resultado?.precios_divididos.filter((d) => d.clave === clave).map((d) => <AvisoDividido key={d.clave} d={d} corto />)}
+                     <div className="ajuste-puntual-cab">
+                       <strong>{rec?.nombre ?? clave}</strong>
+                       <span className="tenue">{rec?.precio ? `precio actual Bs ${bs(rec.precio)}` : 'precios distintos'}</span>
+@@ -315,7 +320,7 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
+ 
+             <div className="ajuste-grupo">
+               <button type="button" className="ajuste-desplegar" aria-expanded={alcanceAbierto} onClick={() => setAlcanceAbierto((v) => !v)}>
+-                {alcanceAbierto ? '▾' : '▸'} Qué ítems tocar {estado.excluidos.length > 0 && <span className="insignia">{estado.excluidos.length} fuera</span>}
++                {alcanceAbierto ? '▾' : '▸'} Qué ítems tocar {estado.excluidos.length > 0 && <span className="insignia">{estado.excluidos.length} fuera</span>}{(resultado?.precios_divididos.length ?? 0) > 0 && <span className="insignia error" title="Hay recursos que quedarían con varios precios">⚠ {resultado?.precios_divididos.length} con varios precios</span>}
+               </button>
+               {alcanceAbierto && (
+                 <div className="ajuste-alcance">
+@@ -380,6 +385,7 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
+                 )}
+ 
+                 {resultado.referencial && <BarraReferencial r={resultado.referencial} />}
++                {resultado.precios_divididos.map((d) => <AvisoDividido key={d.clave} d={d} />)}
+                 {resultado.avisos.map((a) => <p key={a} className="ajuste-aviso">{a}</p>)}
+               </section>
+ 
+@@ -411,11 +417,11 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
+ 
+               <section className="ajuste-bloque">
+                 <div className="ajuste-vistas" role="tablist">
+-                  {([['items', 'Por ítem'], ['modulos', 'Por módulo'], ['conceptos', 'Por concepto']] as const).map(([id, t]) => (
++                  {([['items', 'Por ítem'], ['modulos', 'Por módulo'], ['recursos', 'Por recurso'], ['conceptos', 'Por concepto']] as const).map(([id, t]) => (
+                     <button key={id} type="button" role="tab" aria-selected={vista === id} className={vista === id ? 'pestana activa' : 'pestana'} onClick={() => setVista(id)}>{t}</button>
+                   ))}
+-                  {vista === 'items' && (
+-                    <label className="ajuste-solo"><input type="checkbox" checked={soloCambian} onChange={(e) => setSoloCambian(e.target.checked)} /> Solo los que cambian ({resultado.items.filter((i) => i.cambia).length})</label>
++                  {(vista === 'items' || vista === 'recursos') && (
++                    <label className="ajuste-solo"><input type="checkbox" checked={soloCambian} onChange={(e) => setSoloCambian(e.target.checked)} /> Solo los que cambian ({vista === 'recursos' ? resultado.recursos_cambio.filter((r) => r.cambia).length : resultado.items.filter((i) => i.cambia).length})</label>
+                   )}
+                 </div>
+                 <div className="tabla-caja ajuste-tabla">
+@@ -443,6 +449,7 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
+                       ))}</tbody>
+                     </table>
+                   )}
++                  {vista === 'recursos' && <TablaRecursos filas={resultado.recursos_cambio} soloCambian={soloCambian} />}
+                   {vista === 'conceptos' && (
+                     <table className="tabla-ajuste">
+                       <thead><tr><th>Concepto (todo el proyecto)</th><th className="num">Antes</th><th className="num">Después</th><th className="num">Diferencia</th></tr></thead>
+@@ -545,3 +552,108 @@ function BarraReferencial({ r }: { r: NonNullable<AjusteOut['referencial']> }) {
+     </div>
+   );
+ }
++
++// ---------------------------------------------------------------------------------------------------------
++
++const NOMBRE_TIPO: Record<TipoRecurso, string> = { material: 'Materiales', mano_obra: 'Mano de obra', equipo: 'Equipo y maquinaria' };
++const sinTildes = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
++
++/** Aviso: un recurso quedaría con varios precios porque algunos ítems no entran en el cambio. */
++function AvisoDividido({ d, corto = false }: { d: AjusteOut['precios_divididos'][number]; corto?: boolean }) {
++  const fuera = d.numeros_fuera.length > 6 ? `${d.numeros_fuera.slice(0, 6).join(', ')}…` : d.numeros_fuera.join(', ');
++  return (
++    <p className="ajuste-aviso dividido" role="alert">
++      <b>⚠ «{d.nombre}» quedará con {d.precios.length} precios distintos ({d.precios.map((p) => `Bs ${bs(p)}`).join(' y ')}).</b>{' '}
++      Cambia en {d.items_cambian} {d.items_cambian === 1 ? 'ítem' : 'ítems'} y se queda como estaba en {d.items_fuera} que dejaste fuera (n.º {fuera}).
++      {!corto && ' Si no quieres dos precios del mismo recurso, vuelve a marcar esos ítems en «Qué ítems tocar».'}
++    </p>
++  );
++}
++
++/** Lista COMPLETA de recursos (sin tener que buscar), con buscador y filtro por tipo. Los que más pesan en el precio final van primero. */
++function SelectorRecursos({ recursos, elegidos, cargando, onElegir }: {
++  recursos: AjusteOut['recursos_disponibles']; elegidos: string[]; cargando: boolean; onElegir: (clave: string) => void;
++}) {
++  const [tipo, setTipo] = useState<'todos' | TipoRecurso>('todos');
++  const [q, setQ] = useState('');
++  const [abierta, setAbierta] = useState(true);
++  const libres = recursos.filter((r) => !elegidos.includes(r.clave));
++  const cuenta = (t: 'todos' | TipoRecurso) => libres.filter((r) => t === 'todos' || r.tipo === t).length;
++  const texto = sinTildes(q.trim());
++  const filas = libres.filter((r) => (tipo === 'todos' || r.tipo === tipo) && (!texto || sinTildes(r.nombre).includes(texto)));
++  const mayor = Math.max(1, ...recursos.map((r) => Number(r.peso)));
++  return (
++    <div className="ajuste-selector">
++      <button type="button" className="ajuste-desplegar" aria-expanded={abierta} onClick={() => setAbierta((v) => !v)}>
++        {abierta ? '▾' : '▸'} Lista de recursos ({libres.length})
++      </button>
++      {abierta && (
++        <>
++          <div className="ajuste-chips" role="group" aria-label="Tipo de recurso">
++            {(['todos', 'material', 'mano_obra', 'equipo'] as const).map((t) => (
++              <button key={t} type="button" className={`ajuste-chip${tipo === t ? ' activo' : ''}`} aria-pressed={tipo === t} onClick={() => setTipo(t)}>
++                {t === 'todos' ? 'Todos' : NOMBRE_TIPO[t]} <span>{cuenta(t)}</span>
++              </button>
++            ))}
++          </div>
++          <input type="search" className="ajuste-buscar" placeholder="Filtrar por nombre (opcional)…" value={q} onChange={(e) => setQ(e.target.value)} />
++          <p className="tenue ajuste-orden">Ordenados por lo que pesan en el precio final (con indirectos): los de arriba son los que más mueven el total.</p>
++          {cargando && <p className="tenue">Calculando…</p>}
++          {!cargando && filas.length === 0 && <p className="tenue">{libres.length === 0 ? 'Ya elegiste todos los recursos.' : 'Ningún recurso coincide.'}</p>}
++          <ul className="ajuste-lista-rec">
++            {filas.map((r) => (
++              <li key={r.clave}>
++                <button type="button" onClick={() => onElegir(r.clave)} title="Agregar para cambiarlo por separado">
++                  <span className="rec-nombre"><b>{r.nombre}</b><span className="tenue">{NOMBRE_TIPO[r.tipo]} · {r.precio ? `Bs ${bs(r.precio)}${r.unidad ? ` / ${r.unidad}` : ''}` : 'varios precios'} · en {r.usos} {r.usos === 1 ? 'ítem' : 'ítems'}</span></span>
++                  <span className="rec-peso">
++                    <b>{fmt.format(Number(r.peso_pct))} %</b>
++                    <span className="tenue" title="Lo que se movería el total por cada 10 % de cambio en este recurso">cada 10 % ≈ Bs {fmt.format(Number(r.peso) / 10)}</span>
++                    <i style={{ width: `${Math.max(2, (Number(r.peso) / mayor) * 100)}%` }} />
++                  </span>
++                </button>
++              </li>
++            ))}
++          </ul>
++        </>
++      )}
++    </div>
++  );
++}
++
++/** Recursos antes y después, en bloques por tipo con su subtotal. Es costo directo: sin cargas, gastos generales ni utilidad. */
++function TablaRecursos({ filas, soloCambian }: { filas: RecursoCambioAjuste[]; soloCambian: boolean }) {
++  const visibles = soloCambian ? filas.filter((r) => r.cambia) : filas;
++  if (visibles.length === 0) return <p className="tenue ajuste-vacio">Ningún recurso cambia todavía. Marca algo a la izquierda.</p>;
++  return (
++    <table className="tabla-ajuste">
++      <thead>
++        <tr><th>Recurso</th><th className="num">Cantidad total</th><th className="num">Precio medio antes</th><th className="num">Precio medio después</th>
++          <th className="num">Importe antes</th><th className="num">Importe después</th><th className="num">Dif.</th></tr>
++      </thead>
++      {(['material', 'mano_obra', 'equipo'] as const).map((t) => {
++        const del = visibles.filter((r) => r.tipo === t);
++        if (del.length === 0) return null;
++        const suma = (campo: 'importe_antes' | 'importe_despues' | 'diferencia') => del.reduce((a, r) => a + Number(r[campo]), 0);
++        const dif = suma('diferencia');
++        return (
++          <tbody key={t}>
++            <tr className="grupo-tipo">
++              <td colSpan={4}>{NOMBRE_TIPO[t]} <span className="tenue">({del.length})</span></td>
++              <td className="num">{fmt.format(suma('importe_antes'))}</td><td className="num">{fmt.format(suma('importe_despues'))}</td>
++              <td className={`num ${claseDif(String(dif))}`}>{conSigno(String(dif))}</td>
++            </tr>
++            {del.map((r) => (
++              <tr key={r.clave} className={r.cambia ? 'cambia' : ''}>
++                <td>{r.nombre}{r.unidad && <span className="tenue"> ({r.unidad})</span>}</td>
++                <td className="num">{r.cantidad_antes === r.cantidad_despues ? fmt.format(Number(r.cantidad_antes)) : `${fmt.format(Number(r.cantidad_antes))} → ${fmt.format(Number(r.cantidad_despues))}`}</td>
++                <td className="num">{bs(r.precio_antes)}</td><td className="num">{bs(r.precio_despues)}</td>
++                <td className="num">{bs(r.importe_antes)}</td><td className="num">{bs(r.importe_despues)}</td>
++                <td className={`num ${claseDif(r.diferencia)}`}>{conSigno(r.diferencia)}</td>
++              </tr>
++            ))}
++          </tbody>
++        );
++      })}
++    </table>
++  );
++}
+diff --git a/frontend/src/components/ajuste.css b/frontend/src/components/ajuste.css
+index 2cc7d1c..8763c9b 100644
+--- a/frontend/src/components/ajuste.css
++++ b/frontend/src/components/ajuste.css
+@@ -82,3 +82,37 @@
+ .tabla-ajuste .num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+ .tabla-ajuste tr.cambia td { background:color-mix(in srgb, var(--plano-suave) 55%, transparent); }
+ .ajuste-copia { display:flex; gap:6px; align-items:center; }
++
++/* Metas con descripción */
++.ajuste-metas { border:0; margin:8px 0 0; padding:0; min-width:0; }
++.ajuste-metas legend { font-size:.92rem; font-weight:600; padding:0; margin-bottom:2px; }
++.ajuste-metas-grupo { margin:6px 0; }
++.ajuste-metas-titulo { display:block; font-size:.78rem; text-transform:uppercase; letter-spacing:.04em; color:var(--tinta-2); margin:6px 0 3px; }
++.ajuste-meta-opcion { display:flex; gap:8px; align-items:flex-start; padding:6px 8px; margin:3px 0; border:1px solid var(--linea); border-radius:6px; cursor:pointer; background:var(--superficie); }
++.ajuste-meta-opcion:hover { border-color:var(--plano); }
++.ajuste-meta-opcion.activa { border-color:var(--btn-prim-borde); background:var(--plano-suave); }
++.ajuste-meta-opcion > input { margin-top:3px; }
++.ajuste-meta-texto { display:grid; gap:2px; min-width:0; flex:1; }
++.ajuste-meta-texto .tenue { font-size:.84rem; margin:0; }
++.ajuste-meta-ejemplo { font-size:.8rem; color:var(--tinta-2); font-style:italic; }
++.ajuste-meta-texto .ajuste-input { margin-top:4px; max-width:240px; }
++.ajuste-objetivo { margin-top:4px; font-weight:600; color:var(--plano); font-size:.88rem; }
++
++/* Lista completa de recursos */
++.ajuste-chips { display:flex; flex-wrap:wrap; gap:4px; margin:6px 0; }
++.ajuste-chip { padding:2px 9px; border:1px solid var(--linea); border-radius:12px; background:var(--superficie); cursor:pointer; font-size:.84rem; }
++.ajuste-chip span { opacity:.7; margin-left:2px; }
++.ajuste-chip.activo { background:var(--btn-prim); border-color:var(--btn-prim-borde); color:#fff; }
++.ajuste-orden { font-size:.8rem; margin:4px 0; }
++.ajuste-lista-rec { list-style:none; margin:4px 0; padding:0; max-height:260px; overflow-y:auto; border:1px solid var(--linea); border-radius:6px; }
++.ajuste-lista-rec li + li { border-top:1px solid var(--linea); }
++.ajuste-lista-rec button { display:flex; justify-content:space-between; gap:10px; width:100%; padding:5px 9px; border:0; background:var(--superficie); text-align:left; cursor:pointer; color:inherit; }
++.ajuste-lista-rec button:hover { background:var(--plano-suave); }
++.rec-nombre { display:grid; min-width:0; }
++.rec-nombre .tenue { font-size:.78rem; margin:0; }
++.rec-peso { display:grid; justify-items:end; min-width:118px; position:relative; padding-bottom:4px; }
++.rec-peso .tenue { font-size:.74rem; margin:0; white-space:nowrap; }
++.rec-peso i { position:absolute; right:0; bottom:0; height:3px; border-radius:2px; background:var(--btn-prim); opacity:.55; max-width:100%; }
++.ajuste-aviso.dividido { border-left:4px solid var(--aviso); }
++.tabla-ajuste tr.grupo-tipo td { background:var(--papel); font-weight:600; border-top:2px solid var(--linea); }
++.ajuste-vacio { padding:8px 10px; }
+diff --git a/frontend/src/types.ts b/frontend/src/types.ts
+index ef772f9..e75e6fe 100644
+--- a/frontend/src/types.ts
++++ b/frontend/src/types.ts
+@@ -588,5 +588,14 @@ export interface AjusteOut {
+   avisos: string[];
+   items_sin_precio: number;
+   lineas_cambiadas: number;
++  recursos_disponibles: RecursoDisponibleAjuste[];
++  recursos_cambio: RecursoCambioAjuste[];
++  precios_divididos: PrecioDivididoAjuste[];
+ }
++export interface RecursoDisponibleAjuste { clave: string; nombre: string; tipo: TipoRecurso; unidad: string; precio: string | null; usos: number; peso: string; peso_pct: string }
++export interface RecursoCambioAjuste {
++  clave: string; nombre: string; tipo: TipoRecurso; unidad: string; cantidad_antes: string; cantidad_despues: string;
++  precio_antes: string; precio_despues: string; importe_antes: string; importe_despues: string; diferencia: string; cambia: boolean;
++}
++export interface PrecioDivididoAjuste { clave: string; nombre: string; tipo: TipoRecurso; precios: string[]; items_cambian: number; items_fuera: number; numeros_fuera: number[] }
+ export interface AjusteAplicadoOut { proyecto: ProyectoOut; copia_id: number | null; copia_nombre: string | null; lineas_cambiadas: number; items_cambiados: number }

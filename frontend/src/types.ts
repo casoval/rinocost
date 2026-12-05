@@ -588,5 +588,14 @@ export interface AjusteOut {
   avisos: string[];
   items_sin_precio: number;
   lineas_cambiadas: number;
+  recursos_disponibles: RecursoDisponibleAjuste[];
+  recursos_cambio: RecursoCambioAjuste[];
+  precios_divididos: PrecioDivididoAjuste[];
 }
+export interface RecursoDisponibleAjuste { clave: string; nombre: string; tipo: TipoRecurso; unidad: string; precio: string | null; usos: number; peso: string; peso_pct: string }
+export interface RecursoCambioAjuste {
+  clave: string; nombre: string; tipo: TipoRecurso; unidad: string; cantidad_antes: string; cantidad_despues: string;
+  precio_antes: string; precio_despues: string; importe_antes: string; importe_despues: string; diferencia: string; cambia: boolean;
+}
+export interface PrecioDivididoAjuste { clave: string; nombre: string; tipo: TipoRecurso; precios: string[]; items_cambian: number; items_fuera: number; numeros_fuera: number[] }
 export interface AjusteAplicadoOut { proyecto: ProyectoOut; copia_id: number | null; copia_nombre: string | null; lineas_cambiadas: number; items_cambiados: number }

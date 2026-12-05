@@ -82,3 +82,37 @@
 .tabla-ajuste .num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .tabla-ajuste tr.cambia td { background:color-mix(in srgb, var(--plano-suave) 55%, transparent); }
 .ajuste-copia { display:flex; gap:6px; align-items:center; }
+
+/* Metas con descripción */
+.ajuste-metas { border:0; margin:8px 0 0; padding:0; min-width:0; }
+.ajuste-metas legend { font-size:.92rem; font-weight:600; padding:0; margin-bottom:2px; }
+.ajuste-metas-grupo { margin:6px 0; }
+.ajuste-metas-titulo { display:block; font-size:.78rem; text-transform:uppercase; letter-spacing:.04em; color:var(--tinta-2); margin:6px 0 3px; }
+.ajuste-meta-opcion { display:flex; gap:8px; align-items:flex-start; padding:6px 8px; margin:3px 0; border:1px solid var(--linea); border-radius:6px; cursor:pointer; background:var(--superficie); }
+.ajuste-meta-opcion:hover { border-color:var(--plano); }
+.ajuste-meta-opcion.activa { border-color:var(--btn-prim-borde); background:var(--plano-suave); }
+.ajuste-meta-opcion > input { margin-top:3px; }
+.ajuste-meta-texto { display:grid; gap:2px; min-width:0; flex:1; }
+.ajuste-meta-texto .tenue { font-size:.84rem; margin:0; }
+.ajuste-meta-ejemplo { font-size:.8rem; color:var(--tinta-2); font-style:italic; }
+.ajuste-meta-texto .ajuste-input { margin-top:4px; max-width:240px; }
+.ajuste-objetivo { margin-top:4px; font-weight:600; color:var(--plano); font-size:.88rem; }
+
+/* Lista completa de recursos */
+.ajuste-chips { display:flex; flex-wrap:wrap; gap:4px; margin:6px 0; }
+.ajuste-chip { padding:2px 9px; border:1px solid var(--linea); border-radius:12px; background:var(--superficie); cursor:pointer; font-size:.84rem; }
+.ajuste-chip span { opacity:.7; margin-left:2px; }
+.ajuste-chip.activo { background:var(--btn-prim); border-color:var(--btn-prim-borde); color:#fff; }
+.ajuste-orden { font-size:.8rem; margin:4px 0; }
+.ajuste-lista-rec { list-style:none; margin:4px 0; padding:0; max-height:260px; overflow-y:auto; border:1px solid var(--linea); border-radius:6px; }
+.ajuste-lista-rec li + li { border-top:1px solid var(--linea); }
+.ajuste-lista-rec button { display:flex; justify-content:space-between; gap:10px; width:100%; padding:5px 9px; border:0; background:var(--superficie); text-align:left; cursor:pointer; color:inherit; }
+.ajuste-lista-rec button:hover { background:var(--plano-suave); }
+.rec-nombre { display:grid; min-width:0; }
+.rec-nombre .tenue { font-size:.78rem; margin:0; }
+.rec-peso { display:grid; justify-items:end; min-width:118px; position:relative; padding-bottom:4px; }
+.rec-peso .tenue { font-size:.74rem; margin:0; white-space:nowrap; }
+.rec-peso i { position:absolute; right:0; bottom:0; height:3px; border-radius:2px; background:var(--btn-prim); opacity:.55; max-width:100%; }
+.ajuste-aviso.dividido { border-left:4px solid var(--aviso); }
+.tabla-ajuste tr.grupo-tipo td { background:var(--papel); font-weight:600; border-top:2px solid var(--linea); }
+.ajuste-vacio { padding:8px 10px; }

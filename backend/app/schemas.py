@@ -1028,6 +1028,45 @@ class ResultadoMetaOut(BaseModel):
     mensaje: str = ""
 
 
+class RecursoDisponibleOut(BaseModel):
+    """Un recurso del proyecto que se puede cambiar, con lo que pesa en el precio final (con indirectos)."""
+    clave: str
+    nombre: str
+    tipo: str
+    unidad: str = ""
+    precio: Optional[str] = None  # solo si todas sus líneas tienen el mismo precio
+    usos: int
+    peso: str  # Bs del total del proyecto que dependen de este recurso
+    peso_pct: str
+
+
+class RecursoCambioOut(BaseModel):
+    """Un recurso antes y después: cantidad total, precio medio e importe (costo directo, sin indirectos)."""
+    clave: str
+    nombre: str
+    tipo: str
+    unidad: str = ""
+    cantidad_antes: str
+    cantidad_despues: str
+    precio_antes: str
+    precio_despues: str
+    importe_antes: str
+    importe_despues: str
+    diferencia: str
+    cambia: bool
+
+
+class PrecioDivididoOut(BaseModel):
+    """Un recurso que quedaría con varios precios porque algunos ítems se dejaron fuera del cambio."""
+    clave: str
+    nombre: str
+    tipo: str
+    precios: list[str]
+    items_cambian: int
+    items_fuera: int
+    numeros_fuera: list[int]
+
+
 class AjusteOut(BaseModel):
     total_antes: str
     total_despues: str
@@ -1043,6 +1082,9 @@ class AjusteOut(BaseModel):
     avisos: list[str] = []
     items_sin_precio: int = 0
     lineas_cambiadas: int = 0
+    recursos_disponibles: list[RecursoDisponibleOut] = []
+    recursos_cambio: list[RecursoCambioOut] = []
+    precios_divididos: list[PrecioDivididoOut] = []
 
 
 class AjusteAplicadoOut(BaseModel):
