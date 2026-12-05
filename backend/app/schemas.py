@@ -164,6 +164,7 @@ class ProyectoOut(BaseModel):
     recursos: list[RecursoProyectoOut] = []
     resumen_confianza: Optional[ResumenConfianzaOut] = None
     es_plantilla: bool = False
+    precio_referencial: Optional[str] = None
 
 
 class ProyectoResumen(BaseModel):
@@ -817,6 +818,7 @@ class ProyectoDatosIn(BaseModel):
     entidad: Optional[str] = None
     ubicacion: Optional[str] = None
     notas: Optional[str] = None
+    precio_referencial: Optional[str] = None  # vacío = quitarlo
 
 
 class ModuloIn(BaseModel):
@@ -914,3 +916,138 @@ class PlantillaAplicarIn(BaseModel):
     ubicacion: Optional[str] = None
     notas: Optional[str] = None
     modelo: Optional[str] = None     # clave del modelo de cálculo; vacío = el de la plantilla
+
+
+# ---- Ajuste del presupuesto a un precio referencial (simulador) --------------------------------------------
+
+class MetaAjusteIn(BaseModel):
+    """Lo que la persona quiere lograr con el total del proyecto."""
+    # ninguna: solo probar · porcentaje: bajar/subir un % · monto: bajar/subir Bs · total: dejarlo en (como máximo / como mínimo) Bs
+    # · referencial: quedar un % por debajo del precio referencial (0 = justo en el referencial)
+    tipo: Literal["ninguna", "porcentaje", "monto", "total", "referencial"] = "ninguna"
+    direccion: Literal["bajar", "subir"] = "bajar"
+    valor: Optional[str] = None
+
+
+class PalancaIn(BaseModel):
+    """Una cosa que se puede variar. `pct` es el cambio relativo en % (−5 = 5 % menos). Sin `pct` la palanca es LIBRE:
+    el programa calcula el % que hace falta para llegar a la meta. En «modelo:<paso>», `valor` fija el porcentaje nuevo."""
+    activa: bool = True
+    pct: Optional[str] = None
+    valor: Optional[str] = None
+
+
+class RecursoAjusteIn(BaseModel):
+    """Cambio puntual sobre UN recurso (manda sobre lo general de su tipo)."""
+    clave: str
+    precio: Optional[str] = None
+    precio_pct: Optional[str] = None
+    cantidad_pct: Optional[str] = None
+
+
+class AjusteIn(BaseModel):
+    meta: MetaAjusteIn = MetaAjusteIn()
+    palancas: dict[str, PalancaIn] = {}
+    recursos: list[RecursoAjusteIn] = []
+    items_excluidos: list[int] = []
+    precio_referencial: Optional[str] = None  # si no viene, se usa el del proyecto
+    copia_previa: bool = True  # solo al aplicar: guardar antes una copia del proyecto
+
+
+class PalancaOut(BaseModel):
+    clave: str
+    etiqueta: str
+    libre: bool
+    pct: Optional[str] = None  # % relativo aplicado (negativo = baja)
+    efecto: str  # Bs que cambia el total usando SOLO esta palanca
+    items_afectados: int
+    antes: Optional[str] = None  # modelo: porcentaje anterior
+    despues: Optional[str] = None  # modelo: porcentaje nuevo
+    aviso: Optional[str] = None
+    rendimiento_equivalente: Optional[str] = None  # mano de obra: cuánto más se rinde por hora
+
+
+class RecursoAjusteOut(BaseModel):
+    clave: str
+    nombre: str
+    tipo: str
+    efecto: str
+    lineas: int
+
+
+class ItemAjusteOut(BaseModel):
+    id: int
+    numero: int
+    descripcion: str
+    unidad: str
+    modulo_id: int
+    cantidad: str
+    precio_antes: str
+    precio_despues: str
+    total_antes: str
+    total_despues: str
+    diferencia: str
+    cambia: bool
+
+
+class ModuloAjusteOut(BaseModel):
+    id: int
+    codigo: str
+    nombre: str
+    antes: str
+    despues: str
+    diferencia: str
+
+
+class ConceptoAjusteOut(BaseModel):
+    codigo: str
+    etiqueta: str
+    antes: str
+    despues: str
+    diferencia: str
+
+
+class ReferencialAjusteOut(BaseModel):
+    precio_referencial: str
+    antes_pct: str
+    despues_pct: str
+    excede_antes: bool
+    excede_despues: bool
+    umbral_85: str
+    estado_despues: str
+    garantia_adicional: str
+    avisos: list[str] = []
+
+
+class ResultadoMetaOut(BaseModel):
+    tipo: str
+    objetivo: Optional[str] = None
+    alcanzada: Optional[bool] = None
+    pct_libre: Optional[str] = None  # el % que el programa calculó para las palancas libres
+    minimo_alcanzable: Optional[str] = None
+    mensaje: str = ""
+
+
+class AjusteOut(BaseModel):
+    total_antes: str
+    total_despues: str
+    diferencia: str
+    diferencia_pct: Optional[str] = None
+    meta: ResultadoMetaOut
+    referencial: Optional[ReferencialAjusteOut] = None
+    palancas: list[PalancaOut]
+    recursos: list[RecursoAjusteOut]
+    modulos: list[ModuloAjusteOut]
+    items: list[ItemAjusteOut]
+    conceptos: list[ConceptoAjusteOut]
+    avisos: list[str] = []
+    items_sin_precio: int = 0
+    lineas_cambiadas: int = 0
+
+
+class AjusteAplicadoOut(BaseModel):
+    proyecto: ProyectoOut
+    copia_id: Optional[int] = None
+    copia_nombre: Optional[str] = None
+    lineas_cambiadas: int
+    items_cambiados: int

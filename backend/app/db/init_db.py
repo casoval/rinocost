@@ -14,7 +14,8 @@ def _agregar_columnas_faltantes() -> None:
     """Agrega columnas nuevas a tablas que ya existen (create_all no lo hace), para no perder los proyectos."""
     insp = inspect(engine)
     nuevas = {
-        "proyecto": [("modelo_costos", "JSON"), ("ubicacion", "VARCHAR(200)"), ("notas", "TEXT"), ("es_plantilla", "BOOLEAN DEFAULT FALSE")],
+        "proyecto": [("modelo_costos", "JSON"), ("ubicacion", "VARCHAR(200)"), ("notas", "TEXT"), ("es_plantilla", "BOOLEAN DEFAULT FALSE"),
+                     ("precio_referencial", "NUMERIC(18, 2)")],
         "apu": [("grupo_id", "INTEGER")],
         "biblioteca": [("prioridad", "INTEGER DEFAULT 100")],
         "recurso": [("precio_referencia", "NUMERIC(18, 4)")],

@@ -9,12 +9,13 @@ from ..db.models import Item, Modulo, Proyecto
 from ..db.session import get_db
 from ..schemas import (
     ApuLibreOut, ItemMoverIn, MoverIn, ProyectoDuplicarIn, ItemEditIn, ItemNuevoIn, ItemsDeBibliotecaIn, ModuloEditIn, ModuloIn, ProyectoDatosIn, ProyectoNuevoIn,
-    AgregarDesdeApuIn, AgregarOut, CompletarOut, OmitirIn, PreguntasOut, RespuestaIn, RespuestaOut, AgregarRecursoIn, ApuBusquedaOut, CandidatoOut, RecursoBusquedaOut, CronogramaIn, CronogramaOut, CronogramaPdfIn, ExportarIn, LineaEditIn, LineaNuevaIn, LineaRestablecerIn, PrecioIn, PrecioRecursoIn, ProyectoOut, ProyectoResumen, VincularAutoIn,
+    AjusteAplicadoOut, AjusteIn, AjusteOut, AgregarDesdeApuIn, AgregarOut, CompletarOut, OmitirIn, PreguntasOut, RespuestaIn, RespuestaOut, AgregarRecursoIn, ApuBusquedaOut, CandidatoOut, RecursoBusquedaOut, CronogramaIn, CronogramaOut, CronogramaPdfIn, ExportarIn, LineaEditIn, LineaNuevaIn, LineaRestablecerIn, PrecioIn, PrecioRecursoIn, ProyectoOut, ProyectoResumen, VincularAutoIn,
     VincularAutoOut, VincularIn,
 )
 from ..exportadores.excel import exportar_xlsx
 from ..exportadores.pdf import exportar_b1_pdf, exportar_b2_item_pdf, exportar_b2_pdf
 from ..exportadores.pdf_cronograma import exportar_cronograma_pdf
+from ..services import ajuste as ajuste_srv
 from ..services import costos as costos_srv
 from ..services import apu as apu_srv
 from ..services import busqueda as busqueda_srv
@@ -189,6 +190,27 @@ def fijar_modelo_costos(proyecto_id: int, modelo: dict = Body(...), db: Session 
     if problemas:
         raise HTTPException(status_code=422, detail=" | ".join(problemas))
     return srv.a_proyecto_out(proyecto)
+
+
+@router.post("/{proyecto_id}/ajuste/simular", response_model=AjusteOut)
+def simular_ajuste(proyecto_id: int, datos: AjusteIn, db: Session = Depends(get_db)):
+    """Prueba una variante del presupuesto (precios, rendimientos, porcentajes del modelo…) SIN guardar nada: devuelve cómo
+    quedaría el total, cada módulo e ítem, y qué aporta cada palanca. Con una meta calcula el % que hace falta."""
+    proyecto = _solo_proyecto(db, proyecto_id, "El ajuste del presupuesto")
+    try:
+        return ajuste_srv.simular(proyecto, datos)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+@router.post("/{proyecto_id}/ajuste/aplicar", response_model=AjusteAplicadoOut)
+def aplicar_ajuste(proyecto_id: int, datos: AjusteIn, db: Session = Depends(get_db)):
+    """Guarda la variante en el proyecto (y, si se pide, una copia del proyecto tal como estaba)."""
+    proyecto = _solo_proyecto(db, proyecto_id, "El ajuste del presupuesto")
+    try:
+        return ajuste_srv.aplicar(db, proyecto, datos)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
 
 
 @router.patch("/items/{item_id}/precio", response_model=ProyectoOut)

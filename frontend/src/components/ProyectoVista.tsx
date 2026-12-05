@@ -4,6 +4,7 @@ import { api, descargar, mensajeDe, nombreArchivo } from '../api';
 import type { BibliotecaOut, ModoRecursos, ProyectoDatos, ProyectoOut, ModeloCostos, RecursoProyectoOut } from '../types';
 import { CeldaPrecio } from './CeldaPrecio';
 import { ModeloProyecto } from './ModeloProyecto';
+import { AjustePresupuesto } from './AjustePresupuesto';
 import { Cronograma } from './Cronograma';
 import { DetalleItem } from './DetalleItem';
 import { HojaB2Modal } from './HojaB2Modal';
@@ -83,6 +84,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   const estimar = forma === 'automatico'; // solo el automático estima; el semi pregunta y el manual lo haces tú
   const entradaEsp = useRef<HTMLInputElement>(null);
   const [editandoDatos, setEditandoDatos] = useState(false);
+  const [ajustando, setAjustando] = useState(false); // ventana «Ajustar presupuesto»
   const [formModulo, setFormModulo] = useState<'nuevo' | number | null>(null); // 'nuevo' = módulo nuevo; número = renombrar ese módulo
   const [nombreModulo, setNombreModulo] = useState('');
   const [formItem, setFormItem] = useState<{ moduloId: number } | { itemId: number } | null>(null);
@@ -291,6 +293,8 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
               <span className="tenue">Para duplicar o eliminar esta plantilla, usa Bibliotecas → Plantillas.</span>
             ) : (
               <>
+                <button type="button" className="boton primario" onClick={() => setAjustando(true)} disabled={proyecto.items_con_precio === 0}
+                        title={proyecto.items_con_precio === 0 ? 'Primero arma los precios de los ítems' : 'Bajar o subir el presupuesto hasta un precio referencial, probando qué cambiar'}>Ajustar presupuesto</button>
                 <button type="button" className="boton" onClick={onGuardarPlantilla} title="Guardar una copia de este proyecto como plantilla para empezar otros">Guardar como plantilla</button>
                 <button type="button" className="boton" onClick={onDuplicar} title="Crear una copia completa de este proyecto">Duplicar</button>
                 <button type="button" className="boton peligro" onClick={onBorrar}>Eliminar</button>
@@ -707,6 +711,10 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
             ))
           )}
         </ul>
+      )}
+      {ajustando && (
+        <AjustePresupuesto proyecto={proyecto} onCerrar={() => setAjustando(false)} onActualizar={onActualizar}
+                           onAplicado={(p, aviso) => { onActualizar(p); setAjustando(false); setError(''); setInfo(aviso); }} />
       )}
       {traerModulo !== null && (
         <TraerDeBiblioteca

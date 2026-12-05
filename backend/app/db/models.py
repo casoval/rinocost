@@ -40,6 +40,8 @@ class Proyecto(Base):
     archivo_b1: Mapped[Optional[str]] = mapped_column(String(255))
     modo_recursos: Mapped[str] = mapped_column(String(20), default="hibrido")  # pliego | biblioteca | hibrido
     modelo_costos: Mapped[Optional[dict]] = mapped_column(JSON)  # copia congelada del modelo de cálculo (None = solo costo directo)
+    # Tope de la convocatoria o del cliente (precio referencial). Solo sirve para comparar y para el ajuste del presupuesto.
+    precio_referencial: Mapped[Optional[float]] = mapped_column(Numeric(18, 2))
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
     # Una plantilla es un proyecto «de molde» (módulos e ítems con cantidades fijas): no sale en la lista de proyectos y se
     # administra desde Bibliotecas → Plantillas. Su descripción se guarda en `notas`.

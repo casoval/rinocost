@@ -1,6 +1,6 @@
 import type {
   AgregarOut, ApuBusquedaOut, CompletarOut, ConfirmacionOut, PreguntasOut, RespuestaOut, BibliotecaOut, CandidatoOut, RecursoBusquedaOut, Confianza, CronogramaIn, CronogramaOut, CronogramaPdfIn, ImportacionBibliotecaOut, ModoRecursos, ProyectoOut, ProyectoResumen, ProyectoNuevo, ProyectoDatos, ApuLibreOut,
-  ModeloCostos, PlantillaOut, ProbarModeloOut, ApuOtraOut, ItemUsoOut, ResultadoBusqueda, TipoBusqueda, ResultadoCopiaOut, CalculoItemOut, VincularAutoOut, UnidadOut, EquivalenciaRecursoOut, GrupoOut, ApuResumenOut, RecursoBibOut, ApuBibDetalleOut, LineaNueva, TipoRecurso, HojaB2Out,
+  ModeloCostos, AjusteIn, AjusteOut, AjusteAplicadoOut, PlantillaOut, ProbarModeloOut, ApuOtraOut, ItemUsoOut, ResultadoBusqueda, TipoBusqueda, ResultadoCopiaOut, CalculoItemOut, VincularAutoOut, UnidadOut, EquivalenciaRecursoOut, GrupoOut, ApuResumenOut, RecursoBibOut, ApuBibDetalleOut, LineaNueva, TipoRecurso, HojaB2Out,
 } from './types';
 
 const BASE = '/api';
@@ -153,6 +153,8 @@ export const api = {
   obtener: (id: number) => pedir<ProyectoOut>(`/proyectos/${id}`),
   /** Proyecto vacío para armarlo desde cero. */
   crearProyecto: (datos: ProyectoNuevo) => pedir<ProyectoOut>('/proyectos', J('POST', datos)),
+  simularAjuste: (id: number, cuerpo: AjusteIn) => pedir<AjusteOut>(`/proyectos/${id}/ajuste/simular`, J('POST', cuerpo)),
+  aplicarAjuste: (id: number, cuerpo: AjusteIn) => pedir<AjusteAplicadoOut>(`/proyectos/${id}/ajuste/aplicar`, J('POST', cuerpo)),
   editarDatos: (id: number, cambios: ProyectoDatos) => pedir<ProyectoOut>(`/proyectos/${id}`, J('PATCH', cambios)),
   crearModulo: (proyectoId: number, nombre: string, codigo?: string) =>
     pedir<ProyectoOut>(`/proyectos/${proyectoId}/modulos`, J('POST', { nombre, codigo: codigo || null })),

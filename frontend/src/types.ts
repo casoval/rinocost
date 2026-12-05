@@ -164,6 +164,7 @@ export interface ProyectoOut {
   recursos: RecursoProyectoOut[];
   resumen_confianza: ResumenConfianzaOut | null;
   es_plantilla?: boolean;
+  precio_referencial?: string | null;
 }
 
 /** Plantilla de proyecto: módulos e ítems con cantidades fijas y su análisis de precio, para empezar proyectos nuevos. */
@@ -535,6 +536,7 @@ export interface ProyectoDatos {
   entidad?: string | null;
   ubicacion?: string | null;
   notas?: string | null;
+  precio_referencial?: string | null;
 }
 
 /** Ítem de biblioteca que se puede traer a un proyecto (búsqueda sin ítem de referencia). */
@@ -548,3 +550,43 @@ export interface ApuLibreOut {
   lineas: number;
   costo: string | null;
 }
+
+// ---- Ajuste del presupuesto a un precio referencial ----
+export type TipoMeta = 'ninguna' | 'porcentaje' | 'monto' | 'total' | 'referencial';
+export interface MetaAjuste { tipo: TipoMeta; direccion: 'bajar' | 'subir'; valor: string }
+export interface PalancaAjuste { activa: boolean; pct?: string; valor?: string }
+export interface RecursoAjuste { clave: string; precio?: string; precio_pct?: string; cantidad_pct?: string }
+export interface AjusteIn {
+  meta: MetaAjuste;
+  palancas: Record<string, PalancaAjuste>;
+  recursos: RecursoAjuste[];
+  items_excluidos: number[];
+  precio_referencial?: string | null;
+  copia_previa?: boolean;
+}
+export interface PalancaAjusteOut {
+  clave: string; etiqueta: string; libre: boolean; pct: string | null; efecto: string; items_afectados: number;
+  antes: string | null; despues: string | null; aviso: string | null; rendimiento_equivalente: string | null;
+}
+export interface ItemAjusteOut {
+  id: number; numero: number; descripcion: string; unidad: string; modulo_id: number; cantidad: string;
+  precio_antes: string; precio_despues: string; total_antes: string; total_despues: string; diferencia: string; cambia: boolean;
+}
+export interface FilaAjusteOut { antes: string; despues: string; diferencia: string }
+export interface AjusteOut {
+  total_antes: string; total_despues: string; diferencia: string; diferencia_pct: string | null;
+  meta: { tipo: string; objetivo: string | null; alcanzada: boolean | null; pct_libre: string | null; minimo_alcanzable: string | null; mensaje: string };
+  referencial: {
+    precio_referencial: string; antes_pct: string; despues_pct: string; excede_antes: boolean; excede_despues: boolean;
+    umbral_85: string; estado_despues: string; garantia_adicional: string; avisos: string[];
+  } | null;
+  palancas: PalancaAjusteOut[];
+  recursos: { clave: string; nombre: string; tipo: string; efecto: string; lineas: number }[];
+  modulos: (FilaAjusteOut & { id: number; codigo: string; nombre: string })[];
+  items: ItemAjusteOut[];
+  conceptos: (FilaAjusteOut & { codigo: string; etiqueta: string })[];
+  avisos: string[];
+  items_sin_precio: number;
+  lineas_cambiadas: number;
+}
+export interface AjusteAplicadoOut { proyecto: ProyectoOut; copia_id: number | null; copia_nombre: string | null; lineas_cambiadas: number; items_cambiados: number }

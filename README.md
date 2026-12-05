@@ -223,7 +223,8 @@ usuario lo pruebe en su computador · **[PENDIENTE]** no existe.
 | **Proyecto en blanco** (menú → «Nuevo proyecto» → «Proyecto en blanco»): nombre, cliente, ubicación, notas y modelo de cálculo; módulos propios; ítems escritos a mano o traídos de las bibliotecas con su APU copiado | [POR PROBAR] 24 pruebas de API + prueba de pantalla con jsdom (no incluida en el repo) |
 | **Reordenar** (▲▼ en módulos e ítems propios, y «Mover a…» otro módulo) y **Duplicar proyecto** (copia completa: módulos, ítems, APU con sus líneas, modelo, avisos) | [POR PROBAR] 14 pruebas de API + prueba de pantalla con jsdom (no incluida en el repo) |
 | **Editar datos del proyecto** (nombre, cliente, ubicación, notas) en proyectos importados y en blanco | [POR PROBAR] |
-| Control de propuesta vs. precio referencial (regla del 85 %, garantías) | [HECHO] solo en el backend (`app/costos/control.py`); **sin pantalla ni endpoint** |
+| Control de propuesta vs. precio referencial (regla del 85 %, garantías) | [HECHO] backend; **ya se ve en pantalla dentro de «Ajustar presupuesto»** (barra 85 % / 100 %); falta usar antigüedad (art. 16) y anticipo (art. 19) |
+| **Ajustar presupuesto** (botón en la cabecera del proyecto): precio referencial guardado en el proyecto; meta (bajar/subir %, monto, «menor que», quedar bajo el referencial); palancas con casilla (precios, rendimientos, porcentajes del modelo, un recurso puntual, ítems que se dejan fuera); simulación en tiempo real antes/después; aplicar con copia previa | [POR PROBAR] 29 pruebas de backend + recorrido en Chromium real contra el backend real (abrir, simular, aplicar, copia); el usuario aún no lo ha visto |
 | Cuentas de usuario (registro, ingreso, datos privados por usuario) | [PENDIENTE] (sección 16, etapa A) |
 | Lector de la «Revista Presupuesto y Construcción» (PDF → biblioteca en Excel con informe de validación) | [POR PROBAR] 16 pruebas con páginas sintéticas; **sugiere la unidad de cada ítem** (confianza alta/media/baja); sobre el PDF real: 420 APU, 2.614 líneas, 419 con precio idéntico al impreso; el usuario aún no lo ha corrido |
 | **Editor de bibliotecas** (Bibliotecas → «Abrir y editar»): bibliotecas vacías, grupos, ítems, líneas, catálogos de materiales / mano de obra / equipo con unidades, recursos libres que se agregan solos, traer recursos de otras bibliotecas | [POR PROBAR] 16 pruebas de API + 2 pruebas de pantalla con navegador simulado contra el backend real (no incluidas en el repo); el usuario aún no lo ha visto |
@@ -317,6 +318,7 @@ ubicación, notas) · `POST /{id}/modulos` · `PATCH|DELETE /modulos/{id}` · `P
 (`{items:[{apu_id, cantidad?}]}`: cada ítem nace con el nombre y la unidad del APU y con una copia de su análisis) · `PATCH|DELETE /items/{id}` ·
 `POST /modulos/{id}/mover` y `POST /items/{id}/mover` (`{direccion: arriba|abajo}`; el ítem también admite `{modulo_id}` para pasar al final de otro módulo del mismo proyecto) ·
 `POST /{id}/duplicar` (`{nombre?}`; sin nombre queda «X (copia)») ·
+**Ajuste a un precio referencial:** `POST /{id}/ajuste/simular` (no guarda nada) y `POST /{id}/ajuste/aplicar` (cuerpo `AjusteIn`: `meta{tipo,direccion,valor}`, `palancas{clave:{activa,pct?,valor?}}`, `recursos[]`, `items_excluidos[]`, `precio_referencial?`, `copia_previa`); `PATCH /{id}` ahora acepta `precio_referencial` (vacío lo quita). ·
 `GET /buscar-apus-biblioteca?q=&biblioteca_ids=` (busca ítems de las bibliotecas sin necesitar un ítem de referencia).
 **Regla:** lo que viene del B-1 sigue bloqueado: sus ítems no se editan, no se borran ni se mueven, y un módulo con ítems del B-1 no se renombra ni se borra
 (422 con el motivo). Sí se pueden agregar módulos e ítems propios a un proyecto importado (quedan con `origen = manual` o `biblioteca`).
@@ -903,3 +905,30 @@ que puedan **bajarla completa**; el sistema debe poder retirar una biblioteca. N
 - El lector de la revista ahora **sugiere la unidad de cada ítem** (`unidades_sugeridas.py`) con su confianza y su motivo; el Excel
   generado trae las unidades con color, la hoja «Unidades sugeridas» y las instrucciones. Opción `--sin-sugerir-unidades`.
   Importado con el importador de la app: 420 ítems, 2.614 líneas, 0 errores. 3 pruebas nuevas (150 → 186 con los cuatro parches).
+
+
+---
+
+## 17. Ajustar presupuesto a un precio referencial (simulador)
+
+**Para qué:** en licitación o para un privado casi siempre hay un tope. Con los ítems ya calculados, la persona elige **qué** variar y **cuánto**, ve el
+efecto en tiempo real (antes / después, por ítem, módulo y concepto) y recién entonces lo aplica. Código: `services/ajuste.py`, esquemas `AjusteIn/AjusteOut` en
+`schemas.py`, pantalla `components/AjustePresupuesto.tsx` (+ `ajuste.css`), pruebas `tests/test_ajuste.py`. La columna nueva `proyecto.precio_referencial` se agrega sola al arrancar.
+
+**Reglas (no cambiar sin hablar con el usuario)**
+- **Simular nunca guarda.** Cálculo en el servidor con `Decimal` y el mismo redondeo que el resto (cantidad a 6 decimales, precio de línea a 4, precio unitario según el modelo).
+- **Palancas** (cada una con casilla): `precio:<material|mano_obra|equipo|directo>`, `rend:<material|mano_obra|equipo>` (cantidad por unidad: menos = más rendimiento) y
+  `modelo:<paso>` (porcentaje de gastos generales, utilidad, IT, cargas…). Más: cambios **puntuales** sobre un recurso (mandan sobre lo general de su tipo) e ítems **excluidos**.
+- **% fijo o libre:** cada palanca lleva un % de cambio relativo (−5 = 5 % menos). Si se deja **vacío**, es *libre*: con una meta, el programa halla el **único % común** de
+  todas las libres que lleva el total a la meta (el total es monótono en ese %: acercamiento en coma flotante + verificación exacta en `Decimal`, a milésimas de punto).
+  *Bajar* = total ≤ meta; *subir* = total ≥ meta. Si no se alcanza ni al límite, lo dice y da el mínimo/máximo posible, y **no deja aplicar**.
+- Los porcentajes del modelo fuera del rango de referencia **avisan, no bloquean** (misma regla que la pantalla «Cálculo»).
+- **Aplicar:** cada línea cambiada guarda su valor original (`_guardar_base`) y su origen pasa a «manual». **Límite conocido:** en esta app un precio sin marca de confianza
+  cuenta como «escrito por la persona» y no tiene valor por defecto al que volver con la flecha circular; las **cantidades** sí vuelven. La red de seguridad real es la
+  **copia previa** del proyecto («X (antes del ajuste)», casilla activada por defecto). Si el ajuste falla, la copia se borra.
+- No hay deshacer propio, y las variantes de la ventana viven solo mientras está abierta (no se guardan en la base).
+- El efecto «por palanca» se mide con esa palanca sola; juntas se multiplican, por eso la suma no tiene por qué dar la diferencia total.
+- Un ítem con precio guardado distinto al recalculado con el modelo actual se avisa; aquí se usa el recalculado.
+
+**Ideas para después:** guardar variantes con nombre en la base; metas distintas por módulo; reparto ponderado (que el % libre no sea uniforme); sensibilidad («qué recurso mueve más
+el total»); exportar la comparación de variantes a Excel/PDF; usar la antigüedad del referencial (art. 16).
