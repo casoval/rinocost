@@ -61,9 +61,9 @@ h3 { font-size:1.05rem; }
 .marca { padding:4px 6px 12px; border-bottom:1px solid var(--lat-linea); }
 .marca h1 { margin:0; line-height:0; }
 .marca .logo { display:none; width:100%; height:auto; }   /* se muestra solo el logo hecho para el fondo del menú actual */
-:root:not([data-estilo="moderno"])[data-tema="claro"] .marca .logo-claro,
+:root[data-tema="claro"] .marca .logo-claro,
 :root:not([data-estilo="moderno"]):is([data-tema="oscuro"], [data-tema="mixto"]) .marca .logo-oscuro,
-:root[data-estilo="moderno"] .marca .logo-moderno { display:block; }
+:root[data-estilo="moderno"]:not([data-tema="claro"]) .marca .logo-moderno { display:block; }
 .menu { list-style:none; margin:0; padding:0; display:grid; gap:2px; }
 .opcion { all:unset; box-sizing:border-box; display:grid; width:100%; padding:6px 10px; border-radius:4px; border-left:3px solid transparent; cursor:pointer; }
 .opcion:hover { background:var(--plano-suave); }
@@ -434,6 +434,12 @@ table { font-variant-numeric:tabular-nums; }   /* los dígitos de las columnas n
   border-right-color:transparent;
 }
 :root[data-estilo="moderno"] .marca { border-bottom-color:#ffffff1a; }
+/* Moderno + apariencia Claro: menú claro y cálido (con grafito sería casi igual que Auto); logo para fondo claro */
+:root[data-estilo="moderno"][data-tema="claro"] {
+  --lat-fondo:#F6F3EE; --lat-tinta:#1F1D1A; --lat-tenue:#6A645D; --lat-activo:#FF8A1F24; --lat-linea:#E3DED5;
+  --lat-campo:#FFFFFF; --lat-acento:#B25500;
+}
+:root[data-estilo="moderno"][data-tema="claro"] .marca { border-bottom-color:var(--lat-linea); }
 :root[data-estilo="moderno"] .lat-nuevo { background:linear-gradient(135deg,#FFA21F,#FF5A00); color:#1A0F05; border-radius:9px; padding:10px; font-weight:750;
   box-shadow:0 6px 18px -4px #ff6a0066; transition:transform .12s, box-shadow .12s; }
 :root[data-estilo="moderno"] .lat-nuevo:hover { filter:none; transform:translateY(-1px); box-shadow:0 9px 22px -4px #ff6a008c; }
