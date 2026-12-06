@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { api, descargar, mensajeDe, nombreArchivo } from '../api';
-import type { ActividadCronoOut, CronogramaIn, CronogramaOut, EscalaPdf, ForzadoOut, ObjetivoCrono, PapelPdf, ProyectoOut, RecomendacionTiempoOut, Secuencia, TipoCalendario, TipoPlazo } from '../types';
+import type { ActividadCronoOut, CronogramaIn, CronogramaOut, EscalaPdf, ForzadoOut, ObjetivoCrono, OrientacionPdf, PapelPdf, PlanPdfOut, ProyectoOut, RecomendacionTiempoOut, Secuencia, TipoCalendario, TipoPlazo } from '../types';
 import './cronograma.css';
 
 const SECUENCIAS: { valor: Secuencia; titulo: string }[] = [
@@ -116,9 +116,25 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
   const [empresa, setEmpresa] = useState('');
   const [papel, setPapel] = useState<PapelPdf>('carta');
   const [escalaPdf, setEscalaPdf] = useState<EscalaPdf>('auto');
+  const [orientacion, setOrientacion] = useState<OrientacionPdf>('horizontal');
+  const [repetirNombres, setRepetirNombres] = useState(true);
+  const [plan, setPlan] = useState<PlanPdfOut | null>(null);  // cuántas hojas saldrán con las opciones elegidas
   const [resultado, setResultado] = useState<CronogramaOut | null>(null);
   const [error, setError] = useState('');
   const [ocupado, setOcupado] = useState(false);
+
+  // Vista previa de hojas: se recalcula al cambiar papel, orientación, escala o el cronograma (el servidor decide, igual que al imprimir).
+  useEffect(() => {
+    if (!resultado || resultado.actividades.length === 0) { setPlan(null); return; }
+    let vigente = true;
+    const espera = window.setTimeout(() => {
+      api.planPdfCronograma(proyecto.id, { ...cuerpo(), empresa: null, papel, escala: escalaPdf, orientacion, repetir_nombres: repetirNombres })
+        .then((p) => { if (vigente) setPlan(p); })
+        .catch(() => { if (vigente) setPlan(null); });
+    }, 350);
+    return () => { vigente = false; window.clearTimeout(espera); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resultado, papel, escalaPdf, orientacion, repetirNombres, proyecto.id]);
 
   function cuerpo(cambios?: Cambios): CronogramaIn {
     const tipoPlazo: TipoPlazo = calendario === 'corridos' ? 'calendario' : 'habiles';
@@ -205,7 +221,7 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
     try {
       setError('');
       setOcupado(true);
-      await api.abrirPdfCronograma(proyecto.id, { ...cuerpo(), empresa: empresa.trim() || null, papel, escala: escalaPdf });
+      await api.abrirPdfCronograma(proyecto.id, { ...cuerpo(), empresa: empresa.trim() || null, papel, escala: escalaPdf, orientacion, repetir_nombres: repetirNombres });
     } catch (e) {
       setError(mensajeDe(e));
     } finally {
@@ -439,6 +455,13 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
             <option value="tabloide">Tabloide 11 × 17 pulg.</option>
           </select>
         </label>
+        <label>Orientación{' '}
+          <select value={orientacion} onChange={(e) => setOrientacion(e.target.value as OrientacionPdf)}>
+            <option value="horizontal">Horizontal (apaisada)</option>
+            <option value="auto">Automática (la que use menos hojas)</option>
+            <option value="vertical">Vertical</option>
+          </select>
+        </label>
         <label>Escala del Gantt{' '}
           <select value={escalaPdf} onChange={(e) => setEscalaPdf(e.target.value as EscalaPdf)}>
             <option value="auto">Automática (una hoja si se lee bien; si no, varias)</option>
@@ -447,11 +470,17 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
             <option value="dias">Por días, en varias hojas (más ancho)</option>
           </select>
         </label>
+        <label className="crono-repetir" title="Desmárcalo si vas a pegar las hojas de lado: así el Gantt sigue sin columnas de nombres en medio.">
+          <input type="checkbox" checked={repetirNombres} onChange={(e) => setRepetirNombres(e.target.checked)} />
+          Repetir los nombres de las tareas en cada hoja
+        </label>
+        {plan && <PlanHojas plan={plan} escala={escalaPdf} orientacionPedida={orientacion} repetir={repetirNombres} />}
         <details className="crono-consejos">
           <summary>Consejos para imprimir cronogramas largos</summary>
           <ul>
-            <li>Papel apaisado y más grande (Oficio, A3 o Tabloide) para que todo el plazo entre en menos hojas; en una impresora común, Carta o A4 y la escala «Por semanas».</li>
-            <li>Con plazos de más de ~90 días, «Automática» reparte el Gantt en hojas seguidas: la primera lleva toda la tabla y las siguientes solo Id y nombre. Cada hoja dice «continúa en la hoja siguiente» para pegarlas de lado.</li>
+            <li>Un papel más grande (Oficio, A3 o Tabloide) reparte el plazo en menos hojas; en una impresora común, Carta o A4 y la escala «Por semanas». La orientación «Automática» elige horizontal o vertical según cuál use menos hojas.</li>
+            <li>Con plazos de más de ~90 días, «Automática» reparte el Gantt en hojas seguidas. Cada hoja dice en el pie su columna y su fila, y «Continúa en la hoja siguiente».</li>
+            <li>Para pegar las hojas de lado, desmarca «Repetir los nombres de las tareas en cada hoja»: solo la primera lleva la tabla y el Gantt sigue continuo. Pega a tope, recortando el margen blanco que dejó la impresora.</li>
             <li>Para pegar en pared o plano, en el visor del PDF imprime con «Tamaño real» (sin «Ajustar a la página») para no perder la escala.</li>
             <li>Para presentar, usa «Todo en una hoja» solo si el plazo es corto; si no, las barras quedan muy finas.</li>
             <li>El Excel ya sale configurado para imprimir a un ancho de página, con el encabezado repetido en cada hoja.</li>
@@ -787,4 +816,35 @@ function marcasDeSemana(total: number): { clave: string; texto: string; izq: num
   const marcas: { clave: string; texto: string; izq: number }[] = [];
   for (let w = 0; w < semanas; w += paso) marcas.push({ clave: `s${w}`, texto: `S${w + 1}`, izq: ((w * 7) / total) * 100 });
   return marcas;
+}
+
+
+const NOMBRE_ESCALA: Record<PlanPdfOut['escala'], string> = { una_hoja: 'comprimida a una hoja', semanas: 'por semanas', dias: 'por días' };
+
+/** Dice cuántas hojas saldrán con las opciones elegidas y cómo armarlas; avisa cuando una opción no cambia nada o no hace lo que parece. */
+function PlanHojas({ plan, escala, orientacionPedida, repetir }: { plan: PlanPdfOut; escala: EscalaPdf; orientacionPedida: OrientacionPdf; repetir: boolean }) {
+  const notas: string[] = [];
+  if (plan.columnas === 1 && plan.escala !== 'una_hoja' && escala !== 'dias') {
+    notas.push(`Tu plazo (${plan.dias_totales} días) cabe en el ancho de una hoja con esta escala; por eso «Automática», «Todo en una hoja» y «Por semanas» salen casi iguales. «Por días» sí lo reparte en más hojas.`);
+  }
+  if (escala === 'una_hoja' && plan.filas > 1) {
+    notas.push(`«Todo en una hoja» comprime solo el ancho. Como hay ${plan.filas_tabla} filas (caben ${plan.filas_por_hoja} por hoja), salen ${plan.filas} hojas de alto; prueba otra orientación o un papel más grande.`);
+  }
+  if (orientacionPedida === 'auto' && plan.orientacion === 'vertical') notas.push('Se eligió vertical porque así sale en menos hojas.');
+  if (plan.escala === 'una_hoja' && plan.dias_totales > 90) notas.push(`Los ${plan.dias_totales} días van comprimidos en una sola hoja (${plan.puntos_por_dia.toString().replace('.', ',')} puntos por día): las barras salen finas. Para un plazo largo conviene «Por semanas» y pegar las hojas.`);
+  return (
+    <div className="crono-plan" aria-live="polite">
+      <p>
+        <b>Saldrán {plan.hojas} {plan.hojas === 1 ? 'hoja' : 'hojas'}</b>
+        {plan.hojas > 1 && <> ({plan.columnas} de ancho × {plan.filas} de alto)</>} · {plan.orientacion === 'vertical' ? 'vertical' : 'horizontal'} · escala {NOMBRE_ESCALA[plan.escala]}.
+      </p>
+      {plan.hojas > 1 && (
+        <p className="tenue">
+          Para armarlas: cada hoja dice su columna y su fila en el pie. {plan.columnas > 1 && 'Pega las columnas de izquierda a derecha'}{plan.columnas > 1 && plan.filas > 1 && ' y las filas de arriba abajo'}
+          {plan.columnas > 1 && !repetir && '; sin los nombres repetidos, el Gantt sigue continuo'}.
+        </p>
+      )}
+      {notas.map((n) => <p key={n} className="tenue crono-plan-nota">{n}</p>)}
+    </div>
+  );
 }

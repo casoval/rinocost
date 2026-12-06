@@ -145,3 +145,8 @@
 .crono-consejos { flex-basis: 100%; }
 .crono-consejos summary { cursor: pointer; }
 .crono-consejos ul { margin: 6px 0 0 18px; padding: 0; }
+
+.crono-repetir { display: inline-flex; gap: 6px; align-items: center; }
+.crono-plan { flex-basis: 100%; border: 1px solid var(--linea); border-left: 4px solid var(--plano); border-radius: 6px; background: var(--superficie); padding: 6px 12px; }
+.crono-plan p { margin: 2px 0; }
+.crono-plan-nota { font-size: 0.85rem; }

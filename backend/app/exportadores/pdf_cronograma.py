@@ -17,7 +17,7 @@ from datetime import date, timedelta
 from typing import Iterable, Optional
 
 from reportlab.lib import colors
-from reportlab.lib.pagesizes import A3, A4, landscape, legal, letter
+from reportlab.lib.pagesizes import A3, A4, landscape, legal, letter, portrait
 from reportlab.pdfgen import canvas
 from reportlab.pdfbase.pdfmetrics import stringWidth
 
@@ -44,6 +44,8 @@ PAG = landscape(letter)  # 792 × 612 (valor por defecto; cada PDF usa el papel 
 # Papeles que se pueden elegir (siempre apaisados): el cronograma largo cabe mejor en un papel más grande o repartido en varias hojas.
 PAPELES = {"carta": letter, "oficio": legal, "a4": A4, "a3": A3, "tabloide": (792, 1224)}  # 11 × 17 pulg.
 ESCALAS = ("auto", "una_hoja", "semanas", "dias")
+ORIENTACIONES = ("auto", "horizontal", "vertical")
+DPX_MIN_VERTICAL = 2.2  # una hoja vertical con el Gantt comprimido por debajo de esto ya no se lee: «auto» prefiere horizontal
 DPX_MIN_UNA_HOJA = 3.0  # por debajo de ~3 pt por día el Gantt de una sola hoja ya no se lee: «auto» lo reparte en varias hojas
 DPX_SEMANAS = 3.2  # pt por día cuando se reparte en hojas con la escala por semanas (cada semana ≈ 22 pt)
 DPX_DIAS = 6.5  # pt por día con la escala por días (se numera cada día)
@@ -81,6 +83,18 @@ def _recortar(texto: str, fuente: str, tam: float, ancho: float) -> str:
     while texto and stringWidth(texto + "…", fuente, tam) > ancho:
         texto = texto[:-1]
     return texto.rstrip() + "…"
+
+
+def _envolver(texto: str, fuente: str, tam: float, ancho: float) -> list[str]:
+    """Parte un texto en renglones que quepan en `ancho`."""
+    out, actual = [], ""
+    for palabra in texto.split():
+        prueba = f"{actual} {palabra}".strip()
+        if actual and stringWidth(prueba, fuente, tam) > ancho:
+            out.append(actual); actual = palabra
+        else:
+            actual = prueba
+    return out + ([actual] if actual else [])
 
 
 class _Fila:
@@ -167,18 +181,67 @@ def _tramos(total: int, cap_primera: int, cap_resto: int) -> list[tuple[int, int
     return out
 
 
+def _disenar(papel: str, orientacion: str, escala: str, total: int, n_filas: int, repetir_nombres: bool = True) -> dict:
+    """Decide cómo se reparte el cronograma en hojas: papel, orientación, escala y cuántas hojas salen. Lo usan el PDF y la vista
+    previa, así lo que se anuncia es lo que se imprime. Con orientación «auto» se elige la que use MENOS hojas; en un empate,
+    horizontal (el Gantt se lee mejor); y la vertical solo si el Gantt no queda demasiado comprimido."""
+    base = PAPELES.get(papel, letter)
+    total = max(total, 1)
+    modo_pedido = escala if escala in ESCALAS else "auto"
+
+    def con(vertical: bool) -> dict:
+        pag = portrait(base) if vertical else landscape(base)
+        ancho = pag[0] - 2 * M
+        ancho_gantt = ancho - ANCHO_TABLA
+        compacta = (COLS[0][1] + COLS[1][1]) if repetir_nombres else 0  # en las hojas de continuación solo se repiten Id y nombre
+        modo = modo_pedido
+        if modo == "auto":
+            modo = "una_hoja" if ancho_gantt / total >= DPX_MIN_UNA_HOJA else "semanas"
+        if modo == "una_hoja":
+            dpx = ancho_gantt / total
+            tramos = [(1, total)]
+        else:
+            dpx = DPX_DIAS if modo == "dias" else DPX_SEMANAS
+            tramos = _tramos(total, int(ancho_gantt // dpx), int((ancho - compacta) // dpx))
+        pie = ALTO_PIE + (14 if vertical else 0)  # en vertical la leyenda ocupa dos renglones
+        disp1 = pag[1] - 2 * M - pie - ALTO_TITULO_P1 - ALTO_CAB
+        dispn = pag[1] - 2 * M - pie - ALTO_TITULO_PN - ALTO_CAB
+        cap1, capn = max(int(disp1 // ALTO_FILA), 1), max(int(dispn // ALTO_FILA), 1)
+        n_pag = 1 if n_filas <= cap1 else 1 + math.ceil((n_filas - cap1) / capn)
+        return {"pag": pag, "vertical": vertical, "modo": modo, "dpx": dpx, "tramos": tramos, "pie": pie,
+                "cap1": cap1, "capn": capn, "n_pag": n_pag, "hojas": n_pag * len(tramos)}
+
+    horizontal, vertical = con(False), con(True)
+    if orientacion == "horizontal":
+        return horizontal
+    if orientacion == "vertical":
+        return vertical
+    if vertical["hojas"] < horizontal["hojas"] and (vertical["modo"] != "una_hoja" or vertical["dpx"] >= DPX_MIN_VERTICAL):
+        return vertical
+    return horizontal
+
+
+def plan_cronograma_pdf(crono: dict, papel: str = "carta", orientacion: str = "horizontal", escala: str = "auto", repetir_nombres: bool = True) -> dict:
+    """Cuántas hojas saldrán y cómo (sin generar el PDF). Sirve para mostrar el efecto de cada opción antes de imprimir."""
+    filas, total = _armar_filas(crono)
+    d = _disenar(papel, orientacion, escala, total, len(filas), repetir_nombres)
+    columnas, filas_hojas = len(d["tramos"]), d["n_pag"]
+    return {
+        "hojas": d["hojas"], "columnas": columnas, "filas": filas_hojas, "orientacion": "vertical" if d["vertical"] else "horizontal",
+        "escala": d["modo"], "papel": papel if papel in PAPELES else "carta", "dias_totales": total, "filas_tabla": len(filas),
+        "dias_por_hoja": max(t[1] - t[0] + 1 for t in d["tramos"]), "puntos_por_dia": round(d["dpx"], 2),
+        "filas_por_hoja": d["cap1"],
+    }
+
+
 def exportar_cronograma_pdf(
     proyecto: dict, crono: dict, empresa: Optional[str] = None, trabaja_sabados: bool = False,
     feriados: Optional[list] = None, tipo_plazo: Optional[str] = None, dias_laborales: Optional[Iterable[int]] = None,
-    papel: str = "carta", escala: str = "auto",
+    papel: str = "carta", escala: str = "auto", orientacion: str = "horizontal", repetir_nombres: bool = True,
 ) -> bytes:
     """`papel`: carta | oficio | a4 | a3 | tabloide (apaisado). `escala`: una_hoja (todo el plazo en el ancho de la hoja, se
     comprime), semanas o dias (cada día/semana con un ancho fijo y legible; si no cabe, el Gantt sigue en las hojas siguientes) o
     auto (una hoja si se lee bien; si no, por semanas)."""
-    PAG = landscape(PAPELES.get(papel, letter))
-    ANCHO = PAG[0] - 2 * M
-    ANCHO_GANTT = ANCHO - ANCHO_TABLA
-    ANCHO_TABLA_COMPACTA = COLS[0][1] + COLS[1][1]  # en las hojas de continuación solo se repiten Id y nombre
     normal, negrita, cursiva, unicode_ok = _fuentes()
     flecha = "→" if unicode_ok else ">"
     inicio = _a_fecha(crono["fecha_inicio"])
@@ -189,25 +252,21 @@ def exportar_cronograma_pdf(
     if not crono.get("actividades"):
         plazo_txt = "SIN ACTIVIDADES PROGRAMABLES"
     nolab = _no_laborables(inicio, total, trabaja_sabados, {_a_fecha(f) for f in (feriados or [])}, dias_laborales)
-    modo = escala if escala in ESCALAS else "auto"
-    if modo == "auto":
-        modo = "una_hoja" if ANCHO_GANTT / max(total, 1) >= DPX_MIN_UNA_HOJA else "semanas"
-    if modo == "una_hoja":
-        dpx = ANCHO_GANTT / max(total, 1)
-        tramos = [(1, max(total, 1))]
-    else:
-        dpx = DPX_DIAS if modo == "dias" else DPX_SEMANAS
-        tramos = _tramos(total, int(ANCHO_GANTT // dpx), int((ANCHO - ANCHO_TABLA_COMPACTA) // dpx))
+    dis = _disenar(papel, orientacion if orientacion in ORIENTACIONES else "horizontal", escala, total, len(filas), repetir_nombres)
+    PAG = dis["pag"]
+    ANCHO = PAG[0] - 2 * M
+    ANCHO_GANTT = ANCHO - ANCHO_TABLA
+    dpx, tramos = dis["dpx"], dis["tramos"]
     modo_dias = dpx >= 6.0
 
     # ---- paginación ----
     paginas: list[list[_Fila]] = []
     actual: list[_Fila] = []
-    disp = PAG[1] - 2 * M - ALTO_PIE - ALTO_TITULO_P1 - ALTO_CAB
+    disp = PAG[1] - 2 * M - dis["pie"] - ALTO_TITULO_P1 - ALTO_CAB
     for f in filas:
         if (len(actual) + 1) * ALTO_FILA > disp:
             paginas.append(actual)
-            actual, disp = [], PAG[1] - 2 * M - ALTO_PIE - ALTO_TITULO_PN - ALTO_CAB
+            actual, disp = [], PAG[1] - 2 * M - dis["pie"] - ALTO_TITULO_PN - ALTO_CAB
         actual.append(f)
     paginas.append(actual)
 
@@ -225,7 +284,7 @@ def exportar_cronograma_pdf(
     for n_pag, (i_fila, i_tr) in enumerate(hojas, 1):
         pag = paginas[i_fila]
         d0, d1 = tramos[i_tr]
-        cols = COLS if i_tr == 0 else COLS[:2]
+        cols = COLS if i_tr == 0 else (COLS[:2] if repetir_nombres else [])
         ancho_tabla = sum(w for _, w in cols)
         gx, ancho_g = M + ancho_tabla, ANCHO - ancho_tabla
         y = PAG[1] - M
@@ -365,6 +424,8 @@ def exportar_cronograma_pdf(
             fuente = negrita if f.tipo == "modulo" else normal
             c.setFont(fuente, 7)
             ty = yc - 2.4
+            if not cols:  # hoja de continuación «para pegar»: solo Gantt, sin repetir Id ni nombres
+                continue
             x = M
             c.setFillColor(GRIS_TEXTO if not f.critica else ROJO)
             c.drawCentredString(x + COLS[0][1] / 2, ty, str(f.id)); x += COLS[0][1]
@@ -499,42 +560,60 @@ def exportar_cronograma_pdf(
                  ("espera", "Espera obligatoria (curado)"), ("hito", "Hito"),
                  ("dep", "Dependencia (fin-inicio)")]
         anchos = [stringWidth(t, normal, 7.5) + 30 for _, t in items]
-        x = centro - (sum(anchos) + 14 * (len(items) - 1)) / 2
-        for (clave, texto), w in zip(items, anchos):
-            if clave == "tarea":
-                c.setFillColor(AZUL_RELLENO); c.setStrokeColor(AZUL_BARRA); c.setLineWidth(0.8); c.rect(x, yl - 2, 20, 8, stroke=1, fill=1)
-            elif clave == "crit":
-                c.setFillColor(ROJO_RELLENO); c.setStrokeColor(ROJO); c.setLineWidth(0.8); c.rect(x, yl - 2, 20, 8, stroke=1, fill=1)
-            elif clave == "espera":
-                c.saveState(); cl = c.beginPath(); cl.rect(x, yl - 1, 20, 6); c.clipPath(cl, stroke=0, fill=0)
-                c.setFillColor(ESPERA_RELLENO); c.rect(x, yl - 1, 20, 6, stroke=0, fill=1)
-                c.setStrokeColor(ESPERA_BORDE); c.setLineWidth(0.5)
-                for k in range(-6, 22, 3):
-                    c.line(x + k, yl - 1, x + k + 6, yl + 5)
-                c.restoreState(); c.setStrokeColor(ESPERA_BORDE); c.setLineWidth(0.7); c.rect(x, yl - 1, 20, 6, stroke=1, fill=0)
-            elif clave == "res":
-                c.setFillColor(GRIS_RESUMEN); c.rect(x, yl + 2, 20, 3.6, stroke=0, fill=1)
-            elif clave == "hito":
-                c.setFillColor(ROJO); p = c.beginPath()
-                p.moveTo(x + 4, yl + 2); p.lineTo(x + 8.5, yl + 6.5); p.lineTo(x + 13, yl + 2); p.lineTo(x + 8.5, yl - 2.5); p.close()
-                c.drawPath(p, stroke=0, fill=1)
-            else:
-                c.setStrokeColor(GRIS_DEP); c.setFillColor(GRIS_DEP); c.setLineWidth(0.7); c.line(x, yl + 2, x + 17, yl + 2)
-                fl = c.beginPath(); fl.moveTo(x + 20, yl + 2); fl.lineTo(x + 16.8, yl + 3.8); fl.lineTo(x + 16.8, yl + 0.2); fl.close()
-                c.drawPath(fl, stroke=0, fill=1)
-            c.setFillColor(GRIS_TEXTO); c.setFont(normal, 7.5)
-            c.drawString(x + 25, yl, _limpio(texto))
-            x += w + 14
+        renglones, renglon, w_reng = [], [], 0.0
+        for par in zip(items, anchos):
+            if renglon and w_reng + par[1] + 14 > ANCHO:
+                renglones.append(renglon); renglon, w_reng = [], 0.0
+            renglon.append(par); w_reng += par[1] + 14
+        renglones.append(renglon)
+        yl_base = yl
+        for n_r, renglon in enumerate(renglones):
+            yl = yl_base + 10 * (len(renglones) - 1 - n_r)
+            x = centro - (sum(w for _, w in renglon) + 14 * (len(renglon) - 1)) / 2
+            for (clave, texto), w in renglon:
+                if clave == "tarea":
+                    c.setFillColor(AZUL_RELLENO); c.setStrokeColor(AZUL_BARRA); c.setLineWidth(0.8); c.rect(x, yl - 2, 20, 8, stroke=1, fill=1)
+                elif clave == "crit":
+                    c.setFillColor(ROJO_RELLENO); c.setStrokeColor(ROJO); c.setLineWidth(0.8); c.rect(x, yl - 2, 20, 8, stroke=1, fill=1)
+                elif clave == "espera":
+                    c.saveState(); cl = c.beginPath(); cl.rect(x, yl - 1, 20, 6); c.clipPath(cl, stroke=0, fill=0)
+                    c.setFillColor(ESPERA_RELLENO); c.rect(x, yl - 1, 20, 6, stroke=0, fill=1)
+                    c.setStrokeColor(ESPERA_BORDE); c.setLineWidth(0.5)
+                    for k in range(-6, 22, 3):
+                        c.line(x + k, yl - 1, x + k + 6, yl + 5)
+                    c.restoreState(); c.setStrokeColor(ESPERA_BORDE); c.setLineWidth(0.7); c.rect(x, yl - 1, 20, 6, stroke=1, fill=0)
+                elif clave == "res":
+                    c.setFillColor(GRIS_RESUMEN); c.rect(x, yl + 2, 20, 3.6, stroke=0, fill=1)
+                elif clave == "hito":
+                    c.setFillColor(ROJO); p = c.beginPath()
+                    p.moveTo(x + 4, yl + 2); p.lineTo(x + 8.5, yl + 6.5); p.lineTo(x + 13, yl + 2); p.lineTo(x + 8.5, yl - 2.5); p.close()
+                    c.drawPath(p, stroke=0, fill=1)
+                else:
+                    c.setStrokeColor(GRIS_DEP); c.setFillColor(GRIS_DEP); c.setLineWidth(0.7); c.line(x, yl + 2, x + 17, yl + 2)
+                    fl = c.beginPath(); fl.moveTo(x + 20, yl + 2); fl.lineTo(x + 16.8, yl + 3.8); fl.lineTo(x + 16.8, yl + 0.2); fl.close()
+                    c.drawPath(fl, stroke=0, fill=1)
+                c.setFillColor(GRIS_TEXTO); c.setFont(normal, 7.5)
+                c.drawString(x + 25, yl, _limpio(texto))
+                x += w + 14
+
+        yl = yl_base
+        nota = ("Duración en días calendario (incluye la espera de curado o fraguado). Comienzo y Fin: día desde el inicio de obra (día 1)."
+                if tipo != "habiles" else
+                "Duración en días hábiles (incluye la espera). Comienzo y Fin: día calendario desde el inicio de obra (día 1). Las zonas grises son días no laborables.")
+        nota += " F1, F2…: frente de trabajo (cada frente hace sus tareas en orden)." if (crono.get("frentes") or 0) > 1 else ""
         c.setFillColor(GRIS_TEXTO); c.setFont(cursiva, 6.5)
-        c.drawCentredString(centro, yl - 11, _limpio(
-            ("Duración en días calendario (incluye la espera de curado o fraguado). Comienzo y Fin: día desde el inicio de obra (día 1)."
-             if tipo != "habiles" else
-             "Duración en días hábiles (incluye la espera). Comienzo y Fin: día calendario desde el inicio de obra (día 1). Las zonas grises son días no laborables.")
-            + (" F1, F2…: frente de trabajo (cada frente hace sus tareas en orden)." if (crono.get("frentes") or 0) > 1 else "")))
+        for n_l, linea in enumerate(_envolver(_limpio(nota), cursiva, 6.5, ANCHO)[:3]):
+            c.drawCentredString(centro, yl - 11 - 7.5 * n_l, linea)
         c.setFont(normal, 7.5)
         c.drawString(M, M - 4, _limpio(empresa or "RinoCost"))
-        c.drawRightString(M + ANCHO, M - 4, _limpio(f"Plazo de ejecución: {plazo_txt.lower()}   ·   Página {n_pag} de {len(hojas)}"
-                                                            + (f"   ·   Días {d0}–{d1}" if len(tramos) > 1 else "")))
+        posicion = f"Página {n_pag} de {len(hojas)}"
+        if len(tramos) > 1 or len(paginas) > 1:  # para armar: las hojas se pegan en una cuadrícula de columnas × filas
+            posicion += f"   ·   columna {i_tr + 1} de {len(tramos)}   ·   fila {i_fila + 1} de {len(paginas)}"
+        if len(tramos) > 1:
+            posicion += f"   ·   días {d0}–{d1}"
+        c.drawRightString(M + ANCHO, M - 4, _limpio(posicion))
+        c.setFillColor(GRIS_TEXTO); c.setFont(normal, 6.8)
+        c.drawRightString(M + ANCHO, M - 14, _limpio(f"Plazo de ejecución: {plazo_txt.lower()}"))
         c.showPage()
     c.save()
     return buf.getvalue()

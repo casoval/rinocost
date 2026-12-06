@@ -20,7 +20,8 @@ PANTALLA = Path(__file__).parent / "static" / "index.html"
 
 @asynccontextmanager
 async def ciclo_de_vida(_app: FastAPI):
-    # Crea las tablas que falten (no modifica las que ya existen; para eso: init_db --reset).
+    # Aplica las migraciones pendientes de Alembic (crea o actualiza la base sin perder datos).
+    # En producción con varios procesos: AUTO_CREATE_DB=0 y ejecutar `alembic upgrade head` una vez al desplegar.
     if os.environ.get("AUTO_CREATE_DB", "1") == "1":
         crear()
         sembrar_regiones()

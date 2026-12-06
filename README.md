@@ -3,7 +3,7 @@
 > **Este README es el ÚNICO documento del proyecto** (puesta en marcha, contexto, decisiones, estado y hoja de ruta).
 > **Para quien retome el proyecto (persona o asistente de IA):** lee este archivo completo antes de tocar nada.
 > Resume la visión, las decisiones ya tomadas con el usuario, lo que está hecho, lo que se verificó y lo que no,
-> y lo que falta. Última actualización: 1 de diciembre de 2026 (proyecto en blanco, datos del proyecto editables, menú lateral ordenado).
+> y lo que falta. Última actualización: 5 de diciembre de 2026 (papel y orientación de B-1/B-2; migraciones con Alembic).
 >
 > **Regla de oro al retomar:** no afirmes que algo funciona si no lo probaste. La sección 9 separa lo que el usuario
 > ya vio funcionando en su computador de lo que solo pasó pruebas automáticas.
@@ -21,7 +21,7 @@ uvicorn app.main:app --reload
 cd /d C:\proyectos\presupuestos-app\frontend
 npm install && npm run dev
 ```
-Pruebas: `cd backend` y `python -m unittest discover -s tests` (718 pruebas con 15 saltadas sin los PDF de referencia; con `B1_PDF` y `ESP_PDF` definidos no se salta
+Pruebas: `cd backend` y `python -m unittest discover -s tests` (779 pruebas con 15 saltadas sin los PDF de referencia; con `B1_PDF` y `ESP_PDF` definidos no se salta
 ninguna). Base de datos desde cero: `python -m app.db.init_db --reset` (**borra todo**). Más detalle en la sección 8.
 
 ---
@@ -195,8 +195,8 @@ exacta/equivalente/supuesta, que siguen existiendo internamente)
 - **PDF del cronograma con diseño tipo MS Project** (tabla + Gantt, ruta crítica en rojo, flechas de dependencia), en pestaña nueva.
 
 **Tecnología:** FastAPI + SQLAlchemy 2 (SQLite por defecto; PostgreSQL opcional) + React 18 + TypeScript + Vite.
-Sin Alembic todavía: `create_all` crea tablas nuevas y `init_db._agregar_columnas_faltantes()` agrega **columnas nuevas** a
-tablas existentes (hoy solo `proyecto.modelo_costos`); Alembic cuando el esquema se estabilice.
+Migraciones con **Alembic** (`backend/alembic/`): todo cambio de esquema es una revisión versionada; al arrancar la app se aplican
+solas (ver sección 8). Ya no se usa `create_all` ni `_agregar_columnas_faltantes`.
 
 ---
 
@@ -217,13 +217,15 @@ usuario lo pruebe en su computador · **[PENDIENTE]** no existe.
 | Cronograma (duraciones, secuencia, ruta crítica, esperas del pliego, hitos por módulo, diagrama) | [POR PROBAR] |
 | Cronograma: plazo máximo (calendario/hábiles), objetivos de tiempo óptimo, comparador de opciones y PDF tipo Project | [POR PROBAR] en pantalla; backend y PDF con pruebas automáticas (PDF revisado a ojo en imagen) |
 | Exportación a Excel (B-1 con precios y literal, resumen, APU, recursos, cronograma) | [POR PROBAR] |
+| **Papel y orientación de B-1 y B-2** (menú «Descargar» y ventana de la hoja B-2): carta, A4, oficio y doble carta; vertical u horizontal; en PDF y en Excel; la elección se recuerda en el navegador | [POR PROBAR] 12 pruebas nuevas (tamaño real de cada página, contenido sin recortes, API y Excel) + recorrido en Chromium real contra el backend real (menú, URL y petición con las opciones) y PDF revisados en imagen. **No se abrió el Excel en Excel/LibreOffice**: solo se comprobó la configuración de página escrita en el archivo. El usuario aún no lo ha visto |
 | Modelo de cálculo del precio (B-2 público, privado simple, solo costo directo): motor, validación, desglose por ítem, Excel con indirectos | [POR PROBAR] 150 pruebas + API probada con cliente de prueba; reproduce las 17 hojas B-2 de la planilla de referencia |
 | Perfiles de cálculo propios (guardar, actualizar, eliminar) y elegir el cálculo al importar el proyecto | [POR PROBAR] |
 | Menú lateral ordenado: botón «Nuevo proyecto», lista de proyectos con filtro, secciones Recursos y Ajustes | [POR PROBAR] compila; el flujo se probó con un navegador simulado (jsdom) contra el backend real; nunca visto en un navegador de verdad |
 | **Proyecto en blanco** (menú → «Nuevo proyecto» → «Proyecto en blanco»): nombre, cliente, ubicación, notas y modelo de cálculo; módulos propios; ítems escritos a mano o traídos de las bibliotecas con su APU copiado | [POR PROBAR] 24 pruebas de API + prueba de pantalla con jsdom (no incluida en el repo) |
 | **Reordenar** (▲▼ en módulos e ítems propios, y «Mover a…» otro módulo) y **Duplicar proyecto** (copia completa: módulos, ítems, APU con sus líneas, modelo, avisos) | [POR PROBAR] 14 pruebas de API + prueba de pantalla con jsdom (no incluida en el repo) |
 | **Editar datos del proyecto** (nombre, cliente, ubicación, notas) en proyectos importados y en blanco | [POR PROBAR] |
-| Control de propuesta vs. precio referencial (regla del 85 %, garantías) | [HECHO] solo en el backend (`app/costos/control.py`); **sin pantalla ni endpoint** |
+| Control de propuesta vs. precio referencial (regla del 85 %, garantías) | [HECHO] backend; **ya se ve en pantalla dentro de «Ajustar presupuesto»** (barra 85 % / 100 %); falta usar antigüedad (art. 16) y anticipo (art. 19) |
+| **Ajustar presupuesto** (botón en la cabecera del proyecto): precio referencial guardado en el proyecto; meta (bajar/subir %, monto, «menor que», quedar bajo el referencial); palancas con casilla (precios, rendimientos, porcentajes del modelo, un recurso puntual, ítems que se dejan fuera); simulación en tiempo real antes/después; aplicar con copia previa | [POR PROBAR] 29 pruebas de backend + recorrido en Chromium real contra el backend real (abrir, simular, aplicar, copia); el usuario aún no lo ha visto |
 | Cuentas de usuario (registro, ingreso, datos privados por usuario) | [PENDIENTE] (sección 16, etapa A) |
 | Lector de la «Revista Presupuesto y Construcción» (PDF → biblioteca en Excel con informe de validación) | [POR PROBAR] 16 pruebas con páginas sintéticas; **sugiere la unidad de cada ítem** (confianza alta/media/baja); sobre el PDF real: 420 APU, 2.614 líneas, 419 con precio idéntico al impreso; el usuario aún no lo ha corrido |
 | **Editor de bibliotecas** (Bibliotecas → «Abrir y editar»): bibliotecas vacías, grupos, ítems, líneas, catálogos de materiales / mano de obra / equipo con unidades, recursos libres que se agregan solos, traer recursos de otras bibliotecas | [POR PROBAR] 16 pruebas de API + 2 pruebas de pantalla con navegador simulado contra el backend real (no incluidas en el repo); el usuario aún no lo ha visto |
@@ -249,6 +251,7 @@ presupuestos-app/
 ├─ docker-compose.yml            PostgreSQL opcional
 ├─ backend/
 │  ├─ requirements.txt
+│  ├─ alembic.ini, alembic/   migraciones (env.py, versions/0001_esquema_base.py)
 │  ├─ app/
 │  │  ├─ main.py                 FastAPI: arranque, GET /, GET /salud, POST /importar/b1 (vista previa sin guardar); incluye los routers
 │  │  ├─ schemas.py              modelos Pydantic de entrada/salida de la API
@@ -268,8 +271,8 @@ presupuestos-app/
 │  │  │                          acero.py + norma_nb1225001.py + referencia_acero.py, mezclas.py, cobertura.py, piezas.py (piezas, muros, perfiles),
 │  │  │                          razon.py, cuadrilla.py, pliego.py (datos técnicos del pliego → valores precargados)
 │  │  ├─ cronograma/             motor.py (cálculo), puente.py (APU → actividades), optimizador.py (plazo y objetivos), logica.py (etapas y predecesoras constructivas)
-│  │  └─ exportadores/           excel.py, letras.py (importe en letras)
-│  └─ tests/                     31 archivos, 718 pruebas (ver sección 8)
+│  │  └─ exportadores/           excel.py, pdf.py (B-1 y B-2), pdf_cronograma.py, papel.py (papel y orientación de B-1/B-2), letras.py (importe en letras)
+│  └─ tests/                     39 archivos, 779 pruebas (ver sección 8)
 └─ frontend/
    ├─ package.json, vite.config.ts (proxy /api → http://127.0.0.1:8000), tsconfig.json
    └─ src/
@@ -315,12 +318,14 @@ Un ítem hoy pertenece a **un solo módulo** (no se modela «el mismo ítem en v
 Proyectos: `GET ""` · `POST /importar-b1` · `GET /{id}` · `DELETE /{id}` · `POST /{id}/especificaciones` ·
 `PATCH /items/{id}/precio` · `GET /items/{id}/candidatos` · `POST /items/{id}/vincular` · `POST /{id}/vincular-auto` ·
 `POST /items/{id}/lineas` · `PATCH /apu-lineas/{id}` · `DELETE /apu-lineas/{id}` · `POST /{id}/precio-recurso` ·
-`POST /{id}/cronograma` · `POST /{id}/cronograma/pdf` (PDF tipo Project, inline) · `POST /{id}/exportar` (devuelve .xlsx).
+`POST /{id}/cronograma` · `POST /{id}/cronograma/pdf` (PDF tipo Project, inline) · `POST /{id}/exportar` (devuelve .xlsx; cuerpo `{cronograma?, solo?, papel?, orientacion?}`) ·
+`GET /{id}/pdf/{b1|b2}?papel=&orientacion=` y `GET /items/{id}/pdf-b2?papel=&orientacion=` (PDF inline). `papel`: `carta` (predeterminado) · `a4` · `oficio` (8,5 × 13 pulg.) · `doble_carta` (tabloide 11 × 17); `orientacion`: `vertical` (PDF) · `horizontal`; en el Excel, sin `orientacion` cada hoja conserva la suya.
 Proyectos en blanco y su edición: `POST ""` (cuerpo `{nombre, entidad?, ubicacion?, notas?, modelo?}`) · `PATCH /{id}` (nombre, entidad,
 ubicación, notas) · `POST /{id}/modulos` · `PATCH|DELETE /modulos/{id}` · `POST /modulos/{id}/items` · `POST /modulos/{id}/items/desde-biblioteca`
 (`{items:[{apu_id, cantidad?}]}`: cada ítem nace con el nombre y la unidad del APU y con una copia de su análisis) · `PATCH|DELETE /items/{id}` ·
 `POST /modulos/{id}/mover` y `POST /items/{id}/mover` (`{direccion: arriba|abajo}`; el ítem también admite `{modulo_id}` para pasar al final de otro módulo del mismo proyecto) ·
 `POST /{id}/duplicar` (`{nombre?}`; sin nombre queda «X (copia)») ·
+**Ajuste a un precio referencial:** `POST /{id}/ajuste/simular` (no guarda nada) y `POST /{id}/ajuste/aplicar` (cuerpo `AjusteIn`: `meta{tipo,direccion,valor}`, `palancas{clave:{activa,pct?,valor?}}`, `recursos[]`, `items_excluidos[]`, `precio_referencial?`, `copia_previa`); `PATCH /{id}` ahora acepta `precio_referencial` (vacío lo quita). ·
 `GET /buscar-apus-biblioteca?q=&biblioteca_ids=` (busca ítems de las bibliotecas sin necesitar un ítem de referencia).
 **Regla:** lo que viene del B-1 sigue bloqueado: sus ítems no se editan, no se borran ni se mueven, y un módulo con ítems del B-1 no se renombra ni se borra
 (422 con el motivo). Sí se pueden agregar módulos e ítems propios a un proyecto importado (quedan con `origen = manual` o `biblioteca`).
@@ -457,8 +462,27 @@ npm run dev
 ```
 Pantalla: `http://localhost:5173` · API: `http://127.0.0.1:8000/docs`.
 La base es `backend/presupuestos.db` (SQLite). Empezar de cero: `python -m app.db.init_db --reset` (**borra todo**).
-El esquema crea tablas nuevas y solo agrega las columnas registradas en `_agregar_columnas_faltantes`; para cualquier otro cambio
-en una tabla existente hay que reiniciar la base (aún no hay Alembic).
+
+**Migraciones de la base (Alembic).** El esquema lo manejan las revisiones de `backend/alembic/versions/`. Al arrancar, la app (o
+`python -m app.db.init_db`) ejecuta el equivalente a `alembic upgrade head`: crea una base nueva, **completa una base anterior a
+Alembic sin tocar sus datos** y no hace nada si ya está al día. La revisión `0001` es el esquema base y es idempotente a propósito
+(crea solo lo que falte y agrega las columnas que antes se agregaban a mano). No se puede deshacer (borraría todo).
+
+Para **cambiar una tabla** (CMD, desde `backend`, con el entorno virtual activado):
+```bat
+:: 1) Edita backend\app\db\models.py
+:: 2) Genera la migración (compara tus modelos con tu base, que debe estar al día: arranca la app una vez antes)
+alembic revision --autogenerate -m "agregar columnas personalizadas"
+:: 3) REVISA el archivo nuevo en backend\alembic\versions\ (Alembic no entiende renombres: los ve como borrar + crear)
+:: 4) Aplícala (también se aplica sola al arrancar la app)
+alembic upgrade head
+```
+Otros comandos: `alembic current` (versión de tu base) · `alembic history` · `alembic check` (¿models.py y migraciones coinciden?) ·
+`alembic upgrade head --sql` (solo muestra el SQL, sin ejecutar). La base sale de `DATABASE_URL`, igual que la app.
+**Reglas:** (1) nunca edites una revisión ya aplicada: crea otra nueva; (2) `tests/test_migraciones.py` falla si cambias `models.py`
+y olvidas la migración; (3) en SQLite las migraciones desactivan las claves foráneas mientras corren (si no, reconstruir una tabla
+borraría en cascada sus tablas hijas; hay una prueba que lo vigila) y comprueban `foreign_key_check` al final; (4) en producción con
+PostgreSQL usa `AUTO_CREATE_DB=0` y ejecuta `alembic upgrade head` una sola vez al desplegar.
 
 **Pruebas** (desde `backend`): `python -m unittest discover -s tests`. Total: **186** (con los parches de validación, del lector de la revista y del editor) (lector B-1 15, especificaciones
 20, motor de coincidencia 17, modos de recursos 10, Excel de bibliotecas 8, cronograma 22, exportación 9, base de datos
@@ -594,7 +618,7 @@ elegir, usar y bajar bibliotecas.
   estadísticas (mediana y rango por región) y términos de uso (consultar a un abogado sobre bases de terceros).
 - Planillas de avance y certificados, control de obra, subcontratos, nivelación de recursos, modo sin conexión, vista móvil.
 
-**Transversal pendiente:** cuentas de usuario y autenticación, planes y cobros, migraciones con Alembic, pasar a
+**Transversal pendiente:** cuentas de usuario y autenticación, planes y cobros, pasar a
 PostgreSQL en producción, despliegue, respaldos.
 
 ### Estado por área (detalle)
@@ -642,7 +666,7 @@ PostgreSQL en producción, despliegue, respaldos.
 - No hay autenticación: cualquier persona que alcance la API puede leer y borrar todo. **No exponer a internet así.**
 - El precio en letras del Excel no se actualiza si se cambia un precio dentro del archivo.
 - `precio_recurso` y `proyecto.region_id` existen pero no se usan; `static/index.html` es una pantalla antigua.
-- Sin migraciones; sin pruebas del frontend ni de la API con servidor real (solo lógica y servicios).
+- Sin pruebas del frontend ni de la API con servidor real (solo lógica y servicios).
 - El frontend se compiló con los tipos reales de React y `vite build` (26-nov), pero no se ha probado en un navegador ni tiene pruebas.
 - El modelo de cálculo es **uno por proyecto**; el precio directo manual de un ítem no pasa por él; el Excel muestra los indirectos como valores.
 - El `precio_referencia` del recurso es provisional: la lista de precios por ciudad (etapa C) lo reemplaza. La lista de ítems del editor muestra hasta 300 a la vez (usa el buscador); no hay deshacer.
@@ -651,7 +675,7 @@ PostgreSQL en producción, despliegue, respaldos.
   En un proyecto armado desde cero el N° de cada ítem sigue el orden en pantalla y se renumera solo; si el proyecto tiene ítems del B-1, especificaciones
   o avisos ligados por número, la numeración no se toca (los ítems nuevos siguen desde el mayor número). Cambiar la unidad de un ítem traído de la biblioteca no cambia su APU.
 - Los datos de empresa de «Configuración» se guardan en el navegador (`localStorage`) y todavía no se usan en la exportación.
-- La migración ligera solo conoce la columna `proyecto.modelo_costos`.
+- Alembic no detecta **renombres** de tabla o columna (los ve como borrar + crear y perdería datos): al revisar una migración autogenerada, cámbialos a mano por `op.rename_table` / `batch_op.alter_column(new_column_name=…)`.
 
 ---
 
@@ -807,6 +831,13 @@ que puedan **bajarla completa**; el sistema debe poder retirar una biblioteca. N
 
 ## 17. Registro de cambios
 
+**5-dic-2026**
+- **Papel y orientación de B-1 y B-2.** Antes los PDF salían siempre en carta vertical. Ahora `exportadores/papel.py` define carta, A4, oficio (8,5 × 13 pulg. = 21,6 × 33 cm, «Folio» en Excel) y doble carta (11 × 17 pulg.), vertical u horizontal, y lo usan `pdf.py` y `excel.py`. En el PDF las columnas se reparten proporcionalmente en el ancho útil de la hoja (misma letra: en papel grande entra más, no se agranda) y el encabezado y el número de página siguen los márgenes. En horizontal, el B-2 de un ítem con muchas líneas puede ocupar más de una hoja. Excel: sin orientación se conserva la de siempre (B-1 vertical, análisis de precios, recursos y cronograma apaisados). En la pantalla: `SelectorPapel.tsx` (menú «Descargar» y hoja B-2 del ítem), con la elección guardada en `localStorage`. El cronograma conserva su propio selector de papel (siempre apaisado; allí «oficio» sigue siendo `legal`, 8,5 × 14 pulg.).
+- **Migraciones con Alembic.** `backend/alembic.ini` y `backend/alembic/` (`env.py` toma `DATABASE_URL` y el motor de `app.db.session`; la revisión `0001_esquema_base`). `init_db.crear()` y `reiniciar()` ahora llaman a `migrar()` (`alembic upgrade head`) en vez de `create_all` + `_agregar_columnas_faltantes` (esta se eliminó: su lista pasó a la revisión `0001`). `Base.metadata` tiene convención de nombres para índices y restricciones.
+- La revisión `0001` es **idempotente**: sirve para una base nueva y para una creada antes de Alembic (crea las tablas que falten, agrega las columnas «tardías», da nombre a dos `UNIQUE` sin nombre —`especificacion_item`, `perfil_costos`— y recupera la clave foránea de `apu.grupo_id`) sin perder datos. Su `downgrade` está bloqueado a propósito.
+- **SQLite + claves foráneas:** el entorno de Alembic las apaga mientras migra (reconstruir una tabla borraba en cascada sus hijas; comprobado: sin esto se perdían módulos e ítems) y verifica `foreign_key_check` al terminar.
+- Verificado en SQLite y en **PostgreSQL 16 real**: base nueva, base anterior a Alembic con datos y `alembic check` sin diferencias. Pruebas nuevas: `tests/test_migraciones.py` (6). Suite: 674, 15 saltadas.
+
 - **4-dic-2026 (2)** — **Seis calculadoras de rendimientos** (acero, mezclas, pintura y cobertura, piezas y muros, razón entre recursos, cuadrilla), todas opcionales.
   - *Idea:* un ítem no tiene una fórmula propia; se arma con pocos bloques (mezcla por volumen, cobertura por capas, piezas por medidas, razón entre recursos, producción de cuadrilla) que se suman: un piso cerámico = piezas + fragua + mortero de asiento; un muro de ladrillo = ladrillos + mortero de junta + su cemento y arena.
   - *Supuestos con origen:* cada parámetro es `usuario`, `pliego` (con su página) o `defecto`. Lo que dice el pliego se precarga solo (dosificación, espesor, cemento mínimo, rendimiento declarado, vía `POST /rendimientos/interpretar-datos`). Si queda algún supuesto por defecto, el resultado se aplica como **estimación (naranja)** con el rango que resulta de recorrer los extremos de esos supuestos; cambiar o confirmar un valor lo hace del usuario y la línea pasa a **verde**. Una línea nueva puede nacer de una calculadora (`POST /items/{id}/lineas` acepta origen, fórmula y estimación). Si la unidad de la línea de destino no equivale a la del cálculo (p. ej. arena en m³ contra una línea en kg), no se aplica y se avisa.
@@ -921,3 +952,47 @@ que puedan **bajarla completa**; el sistema debe poder retirar una biblioteca. N
 - El lector de la revista ahora **sugiere la unidad de cada ítem** (`unidades_sugeridas.py`) con su confianza y su motivo; el Excel
   generado trae las unidades con color, la hoja «Unidades sugeridas» y las instrucciones. Opción `--sin-sugerir-unidades`.
   Importado con el importador de la app: 420 ítems, 2.614 líneas, 0 errores. 3 pruebas nuevas (150 → 186 con los cuatro parches).
+
+
+---
+
+## 17. Ajustar presupuesto a un precio referencial (simulador)
+
+**Para qué:** en licitación o para un privado casi siempre hay un tope. Con los ítems ya calculados, la persona elige **qué** variar y **cuánto**, ve el
+efecto en tiempo real (antes / después, por ítem, módulo y concepto) y recién entonces lo aplica. Código: `services/ajuste.py`, esquemas `AjusteIn/AjusteOut` en
+`schemas.py`, pantalla `components/AjustePresupuesto.tsx` (+ `ajuste.css`), pruebas `tests/test_ajuste.py`. La columna nueva `proyecto.precio_referencial` se agrega sola al arrancar.
+
+**Reglas (no cambiar sin hablar con el usuario)**
+- **Simular nunca guarda.** Cálculo en el servidor con `Decimal` y el mismo redondeo que el resto (cantidad a 6 decimales, precio de línea a 4, precio unitario según el modelo).
+- **Palancas** (cada una con casilla): `precio:<material|mano_obra|equipo|directo>`, `rend:<material|mano_obra|equipo>` (cantidad por unidad: menos = más rendimiento) y
+  `modelo:<paso>` (porcentaje de gastos generales, utilidad, IT, cargas…). Más: cambios **puntuales** sobre un recurso (mandan sobre lo general de su tipo) e ítems **excluidos**.
+- **% fijo o libre:** cada palanca lleva un % de cambio relativo (−5 = 5 % menos). Si se deja **vacío**, es *libre*: con una meta, el programa halla el **único % común** de
+  todas las libres que lleva el total a la meta (el total es monótono en ese %: acercamiento en coma flotante + verificación exacta en `Decimal`, a milésimas de punto).
+  *Bajar* = total ≤ meta; *subir* = total ≥ meta. Si no se alcanza ni al límite, lo dice y da el mínimo/máximo posible, y **no deja aplicar**.
+- Los porcentajes del modelo fuera del rango de referencia **avisan, no bloquean** (misma regla que la pantalla «Cálculo»).
+- **Aplicar:** cada línea cambiada guarda su valor original (`_guardar_base`) y su origen pasa a «manual». **Límite conocido:** en esta app un precio sin marca de confianza
+  cuenta como «escrito por la persona» y no tiene valor por defecto al que volver con la flecha circular; las **cantidades** sí vuelven. La red de seguridad real es la
+  **copia previa** del proyecto («X (antes del ajuste)», casilla activada por defecto). Si el ajuste falla, la copia se borra.
+- No hay deshacer propio, y las variantes de la ventana viven solo mientras está abierta (no se guardan en la base).
+- El efecto «por palanca» se mide con esa palanca sola; juntas se multiplican, por eso la suma no tiene por qué dar la diferencia total.
+- Un ítem con precio guardado distinto al recalculado con el modelo actual se avisa; aquí se usa el recalculado.
+- **Un recurso con varios precios:** si se cambia el precio de un recurso (puntual o por tipo) y se dejan ítems fuera, esos ítems conservan el precio anterior y el recurso queda con
+  más precios distintos que antes. La ventana lo **avisa** (resumen, tarjeta del recurso, insignia en «Qué ítems tocar» y el cuadro de confirmar), pero no lo impide (puede ser intencional).
+  Solo se avisa por **precio**; con cantidades/rendimientos no.
+- **Lista de recursos:** `AjusteOut.recursos_disponibles` trae TODOS los recursos de los ítems que se tocan, ordenados por **peso** = cantidad del ítem × cantidad × precio × lo que el modelo
+  le suma (cargas, gastos generales, utilidad…). Es lo que mueve el total por cada 100 % de cambio; la pantalla muestra «cada 10 % ≈ Bs …». Respeta los ítems excluidos.
+- **Pestaña «Por recurso»** (`recursos_cambio`): cantidad total, precio medio ponderado e importe antes/después, en bloques por tipo con subtotal. Es **costo directo** (sin indirectos).
+
+**Ideas para después:** guardar variantes con nombre en la base; metas distintas por módulo; reparto ponderado (que el % libre no sea uniforme); sensibilidad («qué recurso mueve más
+el total»); exportar la comparación de variantes a Excel/PDF; usar la antigüedad del referencial (art. 16).
+
+
+### 17.1 PDF del cronograma: papel, orientación, escala y hojas para pegar
+
+- Un solo lugar decide el reparto: `_disenar()` en `exportadores/pdf_cronograma.py` (papel, orientación, escala, hojas). Lo usan el PDF y `POST /{id}/cronograma/pdf/plan`
+  (vista previa «Saldrán N hojas…»), así lo anunciado es lo impreso (hay una prueba que lo compara en 24+ combinaciones).
+- `orientacion` (por defecto `horizontal`, como siempre salió; no cambiar el valor por defecto: altera PDFs ya existentes): `auto` (la que use **menos hojas**; en empate, horizontal; la vertical solo si el Gantt no queda comprimido por debajo de ~2,2 pt/día), `horizontal`, `vertical`.
+- `repetir_nombres` (por defecto `true`): `false` = las hojas de continuación llevan solo el Gantt a todo el ancho, para pegarlas de lado.
+- Cada hoja dice en el pie «Página n de N · columna c de C · fila f de F · días a–b».
+- **Límites:** «Todo en una hoja» comprime solo el ANCHO; con más actividades de las que caben por hoja salen varias hojas de alto (la vista previa lo dice).
+  Con plazos cortos (≈ hasta 105 días en Carta) «Automática», «Todo en una hoja» y «Por semanas» salen casi iguales. No hay marcas de recorte ni solape entre hojas: se pega a tope.
