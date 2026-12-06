@@ -823,6 +823,8 @@ class PlanPdfOut(BaseModel):
     dias_por_hoja: int
     puntos_por_dia: float
     filas_por_hoja: int
+    gantt_ocupa_pct: int = 100  # qué parte del ancho del Gantt usa el plazo con esta escala (con escala fija y un plazo corto sobra espacio)
+    texto_pct: int = 100  # tamaño del contenido respecto al normal (100 = sin reducir; «todo en una hoja» puede bajarlo)
 
 
 class ExportarIn(BaseModel):

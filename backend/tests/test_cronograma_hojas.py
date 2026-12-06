@@ -166,3 +166,96 @@ class TestOrientacionYPegado(unittest.TestCase):
             CronogramaPdfIn(orientacion="diagonal")
         self.assertEqual(CronogramaPdfIn().orientacion, "horizontal")  # el valor por defecto no cambia lo que ya salía
         self.assertTrue(CronogramaPdfIn().repetir_nombres)
+
+
+@unittest.skipUnless(HAY, "Faltan dependencias.")
+class TestTodoEnUnaHoja(unittest.TestCase):
+    """«Todo en una hoja» debe SER una hoja: se reduce todo el contenido (no solo el ancho) hasta un límite legible."""
+
+    def _una_hoja(self, extra, papel="carta", orientacion="horizontal"):
+        from app.exportadores.pdf_cronograma import plan_cronograma_pdf
+        pdf, crono = _pdf2(_datos(), papel, "una_hoja", extra, orientacion, True)
+        return pdf, plan_cronograma_pdf(crono, papel, orientacion, "una_hoja", True)
+
+    def test_si_las_filas_no_caben_se_reduce_el_contenido_y_sale_una_sola_hoja(self):
+        for papel in ("carta", "a4", "a3"):
+            for orient in ("horizontal", "vertical"):
+                for extra in (1, 26, 40, 60):  # 26 ≈ el caso que se salía a una segunda página por 2 filas
+                    pdf, plan = self._una_hoja(extra, papel, orient)
+                    msg = (papel, orient, extra, plan)
+                    self.assertEqual(len(_paginas(pdf)), 1, msg)
+                    self.assertEqual(plan["hojas"], 1, msg)
+                    self.assertLessEqual(plan["texto_pct"], 100)
+                    self.assertGreaterEqual(plan["texto_pct"], 45)
+
+    def test_todas_las_filas_siguen_apareciendo_y_nada_se_sale_de_la_hoja(self):
+        pdf, plan = self._una_hoja(26)
+        self.assertLess(plan["texto_pct"], 100)  # hizo falta reducir
+        with pdfplumber.open(io.BytesIO(pdf)) as doc:
+            pagina = doc.pages[0]
+            texto = pagina.extract_text()
+            self.assertIn("FIN DE OBRA", texto)  # la última fila ya no cae a otra hoja
+            for w in pagina.extract_words():
+                self.assertGreaterEqual(w["x0"], -0.5, w["text"])
+                self.assertLessEqual(w["x1"], pagina.width + 0.5, w["text"])
+                self.assertGreaterEqual(w["top"], -0.5, w["text"])
+                self.assertLessEqual(w["bottom"], pagina.height + 0.5, w["text"])
+
+    def test_si_ya_cabe_no_se_reduce_nada(self):
+        _, plan = self._una_hoja(1)
+        self.assertEqual(plan["texto_pct"], 100)
+
+    def test_el_tamano_de_la_hoja_no_cambia_solo_el_contenido(self):
+        pdf, _ = self._una_hoja(26)
+        self.assertEqual(_paginas(pdf)[0], (792.0, 612.0))
+
+    def test_hay_un_limite_legible_y_mas_alla_se_reparte(self):
+        pdf, plan = self._una_hoja(700)
+        self.assertEqual(plan["texto_pct"], 45)
+        self.assertGreater(plan["hojas"], 1)
+        self.assertEqual(plan["hojas"], len(_paginas(pdf)))
+
+    def test_las_otras_escalas_no_reducen_el_contenido(self):
+        from app.exportadores.pdf_cronograma import plan_cronograma_pdf
+        crono = calcular_cronograma(_proyecto(extra=26), _datos()).model_dump(mode="json")
+        for escala in ("semanas", "dias"):
+            self.assertEqual(plan_cronograma_pdf(crono, "carta", "horizontal", escala)["texto_pct"], 100, escala)
+
+    def test_automatica_solo_usa_una_hoja_si_la_reduccion_es_leve(self):
+        from app.exportadores.pdf_cronograma import plan_cronograma_pdf
+        corto = calcular_cronograma(_proyecto(extra=1), _datos()).model_dump(mode="json")
+        largo = calcular_cronograma(_proyecto(extra=60), _datos()).model_dump(mode="json")
+        a = plan_cronograma_pdf(corto, "carta", "horizontal", "auto")
+        self.assertEqual((a["escala"], a["texto_pct"]), ("una_hoja", 100))
+        b = plan_cronograma_pdf(largo, "carta", "horizontal", "auto")
+        self.assertEqual(b["escala"], "semanas")  # reducir tanto ya no «se lee bien»: mejor varias hojas
+        self.assertEqual(b["texto_pct"], 100)
+
+
+@unittest.skipUnless(HAY, "Faltan dependencias.")
+class TestEscalasFijas(unittest.TestCase):
+    def test_con_plazo_corto_la_escala_fija_usa_solo_parte_del_ancho_y_una_hoja_lo_aprovecha(self):
+        from app.exportadores.pdf_cronograma import plan_cronograma_pdf
+        crono = calcular_cronograma(_proyecto(extra=6), _datos(personas_por_defecto=1)).model_dump(mode="json")
+        una = plan_cronograma_pdf(crono, "carta", "horizontal", "una_hoja")
+        sem = plan_cronograma_pdf(crono, "carta", "horizontal", "semanas")
+        dias = plan_cronograma_pdf(crono, "carta", "horizontal", "dias")
+        self.assertEqual(una["gantt_ocupa_pct"], 100)  # se estira al ancho de la hoja
+        self.assertLess(sem["gantt_ocupa_pct"], dias["gantt_ocupa_pct"])  # cada día mide más con «por días»
+        self.assertLess(dias["gantt_ocupa_pct"], 100)
+        self.assertEqual((sem["puntos_por_dia"], dias["puntos_por_dia"]), (3.2, 6.5))
+        self.assertGreater(una["puntos_por_dia"], dias["puntos_por_dia"])
+
+
+@unittest.skipUnless(HAY, "Faltan dependencias.")
+class TestUnaHojaConLogo(unittest.TestCase):
+    def test_el_espacio_del_logo_tambien_se_reduce_para_que_todo_entre_en_una_hoja(self):
+        from app.exportadores.pdf_cronograma import _disenar
+        for extra_top in (0, 25, 60):
+            for filas in (20, 34, 66):
+                d = _disenar("carta", "horizontal", "una_hoja", 40, filas, True, extra_top)
+                self.assertEqual(d["hojas"], 1, (extra_top, filas))
+                self.assertGreaterEqual(d["cap1"], filas, (extra_top, filas))
+        sin = _disenar("carta", "horizontal", "una_hoja", 40, 34, True, 0)["zoom"]
+        con = _disenar("carta", "horizontal", "una_hoja", 40, 34, True, 60)["zoom"]
+        self.assertGreater(con, sin)  # con logo hace falta reducir más

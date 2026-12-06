@@ -358,7 +358,7 @@ export interface CronogramaPdfIn extends CronogramaIn {
 export interface PlanPdfOut {
   hojas: number; columnas: number; filas: number;
   orientacion: 'horizontal' | 'vertical'; escala: 'una_hoja' | 'semanas' | 'dias'; papel: string;
-  dias_totales: number; filas_tabla: number; dias_por_hoja: number; puntos_por_dia: number; filas_por_hoja: number;
+  dias_totales: number; filas_tabla: number; dias_por_hoja: number; puntos_por_dia: number; filas_por_hoja: number; texto_pct: number; gantt_ocupa_pct: number;
 }
 
 export interface CambioForzadoOut { concepto: string; antes: string; despues: string }

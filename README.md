@@ -21,7 +21,7 @@ uvicorn app.main:app --reload
 cd /d C:\proyectos\presupuestos-app\frontend
 npm install && npm run dev
 ```
-Pruebas: `cd backend` y `python -m unittest discover -s tests` (819 pruebas con 15 saltadas sin los PDF de referencia; con `B1_PDF` y `ESP_PDF` definidos no se salta
+Pruebas: `cd backend` y `python -m unittest discover -s tests` (828 pruebas con 15 saltadas sin los PDF de referencia; con `B1_PDF` y `ESP_PDF` definidos no se salta
 ninguna). Base de datos desde cero: `python -m app.db.init_db --reset` (**borra todo**). Más detalle en la sección 8.
 
 ---
@@ -274,7 +274,7 @@ presupuestos-app/
 │  │  │                          razon.py, cuadrilla.py, pliego.py (datos técnicos del pliego → valores precargados)
 │  │  ├─ cronograma/             motor.py (cálculo), puente.py (APU → actividades), optimizador.py (plazo y objetivos), logica.py (etapas y predecesoras constructivas)
 │  │  └─ exportadores/           excel.py, pdf.py (B-1 y B-2), pdf_cronograma.py, papel.py (papel y orientación), diseno.py (diseño: letra, colores, encabezado, pie, marca de agua, firma; predefinidos), ejemplo.py (proyecto de muestra para la vista previa), letras.py (importe en letras)
-│  └─ tests/                     41 archivos, 819 pruebas (ver sección 8)
+│  └─ tests/                     41 archivos, 828 pruebas (ver sección 8)
 └─ frontend/
    ├─ package.json, vite.config.ts (proxy /api → http://127.0.0.1:8000), tsconfig.json
    └─ src/
@@ -1001,5 +1001,8 @@ el total»); exportar la comparación de variantes a Excel/PDF; usar la antigüe
 - `orientacion` (por defecto `horizontal`, como siempre salió; no cambiar el valor por defecto: altera PDFs ya existentes): `auto` (la que use **menos hojas**; en empate, horizontal; la vertical solo si el Gantt no queda comprimido por debajo de ~2,2 pt/día), `horizontal`, `vertical`.
 - `repetir_nombres` (por defecto `true`): `false` = las hojas de continuación llevan solo el Gantt a todo el ancho, para pegarlas de lado.
 - Cada hoja dice en el pie «Página n de N · columna c de C · fila f de F · días a–b».
-- **Límites:** «Todo en una hoja» comprime solo el ANCHO; con más actividades de las que caben por hoja salen varias hojas de alto (la vista previa lo dice).
-  Con plazos cortos (≈ hasta 105 días en Carta) «Automática», «Todo en una hoja» y «Por semanas» salen casi iguales. No hay marcas de recorte ni solape entre hojas: se pega a tope.
+- **«Todo en una hoja»** reduce TODO el contenido por igual (texto, barras y tabla, no solo el ancho) lo justo para que todas las filas entren en una hoja: se dibuja en una hoja
+  «virtual» más grande y se escala (`zoom` en `_disenar`). El límite legible es el 45 % (`ZOOM_MAX = 2.2`); más allá se reparte en hojas y la vista previa lo avisa.
+  «Automática» solo elige una hoja si basta reducir hasta ~80 % (`ZOOM_AUTO`); si no, usa «Por semanas». El plan anuncia `texto_pct` y `gantt_ocupa_pct`.
+- **«Por semanas» (3,2 pt/día) y «Por días» (6,5 pt/día) son escalas FIJAS**, pensadas para plazos largos repartidos en hojas. Con un plazo corto ocupan solo una parte del ancho
+  (la vista previa dice cuánto). No hay marcas de recorte ni solape entre hojas: se pega a tope.

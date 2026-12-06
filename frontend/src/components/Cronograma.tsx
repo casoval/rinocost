@@ -469,9 +469,9 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
         <label>Escala del Gantt{' '}
           <select value={escalaPdf} onChange={(e) => setEscalaPdf(e.target.value as EscalaPdf)}>
             <option value="auto">Automática (una hoja si se lee bien; si no, varias)</option>
-            <option value="una_hoja">Todo en una hoja (se comprime)</option>
-            <option value="semanas">Por semanas, en varias hojas</option>
-            <option value="dias">Por días, en varias hojas (más ancho)</option>
+            <option value="una_hoja">Todo en una hoja (se ajusta al ancho y al alto)</option>
+            <option value="semanas">Por semanas (escala fija; varias hojas si hace falta)</option>
+            <option value="dias">Por días (escala fija más ancha; cada día numerado)</option>
           </select>
         </label>
         <label className="crono-repetir" title="Desmárcalo si vas a pegar las hojas de lado: así el Gantt sigue sin columnas de nombres en medio.">
@@ -828,11 +828,15 @@ const NOMBRE_ESCALA: Record<PlanPdfOut['escala'], string> = { una_hoja: 'comprim
 /** Dice cuántas hojas saldrán con las opciones elegidas y cómo armarlas; avisa cuando una opción no cambia nada o no hace lo que parece. */
 function PlanHojas({ plan, escala, orientacionPedida, repetir }: { plan: PlanPdfOut; escala: EscalaPdf; orientacionPedida: OrientacionPdf; repetir: boolean }) {
   const notas: string[] = [];
-  if (plan.columnas === 1 && plan.escala !== 'una_hoja' && escala !== 'dias') {
-    notas.push(`Tu plazo (${plan.dias_totales} días) cabe en el ancho de una hoja con esta escala; por eso «Automática», «Todo en una hoja» y «Por semanas» salen casi iguales. «Por días» sí lo reparte en más hojas.`);
+  if (plan.columnas === 1 && plan.escala !== 'una_hoja' && plan.gantt_ocupa_pct < 85) {
+    const pt = plan.puntos_por_dia.toString().replace('.', ',');
+    notas.push(`Con esta escala fija cada día mide ${pt} pt, así que tus ${plan.dias_totales} días ocupan solo el ${plan.gantt_ocupa_pct} % del ancho del Gantt. Para aprovechar toda la hoja usa «Todo en una hoja»; las escalas por semanas y por días sirven para plazos largos repartidos en hojas.`);
+  }
+  if (plan.escala === 'una_hoja' && plan.texto_pct < 100 && plan.filas === 1) {
+    notas.push(`Para que las ${plan.filas_tabla} filas entren en una sola hoja, todo el contenido se reduce al ${plan.texto_pct} % de su tamaño normal.${plan.texto_pct < 65 ? ' El texto queda pequeño: un papel más grande o la orientación vertical lo mejoran.' : ''}`);
   }
   if (escala === 'una_hoja' && plan.filas > 1) {
-    notas.push(`«Todo en una hoja» comprime solo el ancho. Como hay ${plan.filas_tabla} filas (caben ${plan.filas_por_hoja} por hoja), salen ${plan.filas} hojas de alto; prueba otra orientación o un papel más grande.`);
+    notas.push(`No entra en una sola hoja: ${plan.filas_tabla} filas son demasiadas incluso reduciendo el contenido al ${plan.texto_pct} % (el mínimo que se lee). Usa un papel más grande (A3, Tabloide) o la orientación vertical.`);
   }
   if (orientacionPedida === 'auto' && plan.orientacion === 'vertical') notas.push('Se eligió vertical porque así sale en menos hojas.');
   if (plan.escala === 'una_hoja' && plan.dias_totales > 90) notas.push(`Los ${plan.dias_totales} días van comprimidos en una sola hoja (${plan.puntos_por_dia.toString().replace('.', ',')} puntos por día): las barras salen finas. Para un plazo largo conviene «Por semanas» y pegar las hojas.`);
@@ -844,8 +848,9 @@ function PlanHojas({ plan, escala, orientacionPedida, repetir }: { plan: PlanPdf
       </p>
       {plan.hojas > 1 && (
         <p className="tenue">
-          Para armarlas: cada hoja dice su columna y su fila en el pie. {plan.columnas > 1 && 'Pega las columnas de izquierda a derecha'}{plan.columnas > 1 && plan.filas > 1 && ' y las filas de arriba abajo'}
-          {plan.columnas > 1 && !repetir && '; sin los nombres repetidos, el Gantt sigue continuo'}.
+          Para armarlas: cada hoja dice en el pie su {plan.columnas > 1 && plan.filas > 1 ? 'columna y su fila' : plan.columnas > 1 ? 'columna' : 'fila'}.{' '}
+          {plan.columnas > 1 && `Pega las columnas de izquierda a derecha${plan.filas > 1 ? ' y las filas de arriba abajo' : ''}${!repetir ? '; sin los nombres repetidos, el Gantt sigue continuo' : ''}.`}
+          {plan.columnas === 1 && 'Pega las hojas una debajo de otra, de arriba abajo.'}
         </p>
       )}
       {notas.map((n) => <p key={n} className="tenue crono-plan-nota">{n}</p>)}

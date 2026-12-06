@@ -48,6 +48,8 @@ ESCALAS = ("auto", "una_hoja", "semanas", "dias")
 ORIENTACIONES = ("auto", "horizontal", "vertical")
 DPX_MIN_VERTICAL = 2.2  # una hoja vertical con el Gantt comprimido por debajo de esto ya no se lee: «auto» prefiere horizontal
 DPX_MIN_UNA_HOJA = 3.0  # por debajo de ~3 pt por día el Gantt de una sola hoja ya no se lee: «auto» lo reparte en varias hojas
+ZOOM_MAX = 2.2  # lo máximo que «todo en una hoja» reduce el contenido para que entre (texto al ~45 %); más allá ya no se lee y se reparte en hojas
+ZOOM_AUTO = 1.25  # en «automática» solo se usa una hoja si hace falta reducir como mucho a ~80 % (si no, varias hojas)
 DPX_SEMANAS = 3.2  # pt por día cuando se reparte en hojas con la escala por semanas (cada semana ≈ 22 pt)
 DPX_DIAS = 6.5  # pt por día con la escala por días (se numera cada día)
 M = 28
@@ -191,25 +193,35 @@ def _disenar(papel: str, orientacion: str, escala: str, total: int, n_filas: int
     modo_pedido = escala if escala in ESCALAS else "auto"
 
     def con(vertical: bool) -> dict:
-        pag = portrait(base) if vertical else landscape(base)
-        ancho = pag[0] - 2 * M
-        ancho_gantt = ancho - ANCHO_TABLA
+        real = portrait(base) if vertical else landscape(base)
+        pie = ALTO_PIE + (14 if vertical else 0)  # en vertical la leyenda ocupa dos renglones
         compacta = (COLS[0][1] + COLS[1][1]) if repetir_nombres else 0  # en las hojas de continuación solo se repiten Id y nombre
+
+        def zoom_una_hoja() -> float:
+            """Cuánto hay que reducir el contenido para que TODAS las filas entren en una sola hoja (1 = nada)."""
+            necesita = n_filas * ALTO_FILA + 2 * M + extra_top + pie + ALTO_TITULO_P1 + ALTO_CAB  # extra_top: el logo del encabezado
+            return min(max(1.0, necesita * 1.005 / real[1]), ZOOM_MAX)  # +0,5 %: que un redondeo no deje la última fila fuera
+
         modo = modo_pedido
         if modo == "auto":
-            modo = "una_hoja" if ancho_gantt / total >= DPX_MIN_UNA_HOJA else "semanas"
+            cabe_ancho = (real[0] - 2 * M - ANCHO_TABLA) / total >= DPX_MIN_UNA_HOJA
+            modo = "una_hoja" if cabe_ancho and zoom_una_hoja() <= ZOOM_AUTO else "semanas"
+        zoom = zoom_una_hoja() if modo == "una_hoja" else 1.0
+        # Se diseña en una hoja «virtual» más grande y luego se reduce todo por igual: texto, barras y tabla quedan proporcionales.
+        pag = (real[0] * zoom, real[1] * zoom)
+        ancho = pag[0] - 2 * M
+        ancho_gantt = ancho - ANCHO_TABLA
         if modo == "una_hoja":
             dpx = ancho_gantt / total
             tramos = [(1, total)]
         else:
             dpx = DPX_DIAS if modo == "dias" else DPX_SEMANAS
             tramos = _tramos(total, int(ancho_gantt // dpx), int((ancho - compacta) // dpx))
-        pie = ALTO_PIE + (14 if vertical else 0)  # en vertical la leyenda ocupa dos renglones
         disp1 = pag[1] - 2 * M - extra_top - pie - ALTO_TITULO_P1 - ALTO_CAB
         dispn = pag[1] - 2 * M - extra_top - pie - ALTO_TITULO_PN - ALTO_CAB
         cap1, capn = max(int(disp1 // ALTO_FILA), 1), max(int(dispn // ALTO_FILA), 1)
         n_pag = 1 if n_filas <= cap1 else 1 + math.ceil((n_filas - cap1) / capn)
-        return {"pag": pag, "vertical": vertical, "modo": modo, "dpx": dpx, "tramos": tramos, "pie": pie,
+        return {"pag": pag, "pag_real": real, "zoom": zoom, "ancho_gantt": ancho_gantt, "vertical": vertical, "modo": modo, "dpx": dpx, "tramos": tramos, "pie": pie,
                 "cap1": cap1, "capn": capn, "n_pag": n_pag, "hojas": n_pag * len(tramos)}
 
     horizontal, vertical = con(False), con(True)
@@ -219,6 +231,10 @@ def _disenar(papel: str, orientacion: str, escala: str, total: int, n_filas: int
         return vertical
     if vertical["hojas"] < horizontal["hojas"] and (vertical["modo"] != "una_hoja" or vertical["dpx"] >= DPX_MIN_VERTICAL):
         return vertical
+    if vertical["hojas"] == horizontal["hojas"] and vertical["modo"] == horizontal["modo"] == "una_hoja" and vertical["dpx"] >= DPX_MIN_VERTICAL:
+        calidad = lambda d: min(1 / d["zoom"], d["dpx"] / DPX_MIN_UNA_HOJA)  # noqa: E731 — tamaño del texto y legibilidad del Gantt
+        if calidad(vertical) > calidad(horizontal) * 1.05:
+            return vertical
     return horizontal
 
 
@@ -266,7 +282,8 @@ def plan_cronograma_pdf(crono: dict, papel: str = "carta", orientacion: str = "h
         "hojas": d["hojas"], "columnas": columnas, "filas": filas_hojas, "orientacion": "vertical" if d["vertical"] else "horizontal",
         "escala": d["modo"], "papel": papel if papel in PAPELES else "carta", "dias_totales": total, "filas_tabla": len(filas),
         "dias_por_hoja": max(t[1] - t[0] + 1 for t in d["tramos"]), "puntos_por_dia": round(d["dpx"], 2),
-        "filas_por_hoja": d["cap1"],
+        "filas_por_hoja": d["cap1"], "texto_pct": round(100 / d["zoom"]),
+        "gantt_ocupa_pct": min(100, round(100 * total * d["dpx"] / d["ancho_gantt"])) if d["ancho_gantt"] > 0 else 100,
     }
 
 
@@ -321,7 +338,7 @@ def exportar_cronograma_pdf(
     paginas.append(actual)
 
     buf = io.BytesIO()
-    c = canvas.Canvas(buf, pagesize=PAG)
+    c = canvas.Canvas(buf, pagesize=dis["pag_real"])
     c.setTitle(_limpio(f"Cronograma - {proyecto.get('nombre', '')}"))
     c.setAuthor("RinoCost")
     # Una «hoja» = un bloque de filas × un tramo de días. Las hojas de un mismo bloque de filas quedan seguidas, para pegarlas de lado.
@@ -332,6 +349,8 @@ def exportar_cronograma_pdf(
         return gx + (d - d0) * dpx
 
     for n_pag, (i_fila, i_tr) in enumerate(hojas, 1):
+        if dis["zoom"] != 1:
+            c.scale(1 / dis["zoom"], 1 / dis["zoom"])  # «todo en una hoja»: se reduce todo por igual para que entre
         pag = paginas[i_fila]
         d0, d1 = tramos[i_tr]
         cols = COLS if i_tr == 0 else (COLS[:2] if repetir_nombres else [])

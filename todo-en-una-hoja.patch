@@ -1,0 +1,302 @@
+diff --git a/README.md b/README.md
+index 05f28fd..ff73752 100644
+--- a/README.md
++++ b/README.md
+@@ -21,7 +21,7 @@ uvicorn app.main:app --reload
+ cd /d C:\proyectos\presupuestos-app\frontend
+ npm install && npm run dev
+ ```
+-Pruebas: `cd backend` y `python -m unittest discover -s tests` (819 pruebas con 15 saltadas sin los PDF de referencia; con `B1_PDF` y `ESP_PDF` definidos no se salta
++Pruebas: `cd backend` y `python -m unittest discover -s tests` (828 pruebas con 15 saltadas sin los PDF de referencia; con `B1_PDF` y `ESP_PDF` definidos no se salta
+ ninguna). Base de datos desde cero: `python -m app.db.init_db --reset` (**borra todo**). Más detalle en la sección 8.
+ 
+ ---
+@@ -274,7 +274,7 @@ presupuestos-app/
+ │  │  │                          razon.py, cuadrilla.py, pliego.py (datos técnicos del pliego → valores precargados)
+ │  │  ├─ cronograma/             motor.py (cálculo), puente.py (APU → actividades), optimizador.py (plazo y objetivos), logica.py (etapas y predecesoras constructivas)
+ │  │  └─ exportadores/           excel.py, pdf.py (B-1 y B-2), pdf_cronograma.py, papel.py (papel y orientación), diseno.py (diseño: letra, colores, encabezado, pie, marca de agua, firma; predefinidos), ejemplo.py (proyecto de muestra para la vista previa), letras.py (importe en letras)
+-│  └─ tests/                     41 archivos, 819 pruebas (ver sección 8)
++│  └─ tests/                     41 archivos, 828 pruebas (ver sección 8)
+ └─ frontend/
+    ├─ package.json, vite.config.ts (proxy /api → http://127.0.0.1:8000), tsconfig.json
+    └─ src/
+@@ -1001,5 +1001,8 @@ el total»); exportar la comparación de variantes a Excel/PDF; usar la antigüe
+ - `orientacion` (por defecto `horizontal`, como siempre salió; no cambiar el valor por defecto: altera PDFs ya existentes): `auto` (la que use **menos hojas**; en empate, horizontal; la vertical solo si el Gantt no queda comprimido por debajo de ~2,2 pt/día), `horizontal`, `vertical`.
+ - `repetir_nombres` (por defecto `true`): `false` = las hojas de continuación llevan solo el Gantt a todo el ancho, para pegarlas de lado.
+ - Cada hoja dice en el pie «Página n de N · columna c de C · fila f de F · días a–b».
+-- **Límites:** «Todo en una hoja» comprime solo el ANCHO; con más actividades de las que caben por hoja salen varias hojas de alto (la vista previa lo dice).
+-  Con plazos cortos (≈ hasta 105 días en Carta) «Automática», «Todo en una hoja» y «Por semanas» salen casi iguales. No hay marcas de recorte ni solape entre hojas: se pega a tope.
++- **«Todo en una hoja»** reduce TODO el contenido por igual (texto, barras y tabla, no solo el ancho) lo justo para que todas las filas entren en una hoja: se dibuja en una hoja
++  «virtual» más grande y se escala (`zoom` en `_disenar`). El límite legible es el 45 % (`ZOOM_MAX = 2.2`); más allá se reparte en hojas y la vista previa lo avisa.
++  «Automática» solo elige una hoja si basta reducir hasta ~80 % (`ZOOM_AUTO`); si no, usa «Por semanas». El plan anuncia `texto_pct` y `gantt_ocupa_pct`.
++- **«Por semanas» (3,2 pt/día) y «Por días» (6,5 pt/día) son escalas FIJAS**, pensadas para plazos largos repartidos en hojas. Con un plazo corto ocupan solo una parte del ancho
++  (la vista previa dice cuánto). No hay marcas de recorte ni solape entre hojas: se pega a tope.
+diff --git a/backend/app/exportadores/pdf_cronograma.py b/backend/app/exportadores/pdf_cronograma.py
+index eebbe00..a857349 100644
+--- a/backend/app/exportadores/pdf_cronograma.py
++++ b/backend/app/exportadores/pdf_cronograma.py
+@@ -48,6 +48,8 @@ ESCALAS = ("auto", "una_hoja", "semanas", "dias")
+ ORIENTACIONES = ("auto", "horizontal", "vertical")
+ DPX_MIN_VERTICAL = 2.2  # una hoja vertical con el Gantt comprimido por debajo de esto ya no se lee: «auto» prefiere horizontal
+ DPX_MIN_UNA_HOJA = 3.0  # por debajo de ~3 pt por día el Gantt de una sola hoja ya no se lee: «auto» lo reparte en varias hojas
++ZOOM_MAX = 2.2  # lo máximo que «todo en una hoja» reduce el contenido para que entre (texto al ~45 %); más allá ya no se lee y se reparte en hojas
++ZOOM_AUTO = 1.25  # en «automática» solo se usa una hoja si hace falta reducir como mucho a ~80 % (si no, varias hojas)
+ DPX_SEMANAS = 3.2  # pt por día cuando se reparte en hojas con la escala por semanas (cada semana ≈ 22 pt)
+ DPX_DIAS = 6.5  # pt por día con la escala por días (se numera cada día)
+ M = 28
+@@ -191,25 +193,35 @@ def _disenar(papel: str, orientacion: str, escala: str, total: int, n_filas: int
+     modo_pedido = escala if escala in ESCALAS else "auto"
+ 
+     def con(vertical: bool) -> dict:
+-        pag = portrait(base) if vertical else landscape(base)
+-        ancho = pag[0] - 2 * M
+-        ancho_gantt = ancho - ANCHO_TABLA
++        real = portrait(base) if vertical else landscape(base)
++        pie = ALTO_PIE + (14 if vertical else 0)  # en vertical la leyenda ocupa dos renglones
+         compacta = (COLS[0][1] + COLS[1][1]) if repetir_nombres else 0  # en las hojas de continuación solo se repiten Id y nombre
++
++        def zoom_una_hoja() -> float:
++            """Cuánto hay que reducir el contenido para que TODAS las filas entren en una sola hoja (1 = nada)."""
++            necesita = n_filas * ALTO_FILA + 2 * M + extra_top + pie + ALTO_TITULO_P1 + ALTO_CAB  # extra_top: el logo del encabezado
++            return min(max(1.0, necesita * 1.005 / real[1]), ZOOM_MAX)  # +0,5 %: que un redondeo no deje la última fila fuera
++
+         modo = modo_pedido
+         if modo == "auto":
+-            modo = "una_hoja" if ancho_gantt / total >= DPX_MIN_UNA_HOJA else "semanas"
++            cabe_ancho = (real[0] - 2 * M - ANCHO_TABLA) / total >= DPX_MIN_UNA_HOJA
++            modo = "una_hoja" if cabe_ancho and zoom_una_hoja() <= ZOOM_AUTO else "semanas"
++        zoom = zoom_una_hoja() if modo == "una_hoja" else 1.0
++        # Se diseña en una hoja «virtual» más grande y luego se reduce todo por igual: texto, barras y tabla quedan proporcionales.
++        pag = (real[0] * zoom, real[1] * zoom)
++        ancho = pag[0] - 2 * M
++        ancho_gantt = ancho - ANCHO_TABLA
+         if modo == "una_hoja":
+             dpx = ancho_gantt / total
+             tramos = [(1, total)]
+         else:
+             dpx = DPX_DIAS if modo == "dias" else DPX_SEMANAS
+             tramos = _tramos(total, int(ancho_gantt // dpx), int((ancho - compacta) // dpx))
+-        pie = ALTO_PIE + (14 if vertical else 0)  # en vertical la leyenda ocupa dos renglones
+         disp1 = pag[1] - 2 * M - extra_top - pie - ALTO_TITULO_P1 - ALTO_CAB
+         dispn = pag[1] - 2 * M - extra_top - pie - ALTO_TITULO_PN - ALTO_CAB
+         cap1, capn = max(int(disp1 // ALTO_FILA), 1), max(int(dispn // ALTO_FILA), 1)
+         n_pag = 1 if n_filas <= cap1 else 1 + math.ceil((n_filas - cap1) / capn)
+-        return {"pag": pag, "vertical": vertical, "modo": modo, "dpx": dpx, "tramos": tramos, "pie": pie,
++        return {"pag": pag, "pag_real": real, "zoom": zoom, "ancho_gantt": ancho_gantt, "vertical": vertical, "modo": modo, "dpx": dpx, "tramos": tramos, "pie": pie,
+                 "cap1": cap1, "capn": capn, "n_pag": n_pag, "hojas": n_pag * len(tramos)}
+ 
+     horizontal, vertical = con(False), con(True)
+@@ -219,6 +231,10 @@ def _disenar(papel: str, orientacion: str, escala: str, total: int, n_filas: int
+         return vertical
+     if vertical["hojas"] < horizontal["hojas"] and (vertical["modo"] != "una_hoja" or vertical["dpx"] >= DPX_MIN_VERTICAL):
+         return vertical
++    if vertical["hojas"] == horizontal["hojas"] and vertical["modo"] == horizontal["modo"] == "una_hoja" and vertical["dpx"] >= DPX_MIN_VERTICAL:
++        calidad = lambda d: min(1 / d["zoom"], d["dpx"] / DPX_MIN_UNA_HOJA)  # noqa: E731 — tamaño del texto y legibilidad del Gantt
++        if calidad(vertical) > calidad(horizontal) * 1.05:
++            return vertical
+     return horizontal
+ 
+ 
+@@ -266,7 +282,8 @@ def plan_cronograma_pdf(crono: dict, papel: str = "carta", orientacion: str = "h
+         "hojas": d["hojas"], "columnas": columnas, "filas": filas_hojas, "orientacion": "vertical" if d["vertical"] else "horizontal",
+         "escala": d["modo"], "papel": papel if papel in PAPELES else "carta", "dias_totales": total, "filas_tabla": len(filas),
+         "dias_por_hoja": max(t[1] - t[0] + 1 for t in d["tramos"]), "puntos_por_dia": round(d["dpx"], 2),
+-        "filas_por_hoja": d["cap1"],
++        "filas_por_hoja": d["cap1"], "texto_pct": round(100 / d["zoom"]),
++        "gantt_ocupa_pct": min(100, round(100 * total * d["dpx"] / d["ancho_gantt"])) if d["ancho_gantt"] > 0 else 100,
+     }
+ 
+ 
+@@ -321,7 +338,7 @@ def exportar_cronograma_pdf(
+     paginas.append(actual)
+ 
+     buf = io.BytesIO()
+-    c = canvas.Canvas(buf, pagesize=PAG)
++    c = canvas.Canvas(buf, pagesize=dis["pag_real"])
+     c.setTitle(_limpio(f"Cronograma - {proyecto.get('nombre', '')}"))
+     c.setAuthor("RinoCost")
+     # Una «hoja» = un bloque de filas × un tramo de días. Las hojas de un mismo bloque de filas quedan seguidas, para pegarlas de lado.
+@@ -332,6 +349,8 @@ def exportar_cronograma_pdf(
+         return gx + (d - d0) * dpx
+ 
+     for n_pag, (i_fila, i_tr) in enumerate(hojas, 1):
++        if dis["zoom"] != 1:
++            c.scale(1 / dis["zoom"], 1 / dis["zoom"])  # «todo en una hoja»: se reduce todo por igual para que entre
+         pag = paginas[i_fila]
+         d0, d1 = tramos[i_tr]
+         cols = COLS if i_tr == 0 else (COLS[:2] if repetir_nombres else [])
+diff --git a/backend/app/schemas.py b/backend/app/schemas.py
+index 87c43e6..08d37b0 100644
+--- a/backend/app/schemas.py
++++ b/backend/app/schemas.py
+@@ -823,6 +823,8 @@ class PlanPdfOut(BaseModel):
+     dias_por_hoja: int
+     puntos_por_dia: float
+     filas_por_hoja: int
++    gantt_ocupa_pct: int = 100  # qué parte del ancho del Gantt usa el plazo con esta escala (con escala fija y un plazo corto sobra espacio)
++    texto_pct: int = 100  # tamaño del contenido respecto al normal (100 = sin reducir; «todo en una hoja» puede bajarlo)
+ 
+ 
+ class ExportarIn(BaseModel):
+diff --git a/backend/tests/test_cronograma_hojas.py b/backend/tests/test_cronograma_hojas.py
+index 68024c0..455cde1 100644
+--- a/backend/tests/test_cronograma_hojas.py
++++ b/backend/tests/test_cronograma_hojas.py
+@@ -166,3 +166,96 @@ class TestOrientacionYPegado(unittest.TestCase):
+             CronogramaPdfIn(orientacion="diagonal")
+         self.assertEqual(CronogramaPdfIn().orientacion, "horizontal")  # el valor por defecto no cambia lo que ya salía
+         self.assertTrue(CronogramaPdfIn().repetir_nombres)
++
++
++@unittest.skipUnless(HAY, "Faltan dependencias.")
++class TestTodoEnUnaHoja(unittest.TestCase):
++    """«Todo en una hoja» debe SER una hoja: se reduce todo el contenido (no solo el ancho) hasta un límite legible."""
++
++    def _una_hoja(self, extra, papel="carta", orientacion="horizontal"):
++        from app.exportadores.pdf_cronograma import plan_cronograma_pdf
++        pdf, crono = _pdf2(_datos(), papel, "una_hoja", extra, orientacion, True)
++        return pdf, plan_cronograma_pdf(crono, papel, orientacion, "una_hoja", True)
++
++    def test_si_las_filas_no_caben_se_reduce_el_contenido_y_sale_una_sola_hoja(self):
++        for papel in ("carta", "a4", "a3"):
++            for orient in ("horizontal", "vertical"):
++                for extra in (1, 26, 40, 60):  # 26 ≈ el caso que se salía a una segunda página por 2 filas
++                    pdf, plan = self._una_hoja(extra, papel, orient)
++                    msg = (papel, orient, extra, plan)
++                    self.assertEqual(len(_paginas(pdf)), 1, msg)
++                    self.assertEqual(plan["hojas"], 1, msg)
++                    self.assertLessEqual(plan["texto_pct"], 100)
++                    self.assertGreaterEqual(plan["texto_pct"], 45)
++
++    def test_todas_las_filas_siguen_apareciendo_y_nada_se_sale_de_la_hoja(self):
++        pdf, plan = self._una_hoja(26)
++        self.assertLess(plan["texto_pct"], 100)  # hizo falta reducir
++        with pdfplumber.open(io.BytesIO(pdf)) as doc:
++            pagina = doc.pages[0]
++            texto = pagina.extract_text()
++            self.assertIn("FIN DE OBRA", texto)  # la última fila ya no cae a otra hoja
++            for w in pagina.extract_words():
++                self.assertGreaterEqual(w["x0"], -0.5, w["text"])
++                self.assertLessEqual(w["x1"], pagina.width + 0.5, w["text"])
++                self.assertGreaterEqual(w["top"], -0.5, w["text"])
++                self.assertLessEqual(w["bottom"], pagina.height + 0.5, w["text"])
++
++    def test_si_ya_cabe_no_se_reduce_nada(self):
++        _, plan = self._una_hoja(1)
++        self.assertEqual(plan["texto_pct"], 100)
++
++    def test_el_tamano_de_la_hoja_no_cambia_solo_el_contenido(self):
++        pdf, _ = self._una_hoja(26)
++        self.assertEqual(_paginas(pdf)[0], (792.0, 612.0))
++
++    def test_hay_un_limite_legible_y_mas_alla_se_reparte(self):
++        pdf, plan = self._una_hoja(700)
++        self.assertEqual(plan["texto_pct"], 45)
++        self.assertGreater(plan["hojas"], 1)
++        self.assertEqual(plan["hojas"], len(_paginas(pdf)))
++
++    def test_las_otras_escalas_no_reducen_el_contenido(self):
++        from app.exportadores.pdf_cronograma import plan_cronograma_pdf
++        crono = calcular_cronograma(_proyecto(extra=26), _datos()).model_dump(mode="json")
++        for escala in ("semanas", "dias"):
++            self.assertEqual(plan_cronograma_pdf(crono, "carta", "horizontal", escala)["texto_pct"], 100, escala)
++
++    def test_automatica_solo_usa_una_hoja_si_la_reduccion_es_leve(self):
++        from app.exportadores.pdf_cronograma import plan_cronograma_pdf
++        corto = calcular_cronograma(_proyecto(extra=1), _datos()).model_dump(mode="json")
++        largo = calcular_cronograma(_proyecto(extra=60), _datos()).model_dump(mode="json")
++        a = plan_cronograma_pdf(corto, "carta", "horizontal", "auto")
++        self.assertEqual((a["escala"], a["texto_pct"]), ("una_hoja", 100))
++        b = plan_cronograma_pdf(largo, "carta", "horizontal", "auto")
++        self.assertEqual(b["escala"], "semanas")  # reducir tanto ya no «se lee bien»: mejor varias hojas
++        self.assertEqual(b["texto_pct"], 100)
++
++
++@unittest.skipUnless(HAY, "Faltan dependencias.")
++class TestEscalasFijas(unittest.TestCase):
++    def test_con_plazo_corto_la_escala_fija_usa_solo_parte_del_ancho_y_una_hoja_lo_aprovecha(self):
++        from app.exportadores.pdf_cronograma import plan_cronograma_pdf
++        crono = calcular_cronograma(_proyecto(extra=6), _datos(personas_por_defecto=1)).model_dump(mode="json")
++        una = plan_cronograma_pdf(crono, "carta", "horizontal", "una_hoja")
++        sem = plan_cronograma_pdf(crono, "carta", "horizontal", "semanas")
++        dias = plan_cronograma_pdf(crono, "carta", "horizontal", "dias")
++        self.assertEqual(una["gantt_ocupa_pct"], 100)  # se estira al ancho de la hoja
++        self.assertLess(sem["gantt_ocupa_pct"], dias["gantt_ocupa_pct"])  # cada día mide más con «por días»
++        self.assertLess(dias["gantt_ocupa_pct"], 100)
++        self.assertEqual((sem["puntos_por_dia"], dias["puntos_por_dia"]), (3.2, 6.5))
++        self.assertGreater(una["puntos_por_dia"], dias["puntos_por_dia"])
++
++
++@unittest.skipUnless(HAY, "Faltan dependencias.")
++class TestUnaHojaConLogo(unittest.TestCase):
++    def test_el_espacio_del_logo_tambien_se_reduce_para_que_todo_entre_en_una_hoja(self):
++        from app.exportadores.pdf_cronograma import _disenar
++        for extra_top in (0, 25, 60):
++            for filas in (20, 34, 66):
++                d = _disenar("carta", "horizontal", "una_hoja", 40, filas, True, extra_top)
++                self.assertEqual(d["hojas"], 1, (extra_top, filas))
++                self.assertGreaterEqual(d["cap1"], filas, (extra_top, filas))
++        sin = _disenar("carta", "horizontal", "una_hoja", 40, 34, True, 0)["zoom"]
++        con = _disenar("carta", "horizontal", "una_hoja", 40, 34, True, 60)["zoom"]
++        self.assertGreater(con, sin)  # con logo hace falta reducir más
+diff --git a/frontend/src/components/Cronograma.tsx b/frontend/src/components/Cronograma.tsx
+index 5215739..07be6c7 100644
+--- a/frontend/src/components/Cronograma.tsx
++++ b/frontend/src/components/Cronograma.tsx
+@@ -469,9 +469,9 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
+         <label>Escala del Gantt{' '}
+           <select value={escalaPdf} onChange={(e) => setEscalaPdf(e.target.value as EscalaPdf)}>
+             <option value="auto">Automática (una hoja si se lee bien; si no, varias)</option>
+-            <option value="una_hoja">Todo en una hoja (se comprime)</option>
+-            <option value="semanas">Por semanas, en varias hojas</option>
+-            <option value="dias">Por días, en varias hojas (más ancho)</option>
++            <option value="una_hoja">Todo en una hoja (se ajusta al ancho y al alto)</option>
++            <option value="semanas">Por semanas (escala fija; varias hojas si hace falta)</option>
++            <option value="dias">Por días (escala fija más ancha; cada día numerado)</option>
+           </select>
+         </label>
+         <label className="crono-repetir" title="Desmárcalo si vas a pegar las hojas de lado: así el Gantt sigue sin columnas de nombres en medio.">
+@@ -828,11 +828,15 @@ const NOMBRE_ESCALA: Record<PlanPdfOut['escala'], string> = { una_hoja: 'comprim
+ /** Dice cuántas hojas saldrán con las opciones elegidas y cómo armarlas; avisa cuando una opción no cambia nada o no hace lo que parece. */
+ function PlanHojas({ plan, escala, orientacionPedida, repetir }: { plan: PlanPdfOut; escala: EscalaPdf; orientacionPedida: OrientacionPdf; repetir: boolean }) {
+   const notas: string[] = [];
+-  if (plan.columnas === 1 && plan.escala !== 'una_hoja' && escala !== 'dias') {
+-    notas.push(`Tu plazo (${plan.dias_totales} días) cabe en el ancho de una hoja con esta escala; por eso «Automática», «Todo en una hoja» y «Por semanas» salen casi iguales. «Por días» sí lo reparte en más hojas.`);
++  if (plan.columnas === 1 && plan.escala !== 'una_hoja' && plan.gantt_ocupa_pct < 85) {
++    const pt = plan.puntos_por_dia.toString().replace('.', ',');
++    notas.push(`Con esta escala fija cada día mide ${pt} pt, así que tus ${plan.dias_totales} días ocupan solo el ${plan.gantt_ocupa_pct} % del ancho del Gantt. Para aprovechar toda la hoja usa «Todo en una hoja»; las escalas por semanas y por días sirven para plazos largos repartidos en hojas.`);
++  }
++  if (plan.escala === 'una_hoja' && plan.texto_pct < 100 && plan.filas === 1) {
++    notas.push(`Para que las ${plan.filas_tabla} filas entren en una sola hoja, todo el contenido se reduce al ${plan.texto_pct} % de su tamaño normal.${plan.texto_pct < 65 ? ' El texto queda pequeño: un papel más grande o la orientación vertical lo mejoran.' : ''}`);
+   }
+   if (escala === 'una_hoja' && plan.filas > 1) {
+-    notas.push(`«Todo en una hoja» comprime solo el ancho. Como hay ${plan.filas_tabla} filas (caben ${plan.filas_por_hoja} por hoja), salen ${plan.filas} hojas de alto; prueba otra orientación o un papel más grande.`);
++    notas.push(`No entra en una sola hoja: ${plan.filas_tabla} filas son demasiadas incluso reduciendo el contenido al ${plan.texto_pct} % (el mínimo que se lee). Usa un papel más grande (A3, Tabloide) o la orientación vertical.`);
+   }
+   if (orientacionPedida === 'auto' && plan.orientacion === 'vertical') notas.push('Se eligió vertical porque así sale en menos hojas.');
+   if (plan.escala === 'una_hoja' && plan.dias_totales > 90) notas.push(`Los ${plan.dias_totales} días van comprimidos en una sola hoja (${plan.puntos_por_dia.toString().replace('.', ',')} puntos por día): las barras salen finas. Para un plazo largo conviene «Por semanas» y pegar las hojas.`);
+@@ -844,8 +848,9 @@ function PlanHojas({ plan, escala, orientacionPedida, repetir }: { plan: PlanPdf
+       </p>
+       {plan.hojas > 1 && (
+         <p className="tenue">
+-          Para armarlas: cada hoja dice su columna y su fila en el pie. {plan.columnas > 1 && 'Pega las columnas de izquierda a derecha'}{plan.columnas > 1 && plan.filas > 1 && ' y las filas de arriba abajo'}
+-          {plan.columnas > 1 && !repetir && '; sin los nombres repetidos, el Gantt sigue continuo'}.
++          Para armarlas: cada hoja dice en el pie su {plan.columnas > 1 && plan.filas > 1 ? 'columna y su fila' : plan.columnas > 1 ? 'columna' : 'fila'}.{' '}
++          {plan.columnas > 1 && `Pega las columnas de izquierda a derecha${plan.filas > 1 ? ' y las filas de arriba abajo' : ''}${!repetir ? '; sin los nombres repetidos, el Gantt sigue continuo' : ''}.`}
++          {plan.columnas === 1 && 'Pega las hojas una debajo de otra, de arriba abajo.'}
+         </p>
+       )}
+       {notas.map((n) => <p key={n} className="tenue crono-plan-nota">{n}</p>)}
+diff --git a/frontend/src/types.ts b/frontend/src/types.ts
+index 4a24736..3b969a0 100644
+--- a/frontend/src/types.ts
++++ b/frontend/src/types.ts
+@@ -358,7 +358,7 @@ export interface CronogramaPdfIn extends CronogramaIn {
+ export interface PlanPdfOut {
+   hojas: number; columnas: number; filas: number;
+   orientacion: 'horizontal' | 'vertical'; escala: 'una_hoja' | 'semanas' | 'dias'; papel: string;
+-  dias_totales: number; filas_tabla: number; dias_por_hoja: number; puntos_por_dia: number; filas_por_hoja: number;
++  dias_totales: number; filas_tabla: number; dias_por_hoja: number; puntos_por_dia: number; filas_por_hoja: number; texto_pct: number; gantt_ocupa_pct: number;
+ }
+ 
+ export interface CambioForzadoOut { concepto: string; antes: string; despues: string }
