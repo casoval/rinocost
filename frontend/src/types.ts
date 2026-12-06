@@ -37,6 +37,8 @@ export interface LineaApuOut {
   /** Valor por defecto (biblioteca, pliego o método automático) si la persona lo cambió; con él se muestra la flecha circular. */
   cantidad_base?: string | null;
   precio_base?: string | null;
+  /** Si la cantidad salió de una calculadora (planilla de fierros, etc.): cómo se calculó. */
+  formula?: string | null;
 }
 
 export interface ApuProyectoOut {
@@ -164,7 +166,6 @@ export interface ProyectoOut {
   recursos: RecursoProyectoOut[];
   resumen_confianza: ResumenConfianzaOut | null;
   es_plantilla?: boolean;
-  precio_referencial?: string | null;
 }
 
 /** Plantilla de proyecto: módulos e ítems con cantidades fijas y su análisis de precio, para empezar proyectos nuevos. */
@@ -328,13 +329,6 @@ export interface PlazoInfoOut {
   mas_largo: number;
   rendimiento_sugerido: number | null;
 }
-
-/** Papel de los formularios B-1 y B-2 (PDF y Excel). Doble carta = tabloide 11 × 17 pulg. */
-export type PapelFormulario = 'carta' | 'a4' | 'oficio' | 'doble_carta';
-export type OrientacionPagina = 'vertical' | 'horizontal';
-/** `auto`: la orientación habitual de cada formulario (PDF vertical; en Excel, el análisis de precios apaisado). */
-export type OrientacionElegida = 'auto' | OrientacionPagina;
-export interface OpcionesPapel { papel: PapelFormulario; orientacion: OrientacionElegida }
 
 export type PapelPdf = 'carta' | 'oficio' | 'a4' | 'a3' | 'tabloide';
 export type EscalaPdf = 'auto' | 'una_hoja' | 'semanas' | 'dias';
@@ -543,7 +537,6 @@ export interface ProyectoDatos {
   entidad?: string | null;
   ubicacion?: string | null;
   notas?: string | null;
-  precio_referencial?: string | null;
 }
 
 /** Ítem de biblioteca que se puede traer a un proyecto (búsqueda sin ítem de referencia). */
@@ -558,51 +551,49 @@ export interface ApuLibreOut {
   costo: string | null;
 }
 
-// ---- Ajuste del presupuesto a un precio referencial ----
-export type TipoMeta = 'ninguna' | 'porcentaje' | 'monto' | 'total' | 'referencial';
-export interface MetaAjuste { tipo: TipoMeta; direccion: 'bajar' | 'subir'; valor: string }
-export interface PalancaAjuste { activa: boolean; pct?: string; valor?: string }
-export interface RecursoAjuste { clave: string; precio?: string; precio_pct?: string; cantidad_pct?: string }
-export interface AjusteIn {
-  meta: MetaAjuste;
-  palancas: Record<string, PalancaAjuste>;
-  recursos: RecursoAjuste[];
-  items_excluidos: number[];
-  precio_referencial?: string | null;
-  copia_previa?: boolean;
+// ---- Calculadora de acero (NB 1225001)
+export interface AvisoNorma { nivel: 'advertencia' | 'informacion'; codigo: string; mensaje: string; articulo: string }
+export interface LimiteNormaOut {
+  elemento: string; articulo: string; texto: string; kg_m3_minimo: string | null; kg_m3_maximo: string | null; nota: string;
 }
-export interface PalancaAjusteOut {
-  clave: string; etiqueta: string; libre: boolean; pct: string | null; efecto: string; items_afectados: number;
-  antes: string | null; despues: string | null; aviso: string | null; rendimiento_equivalente: string | null;
+export interface FuenteReferenciaOut { fuente: string; minimo: string; maximo: string; url: string; tipo: 'rango' | 'medido' }
+export interface ReferenciaElementoOut { elemento: string; nombre: string; minimo: string; maximo: string; fuentes: FuenteReferenciaOut[] }
+export interface ReferenciaAceroOut {
+  norma: LimiteNormaOut[]; referencia: ReferenciaElementoOut[]; elementos: Record<string, string>; diametros: number[]; aviso: string;
 }
-export interface ItemAjusteOut {
-  id: number; numero: number; descripcion: string; unidad: string; modulo_id: number; cantidad: string;
-  precio_antes: string; precio_despues: string; total_antes: string; total_despues: string; diferencia: string; cambia: boolean;
+export interface PropuestaCantidad { cantidad: string; formula: string; origen_rendimiento: string }
+export interface PlanillaAceroOut {
+  kg_total: string; volumen_m3: string | null; cuantia_kg_m3: string | null;
+  por_diametro: { diametro_mm: string; peso_m: string; metros: string; kg: string }[];
+  por_elemento: { elemento: string; kg: string }[];
+  avisos: AvisoNorma[]; propuesta: PropuestaCantidad | null;
 }
-export interface FilaAjusteOut { antes: string; despues: string; diferencia: string }
-export interface AjusteOut {
-  total_antes: string; total_despues: string; diferencia: string; diferencia_pct: string | null;
-  meta: { tipo: string; objetivo: string | null; alcanzada: boolean | null; pct_libre: string | null; minimo_alcanzable: string | null; mensaje: string };
-  referencial: {
-    precio_referencial: string; antes_pct: string; despues_pct: string; excede_antes: boolean; excede_despues: boolean;
-    umbral_85: string; estado_despues: string; garantia_adicional: string; avisos: string[];
-  } | null;
-  palancas: PalancaAjusteOut[];
-  recursos: { clave: string; nombre: string; tipo: string; efecto: string; lineas: number }[];
-  modulos: (FilaAjusteOut & { id: number; codigo: string; nombre: string })[];
-  items: ItemAjusteOut[];
-  conceptos: (FilaAjusteOut & { codigo: string; etiqueta: string })[];
-  avisos: string[];
-  items_sin_precio: number;
-  lineas_cambiadas: number;
-  recursos_disponibles: RecursoDisponibleAjuste[];
-  recursos_cambio: RecursoCambioAjuste[];
-  precios_divididos: PrecioDivididoAjuste[];
+export interface CuantiaAceroOut extends PropuestaCantidad { avisos: AvisoNorma[] }
+export interface VerificacionAceroOut { cumple: boolean; avisos: AvisoNorma[] }
+
+// ---- Calculadoras de rendimientos (mezclas, cobertura, piezas, muros, razón, cuadrilla)
+export type OrigenSupuesto = 'usuario' | 'pliego' | 'defecto';
+export interface LineaPropuestaOut {
+  clave: string; tipo: 'material' | 'mano_obra' | 'equipo'; descripcion: string; unidad: string;
+  valores: Record<string, string>; rango: Record<string, [string, string]> | null; formula: string;
 }
-export interface RecursoDisponibleAjuste { clave: string; nombre: string; tipo: TipoRecurso; unidad: string; precio: string | null; usos: number; peso: string; peso_pct: string }
-export interface RecursoCambioAjuste {
-  clave: string; nombre: string; tipo: TipoRecurso; unidad: string; cantidad_antes: string; cantidad_despues: string;
-  precio_antes: string; precio_despues: string; importe_antes: string; importe_despues: string; diferencia: string; cambia: boolean;
+export interface SupuestoOut {
+  clave: string; etiqueta: string; valor: string; minimo: string; maximo: string; unidad: string; nota: string;
+  fuentes: { fuente: string; url: string }[]; origen: OrigenSupuesto;
 }
-export interface PrecioDivididoAjuste { clave: string; nombre: string; tipo: TipoRecurso; precios: string[]; items_cambian: number; items_fuera: number; numeros_fuera: number[] }
-export interface AjusteAplicadoOut { proyecto: ProyectoOut; copia_id: number | null; copia_nombre: string | null; lineas_cambiadas: number; items_cambiados: number }
+export interface ResultadoCalculoOut {
+  lineas: LineaPropuestaOut[]; resumen: { etiqueta: string; valor: string }[]; avisos: AvisoNorma[]; supuestos: SupuestoOut[]; por_defecto: string[];
+}
+export interface OpcionesCalculoOut {
+  mezcla: { clave: string; nombre: string }[];
+  cobertura: { clave: string; nombre: string; rendimiento: string | null; minimo: string | null; maximo: string | null }[];
+  colocacion: { clave: string; nombre: string; desperdicio: string }[];
+  aparejo: { clave: string; nombre: string }[];
+  litros_por_galon: string;
+}
+export interface DatosPliegoOut {
+  dosificaciones: { valor: string; partes: string[]; pagina: number | null }[];
+  espesores: { valor: string; metros: string; pagina: number | null }[];
+  cemento_minimo: { kg_m3: string; pagina: number | null } | null;
+  rendimientos: { valor: string; cantidad: string; unidad: string; por: string; pagina: number | null }[];
+}

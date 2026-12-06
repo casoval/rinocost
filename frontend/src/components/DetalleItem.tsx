@@ -5,6 +5,7 @@ import { BuscadorApu } from './BuscadorApu';
 import { BuscadorRecurso } from './BuscadorRecurso';
 import { ChipSemaforo } from './Semaforo';
 import { CeldaPrecio } from './CeldaPrecio';
+import { Calculadoras } from './Calculadoras';
 import { HojaB2Modal } from './HojaB2Modal';
 import './hojab2.css';
 import './buscador.css';
@@ -93,6 +94,7 @@ export function DetalleItem({ item, modo, bibliotecaIds, onActualizar }: Props) 
   const [aplicarPrecio, setAplicarPrecio] = useState(true);
   const [hoja, setHoja] = useState<HojaB2Out | null>(null);
   const [verHoja, setVerHoja] = useState(false);
+  const [verAcero, setVerAcero] = useState(false);
 
   // Subtotales e importes vienen del servidor (mismo motor que el PDF y el Excel); se piden otra vez cuando cambia el APU.
   const firma = JSON.stringify(item.apu?.lineas.map((l) => [l.id, l.cantidad, l.precio_unitario]) ?? null);
@@ -157,6 +159,8 @@ export function DetalleItem({ item, modo, bibliotecaIds, onActualizar }: Props) 
               {item.apu.precio != null ? <>Precio unitario <strong>Bs {bs(item.apu.precio)}</strong> por {item.unidad}</> : <span className="tenue">Precio pendiente</span>}
               {' '}
               <button type="button" className="boton" onClick={() => setVerHoja(true)}>Ver hoja B-2</button>
+              {' '}
+              <button type="button" className="boton" title="Calculadoras opcionales: acero, mezclas, pintura, piezas y muros, razón entre recursos y cuadrilla" onClick={() => setVerAcero(true)}>Calculadoras</button>
             </span>
           )}
         </div>
@@ -344,6 +348,7 @@ export function DetalleItem({ item, modo, bibliotecaIds, onActualizar }: Props) 
         </details>
       )}
       {verHoja && <HojaB2Modal itemId={item.id} onCerrar={() => setVerHoja(false)} />}
+      {verAcero && <Calculadoras item={item} onActualizar={onActualizar} onCerrar={() => setVerAcero(false)} />}
     </div>
   );
 }

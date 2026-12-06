@@ -1,0 +1,45 @@
+/* Calculadora de acero: reutiliza la ventana de la hoja B-2 (hojab2.css) y las variables de color de la app (claro y oscuro). */
+.calc-intro { margin:0; }
+.calc-tabs { display:flex; gap:4px; border-bottom:1px solid var(--linea); }
+.calc-tabs button { padding:6px 12px; border:1px solid transparent; border-bottom:none; border-radius:8px 8px 0 0; background:none; color:var(--tinta-2); cursor:pointer; font:inherit; }
+.calc-tabs button.activa { background:var(--superficie); border-color:var(--linea); color:var(--tinta); font-weight:600; }
+.calc-bloque { display:grid; gap:10px; align-content:start; }
+.calc-grid { display:flex; flex-wrap:wrap; gap:10px 14px; align-items:flex-end; }
+.calc-campo { display:grid; gap:2px; font-size:.85rem; color:var(--tinta-2); }
+.calc-campo input, .calc-campo select { min-width:90px; }
+.calc-tabla { width:100%; min-width:0; border-collapse:collapse; font-size:.92rem; }
+.calc-tabla th, .calc-tabla td { padding:4px 6px; border:1px solid var(--linea); text-align:left; position:static; }
+.calc-tabla th { background:var(--info-fondo); font-size:.8rem; }
+.calc-tabla .num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.calc-resultado { display:grid; gap:8px; padding:10px; border:1px solid var(--linea); border-radius:8px; background:var(--superficie); }
+.calc-formula { margin:0; font-variant-numeric:tabular-nums; color:var(--tinta-2); }
+.calc-avisos { margin:0; padding-left:18px; display:grid; gap:4px; }
+.calc-avisos li.advertencia { color:var(--aviso, #9A6A12); font-weight:600; }
+.calc-avisos li.informacion { color:var(--tinta-2); }
+.calc-ref { border:1px solid var(--linea); border-radius:8px; padding:6px 10px; background:var(--superficie); }
+.calc-ref summary { cursor:pointer; font-weight:600; }
+.calc-ref ul { margin:6px 0 0; padding-left:18px; display:grid; gap:2px; }
+.calc-check { display:flex; gap:8px; align-items:flex-start; font-size:.92rem; }
+.calc-checks { display:grid; gap:4px; }
+.calc-aplicar { position:sticky; bottom:-14px; display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; justify-content:space-between; padding:10px 0 2px; background:var(--papel); border-top:1px solid var(--linea); }
+
+/* Calculadoras de rendimientos */
+.calc-cuerpo { display:grid; gap:10px; align-content:start; }
+.calc-tabs { flex-wrap:wrap; }
+.calc-subtabs { display:flex; gap:6px; flex-wrap:wrap; }
+.calc-subtabs button { padding:3px 10px; border:1px solid var(--linea); border-radius:999px; background:var(--superficie); color:var(--tinta-2); cursor:pointer; font:inherit; font-size:.88rem; }
+.calc-subtabs button.activa { background:var(--plano-suave); color:var(--plano); border-color:var(--plano); font-weight:600; }
+.calc-chip { display:inline-block; margin-left:4px; padding:0 6px; border-radius:999px; font-size:.72rem; font-weight:600; vertical-align:middle; }
+.calc-chip.pliego { background:var(--ok-fondo); color:var(--ok); }
+.calc-chip.defecto { background:var(--naranja-fondo); color:var(--naranja); }
+.calc-lineas { display:grid; gap:8px; }
+.calc-linea { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; justify-content:space-between; padding:8px 10px; border:1px solid var(--linea); border-radius:8px; background:var(--superficie); }
+.calc-linea-datos { display:grid; gap:2px; min-width:0; flex:1 1 320px; }
+.calc-linea-cant { font-variant-numeric:tabular-nums; font-weight:600; }
+.calc-aplicar-fila { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+.calc-filas { display:grid; gap:6px; }
+.calc-fila { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:flex-end; }
+.calc-ref a { color:var(--plano); }
+.calc-hint { margin:0; padding:6px 10px; border-left:3px solid var(--plano); background:var(--plano-suave); border-radius:4px; font-size:.9rem; }
+.calc-ref .calc-tabla { margin:6px 0 10px; }
+.calc-ref .calc-tabla td, .calc-ref .calc-tabla th { vertical-align:top; }

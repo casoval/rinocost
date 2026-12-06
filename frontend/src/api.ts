@@ -1,6 +1,8 @@
 import type {
   AgregarOut, ApuBusquedaOut, CompletarOut, ConfirmacionOut, PreguntasOut, RespuestaOut, BibliotecaOut, CandidatoOut, RecursoBusquedaOut, Confianza, CronogramaIn, CronogramaOut, CronogramaPdfIn, ImportacionBibliotecaOut, ModoRecursos, ProyectoOut, ProyectoResumen, ProyectoNuevo, ProyectoDatos, ApuLibreOut,
-  ModeloCostos, AjusteIn, AjusteOut, AjusteAplicadoOut, PlantillaOut, ProbarModeloOut, ApuOtraOut, ItemUsoOut, ResultadoBusqueda, TipoBusqueda, ResultadoCopiaOut, CalculoItemOut, VincularAutoOut, UnidadOut, EquivalenciaRecursoOut, GrupoOut, ApuResumenOut, RecursoBibOut, ApuBibDetalleOut, LineaNueva, TipoRecurso, HojaB2Out, OpcionesPapel,
+  ModeloCostos, PlantillaOut, ProbarModeloOut, ApuOtraOut, ItemUsoOut, ResultadoBusqueda, TipoBusqueda, ResultadoCopiaOut, CalculoItemOut, VincularAutoOut, UnidadOut, EquivalenciaRecursoOut, GrupoOut, ApuResumenOut, RecursoBibOut, ApuBibDetalleOut, LineaNueva, TipoRecurso, HojaB2Out,
+  ReferenciaAceroOut, PlanillaAceroOut, CuantiaAceroOut, VerificacionAceroOut,
+  ResultadoCalculoOut, OpcionesCalculoOut, DatosPliegoOut,
 } from './types';
 
 const BASE = '/api';
@@ -79,18 +81,9 @@ export async function abrirPdfPorPost(ruta: string, cuerpo: unknown): Promise<vo
   }
 }
 
-/** `?papel=…&orientacion=…` para los PDF de B-1 y B-2; sin opciones, el servidor usa carta vertical. */
-function consultaPapel(opciones?: OpcionesPapel): string {
-  if (!opciones) return '';
-  const q = new URLSearchParams({ papel: opciones.papel });
-  if (opciones.orientacion !== 'auto') q.set('orientacion', opciones.orientacion);
-  return `?${q}`;
-}
-
 export const api = {
-  rutaPdfItem: (itemId: number, opciones?: OpcionesPapel) => `/proyectos/items/${itemId}/pdf-b2${consultaPapel(opciones)}`,
-  rutaPdf: (proyectoId: number, formulario: Formulario, opciones?: OpcionesPapel) =>
-    `/proyectos/${proyectoId}/pdf/${formulario}${consultaPapel(opciones)}`,
+  rutaPdfItem: (itemId: number) => `/proyectos/items/${itemId}/pdf-b2`,
+  rutaPdf: (proyectoId: number, formulario: Formulario) => `/proyectos/${proyectoId}/pdf/${formulario}`,
   hojaB2: (itemId: number) => pedir<HojaB2Out>(`/proyectos/items/${itemId}/hoja-b2`),
   // --- equivalencias de recursos (Plomero = Plomero certificado)
   equivalencias: () => pedir<EquivalenciaRecursoOut[]>('/equivalencias-recursos'),
@@ -162,8 +155,6 @@ export const api = {
   obtener: (id: number) => pedir<ProyectoOut>(`/proyectos/${id}`),
   /** Proyecto vacío para armarlo desde cero. */
   crearProyecto: (datos: ProyectoNuevo) => pedir<ProyectoOut>('/proyectos', J('POST', datos)),
-  simularAjuste: (id: number, cuerpo: AjusteIn) => pedir<AjusteOut>(`/proyectos/${id}/ajuste/simular`, J('POST', cuerpo)),
-  aplicarAjuste: (id: number, cuerpo: AjusteIn) => pedir<AjusteAplicadoOut>(`/proyectos/${id}/ajuste/aplicar`, J('POST', cuerpo)),
   editarDatos: (id: number, cambios: ProyectoDatos) => pedir<ProyectoOut>(`/proyectos/${id}`, J('PATCH', cambios)),
   crearModulo: (proyectoId: number, nombre: string, codigo?: string) =>
     pedir<ProyectoOut>(`/proyectos/${proyectoId}/modulos`, J('POST', { nombre, codigo: codigo || null })),
@@ -207,12 +198,29 @@ export const api = {
       precio_unitario?: string | null;
       unidad?: string;
       origen_rendimiento?: string;
+      /** Cómo se calculó la cantidad (si vino de una calculadora). */
+      formula?: string;
+      /** Marca la cantidad como estimación (naranja): valor elegido de una tabla de referencia. */
+      estimacion?: { minimo: string; maximo: string; n?: number; nota?: string };
       aplicar_precio_a_recurso?: boolean;
     },
   ) =>
     pedir<ProyectoOut>(`/proyectos/apu-lineas/${lineaId}`, {
       method: 'PATCH', headers: JSON_HEADERS, body: JSON.stringify(cambios),
     }),
+  // Calculadoras opcionales: no guardan nada; la persona decide si aplica el resultado a una línea.
+  opcionesCalculo: () => pedir<OpcionesCalculoOut>('/rendimientos/opciones'),
+  interpretarDatos: (datos: object[]) =>
+    pedir<DatosPliegoOut>('/rendimientos/interpretar-datos', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ datos }) }),
+  calcular: (calculadora: 'mezcla' | 'cobertura' | 'piezas' | 'muro' | 'lineal' | 'razon' | 'cuadrilla', cuerpo: object) =>
+    pedir<ResultadoCalculoOut>(`/rendimientos/${calculadora}`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(cuerpo) }),
+  referenciaAcero: () => pedir<ReferenciaAceroOut>('/rendimientos/acero/referencia'),
+  planillaAcero: (cuerpo: object) =>
+    pedir<PlanillaAceroOut>('/rendimientos/acero/planilla', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(cuerpo) }),
+  cuantiaAcero: (cuerpo: object) =>
+    pedir<CuantiaAceroOut>('/rendimientos/acero/desde-cuantia', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(cuerpo) }),
+  verificarAcero: (cuerpo: object) =>
+    pedir<VerificacionAceroOut>('/rendimientos/acero/verificar', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(cuerpo) }),
   /** Devuelve la cantidad y/o el precio de una línea a su valor por defecto (el de la biblioteca, el pliego o el método automático). */
   restablecerLinea: (lineaId: number, campos: ('cantidad' | 'precio_unitario')[], aplicarPrecioARecurso = true) =>
     pedir<ProyectoOut>(`/proyectos/apu-lineas/${lineaId}/restablecer`, {
@@ -221,7 +229,11 @@ export const api = {
   eliminarLinea: (lineaId: number) => pedir<ProyectoOut>(`/proyectos/apu-lineas/${lineaId}`, { method: 'DELETE' }),
   agregarLinea: (
     itemId: number,
-    cuerpo: { tipo: string; descripcion: string; unidad: string; cantidad: string | null; precio_unitario: string | null },
+    cuerpo: {
+      tipo: string; descripcion: string; unidad: string; cantidad: string | null; precio_unitario: string | null;
+      /** Cuando la línea nace de una calculadora. */
+      origen_rendimiento?: string; formula?: string; estimacion?: { minimo: string; maximo: string; n?: number; nota?: string };
+    },
   ) =>
     pedir<ProyectoOut>(`/proyectos/items/${itemId}/lineas`, {
       method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(cuerpo),
@@ -243,14 +255,9 @@ export const api = {
   /** PDF del cronograma (diseño tipo MS Project) en una pestaña nueva. */
   abrirPdfCronograma: (proyectoId: number, cuerpo: CronogramaPdfIn) =>
     abrirPdfPorPost(`/proyectos/${proyectoId}/cronograma/pdf`, cuerpo),
-  /** Excel del proyecto. Con `opciones`, el papel y la orientación de impresión de las hojas (`auto` = la habitual de cada hoja). */
-  exportar: (proyectoId: number, cronograma: CronogramaIn | null, solo: Formulario | null = null, opciones?: OpcionesPapel): Promise<Blob> =>
+  exportar: (proyectoId: number, cronograma: CronogramaIn | null, solo: Formulario | null = null): Promise<Blob> =>
     descargaBlob(`/proyectos/${proyectoId}/exportar`, {
-      method: 'POST', headers: JSON_HEADERS,
-      body: JSON.stringify({
-        cronograma, solo, papel: opciones?.papel,
-        orientacion: opciones && opciones.orientacion !== 'auto' ? opciones.orientacion : null,
-      }),
+      method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ cronograma, solo }),
     }),
   /** PDF listo para imprimir del Formulario B-1 (presupuesto) o B-2 (análisis de precios), formato del DBC. */
   bibliotecas: () => pedir<BibliotecaOut[]>('/bibliotecas'),

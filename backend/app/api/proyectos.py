@@ -9,14 +9,12 @@ from ..db.models import Item, Modulo, Proyecto
 from ..db.session import get_db
 from ..schemas import (
     ApuLibreOut, ItemMoverIn, MoverIn, ProyectoDuplicarIn, ItemEditIn, ItemNuevoIn, ItemsDeBibliotecaIn, ModuloEditIn, ModuloIn, ProyectoDatosIn, ProyectoNuevoIn,
-    AjusteAplicadoOut, AjusteIn, AjusteOut, AgregarDesdeApuIn, AgregarOut, CompletarOut, OmitirIn, PreguntasOut, RespuestaIn, RespuestaOut, AgregarRecursoIn, ApuBusquedaOut, CandidatoOut, RecursoBusquedaOut, CronogramaIn, CronogramaOut, CronogramaPdfIn, ExportarIn, LineaEditIn, LineaNuevaIn, LineaRestablecerIn, PrecioIn, PrecioRecursoIn, ProyectoOut, ProyectoResumen, VincularAutoIn,
+    AgregarDesdeApuIn, AgregarOut, CompletarOut, OmitirIn, PreguntasOut, RespuestaIn, RespuestaOut, AgregarRecursoIn, ApuBusquedaOut, CandidatoOut, RecursoBusquedaOut, CronogramaIn, CronogramaOut, CronogramaPdfIn, ExportarIn, LineaEditIn, LineaNuevaIn, LineaRestablecerIn, PrecioIn, PrecioRecursoIn, ProyectoOut, ProyectoResumen, VincularAutoIn,
     VincularAutoOut, VincularIn,
 )
 from ..exportadores.excel import exportar_xlsx
-from ..exportadores.papel import OrientacionPagina, PapelFormulario
 from ..exportadores.pdf import exportar_b1_pdf, exportar_b2_item_pdf, exportar_b2_pdf
 from ..exportadores.pdf_cronograma import exportar_cronograma_pdf
-from ..services import ajuste as ajuste_srv
 from ..services import costos as costos_srv
 from ..services import apu as apu_srv
 from ..services import busqueda as busqueda_srv
@@ -193,27 +191,6 @@ def fijar_modelo_costos(proyecto_id: int, modelo: dict = Body(...), db: Session 
     return srv.a_proyecto_out(proyecto)
 
 
-@router.post("/{proyecto_id}/ajuste/simular", response_model=AjusteOut)
-def simular_ajuste(proyecto_id: int, datos: AjusteIn, db: Session = Depends(get_db)):
-    """Prueba una variante del presupuesto (precios, rendimientos, porcentajes del modelo…) SIN guardar nada: devuelve cómo
-    quedaría el total, cada módulo e ítem, y qué aporta cada palanca. Con una meta calcula el % que hace falta."""
-    proyecto = _solo_proyecto(db, proyecto_id, "El ajuste del presupuesto")
-    try:
-        return ajuste_srv.simular(proyecto, datos)
-    except ValueError as e:
-        raise HTTPException(status_code=422, detail=str(e)) from e
-
-
-@router.post("/{proyecto_id}/ajuste/aplicar", response_model=AjusteAplicadoOut)
-def aplicar_ajuste(proyecto_id: int, datos: AjusteIn, db: Session = Depends(get_db)):
-    """Guarda la variante en el proyecto (y, si se pide, una copia del proyecto tal como estaba)."""
-    proyecto = _solo_proyecto(db, proyecto_id, "El ajuste del presupuesto")
-    try:
-        return ajuste_srv.aplicar(db, proyecto, datos)
-    except ValueError as e:
-        raise HTTPException(status_code=422, detail=str(e)) from e
-
-
 @router.patch("/items/{item_id}/precio", response_model=ProyectoOut)
 def fijar_precio(item_id: int, datos: PrecioIn, db: Session = Depends(get_db)):
     try:
@@ -384,7 +361,8 @@ def eliminar_linea(linea_id: int, db: Session = Depends(get_db)):
 def agregar_linea(item_id: int, datos: LineaNuevaIn, db: Session = Depends(get_db)):
     item = _item_o_404(db, item_id)
     proyecto_id = _convertir_errores(lambda: apu_srv.agregar_linea(
-        db, item, datos.tipo, datos.descripcion, datos.unidad, datos.cantidad, datos.precio_unitario))
+        db, item, datos.tipo, datos.descripcion, datos.unidad, datos.cantidad, datos.precio_unitario,
+        origen_rendimiento=datos.origen_rendimiento, formula=datos.formula, estimacion=datos.estimacion))
     return _proyecto_actualizado(db, proyecto_id)
 
 
@@ -442,8 +420,7 @@ def exportar(proyecto_id: int, datos: ExportarIn, db: Session = Depends(get_db))
     crono = None
     if datos.cronograma is not None:
         crono = _convertir_errores(lambda: crono_srv.calcular_cronograma(proyecto, datos.cronograma)).model_dump(mode="json")
-    contenido = exportar_xlsx(srv.a_proyecto_out(proyecto).model_dump(mode="json"), crono, datos.solo,
-                              datos.papel, datos.orientacion)
+    contenido = exportar_xlsx(srv.a_proyecto_out(proyecto).model_dump(mode="json"), crono, datos.solo)
     nombre = _nombre_seguro(proyecto.nombre)
     prefijo = {"b1": "formulario-B1", "b2": "formulario-B2"}.get(datos.solo or "", "presupuesto")
     return Response(
@@ -454,14 +431,11 @@ def exportar(proyecto_id: int, datos: ExportarIn, db: Session = Depends(get_db))
 
 
 @router.get("/{proyecto_id}/pdf/{formulario}")
-def exportar_pdf(proyecto_id: int, formulario: Literal["b1", "b2"], papel: PapelFormulario = "carta",
-                 orientacion: OrientacionPagina = "vertical", db: Session = Depends(get_db)):
-    """PDF listo para imprimir del Formulario B-1 (presupuesto) o B-2 (análisis de precios, uno por ítem), con el formato del DBC.
-    `papel`: carta | a4 | oficio | doble_carta. `orientacion`: vertical | horizontal."""
+def exportar_pdf(proyecto_id: int, formulario: Literal["b1", "b2"], db: Session = Depends(get_db)):
+    """PDF listo para imprimir del Formulario B-1 (presupuesto) o B-2 (análisis de precios, uno por ítem), con el formato del DBC."""
     proyecto = _o_404(db, proyecto_id)
     datos = srv.a_proyecto_out(proyecto).model_dump(mode="json")
-    exportar = exportar_b1_pdf if formulario == "b1" else exportar_b2_pdf
-    contenido = exportar(datos, papel, orientacion)
+    contenido = exportar_b1_pdf(datos) if formulario == "b1" else exportar_b2_pdf(datos)
     return Response(
         content=contenido, media_type="application/pdf",
         headers={"Content-Disposition": f'inline; filename="formulario-{formulario.upper()}-{_nombre_seguro(proyecto.nombre)}.pdf"'},  # inline: se abre en la pestaña
@@ -478,13 +452,12 @@ def hoja_b2_del_item(item_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/items/{item_id}/pdf-b2")
-def pdf_b2_del_item(item_id: int, papel: PapelFormulario = "carta", orientacion: OrientacionPagina = "vertical",
-                    db: Session = Depends(get_db)):
+def pdf_b2_del_item(item_id: int, db: Session = Depends(get_db)):
     """PDF de la hoja B-2 de un ítem; se abre en el visor del navegador (inline)."""
     item = _item_o_404(db, item_id)
     proyecto = db.get(Proyecto, item.modulo.proyecto_id)
     datos, fila = srv.datos_b2_item(proyecto, item)
     return Response(
-        content=exportar_b2_item_pdf(datos, fila, papel, orientacion), media_type="application/pdf",
+        content=exportar_b2_item_pdf(datos, fila), media_type="application/pdf",
         headers={"Content-Disposition": f'inline; filename="B2-item{item.numero}-{_nombre_seguro(proyecto.nombre)}.pdf"'},
     )

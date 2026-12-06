@@ -93,7 +93,11 @@ def origen_cantidad(l: ApuLinea, apu_origen: Optional[str] = None, bib_origen: O
         return "Sin dato: la cantidad queda pendiente. Escríbela o usa «Resolver el resto en automático»."
     est = estimacion_mod.cargar(l.estimacion)
     if "cantidad" in est:
+        if est["cantidad"].get("fuente") == "referencia":
+            return "Valor de referencia que elegiste (no es la norma ni un dato de tu proyecto): " + str(est["cantidad"].get("nota") or "")
         return "Estimada por el método automático: " + str(est["cantidad"].get("nota") or "mediana de tus bibliotecas.")
+    if l.origen_rendimiento == "calculado" and l.formula:
+        return "Calculada con una calculadora de la app: " + l.formula
     if l.origen_rendimiento == "similar":
         for t in _notas(l.fuente):
             if t.startswith("Cantidad tomada"):

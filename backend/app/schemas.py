@@ -4,8 +4,6 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
-from .exportadores.papel import OrientacionPagina, PapelFormulario
-
 
 class RequisitoOut(BaseModel):
     id: int
@@ -44,6 +42,7 @@ class LineaApuOut(BaseModel):
     origen_precio: Optional[str] = None  # frase: de dónde sale el precio
     cantidad_base: Optional[str] = None  # valor por defecto (biblioteca, pliego o método automático) si la persona lo cambió; la pantalla muestra la flecha circular
     precio_base: Optional[str] = None  # ídem para el precio
+    formula: Optional[str] = None  # si la cantidad salió de una calculadora (planilla de fierros, etc.): cómo se calculó
 
 
 class DesgloseOut(BaseModel):
@@ -166,7 +165,6 @@ class ProyectoOut(BaseModel):
     recursos: list[RecursoProyectoOut] = []
     resumen_confianza: Optional[ResumenConfianzaOut] = None
     es_plantilla: bool = False
-    precio_referencial: Optional[str] = None
 
 
 class ProyectoResumen(BaseModel):
@@ -596,6 +594,8 @@ class LineaEditIn(BaseModel):
     precio_unitario: Optional[str] = None
     unidad: Optional[str] = None
     origen_rendimiento: Optional[str] = None
+    formula: Optional[str] = None  # cómo se calculó la cantidad (si vino de una calculadora)
+    estimacion: Optional[dict] = None  # {minimo, maximo, n?, nota?}: marca la cantidad como estimación (valor elegido de una tabla de referencia)
     aplicar_precio_a_recurso: bool = True
 
 
@@ -612,6 +612,9 @@ class LineaNuevaIn(BaseModel):
     unidad: str = ""
     cantidad: Optional[str] = None
     precio_unitario: Optional[str] = None
+    origen_rendimiento: Optional[str] = None  # «calculado» o «referencial» cuando la línea nace de una calculadora
+    formula: Optional[str] = None
+    estimacion: Optional[dict] = None  # {minimo, maximo, n?, nota?}
 
 
 class PrecioRecursoIn(BaseModel):
@@ -804,8 +807,6 @@ class CronogramaPdfIn(CronogramaIn):
 class ExportarIn(BaseModel):
     cronograma: Optional[CronogramaIn] = None  # si viene, se agrega la hoja de cronograma
     solo: Optional[Literal["b1", "b2"]] = None  # None = libro completo; 'b1' o 'b2' = solo ese formulario
-    papel: PapelFormulario = "carta"  # papel de impresión de las hojas
-    orientacion: Optional[OrientacionPagina] = None  # None = la habitual de cada hoja (B-1 vertical, análisis apaisado)
 
 
 # ---- proyectos en blanco y edición de sus datos, módulos e ítems
@@ -822,7 +823,6 @@ class ProyectoDatosIn(BaseModel):
     entidad: Optional[str] = None
     ubicacion: Optional[str] = None
     notas: Optional[str] = None
-    precio_referencial: Optional[str] = None  # vacío = quitarlo
 
 
 class ModuloIn(BaseModel):
@@ -920,180 +920,3 @@ class PlantillaAplicarIn(BaseModel):
     ubicacion: Optional[str] = None
     notas: Optional[str] = None
     modelo: Optional[str] = None     # clave del modelo de cálculo; vacío = el de la plantilla
-
-
-# ---- Ajuste del presupuesto a un precio referencial (simulador) --------------------------------------------
-
-class MetaAjusteIn(BaseModel):
-    """Lo que la persona quiere lograr con el total del proyecto."""
-    # ninguna: solo probar · porcentaje: bajar/subir un % · monto: bajar/subir Bs · total: dejarlo en (como máximo / como mínimo) Bs
-    # · referencial: quedar un % por debajo del precio referencial (0 = justo en el referencial)
-    tipo: Literal["ninguna", "porcentaje", "monto", "total", "referencial"] = "ninguna"
-    direccion: Literal["bajar", "subir"] = "bajar"
-    valor: Optional[str] = None
-
-
-class PalancaIn(BaseModel):
-    """Una cosa que se puede variar. `pct` es el cambio relativo en % (−5 = 5 % menos). Sin `pct` la palanca es LIBRE:
-    el programa calcula el % que hace falta para llegar a la meta. En «modelo:<paso>», `valor` fija el porcentaje nuevo."""
-    activa: bool = True
-    pct: Optional[str] = None
-    valor: Optional[str] = None
-
-
-class RecursoAjusteIn(BaseModel):
-    """Cambio puntual sobre UN recurso (manda sobre lo general de su tipo)."""
-    clave: str
-    precio: Optional[str] = None
-    precio_pct: Optional[str] = None
-    cantidad_pct: Optional[str] = None
-
-
-class AjusteIn(BaseModel):
-    meta: MetaAjusteIn = MetaAjusteIn()
-    palancas: dict[str, PalancaIn] = {}
-    recursos: list[RecursoAjusteIn] = []
-    items_excluidos: list[int] = []
-    precio_referencial: Optional[str] = None  # si no viene, se usa el del proyecto
-    copia_previa: bool = True  # solo al aplicar: guardar antes una copia del proyecto
-
-
-class PalancaOut(BaseModel):
-    clave: str
-    etiqueta: str
-    libre: bool
-    pct: Optional[str] = None  # % relativo aplicado (negativo = baja)
-    efecto: str  # Bs que cambia el total usando SOLO esta palanca
-    items_afectados: int
-    antes: Optional[str] = None  # modelo: porcentaje anterior
-    despues: Optional[str] = None  # modelo: porcentaje nuevo
-    aviso: Optional[str] = None
-    rendimiento_equivalente: Optional[str] = None  # mano de obra: cuánto más se rinde por hora
-
-
-class RecursoAjusteOut(BaseModel):
-    clave: str
-    nombre: str
-    tipo: str
-    efecto: str
-    lineas: int
-
-
-class ItemAjusteOut(BaseModel):
-    id: int
-    numero: int
-    descripcion: str
-    unidad: str
-    modulo_id: int
-    cantidad: str
-    precio_antes: str
-    precio_despues: str
-    total_antes: str
-    total_despues: str
-    diferencia: str
-    cambia: bool
-
-
-class ModuloAjusteOut(BaseModel):
-    id: int
-    codigo: str
-    nombre: str
-    antes: str
-    despues: str
-    diferencia: str
-
-
-class ConceptoAjusteOut(BaseModel):
-    codigo: str
-    etiqueta: str
-    antes: str
-    despues: str
-    diferencia: str
-
-
-class ReferencialAjusteOut(BaseModel):
-    precio_referencial: str
-    antes_pct: str
-    despues_pct: str
-    excede_antes: bool
-    excede_despues: bool
-    umbral_85: str
-    estado_despues: str
-    garantia_adicional: str
-    avisos: list[str] = []
-
-
-class ResultadoMetaOut(BaseModel):
-    tipo: str
-    objetivo: Optional[str] = None
-    alcanzada: Optional[bool] = None
-    pct_libre: Optional[str] = None  # el % que el programa calculó para las palancas libres
-    minimo_alcanzable: Optional[str] = None
-    mensaje: str = ""
-
-
-class RecursoDisponibleOut(BaseModel):
-    """Un recurso del proyecto que se puede cambiar, con lo que pesa en el precio final (con indirectos)."""
-    clave: str
-    nombre: str
-    tipo: str
-    unidad: str = ""
-    precio: Optional[str] = None  # solo si todas sus líneas tienen el mismo precio
-    usos: int
-    peso: str  # Bs del total del proyecto que dependen de este recurso
-    peso_pct: str
-
-
-class RecursoCambioOut(BaseModel):
-    """Un recurso antes y después: cantidad total, precio medio e importe (costo directo, sin indirectos)."""
-    clave: str
-    nombre: str
-    tipo: str
-    unidad: str = ""
-    cantidad_antes: str
-    cantidad_despues: str
-    precio_antes: str
-    precio_despues: str
-    importe_antes: str
-    importe_despues: str
-    diferencia: str
-    cambia: bool
-
-
-class PrecioDivididoOut(BaseModel):
-    """Un recurso que quedaría con varios precios porque algunos ítems se dejaron fuera del cambio."""
-    clave: str
-    nombre: str
-    tipo: str
-    precios: list[str]
-    items_cambian: int
-    items_fuera: int
-    numeros_fuera: list[int]
-
-
-class AjusteOut(BaseModel):
-    total_antes: str
-    total_despues: str
-    diferencia: str
-    diferencia_pct: Optional[str] = None
-    meta: ResultadoMetaOut
-    referencial: Optional[ReferencialAjusteOut] = None
-    palancas: list[PalancaOut]
-    recursos: list[RecursoAjusteOut]
-    modulos: list[ModuloAjusteOut]
-    items: list[ItemAjusteOut]
-    conceptos: list[ConceptoAjusteOut]
-    avisos: list[str] = []
-    items_sin_precio: int = 0
-    lineas_cambiadas: int = 0
-    recursos_disponibles: list[RecursoDisponibleOut] = []
-    recursos_cambio: list[RecursoCambioOut] = []
-    precios_divididos: list[PrecioDivididoOut] = []
-
-
-class AjusteAplicadoOut(BaseModel):
-    proyecto: ProyectoOut
-    copia_id: Optional[int] = None
-    copia_nombre: Optional[str] = None
-    lineas_cambiadas: int
-    items_cambiados: int

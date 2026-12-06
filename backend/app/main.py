@@ -11,7 +11,7 @@ from pathlib import Path
 from fastapi import FastAPI, File, UploadFile
 from fastapi.responses import FileResponse
 
-from .api import bibliotecas, confirmaciones, equivalencias, modelos, plantillas, proyectos, unidades
+from .api import bibliotecas, confirmaciones, equivalencias, modelos, plantillas, proyectos, rendimientos, unidades
 from .api.subida import leer_b1_subido
 from .db.init_db import crear, sembrar_regiones
 
@@ -20,8 +20,7 @@ PANTALLA = Path(__file__).parent / "static" / "index.html"
 
 @asynccontextmanager
 async def ciclo_de_vida(_app: FastAPI):
-    # Aplica las migraciones pendientes de Alembic (crea o actualiza la base sin perder datos).
-    # En producción con varios procesos: AUTO_CREATE_DB=0 y ejecutar `alembic upgrade head` una vez al desplegar.
+    # Crea las tablas que falten (no modifica las que ya existen; para eso: init_db --reset).
     if os.environ.get("AUTO_CREATE_DB", "1") == "1":
         crear()
         sembrar_regiones()
@@ -36,6 +35,7 @@ app.include_router(modelos.router)
 app.include_router(unidades.router)
 app.include_router(equivalencias.router)
 app.include_router(confirmaciones.router)
+app.include_router(rendimientos.router)
 
 
 @app.get("/", include_in_schema=False)

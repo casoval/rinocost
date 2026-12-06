@@ -69,7 +69,7 @@ def _apu_out(apu) -> Optional[ApuProyectoOut]:
                 estado=l.estado, fuente=l.fuente, confianza=l.confianza, semaforo=_semaforo_linea(l),
                 estimacion=estimacion_mod.cargar(l.estimacion) or None,
                 origen_cantidad=origen_mod.origen_cantidad(l, origen_apu, origen_bib), origen_precio=origen_mod.origen_precio(l, origen_apu, origen_bib),
-                cantidad_base=origen_mod.valor_base(l, "cantidad"), precio_base=origen_mod.valor_base(l, "precio"),
+                cantidad_base=origen_mod.valor_base(l, "cantidad"), precio_base=origen_mod.valor_base(l, "precio"), formula=l.formula,
             )
             for l in apu.lineas
         ],
@@ -201,7 +201,6 @@ def a_proyecto_out(p: Proyecto) -> ProyectoOut:
         items_con_apu=sum(1 for m in p.modulos for it in m.items if it.apu_id is not None),
         modo_recursos=p.modo_recursos, modelo_costos=p.modelo_costos,
         recursos=recursos_del_proyecto(p), resumen_confianza=resumen_confianza(p), es_plantilla=bool(p.es_plantilla),
-        precio_referencial=_dos(None if p.precio_referencial is None else Decimal(p.precio_referencial)),
     )
 
 
@@ -317,23 +316,8 @@ def editar_datos(db: Session, proyecto: Proyecto, cambios: dict) -> Proyecto:
         proyecto.ubicacion = _limpio(cambios["ubicacion"], 200)
     if "notas" in cambios:
         proyecto.notas = (cambios["notas"] or "").strip() or None
-    if "precio_referencial" in cambios:
-        proyecto.precio_referencial = leer_precio_referencial(cambios["precio_referencial"])
     db.commit()
     return proyecto
-
-
-def leer_precio_referencial(texto) -> Optional[Decimal]:
-    """Texto -> precio referencial (2 decimales). Vacío = sin precio referencial. Debe ser mayor que cero."""
-    if texto is None or str(texto).strip() == "":
-        return None
-    try:
-        valor = Decimal(str(texto).strip().replace(" ", "").replace(",", "."))
-    except ArithmeticError:
-        raise ValueError("El precio referencial no es un número. Escríbelo solo con números (por ejemplo 250000,00).") from None
-    if not valor.is_finite() or valor <= 0:
-        raise ValueError("El precio referencial debe ser mayor que cero.")
-    return _redondear(valor)
 
 
 def _modulo(db: Session, modulo_id: int) -> Modulo:

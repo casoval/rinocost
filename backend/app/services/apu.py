@@ -1,6 +1,6 @@
 """Vinculación de ítems del proyecto con APU de la biblioteca, según el modo de recursos."""
 import logging
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Optional, Sequence
 
 from sqlalchemy import select
@@ -472,6 +472,7 @@ def _restaurar_base(linea: ApuLinea, campo: str) -> bool:
         est[campo] = b["estimacion"]
     if campo == "cantidad":
         linea.cantidad = valor
+        linea.formula = None
         linea.origen_rendimiento = b.get("origen_rendimiento") or "biblioteca"
     else:
         linea.precio_unitario = valor
@@ -550,6 +551,8 @@ def editar_linea(db: Session, linea_id: int, cambios: dict, aplicar_precio_a_rec
         _guardar_base(linea)
         linea.cantidad = nueva
         linea.origen_rendimiento = origen or ("manual" if nueva is not None else "pendiente")
+        # La fórmula solo acompaña a una cantidad que vino de una calculadora; escrita a mano, ya no aplica.
+        linea.formula = (str(cambios.get("formula") or "").strip()[:500] or None)
     elif origen is not None:
         linea.origen_rendimiento = origen
     if "precio_unitario" in cambios:
@@ -566,10 +569,34 @@ def editar_linea(db: Session, linea_id: int, cambios: dict, aplicar_precio_a_rec
             afectados.add(l.apu_id)
     if "cantidad" in cambios:
         _dato_de_la_persona(linea, "cantidad")
+        if cambios.get("estimacion"):
+            _marcar_estimacion_cantidad(linea, cambios["estimacion"])
     _estado_linea(linea)
     _recalcular_apus(db, afectados)
     db.commit()
     return proyecto_id
+
+
+def _marcar_estimacion_cantidad(linea: ApuLinea, e: dict) -> None:
+    """Una cantidad elegida de una tabla de referencia (no escrita por la persona ni calculada con datos de su proyecto) queda como
+    ESTIMACIÓN (semáforo naranja), con el rango que la persona vio. `e`: {minimo, maximo, n?, nota?}."""
+    try:
+        minimo, maximo = Decimal(str(e["minimo"])), Decimal(str(e["maximo"]))
+    except (KeyError, InvalidOperation):
+        raise ValueError("La estimación necesita un mínimo y un máximo.")
+    if not (minimo.is_finite() and maximo.is_finite()) or minimo < 0 or maximo < 0:
+        raise ValueError("El mínimo y el máximo de la estimación deben ser números no negativos.")
+    if minimo > maximo:
+        minimo, maximo = maximo, minimo
+    try:
+        n = int(e.get("n") or 0)
+    except (TypeError, ValueError):
+        raise ValueError("El número de fuentes de la estimación debe ser un entero.")
+    est = {k: v for k, v in estimacion_mod.cargar(linea.estimacion).items() if k in ("cantidad", "precio")}
+    est["cantidad"] = {"clase": "estimada", "minimo": str(minimo), "maximo": str(maximo), "n": n,
+                       "nota": str(e.get("nota") or "")[:300], "fuente": "referencia"}
+    linea.estimacion = estimacion_mod.guardar({**est, "editado": True})
+    linea.confianza = peor_clase(linea.confianza, "estimada")
 
 
 _CAMPOS_RESTABLECIBLES = {"cantidad": "cantidad", "precio_unitario": "precio"}
@@ -605,11 +632,15 @@ def restablecer_linea(db: Session, linea_id: int, campos: Sequence[str], aplicar
 def agregar_linea(
     db: Session, item: Item, tipo: str, descripcion: str, unidad: str = "",
     cantidad: Optional[str] = None, precio: Optional[str] = None,
+    origen_rendimiento: Optional[str] = None, formula: Optional[str] = None, estimacion: Optional[dict] = None,
 ) -> int:
     """Agrega un recurso propio al APU del ítem (si el ítem no tiene APU, se crea uno vacío del proyecto).
-    Si no se da precio y el mismo recurso ya tiene precio en el proyecto, se reutiliza."""
+    Si no se da precio y el mismo recurso ya tiene precio en el proyecto, se reutiliza.
+    `origen_rendimiento`, `formula` y `estimacion` los usan las calculadoras cuando la línea nace de un cálculo."""
     if tipo not in _TIPOS:
         raise ValueError("Tipo no válido: usa material, mano_obra o equipo.")
+    if origen_rendimiento is not None and origen_rendimiento not in _ORIGENES:
+        raise ValueError("Origen de rendimiento no válido.")
     descripcion = (descripcion or "").strip()
     if not descripcion:
         raise ValueError("Escribe el nombre del recurso.")
@@ -634,9 +665,12 @@ def agregar_linea(
     linea = ApuLinea(
         tipo=tipo, descripcion=descripcion, unidad=((unidad or "").strip() or unidad_por_defecto(tipo))[:20],
         cantidad=cant, precio_unitario=prec,
-        origen_dato="manual", origen_rendimiento="manual" if cant is not None else "pendiente",
+        origen_dato="manual", origen_rendimiento=(origen_rendimiento or "manual") if cant is not None else "pendiente",
         requerido_por_pliego=False,
+        formula=(str(formula or "").strip()[:500] or None) if cant is not None else None,
     )
+    if cant is not None and estimacion:
+        _marcar_estimacion_cantidad(linea, estimacion)
     _estado_linea(linea)
     apu.lineas.append(linea)
     _recalcular_apus(db, {apu.id})
