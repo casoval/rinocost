@@ -49,9 +49,10 @@ ORIENTACIONES = ("auto", "horizontal", "vertical")
 DPX_MIN_VERTICAL = 2.2  # una hoja vertical con el Gantt comprimido por debajo de esto ya no se lee: «auto» prefiere horizontal
 DPX_MIN_UNA_HOJA = 3.0  # por debajo de ~3 pt por día el Gantt de una sola hoja ya no se lee: «auto» lo reparte en varias hojas
 ZOOM_MAX = 2.2  # lo máximo que «todo en una hoja» reduce el contenido para que entre (texto al ~45 %); más allá ya no se lee y se reparte en hojas
+ZOOM_ESCALAS = 1.35  # en «por semanas» y «por días» se reduce hasta ~74 % para que todas las filas entren en el ALTO de una hoja (no quedan hojas con 2 filas); más allá se reparten en hojas de alto
 ZOOM_AUTO = 1.25  # en «automática» solo se usa una hoja si hace falta reducir como mucho a ~80 % (si no, varias hojas)
-DPX_SEMANAS = 3.2  # pt por día cuando se reparte en hojas con la escala por semanas (cada semana ≈ 22 pt)
-DPX_DIAS = 6.5  # pt por día con la escala por días (se numera cada día)
+DPX_SEMANAS = 10.0  # pt por día con la escala por semanas (cada semana ≈ 70 pt: se rotula «Sem n · dd/mm»); si no cabe, sigue en más hojas
+DPX_DIAS = 20.0  # pt por día con la escala por días (cada día numerado y con su cuadrícula); si no cabe, sigue en más hojas
 M = 28
 ANCHO = PAG[0] - 2 * M
 ALTO_FILA = 12.6
@@ -206,7 +207,10 @@ def _disenar(papel: str, orientacion: str, escala: str, total: int, n_filas: int
         if modo == "auto":
             cabe_ancho = (real[0] - 2 * M - ANCHO_TABLA) / total >= DPX_MIN_UNA_HOJA
             modo = "una_hoja" if cabe_ancho and zoom_una_hoja() <= ZOOM_AUTO else "semanas"
-        zoom = zoom_una_hoja() if modo == "una_hoja" else 1.0
+        if modo == "una_hoja":
+            zoom = zoom_una_hoja()
+        else:  # por semanas / por días: lo justo para que las filas entren en el alto de una hoja (el ancho se reparte en columnas de hojas)
+            zoom = min(zoom_una_hoja(), ZOOM_ESCALAS)
         # Se diseña en una hoja «virtual» más grande y luego se reduce todo por igual: texto, barras y tabla quedan proporcionales.
         pag = (real[0] * zoom, real[1] * zoom)
         ancho = pag[0] - 2 * M
@@ -324,7 +328,7 @@ def exportar_cronograma_pdf(
     ANCHO = PAG[0] - 2 * M
     ANCHO_GANTT = ANCHO - ANCHO_TABLA
     dpx, tramos = dis["dpx"], dis["tramos"]
-    modo_dias = dpx >= 6.0
+    modo_dias = dis["modo"] == "dias" or (dis["modo"] == "una_hoja" and dpx >= 6.0)  # «semanas» nunca numera cada día, aunque cada día mida más de 6 pt
 
     # ---- paginación ----
     paginas: list[list[_Fila]] = []
@@ -396,7 +400,9 @@ def exportar_cronograma_pdf(
             c.drawString(M, y - 12, "CRONOGRAMA DE ACTIVIDADES")
             c.setFillColor(P.gris); c.setFont(normal, 8)
             c.drawRightString(M + ANCHO, y - 12, _recortar(str(proyecto.get("nombre", "")), normal, 8, ANCHO * 0.7))
-            y -= ALTO_TITULO_PN
+            # En la primera fila de hojas, las de la derecha dejan el mismo alto de título que la primera: así las filas y la escala
+            # quedan a la misma altura en todas y, pegadas, forman una sola hoja continua.
+            y -= (ALTO_TITULO_P1 - 8) if i_fila == 0 else ALTO_TITULO_PN
 
         # ---- cabecera de la tabla y de la escala ----
         top_cab = y
@@ -458,10 +464,22 @@ def exportar_cronograma_pdf(
             paso = max(1, math.ceil(16 / (7 * dpx)))
             c.setFont(normal, 6.3)
             for w in range(((d0 - 1) // 7 // paso) * paso, math.ceil(d1 / 7), paso):
-                etq = f"S{w + 1}"
+                ancho_sem = 7 * dpx
+                if ancho_sem >= 60 and not sin_fecha:
+                    etq = f"Sem {w + 1} · {(inicio + timedelta(days=w * 7)).strftime('%d/%m')}"  # semana y fecha en que empieza
+                elif ancho_sem >= 34:
+                    etq = f"Sem {w + 1}"
+                else:
+                    etq = f"S{w + 1}"
                 xw = x_dia(max(w * 7 + 1, d0))
-                if w * 7 + 1 < d0 and (w != (d0 - 1) // 7 or x_dia(min((w + 1) * 7, d1) + 1) - xw < 16):
-                    continue  # semana que empezó en la hoja anterior: solo se rotula si queda lugar para la etiqueta
+                if w * 7 + 1 < d0:  # semana que empezó en la hoja anterior: solo se rotula si la etiqueta cabe en lo que queda de ella
+                    if w != (d0 - 1) // 7:
+                        continue
+                    sobra = x_dia(min((w + 1) * 7, d1) + 1) - xw
+                    if stringWidth(etq, normal, 6.3) + 3 > sobra:
+                        etq = f"S{w + 1}"
+                    if sobra < 16 or stringWidth(etq, normal, 6.3) + 3 > sobra:
+                        continue
                 if xw + 1.5 + stringWidth(etq, normal, 6.3) > gx + ancho_g:
                     break
                 c.setFillColor(P.gris)

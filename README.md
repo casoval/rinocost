@@ -21,7 +21,7 @@ uvicorn app.main:app --reload
 cd /d C:\proyectos\presupuestos-app\frontend
 npm install && npm run dev
 ```
-Pruebas: `cd backend` y `python -m unittest discover -s tests` (828 pruebas con 15 saltadas sin los PDF de referencia; con `B1_PDF` y `ESP_PDF` definidos no se salta
+Pruebas: `cd backend` y `python -m unittest discover -s tests` (833 pruebas con 15 saltadas sin los PDF de referencia; con `B1_PDF` y `ESP_PDF` definidos no se salta
 ninguna). Base de datos desde cero: `python -m app.db.init_db --reset` (**borra todo**). Más detalle en la sección 8.
 
 ---
@@ -274,7 +274,7 @@ presupuestos-app/
 │  │  │                          razon.py, cuadrilla.py, pliego.py (datos técnicos del pliego → valores precargados)
 │  │  ├─ cronograma/             motor.py (cálculo), puente.py (APU → actividades), optimizador.py (plazo y objetivos), logica.py (etapas y predecesoras constructivas)
 │  │  └─ exportadores/           excel.py, pdf.py (B-1 y B-2), pdf_cronograma.py, papel.py (papel y orientación), diseno.py (diseño: letra, colores, encabezado, pie, marca de agua, firma; predefinidos), ejemplo.py (proyecto de muestra para la vista previa), letras.py (importe en letras)
-│  └─ tests/                     41 archivos, 828 pruebas (ver sección 8)
+│  └─ tests/                     41 archivos, 833 pruebas (ver sección 8)
 └─ frontend/
    ├─ package.json, vite.config.ts (proxy /api → http://127.0.0.1:8000), tsconfig.json
    └─ src/
@@ -1004,5 +1004,9 @@ el total»); exportar la comparación de variantes a Excel/PDF; usar la antigüe
 - **«Todo en una hoja»** reduce TODO el contenido por igual (texto, barras y tabla, no solo el ancho) lo justo para que todas las filas entren en una hoja: se dibuja en una hoja
   «virtual» más grande y se escala (`zoom` en `_disenar`). El límite legible es el 45 % (`ZOOM_MAX = 2.2`); más allá se reparte en hojas y la vista previa lo avisa.
   «Automática» solo elige una hoja si basta reducir hasta ~80 % (`ZOOM_AUTO`); si no, usa «Por semanas». El plan anuncia `texto_pct` y `gantt_ocupa_pct`.
-- **«Por semanas» (3,2 pt/día) y «Por días» (6,5 pt/día) son escalas FIJAS**, pensadas para plazos largos repartidos en hojas. Con un plazo corto ocupan solo una parte del ancho
-  (la vista previa dice cuánto). No hay marcas de recorte ni solape entre hojas: se pega a tope.
+- **«Por semanas» (10 pt/día, ≈ 70 pt por semana, rotulada «Sem n · dd/mm» con la fecha en que empieza) y «Por días» (20 pt/día, cada día numerado y con su cuadrícula) son escalas FIJAS**
+  que dan más detalle y reparten el Gantt en varias hojas de ancho (antes eran de 3,2 y 6,5 pt/día y un plazo de ~45 días cabía entero en una hoja, así que se veían iguales a «Todo en una hoja»).
+  En «por semanas» y «por días» el contenido también se reduce lo justo (hasta ~74 %, `ZOOM_ESCALAS = 1.35`) para que TODAS las filas entren en el alto de una hoja: antes quedaba una hoja «a medias» con 2 filas.
+  **Hojas para pegar:** la primera hoja de cada renglón lleva la tabla y las que continúan, solo el Gantt a todo el ancho (`repetir_nombres: false`, ahora el valor por defecto de la pantalla; el de la API sigue en `true`).
+  Las hojas de un mismo renglón dejan el mismo alto de título, así la escala y las filas quedan a la misma altura y, recortadas y pegadas, forman una sola hoja continua.
+  Con un plazo muy corto (≈ menos de 33 días por semanas, 16 por días en carta horizontal) caben en una hoja y la vista previa dice qué parte del ancho ocupan. No hay marcas de recorte ni solape entre hojas: se pega a tope.

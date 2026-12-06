@@ -121,7 +121,7 @@ class TestOrientacionYPegado(unittest.TestCase):
 
     def test_con_muchas_actividades_la_vertical_cabe_en_menos_hojas_de_alto(self):
         from app.exportadores.pdf_cronograma import plan_cronograma_pdf
-        crono = calcular_cronograma(_proyecto(extra=60), _datos()).model_dump(mode="json")
+        crono = calcular_cronograma(_proyecto(extra=160), _datos()).model_dump(mode="json")
         h = plan_cronograma_pdf(crono, "carta", "horizontal", "semanas")
         v = plan_cronograma_pdf(crono, "carta", "vertical", "semanas")
         self.assertLess(v["filas"], h["filas"])  # más renglones por hoja en vertical
@@ -215,11 +215,13 @@ class TestTodoEnUnaHoja(unittest.TestCase):
         self.assertGreater(plan["hojas"], 1)
         self.assertEqual(plan["hojas"], len(_paginas(pdf)))
 
-    def test_las_otras_escalas_no_reducen_el_contenido(self):
+    def test_las_otras_escalas_reducen_poco_para_que_las_filas_entren_en_el_alto(self):
         from app.exportadores.pdf_cronograma import plan_cronograma_pdf
         crono = calcular_cronograma(_proyecto(extra=26), _datos()).model_dump(mode="json")
         for escala in ("semanas", "dias"):
-            self.assertEqual(plan_cronograma_pdf(crono, "carta", "horizontal", escala)["texto_pct"], 100, escala)
+            p = plan_cronograma_pdf(crono, "carta", "horizontal", escala)
+            self.assertGreaterEqual(p["texto_pct"], 74, escala)
+            self.assertEqual(p["filas"], 1, escala)  # sin hojas «a medias» con 2 filas
 
     def test_automatica_solo_usa_una_hoja_si_la_reduccion_es_leve(self):
         from app.exportadores.pdf_cronograma import plan_cronograma_pdf
@@ -229,7 +231,7 @@ class TestTodoEnUnaHoja(unittest.TestCase):
         self.assertEqual((a["escala"], a["texto_pct"]), ("una_hoja", 100))
         b = plan_cronograma_pdf(largo, "carta", "horizontal", "auto")
         self.assertEqual(b["escala"], "semanas")  # reducir tanto ya no «se lee bien»: mejor varias hojas
-        self.assertEqual(b["texto_pct"], 100)
+        self.assertGreaterEqual(b["texto_pct"], 74)  # por semanas solo reduce lo justo (hasta ~74 %) para que las filas entren en el alto
 
 
 @unittest.skipUnless(HAY, "Faltan dependencias.")
@@ -241,10 +243,33 @@ class TestEscalasFijas(unittest.TestCase):
         sem = plan_cronograma_pdf(crono, "carta", "horizontal", "semanas")
         dias = plan_cronograma_pdf(crono, "carta", "horizontal", "dias")
         self.assertEqual(una["gantt_ocupa_pct"], 100)  # se estira al ancho de la hoja
-        self.assertLess(sem["gantt_ocupa_pct"], dias["gantt_ocupa_pct"])  # cada día mide más con «por días»
-        self.assertLess(dias["gantt_ocupa_pct"], 100)
-        self.assertEqual((sem["puntos_por_dia"], dias["puntos_por_dia"]), (3.2, 6.5))
-        self.assertGreater(una["puntos_por_dia"], dias["puntos_por_dia"])
+        self.assertLess(sem["gantt_ocupa_pct"], 100)  # la semana mide 70 pt: un plazo corto no llena el ancho
+        self.assertEqual((sem["puntos_por_dia"], dias["puntos_por_dia"]), (10.0, 20.0))
+        self.assertGreater(una["puntos_por_dia"], 0)
+
+    def test_por_semanas_y_por_dias_reparten_el_gantt_en_varias_hojas_de_ancho_y_se_lee_cada_dia(self):
+        from app.exportadores.pdf_cronograma import plan_cronograma_pdf
+        # ~45 días: con la escala fija no caben en el ancho de una hoja carta, así que el Gantt sigue en más hojas (con más detalle)
+        crono = calcular_cronograma(_proyecto(extra=26), _datos(personas_por_defecto=1, rendimiento_pct=40)).model_dump(mode="json")
+        self.assertGreaterEqual(crono["dias_calendario"], 40)
+        sem = plan_cronograma_pdf(crono, "carta", "horizontal", "semanas")
+        dias = plan_cronograma_pdf(crono, "carta", "horizontal", "dias")
+        una = plan_cronograma_pdf(crono, "carta", "horizontal", "una_hoja")
+        self.assertGreater(sem["columnas"], 1)
+        self.assertGreater(dias["columnas"], sem["columnas"])  # por días: más detalle, más hojas
+        self.assertEqual(una["columnas"], 1)
+        self.assertLess(sem["dias_por_hoja"], crono["dias_calendario"])
+
+    def test_la_escala_por_semanas_rotula_semana_y_fecha_y_por_dias_numera_cada_dia(self):
+        crono_pdf, _ = _pdf2(_datos(personas_por_defecto=1, rendimiento_pct=40), escala="semanas", extra=26)
+        with pdfplumber.open(io.BytesIO(crono_pdf)) as doc:
+            t = " ".join((p.extract_text() or "") for p in doc.pages)
+        self.assertRegex(t, r"Sem 1 · 07/12")
+        self.assertNotRegex(t, r"\b8 9 10 11 12 13\b")  # no numera cada día en «semanas»
+        dias_pdf, _ = _pdf2(_datos(personas_por_defecto=1, rendimiento_pct=40), escala="dias", extra=26)
+        with pdfplumber.open(io.BytesIO(dias_pdf)) as doc:
+            t = " ".join((p.extract_text() or "") for p in doc.pages)
+        self.assertRegex(t, r"\b8 9 10 11 12 13\b")
 
 
 @unittest.skipUnless(HAY, "Faltan dependencias.")
@@ -259,3 +284,41 @@ class TestUnaHojaConLogo(unittest.TestCase):
         sin = _disenar("carta", "horizontal", "una_hoja", 40, 34, True, 0)["zoom"]
         con = _disenar("carta", "horizontal", "una_hoja", 40, 34, True, 60)["zoom"]
         self.assertGreater(con, sin)  # con logo hace falta reducir más
+
+
+@unittest.skipUnless(HAY, "Faltan dependencias.")
+class TestHojasParaPegar(unittest.TestCase):
+    """Las hojas de un mismo renglón se pegan de lado: deben quedar alineadas y las que continúan llevar solo el Gantt."""
+
+    def _paginas_pdf(self, escala, repetir, extra=26):
+        pdf, _ = _pdf2(_datos(personas_por_defecto=1, rendimiento_pct=40), "carta", escala, extra, "horizontal", repetir)
+        return pdfplumber.open(io.BytesIO(pdf))
+
+    def test_la_escala_y_las_filas_quedan_a_la_misma_altura_en_todas_las_hojas(self):
+        for escala in ("semanas", "dias"):
+            for repetir in (True, False):
+                with self._paginas_pdf(escala, repetir) as doc:
+                    self.assertGreaterEqual(len(doc.pages), 2, (escala, repetir))
+                    tops = {round(next(w["top"] for w in p.extract_words() if w["text"].startswith("Semana") or w["text"].startswith("Sem")), 1)
+                            for p in doc.pages}
+                    self.assertEqual(len(tops), 1, (escala, repetir, tops))  # la fila de semanas está a la misma altura en todas
+                    # el marco de la tabla/Gantt (el rectángulo más alto) termina a la misma altura en todas
+                    bajos = {round(max(r["bottom"] for r in p.rects), 0) for p in doc.pages}
+                    self.assertLessEqual(len(bajos), 2, (escala, repetir, bajos))
+
+    def test_sin_repetir_nombres_las_hojas_que_continuan_son_solo_gantt_a_todo_el_ancho(self):
+        with self._paginas_pdf("dias", False) as doc:
+            primera, resto = doc.pages[0].extract_text(), [p.extract_text() for p in doc.pages[1:]]
+            self.assertIn("Nombre de tarea", primera)
+            for t in resto:
+                self.assertNotIn("Nombre de tarea", t)
+                self.assertNotIn("DEMOLICION", t)
+            # ninguna hoja queda «a medias» de alto: todas las filas entran en el alto de una hoja
+            self.assertIn("FIN DE OBRA", primera)  # todas las filas están en esa hoja
+            self.assertNotIn("fila 2 de", " ".join(" ".join(t.split()) for t in [primera] + resto))
+
+    def test_las_hojas_que_continuan_llevan_el_rotulo_de_pegar_y_ocupan_el_alto_del_titulo(self):
+        with self._paginas_pdf("semanas", False) as doc:
+            t = " ".join(doc.pages[1].extract_text().split())
+            self.assertIn("columna 2 de", t)
+            self.assertIn("Viene de la hoja anterior", t)

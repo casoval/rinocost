@@ -118,7 +118,7 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
   const [papel, setPapel] = useState<PapelPdf>('carta');
   const [escalaPdf, setEscalaPdf] = useState<EscalaPdf>('auto');
   const [orientacion, setOrientacion] = useState<OrientacionPdf>('horizontal');
-  const [repetirNombres, setRepetirNombres] = useState(true);
+  const [repetirNombres, setRepetirNombres] = useState(false);  // por defecto, hojas para pegar: las que continúan llevan solo el Gantt
   const [opcionesForm, setOpcionesForm] = usePapelFormularios();  // el diseño elegido es el mismo de B-1 y B-2
   const diseno = opcionesForm.diseno === DISENO_CLASICO ? null : opcionesForm.diseno;  // Clásico = el cronograma de siempre
   const [plan, setPlan] = useState<PlanPdfOut | null>(null);  // cuántas hojas saldrán con las opciones elegidas
@@ -470,13 +470,13 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
           <select value={escalaPdf} onChange={(e) => setEscalaPdf(e.target.value as EscalaPdf)}>
             <option value="auto">Automática (una hoja si se lee bien; si no, varias)</option>
             <option value="una_hoja">Todo en una hoja (se ajusta al ancho y al alto)</option>
-            <option value="semanas">Por semanas (escala fija; varias hojas si hace falta)</option>
-            <option value="dias">Por días (escala fija más ancha; cada día numerado)</option>
+            <option value="semanas">Por semanas (más detalle: cada semana con su fecha, en varias hojas)</option>
+            <option value="dias">Por días (el máximo detalle: cada día numerado, en más hojas)</option>
           </select>
         </label>
-        <label className="crono-repetir" title="Desmárcalo si vas a pegar las hojas de lado: así el Gantt sigue sin columnas de nombres en medio.">
-          <input type="checkbox" checked={repetirNombres} onChange={(e) => setRepetirNombres(e.target.checked)} />
-          Repetir los nombres de las tareas en cada hoja
+        <label className="crono-repetir" title="Para armar una «súper hoja»: la primera hoja lleva la tabla y las que continúan solo el Gantt a todo el ancho, con la escala y las filas a la misma altura, así se recortan y se pegan de lado. Desmárcalo si prefieres que cada hoja lleve también los nombres de las tareas.">
+          <input type="checkbox" checked={!repetirNombres} onChange={(e) => setRepetirNombres(!e.target.checked)} />
+          Hojas para pegar (las que continúan llevan solo el Gantt, sin nombres de tareas)
         </label>
         {plan && <PlanHojas plan={plan} escala={escalaPdf} orientacionPedida={orientacion} repetir={repetirNombres} />}
         <details className="crono-consejos">
@@ -484,7 +484,7 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
           <ul>
             <li>Un papel más grande (Oficio, A3 o Tabloide) reparte el plazo en menos hojas; en una impresora común, Carta o A4 y la escala «Por semanas». La orientación «Automática» elige horizontal o vertical según cuál use menos hojas.</li>
             <li>Con plazos de más de ~90 días, «Automática» reparte el Gantt en hojas seguidas. Cada hoja dice en el pie su columna y su fila, y «Continúa en la hoja siguiente».</li>
-            <li>Para pegar las hojas de lado, desmarca «Repetir los nombres de las tareas en cada hoja»: solo la primera lleva la tabla y el Gantt sigue continuo. Pega a tope, recortando el margen blanco que dejó la impresora.</li>
+            <li>Para armar una «súper hoja», deja marcado «Hojas para pegar»: solo la primera lleva la tabla; las demás, el Gantt con la escala y las filas a la misma altura. Pega a tope, recortando el margen blanco que dejó la impresora.</li>
             <li>Para pegar en pared o plano, en el visor del PDF imprime con «Tamaño real» (sin «Ajustar a la página») para no perder la escala.</li>
             <li>Para presentar, usa «Todo en una hoja» solo si el plazo es corto; si no, las barras quedan muy finas.</li>
             <li>El Excel ya sale configurado para imprimir a un ancho de página, con el encabezado repetido en cada hoja.</li>

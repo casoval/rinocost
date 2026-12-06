@@ -238,7 +238,7 @@ class TestPdfCronograma(unittest.TestCase):
         self.assertIn(f"{out['dias_habiles']} DÍAS HÁBILES", _texto(pdf))
 
     def test_proyecto_grande_se_pagina_y_repite_columnas(self):
-        pdf, _ = self._pdf(_proyecto(extra=70))
+        pdf, _ = self._pdf(_proyecto(extra=130))  # tantas filas que ni reduciendo el texto caben en el alto de una hoja
         with pdfplumber.open(io.BytesIO(pdf)) as doc:
             self.assertGreaterEqual(len(doc.pages), 3)
             self.assertTrue(all("Predecesoras" in (p.extract_text() or "") for p in doc.pages))
