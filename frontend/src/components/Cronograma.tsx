@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, descargar, mensajeDe, nombreArchivo } from '../api';
 import type { ActividadCronoOut, CronogramaIn, CronogramaOut, EscalaPdf, ForzadoOut, ObjetivoCrono, OrientacionPdf, PapelPdf, PlanPdfOut, ProyectoOut, RecomendacionTiempoOut, Secuencia, TipoCalendario, TipoPlazo } from '../types';
+import { DISENO_CLASICO, SelectorDiseno, usePapelFormularios } from './SelectorPapel';
 import './cronograma.css';
 
 const SECUENCIAS: { valor: Secuencia; titulo: string }[] = [
@@ -118,6 +119,8 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
   const [escalaPdf, setEscalaPdf] = useState<EscalaPdf>('auto');
   const [orientacion, setOrientacion] = useState<OrientacionPdf>('horizontal');
   const [repetirNombres, setRepetirNombres] = useState(true);
+  const [opcionesForm, setOpcionesForm] = usePapelFormularios();  // el diseño elegido es el mismo de B-1 y B-2
+  const diseno = opcionesForm.diseno === DISENO_CLASICO ? null : opcionesForm.diseno;  // Clásico = el cronograma de siempre
   const [plan, setPlan] = useState<PlanPdfOut | null>(null);  // cuántas hojas saldrán con las opciones elegidas
   const [resultado, setResultado] = useState<CronogramaOut | null>(null);
   const [error, setError] = useState('');
@@ -128,13 +131,13 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
     if (!resultado || resultado.actividades.length === 0) { setPlan(null); return; }
     let vigente = true;
     const espera = window.setTimeout(() => {
-      api.planPdfCronograma(proyecto.id, { ...cuerpo(), empresa: null, papel, escala: escalaPdf, orientacion, repetir_nombres: repetirNombres })
+      api.planPdfCronograma(proyecto.id, { ...cuerpo(), empresa: null, papel, escala: escalaPdf, orientacion, repetir_nombres: repetirNombres, diseno })
         .then((p) => { if (vigente) setPlan(p); })
         .catch(() => { if (vigente) setPlan(null); });
     }, 350);
     return () => { vigente = false; window.clearTimeout(espera); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resultado, papel, escalaPdf, orientacion, repetirNombres, proyecto.id]);
+  }, [resultado, papel, escalaPdf, orientacion, repetirNombres, diseno, proyecto.id]);
 
   function cuerpo(cambios?: Cambios): CronogramaIn {
     const tipoPlazo: TipoPlazo = calendario === 'corridos' ? 'calendario' : 'habiles';
@@ -221,7 +224,7 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
     try {
       setError('');
       setOcupado(true);
-      await api.abrirPdfCronograma(proyecto.id, { ...cuerpo(), empresa: empresa.trim() || null, papel, escala: escalaPdf, orientacion, repetir_nombres: repetirNombres });
+      await api.abrirPdfCronograma(proyecto.id, { ...cuerpo(), empresa: empresa.trim() || null, papel, escala: escalaPdf, orientacion, repetir_nombres: repetirNombres, diseno });
     } catch (e) {
       setError(mensajeDe(e));
     } finally {
@@ -462,6 +465,7 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
             <option value="vertical">Vertical</option>
           </select>
         </label>
+        <SelectorDiseno valor={opcionesForm.diseno} onCambiar={(clave) => setOpcionesForm({ ...opcionesForm, diseno: clave })} />
         <label>Escala del Gantt{' '}
           <select value={escalaPdf} onChange={(e) => setEscalaPdf(e.target.value as EscalaPdf)}>
             <option value="auto">Automática (una hoja si se lee bien; si no, varias)</option>

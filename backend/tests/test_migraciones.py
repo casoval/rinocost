@@ -149,7 +149,7 @@ class MigracionesTest(unittest.TestCase):
             import sqlalchemy as sa
 
             revision = "0099"
-            down_revision = "0001"
+            down_revision = "@CABEZA@"
             branch_labels = None
             depends_on = None
 
@@ -162,7 +162,7 @@ class MigracionesTest(unittest.TestCase):
 
             def downgrade():
                 pass
-        '''), encoding="utf-8")
+        ''').replace("@CABEZA@", _cabeza()), encoding="utf-8")  # cuelga de la última revisión real, sea cual sea
         cfg = _config_alembic()
         cfg.set_main_option("version_locations", f"{cfg.get_main_option('script_location')}/versions{__import__('os').pathsep}{extra}")
         with self.eng.connect() as con:

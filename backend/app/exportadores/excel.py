@@ -9,18 +9,22 @@ from __future__ import annotations
 
 import io
 import math
+from copy import copy
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any, Optional
 
 from openpyxl import Workbook
 from openpyxl.worksheet.properties import PageSetupProperties
+from openpyxl.cell.cell import MergedCell
+from openpyxl.drawing.image import Image as ImagenXlsx
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 from ..importers.b1_parser import normalizar_unidad
 from ..matching import preparar
 from .letras import numero_a_letras
+from .diseno import FUENTES, DisenoDef, contexto_texto, hex_sin_almohadilla, predefinido, rellenar
 from .papel import CODIGO_EXCEL, validar_excel
 
 AZUL, AZUL_SUAVE, GRIS = "1D4F91", "E4ECF6", "F2F2F2"
@@ -359,7 +363,110 @@ def _hoja_cronograma(wb: Workbook, c: dict) -> None:
     ws.freeze_panes = "C5"
 
 
-def _preparar_impresion(wb: Workbook, papel: Optional[str] = None, orientacion: Optional[str] = None) -> None:
+_FAMILIA_XLSX = {k: v[1] for k, v in FUENTES.items()}
+
+
+def _argb(color: str) -> str:
+    return "00" + hex_sin_almohadilla(color)
+
+
+def _codigos_excel(texto: str) -> str:
+    """Texto de encabezado/pie de impresión de Excel: el «&» se escribe «&&» y {pagina}/{paginas} son los códigos &P y &N."""
+    return texto.replace("&", "&&").replace("{pagina}", "&P").replace("{paginas}", "&N")
+
+
+def _aplicar_diseno(wb: Workbook, d: DisenoDef, empresa: Optional[dict], proyecto: dict, formulario: str) -> None:
+    """Letra, tamaños y colores del diseño en todas las hojas; con un diseño propio también encabezado y pie de impresión,
+    logo y datos de la empresa arriba a la derecha. Solo cambia lo que el diseño cambia respecto del Clásico: con el Clásico el
+    libro sale como siempre. Reconoce los colores fijos de este módulo (AZUL, AZUL_SUAVE, GRIS, borde) para cambiarlos.
+    En Excel «Sans» es la letra de siempre del libro (Calibri); no hay marca de agua ni filas alternas."""
+    clasico = predefinido("clasico")
+    escala, familia = d.tamano / 8, _FAMILIA_XLSX[d.letra]
+    cambia = lambda campo: getattr(d, campo) != getattr(clasico, campo)  # noqa: E731
+    mapa_fondo = {}
+    if cambia("color_principal"):
+        mapa_fondo[_argb(AZUL)] = _argb(d.color_principal)
+    if cambia("color_cabecera_tabla"):
+        mapa_fondo[_argb(AZUL_SUAVE)] = _argb(d.color_cabecera_tabla)
+    if cambia("color_modulo"):
+        mapa_fondo[_argb(GRIS)] = _argb(d.color_modulo)
+    if cambia("color_barra"):  # barras de las tareas en la hoja Cronograma (las críticas siguen en rojo)
+        mapa_fondo[_argb("64B5F6")] = _argb(d.color_barra)
+    blancos = {"00FFFFFF", "FFFFFFFF"}
+    estilo_borde = "medium" if d.grosor_lineas > 1.2 else "thin"
+    cambia_borde = cambia("color_lineas") or cambia("grosor_lineas")
+    for ws in wb.worksheets:
+        for fila in ws.iter_rows():
+            for c in fila:
+                if c.value is None and not c.has_style:
+                    continue
+                f = copy(c.font)
+                rgb = f.color.rgb if f.color is not None and isinstance(f.color.rgb, str) else None
+                if rgb in blancos:
+                    if cambia("color_texto_banda"):
+                        f.color = _argb(d.color_texto_banda)
+                elif rgb == _argb(AZUL):
+                    if cambia("color_principal"):
+                        f.color = _argb(d.color_principal)
+                elif rgb is None and cambia("color_texto"):
+                    f.color = _argb(d.color_texto)
+                f.name, f.sz = familia, round((f.sz or 11) * escala * 2) / 2
+                c.font = f
+                if mapa_fondo and c.fill is not None and c.fill.fill_type == "solid" and isinstance(c.fill.fgColor.rgb, str):
+                    nuevo_fondo = mapa_fondo.get(c.fill.fgColor.rgb)
+                    if nuevo_fondo:
+                        c.fill = PatternFill("solid", fgColor=nuevo_fondo)
+                b = c.border
+                if cambia_borde and b is not None and (b.left.style or b.top.style):
+                    lado = Side(style=estilo_borde, color=_argb(d.color_lineas))
+                    c.border = Border(left=lado, right=lado, top=lado, bottom=lado)
+    if d == clasico:
+        return
+    ctx = contexto_texto(empresa, proyecto, formulario)
+    for ws in wb.worksheets:
+        for zona, pagina in ((d.encabezado, ws.oddHeader), (d.pie, ws.oddFooter)):
+            if zona.mostrar:
+                for destino, texto in ((pagina.left, zona.izquierda), (pagina.center, zona.centro), (pagina.right, zona.derecha)):
+                    destino.text = _codigos_excel(rellenar(texto, {**ctx, "pagina": "{pagina}", "paginas": "{paginas}"}))
+                    destino.font = f"{familia},Regular"
+                    destino.size = max(7, round(8 * escala))
+        if ws.title in ("Formulario B-1", "Análisis de precios") and d.encabezado.mostrar and empresa:
+            _bloque_empresa(ws, d, empresa, ctx)
+
+
+def _bloque_empresa(ws, d: DisenoDef, empresa: dict, ctx: dict) -> None:
+    """Nombre, teléfonos y correo de la empresa en la última columna de las filas 1 a 3, y el logo si el diseño lo pide."""
+    col = get_column_letter(ws.max_column)
+    img = None
+    if d.logo != "ninguno" and empresa.get("logo"):
+        try:
+            img = ImagenXlsx(io.BytesIO(empresa["logo"]))
+        except Exception:  # imagen dañada: la hoja sale sin logo
+            img = None
+    # Con logo, el logo ocupa la última columna y el texto va en la anterior (alineado a la derecha, termina donde empieza el logo);
+    # sin logo, el texto va en la última columna.
+    col_texto = get_column_letter(ws.max_column - 1) if img is not None and ws.max_column > 1 else col
+    lineas = [ctx["empresa"], " / ".join(x for x in (f"NIT {ctx['nit']}" if ctx["nit"] else "", ctx["telefonos"]) if x), ctx["correo"]]
+    for i, texto in enumerate(lineas, start=1):
+        c = ws[f"{col_texto}{i}"]
+        if texto and not isinstance(c, MergedCell) and c.value is None:
+            c.value = texto
+            c.alignment = Alignment(horizontal="right")
+            c.font = Font(name=_FAMILIA_XLSX[d.letra], size=10 if i > 1 else 11, bold=(i == 1), color=_argb(d.color_principal))
+    if img is not None:
+        alto_px = d.logo_alto_mm * 96 / 25.4
+        ancho_px = img.width * alto_px / img.height
+        ancho_columna = (ws.column_dimensions[col].width or 8.43) * 7 + 5  # px aproximados de la última columna
+        if ancho_px > ancho_columna:  # que no se salga de la tabla: se reduce conservando la proporción
+            alto_px, ancho_px = alto_px * ancho_columna / ancho_px, ancho_columna
+        img.width, img.height = ancho_px, alto_px
+        for r in (1, 2, 3):
+            ws.row_dimensions[r].height = max(15, alto_px * 0.75 / 3 + 2)
+        ws.add_image(img, f"{col}1")
+
+
+def _preparar_impresion(wb: Workbook, papel: Optional[str] = None, orientacion: Optional[str] = None,
+                        pie_propio: bool = False) -> None:
     """Que al imprimir no se corten columnas: todas las hojas a UN ancho de página (alto libre), márgenes angostos y, en las tablas
     largas, el encabezado repetido en cada hoja. `papel` (carta si no se indica) vale para todas las hojas. Sin `orientacion`,
     Cronograma, análisis de precios y recursos van apaisados y el resto en vertical; con ella, todas las hojas la siguen."""
@@ -378,14 +485,17 @@ def _preparar_impresion(wb: Workbook, papel: Optional[str] = None, orientacion: 
         ws.print_options.horizontalCentered = True
         if ws.title == "Cronograma":
             ws.print_title_rows = "4:4"
-        ws.oddFooter.center.text = "Hoja &P de &N"
+        if not pie_propio:  # con un diseño propio, el pie lo manda el diseño
+            ws.oddFooter.center.text = "Hoja &P de &N"
 
 
 def exportar_xlsx(proyecto: dict, cronograma: Optional[dict] = None, solo: Optional[str] = None,
-                  papel: Optional[str] = None, orientacion: Optional[str] = None) -> bytes:
+                  papel: Optional[str] = None, orientacion: Optional[str] = None,
+                  diseno: Optional[DisenoDef] = None, empresa: Optional[dict] = None) -> bytes:
     """`solo`: None = libro completo; 'b1' = solo el Formulario B-1; 'b2' = solo el análisis de precios (B-2).
     `papel` (carta | a4 | oficio | doble_carta) y `orientacion` (vertical | horizontal) configuran la impresión de las hojas;
-    sin ellos: carta y la orientación habitual de cada hoja."""
+    sin ellos: carta y la orientación habitual de cada hoja. `diseno` (sin él, el Clásico) y `empresa` (con el logo en bytes)
+    dan la letra, los colores, el encabezado y pie de impresión y el logo."""
     if solo not in (None, "b1", "b2"):
         raise ValueError("El formulario debe ser 'b1' o 'b2'.")
     validar_excel(papel, orientacion)
@@ -402,7 +512,9 @@ def exportar_xlsx(proyecto: dict, cronograma: Optional[dict] = None, solo: Optio
             _hoja_materiales(wb, proyecto)
             if cronograma:
                 _hoja_cronograma(wb, cronograma)
-    _preparar_impresion(wb, papel, orientacion)
+    diseno = diseno or predefinido("clasico")
+    _aplicar_diseno(wb, diseno, empresa, proyecto, solo or "b1")
+    _preparar_impresion(wb, papel, orientacion, pie_propio=diseno != predefinido("clasico") and diseno.pie.mostrar)
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()

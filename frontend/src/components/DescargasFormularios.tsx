@@ -63,8 +63,8 @@ export function DescargasFormularios({ proyecto }: { proyecto: Pick<ProyectoOut,
       {abierto && (
         <div className="descargas-menu" role="menu">
           <div className="descarga-grupo">
-            <strong>Hoja de impresión</strong>
-            <span className="tenue">Papel y orientación del PDF y del Excel</span>
+            <strong>Hoja y diseño</strong>
+            <span className="tenue">Papel, orientación y diseño del PDF y del Excel</span>
             <SelectorPapel opciones={papel} onCambiar={setPapel} />
           </div>
           {FORMULARIOS.map((f) => (

@@ -336,7 +336,7 @@ export type PapelFormulario = 'carta' | 'a4' | 'oficio' | 'doble_carta';
 export type OrientacionPagina = 'vertical' | 'horizontal';
 /** `auto`: la orientación habitual de cada formulario (PDF vertical; en Excel, el análisis de precios apaisado). */
 export type OrientacionElegida = 'auto' | OrientacionPagina;
-export interface OpcionesPapel { papel: PapelFormulario; orientacion: OrientacionElegida }
+export interface OpcionesPapel { papel: PapelFormulario; orientacion: OrientacionElegida; diseno: string }
 
 export type PapelPdf = 'carta' | 'oficio' | 'a4' | 'a3' | 'tabloide';
 export type EscalaPdf = 'auto' | 'una_hoja' | 'semanas' | 'dias';
@@ -350,6 +350,8 @@ export interface CronogramaPdfIn extends CronogramaIn {
   escala: EscalaPdf;
   /** false = las hojas de continuación llevan solo el Gantt (para pegarlas de lado, sin columnas de nombres en medio). */
   repetir_nombres: boolean;
+  /** Diseño de formularios (predefinido:… o propio:<id>); sin él, el cronograma sale como siempre. */
+  diseno?: string | null;
 }
 
 /** Cómo saldrá el PDF con esas opciones (lo calcula el servidor, sin generar el PDF). */
@@ -665,4 +667,29 @@ export interface DatosPliegoOut {
   espesores: { valor: string; metros: string; pagina: number | null }[];
   cemento_minimo: { kg_m3: string; pagina: number | null } | null;
   rendimientos: { valor: string; cantidad: string; unidad: string; por: string; pagina: number | null }[];
+}
+
+// ---- datos de la empresa y diseño de los formularios
+export interface EmpresaOut {
+  nombre: string; nit: string; direccion: string; ciudad: string; telefonos: string[]; correo: string; sitio_web: string;
+  eslogan: string; representante: string; cargo: string; registro_profesional: string; tiene_logo: boolean;
+}
+export type EmpresaIn = Omit<EmpresaOut, 'tiene_logo'>;
+
+export type FamiliaLetra = 'sans' | 'calibri' | 'segoe' | 'verdana' | 'trebuchet' | 'estrecha' | 'serif' | 'georgia' | 'palatino' | 'mono' | 'consolas';
+export interface ZonaPagina { mostrar: boolean; izquierda: string; centro: string; derecha: string; linea: boolean }
+export interface MarcaAgua {
+  tipo: 'ninguna' | 'texto' | 'logo'; texto: string; color: string; opacidad: number; orientacion: 'diagonal' | 'horizontal'; tamano: number;
+}
+export interface DisenoDef {
+  letra: FamiliaLetra; tamano: number; tamano_titulo: number;
+  color_principal: string; color_texto_banda: string; color_cabecera_tabla: string; color_texto: string; color_lineas: string;
+  color_barra: string; color_modulo: string; color_fondo_pagina: string; filas_alternas: boolean; color_fila_alterna: string;
+  grosor_lineas: number; margen_mm: number; encabezado: ZonaPagina; pie: ZonaPagina;
+  logo: 'ninguno' | 'izquierda' | 'centro' | 'derecha'; logo_alto_mm: number; marca_agua: MarcaAgua; firma: boolean;
+}
+export interface DisenoOut { clave: string; nombre: string; descripcion: string; propio: boolean; id: number | null; definicion: DisenoDef }
+export interface DisenosOut { disenos: DisenoOut[]; variables: { nombre: string; descripcion: string }[] }
+export interface VistaPreviaIn {
+  definicion: DisenoDef; formulario: 'b1' | 'b2'; papel: PapelFormulario; orientacion: OrientacionPagina; proyecto_id: number | null;
 }

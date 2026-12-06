@@ -3,6 +3,7 @@ import type {
   ModeloCostos, AjusteIn, AjusteOut, AjusteAplicadoOut, PlanPdfOut, OpcionesPapel, PlantillaOut, ProbarModeloOut, ApuOtraOut, ItemUsoOut, ResultadoBusqueda, TipoBusqueda, ResultadoCopiaOut, CalculoItemOut, VincularAutoOut, UnidadOut, EquivalenciaRecursoOut, GrupoOut, ApuResumenOut, RecursoBibOut, ApuBibDetalleOut, LineaNueva, TipoRecurso, HojaB2Out,
   ReferenciaAceroOut, PlanillaAceroOut, CuantiaAceroOut, VerificacionAceroOut,
   ResultadoCalculoOut, OpcionesCalculoOut, DatosPliegoOut,
+  EmpresaIn, EmpresaOut, DisenoDef, DisenoOut, DisenosOut, VistaPreviaIn,
 } from './types';
 
 const BASE = '/api';
@@ -84,12 +85,30 @@ export async function abrirPdfPorPost(ruta: string, cuerpo: unknown): Promise<vo
 /** `?papel=…&orientacion=…` para los PDF de B-1 y B-2; sin opciones, el servidor usa carta vertical. */
 function consultaPapel(opciones?: OpcionesPapel): string {
   if (!opciones) return '';
-  const q = new URLSearchParams({ papel: opciones.papel });
+  const q = new URLSearchParams({ papel: opciones.papel, diseno: opciones.diseno });
   if (opciones.orientacion !== 'auto') q.set('orientacion', opciones.orientacion);
   return `?${q}`;
 }
 
+export const URL_LOGO = `${BASE}/configuracion/empresa/logo`;
+
 export const api = {
+  // --- datos de la empresa y diseño de los formularios
+  empresa: () => pedir<EmpresaOut>('/configuracion/empresa'),
+  guardarEmpresa: (d: Partial<EmpresaIn>) => pedir<EmpresaOut>('/configuracion/empresa', J('PUT', d)),
+  subirLogo: (archivo: File) => {
+    const form = new FormData();
+    form.append('archivo', archivo);
+    return pedir<EmpresaOut>('/configuracion/empresa/logo', { method: 'PUT', body: form });
+  },
+  borrarLogo: () => pedir<EmpresaOut>('/configuracion/empresa/logo', { method: 'DELETE' }),
+  disenos: () => pedir<DisenosOut>('/disenos'),
+  crearDiseno: (nombre: string, definicion: DisenoDef) => pedir<DisenoOut>('/disenos', J('POST', { nombre, definicion })),
+  actualizarDiseno: (id: number, nombre: string, definicion: DisenoDef) => pedir<DisenoOut>(`/disenos/${id}`, J('PUT', { nombre, definicion })),
+  borrarDiseno: (id: number) => pedir<void>(`/disenos/${id}`, { method: 'DELETE' }),
+  /** PDF de un formulario con el diseño que se está editando (sin guardarlo). */
+  vistaPrevia: (cuerpo: VistaPreviaIn): Promise<Blob> =>
+    descargaBlob('/disenos/vista-previa', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(cuerpo) }),
   rutaPdfItem: (itemId: number, opciones?: OpcionesPapel) => `/proyectos/items/${itemId}/pdf-b2${consultaPapel(opciones)}`,
   rutaPdf: (proyectoId: number, formulario: Formulario, opciones?: OpcionesPapel) =>
     `/proyectos/${proyectoId}/pdf/${formulario}${consultaPapel(opciones)}`,
@@ -272,7 +291,7 @@ export const api = {
     descargaBlob(`/proyectos/${proyectoId}/exportar`, {
       method: 'POST', headers: JSON_HEADERS,
       body: JSON.stringify({
-        cronograma, solo, papel: opciones?.papel,
+        cronograma, solo, papel: opciones?.papel, diseno: opciones?.diseno,
         orientacion: opciones && opciones.orientacion !== 'auto' ? opciones.orientacion : null,
       }),
     }),

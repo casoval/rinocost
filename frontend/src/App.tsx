@@ -3,6 +3,7 @@ import { api, mensajeDe } from './api';
 import { Bibliotecas } from './components/Bibliotecas';
 import { EditorBiblioteca } from './components/EditorBiblioteca';
 import { Configuracion } from './components/Configuracion';
+import { DisenoFormularios } from './components/DisenoFormularios';
 import { MenuLateral, type Vista } from './components/MenuLateral';
 import { Modelos } from './components/Modelos';
 import { NuevoProyecto } from './components/NuevoProyecto';
@@ -224,7 +225,8 @@ export default function App() {
           <EditorBiblioteca key={bibAbierta.id} biblioteca={bibAbierta} bibliotecas={bibliotecas} modelos={modelos} onVolver={() => setBibAbierta(null)} onCambio={() => void recargar()} />
         )}
         {vista === 'modelos' && <Modelos modelos={modelos} onCambio={() => void recargarModelos()} />}
-        {vista === 'configuracion' && <Configuracion />}
+        {vista === 'diseno' && <DisenoFormularios proyectos={lista} onIrAConfiguracion={() => cambiarVista('configuracion')} />}
+        {vista === 'configuracion' && <Configuracion onIrADiseno={() => cambiarVista('diseno')} />}
         {vista === 'nuevo' && (
           <NuevoProyecto modelos={modelos} ocupado={creando} onCrearBlanco={(d) => void crearEnBlanco(d)}
                          onImportarB1={(f, n, m) => void importar(f, n, m)}

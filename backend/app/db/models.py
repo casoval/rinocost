@@ -12,7 +12,7 @@ La prueba tests/test_migraciones.py falla si olvidas la migración. Empezar de c
 from datetime import date, datetime, timezone
 from typing import Optional
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Integer, LargeBinary, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base
@@ -343,5 +343,37 @@ class PerfilCostos(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     nombre: Mapped[str] = mapped_column(String(120), unique=True)
     descripcion: Mapped[Optional[str]] = mapped_column(Text)
+    definicion: Mapped[dict] = mapped_column(JSON)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+
+
+class PerfilEmpresa(Base):
+    """Datos de la empresa y del profesional responsable (una sola fila, id 1). Alimentan los encabezados, pies, marca de agua y
+    firma de los formularios B-1 y B-2 (PDF y Excel). El logo se guarda aquí mismo (PNG o JPG, hasta 1 MB)."""
+
+    __tablename__ = "perfil_empresa"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nombre: Mapped[str] = mapped_column(String(200), default="")
+    nit: Mapped[str] = mapped_column(String(40), default="")
+    direccion: Mapped[str] = mapped_column(String(300), default="")
+    ciudad: Mapped[str] = mapped_column(String(120), default="")
+    telefonos: Mapped[list] = mapped_column(JSON, default=list)
+    correo: Mapped[str] = mapped_column(String(200), default="")
+    sitio_web: Mapped[str] = mapped_column(String(200), default="")
+    eslogan: Mapped[str] = mapped_column(String(200), default="")
+    representante: Mapped[str] = mapped_column(String(200), default="")
+    cargo: Mapped[str] = mapped_column(String(120), default="")
+    registro_profesional: Mapped[str] = mapped_column(String(80), default="")
+    logo: Mapped[Optional[bytes]] = mapped_column(LargeBinary)
+    logo_tipo: Mapped[Optional[str]] = mapped_column(String(30))  # image/png | image/jpeg
+    actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+
+
+class DisenoGuardado(Base):
+    """Diseño de formularios creado por la persona (ver exportadores/diseno.py)."""
+
+    __tablename__ = "diseno_guardado"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nombre: Mapped[str] = mapped_column(String(120), unique=True)
     definicion: Mapped[dict] = mapped_column(JSON)
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)

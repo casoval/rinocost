@@ -3,13 +3,14 @@ import logoClaro from '../assets/logo-claro.png';
 import logoOscuro from '../assets/logo-oscuro.png';
 import logoModerno from '../assets/logo-alt-oscuro.png';
 
-export type Vista = 'proyectos' | 'nuevo' | 'bibliotecas' | 'modelos' | 'configuracion';
+export type Vista = 'proyectos' | 'nuevo' | 'bibliotecas' | 'modelos' | 'diseno' | 'configuracion';
 
-type Dibujo = 'carpeta' | 'libro' | 'calculo' | 'engranaje' | 'mas' | 'sol' | 'luna' | 'auto' | 'pantalla';
+type Dibujo = 'carpeta' | 'libro' | 'calculo' | 'pincel' | 'engranaje' | 'mas' | 'sol' | 'luna' | 'auto' | 'pantalla';
 const TRAZOS: Record<Dibujo, string> = {
   carpeta: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
   libro: 'M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11',
   calculo: 'M6 3h12a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM8 7h8M8 12h2M14 12h2M8 16h2M14 16h2',
+  pincel: 'M5 4h11a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM17 7h2a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-7v3M10 15h4v6h-4z',
   engranaje: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM19 12l2-1-1-3-2 .5-1.5-1.5.5-2-3-1-1 2h-2l-1-2-3 1 .5 2L6.5 8 4.5 7.5l-1 3 2 1v2l-2 1 1 3 2-.5L8 18.5l-.5 2 3 1 1-2h2l1 2 3-1-.5-2 1.5-1.5 2 .5 1-3-2-1z',
   mas: 'M12 5v14M5 12h14',
   sol: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4',
@@ -44,7 +45,10 @@ const SECCIONES: Seccion[] = [
   },
   {
     titulo: 'Ajustes',
-    opciones: [{ id: 'configuracion', titulo: 'Configuración', ayuda: 'Datos de tu empresa', icono: 'engranaje' }],
+    opciones: [
+      { id: 'diseno', titulo: 'Diseño de formularios', ayuda: 'Letras, colores y encabezados', icono: 'pincel' },
+      { id: 'configuracion', titulo: 'Configuración', ayuda: 'Datos de tu empresa y logo', icono: 'engranaje' },
+    ],
   },
 ];
 

@@ -807,6 +807,7 @@ class CronogramaPdfIn(CronogramaIn):
     orientacion: Literal["auto", "horizontal", "vertical"] = "horizontal"  # horizontal = como siempre; auto: la que use menos hojas (en un empate, horizontal)
     escala: Literal["auto", "una_hoja", "semanas", "dias"] = "auto"  # auto: una hoja si se lee bien, si no por semanas en varias hojas
     repetir_nombres: bool = True  # False = las hojas de continuación llevan solo el Gantt (para pegarlas de lado sin columnas en medio)
+    diseno: Optional[str] = Field(None, max_length=60)  # «predefinido:…» o «propio:<id>» (Diseño de formularios); sin él, el formato de siempre
 
 
 class PlanPdfOut(BaseModel):
@@ -829,6 +830,7 @@ class ExportarIn(BaseModel):
     solo: Optional[Literal["b1", "b2"]] = None  # None = libro completo; 'b1' o 'b2' = solo ese formulario
     papel: PapelFormulario = "carta"  # papel de impresión de las hojas
     orientacion: Optional[OrientacionPagina] = None  # None = la habitual de cada hoja (B-1 vertical, análisis apaisado)
+    diseno: Optional[str] = None  # predefinido:<codigo> | propio:<id>; None = Clásico
 
 
 # ---- proyectos en blanco y edición de sus datos, módulos e ítems

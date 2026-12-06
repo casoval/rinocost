@@ -1,0 +1,18 @@
+/* Configuración: datos de la empresa y del profesional, con el logo. */
+.config-rejilla { display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:12px; align-items:start; }
+.config-bloque { display:grid; gap:9px; margin:0; min-width:0; }
+.config-bloque legend { font-weight:600; padding:0 6px; }
+.config-bloque label, .config-etiqueta { display:grid; gap:3px; font-weight:600; }
+.config-bloque input:not([type="file"]) {
+  padding:5px 9px; border:1px solid var(--linea); border-radius:4px; background:var(--superficie); color:var(--tinta); font:inherit; font-weight:400; min-width:0;
+}
+.config-bloque label .tenue { font-weight:400; margin:0; }
+.config-tels { display:grid; gap:6px; justify-items:start; }
+.config-tel { display:flex; gap:6px; width:100%; }
+.config-tel input { flex:1; }
+.config-logo-caja {
+  display:flex; align-items:center; justify-content:center; min-height:96px; padding:10px; border:1px dashed var(--linea); border-radius:6px; background:var(--papel);
+}
+.config-logo-caja img { max-width:100%; max-height:120px; object-fit:contain; }
+.config-logo-acciones { display:flex; gap:8px; flex-wrap:wrap; }
+.config-subir { cursor:pointer; display:inline-block; }
