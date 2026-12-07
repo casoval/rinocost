@@ -244,7 +244,8 @@ class TestEscalasFijas(unittest.TestCase):
         dias = plan_cronograma_pdf(crono, "carta", "horizontal", "dias")
         self.assertEqual(una["gantt_ocupa_pct"], 100)  # se estira al ancho de la hoja
         self.assertLess(sem["gantt_ocupa_pct"], 100)  # la semana mide 70 pt: un plazo corto no llena el ancho
-        self.assertEqual((sem["puntos_por_dia"], dias["puntos_por_dia"]), (10.0, 20.0))
+        self.assertEqual(sem["puntos_por_dia"], 10.0)  # una sola hoja: escala mínima
+        self.assertGreaterEqual(dias["puntos_por_dia"], 24.0)  # por días: mínimo 24 pt, y se estira para llenar las hojas
         self.assertGreater(una["puntos_por_dia"], 0)
 
     def test_por_semanas_y_por_dias_reparten_el_gantt_en_varias_hojas_de_ancho_y_se_lee_cada_dia(self):
@@ -322,3 +323,86 @@ class TestHojasParaPegar(unittest.TestCase):
             t = " ".join(doc.pages[1].extract_text().split())
             self.assertIn("columna 2 de", t)
             self.assertIn("Viene de la hoja anterior", t)
+
+
+@unittest.skipUnless(HAY, "Faltan dependencias.")
+class TestPrimerasHojasLlenas(unittest.TestCase):
+    """Se prioriza llenar las primeras hojas; la última lleva lo que sobre, aunque quede espacio en blanco."""
+
+    def test_las_primeras_hojas_van_llenas_y_solo_la_ultima_queda_corta(self):
+        from app.exportadores.pdf_cronograma import _tramos_llenas
+        for total in (1, 17, 33, 45, 63, 90, 200):
+            for cap1, capn in ((14, 30), (23, 70), (5, 5), (100, 300)):
+                t = _tramos_llenas(total, cap1, capn)
+                msg = (total, cap1, capn, t)
+                self.assertEqual(t[0][0], 1, msg)
+                self.assertEqual(t[-1][1], total, msg)
+                for (_, fin), (ini, _) in zip(t, t[1:]):
+                    self.assertEqual(ini, fin + 1, msg)
+                self.assertEqual(t[0][1] - t[0][0] + 1, min(total, cap1), msg)  # la primera, con todo lo que cabe
+                for ini, fin in t[1:-1]:
+                    self.assertEqual(fin - ini + 1, capn, msg)  # las del medio, también llenas
+                for ini, fin in t[1:]:
+                    self.assertLessEqual(fin - ini + 1, capn, msg)
+
+    def test_la_escala_no_se_estira_y_la_primera_hoja_se_llena(self):
+        from app.exportadores.pdf_cronograma import DPX_DIAS, DPX_SEMANAS, plan_cronograma_pdf
+        crono = calcular_cronograma(_proyecto(extra=26), _datos(personas_por_defecto=1, rendimiento_pct=40)).model_dump(mode="json")
+        for escala, dpx in (("semanas", DPX_SEMANAS), ("dias", DPX_DIAS)):
+            p = plan_cronograma_pdf(crono, "carta", "horizontal", escala, False)
+            self.assertAlmostEqual(p["puntos_por_dia"], dpx, places=1)  # la escala es la fija, sin estirar
+            self.assertGreater(p["columnas"], 1)
+        pdf, _ = _pdf2(_datos(personas_por_defecto=1, rendimiento_pct=40), "carta", "dias", 26, "horizontal", False)
+        with pdfplumber.open(io.BytesIO(pdf)) as doc:
+            ultimo = " ".join(doc.pages[-1].extract_text().split())
+            self.assertIn(f"días {1 + 0}", " ".join(doc.pages[0].extract_text().split()))  # la primera hoja empieza en el día 1
+            self.assertRegex(ultimo, r"columna \d+ de \d+")
+
+
+@unittest.skipUnless(HAY, "Faltan dependencias.")
+class TestEscalaPorMeses(unittest.TestCase):
+    def _crono(self, con_fecha=True, lento=15):
+        datos = _datos(personas_por_defecto=1, rendimiento_pct=lento)
+        if not con_fecha:
+            datos = datos.model_copy(update={"fecha_inicio": None})
+        return calcular_cronograma(_proyecto(extra=12), datos).model_dump(mode="json"), datos
+
+    def _pdf(self, con_fecha=True):
+        from app.services.cronograma import calendario_de, con_referencia
+        crono, datos = self._crono(con_fecha)
+        semana, feriados = calendario_de(con_referencia(datos))
+        return exportar_cronograma_pdf({"nombre": "B1", "entidad": "GAD"}, crono, "Mi empresa", False, [f.isoformat() for f in sorted(feriados)],
+                                       datos.tipo_plazo, sorted(semana), "carta", "meses", "horizontal", False), crono
+
+    def test_por_meses_usa_una_escala_chica_y_reparte_las_obras_largas_en_hojas(self):
+        from app.exportadores.pdf_cronograma import DPX_MESES, plan_cronograma_pdf
+        crono, _ = self._crono()
+        self.assertGreater(crono["dias_calendario"], 150)
+        p = plan_cronograma_pdf(crono, "carta", "horizontal", "meses", False)
+        self.assertEqual(p["escala"], "meses")
+        self.assertAlmostEqual(p["puntos_por_dia"], DPX_MESES, places=1)
+        self.assertGreater(p["columnas"], 1)
+        semanas = plan_cronograma_pdf(crono, "carta", "horizontal", "semanas", False)
+        self.assertLess(p["columnas"], semanas["columnas"])  # el mes resume más plazo por hoja que la semana
+
+    def test_con_fecha_rotula_cada_mes_y_el_ano(self):
+        pdf, crono = self._pdf(True)
+        with pdfplumber.open(io.BytesIO(pdf)) as doc:
+            t = " ".join((p.extract_text() or "") for p in doc.pages)
+        for esperado in ("dic", "ene", "feb", "mar", "2026", "2027"):
+            self.assertIn(esperado, t)
+        self.assertNotIn("Semana 1", t)  # no es la escala por semanas
+
+    def test_sin_fecha_son_meses_de_30_dias(self):
+        pdf, _ = self._pdf(False)
+        with pdfplumber.open(io.BytesIO(pdf)) as doc:
+            t = " ".join((p.extract_text() or "") for p in doc.pages)
+        self.assertIn("Meses de 30 días", t)
+        self.assertRegex(t, r"Mes 1|M1")
+        self.assertRegex(t, r"Mes 2|M2")
+
+    def test_la_api_acepta_la_escala_meses(self):
+        from app.schemas import CronogramaPdfIn, PlanPdfOut
+        self.assertEqual(CronogramaPdfIn(escala="meses").escala, "meses")
+        with self.assertRaises(Exception):
+            CronogramaPdfIn(escala="años")

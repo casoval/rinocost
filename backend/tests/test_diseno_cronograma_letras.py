@@ -207,6 +207,26 @@ class TestApiCronogramaConDiseno(unittest.TestCase):
         self.assertEqual(self._post(diseno="propio:999").status_code, 404)
         self.assertEqual(self._post(diseno="predefinido:nada").status_code, 404)
 
+    def test_con_el_cronograma_ya_calculado_no_se_vuelve_a_calcular(self):
+        from unittest import mock
+        calculado = self.cliente.post(f"/proyectos/{self.pid}/cronograma", json={"fecha_inicio": "2026-12-07"}).json()
+        sin = self._post("pdf")
+        with mock.patch("app.services.cronograma.calcular_cronograma", side_effect=AssertionError("no debe recalcular")):
+            pdf = self._post("pdf", cronograma=calculado)
+            plan = self._post("pdf/plan", cronograma=calculado)
+            self.assertEqual(pdf.status_code, 200, pdf.text)
+            self.assertEqual(plan.status_code, 200, plan.text)
+        self.assertEqual(_texto(pdf.content), _texto(sin.content))  # sale lo mismo que calculando de nuevo
+        self.assertEqual(plan.json()["hojas"], self._post("pdf/plan").json()["hojas"])
+        self.assertEqual(self._post("pdf", cronograma={"basura": 1}).status_code, 422)  # un cronograma mal formado se rechaza
+
+    def test_el_contratista_sale_de_configuracion_aunque_no_se_mande(self):
+        self.assertEqual(self.cliente.put("/configuracion/empresa", json={"nombre": "Constructora Rino SRL"}).status_code, 200)
+        for cuerpo in ({}, {"diseno": "predefinido:moderno"}):
+            t = " ".join(_texto(self._post("pdf", **cuerpo).content).split())
+            self.assertIn("Constructora Rino SRL", t, cuerpo)
+        self.assertIn("Contratista: Constructora Rino SRL", " ".join(_texto(self._post("pdf").content).split()))
+
     def test_el_plan_acepta_el_diseno(self):
         r = self._post("pdf/plan", diseno="predefinido:moderno")
         self.assertEqual(r.status_code, 200, r.text)
@@ -216,3 +236,26 @@ class TestApiCronogramaConDiseno(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestVistaPreviaCronograma(unittest.TestCase):
+    def setUp(self):
+        from tests.test_configuracion_disenos import TestServiciosYApi as TestApi
+        self._t = TestApi
+        TestApi.setUp(self)
+
+    def tearDown(self):
+        self._t.tearDown(self)
+
+    def test_la_vista_previa_del_cronograma_usa_el_diseno_que_se_edita(self):
+        d = con_diseno(marca_agua={"tipo": "texto", "texto": "COPIA", "opacidad": 0.07}, encabezado={"izquierda": "{formulario} · {proyecto}"}).model_dump()
+        r = self.c.post("/disenos/vista-previa", json={"definicion": d, "formulario": "cronograma"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.headers["content-type"], "application/pdf")
+        t = _texto(r.content)
+        self.assertIn("CRONOGRAMA DE ACTIVIDADES", t)
+        self.assertIn("Cronograma · Vivienda unifamiliar (ejemplo)", t)
+        self.assertIn("COPIA", _marca(r.content))
+        self.assertEqual(self.c.post("/disenos/vista-previa", json={"definicion": d, "formulario": "cronograma", "proyecto_id": 99999}).status_code, 404)
+        malo = self.c.post("/disenos/vista-previa", json={"definicion": {"color_principal": "rojo"}, "formulario": "cronograma"})
+        self.assertEqual(malo.status_code, 422)

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { api, descargar, mensajeDe, nombreArchivo } from '../api';
 import type { ActividadCronoOut, CronogramaIn, CronogramaOut, EscalaPdf, ForzadoOut, ObjetivoCrono, OrientacionPdf, PapelPdf, PlanPdfOut, ProyectoOut, RecomendacionTiempoOut, Secuencia, TipoCalendario, TipoPlazo } from '../types';
 import { DISENO_CLASICO, SelectorDiseno, usePapelFormularios } from './SelectorPapel';
@@ -60,6 +60,23 @@ type Cambios = Partial<{
 
 const bs = (t: string) => Number(t).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+/** Lo calculado y las opciones de cada proyecto se guardan en memoria mientras la app esté abierta: al ir a Configuración, Bibliotecas u
+ *  otra pantalla y volver, el cronograma sigue ahí (se pierde solo al recargar la página). */
+const ALMACEN = new Map<number, Map<string, unknown>>();
+
+function useEstadoCrono<T>(proyectoId: number, clave: string, inicial: T): [T, (v: T | ((previo: T) => T)) => void] {
+  const [valor, poner] = useState<T>(() => {
+    const guardado = ALMACEN.get(proyectoId);
+    return guardado?.has(clave) ? (guardado.get(clave) as T) : inicial;
+  });
+  useEffect(() => {
+    if (!ALMACEN.has(proyectoId)) ALMACEN.set(proyectoId, new Map());
+    ALMACEN.get(proyectoId)!.set(clave, valor);
+  }, [proyectoId, clave, valor]);
+  const cambiar = useCallback((nuevo: T | ((previo: T) => T)) => poner(nuevo), []);
+  return [valor, cambiar];
+}
+
 function Forzado({ f, ocupado, aplicar }: {
   f: ForzadoOut; ocupado: boolean; aplicar: (r: RecomendacionTiempoOut) => void;
 }) {
@@ -97,32 +114,33 @@ function Forzado({ f, ocupado, aplicar }: {
 }
 
 export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
-  const [inicio, setInicio] = useState('');  // vacío = sin fecha: el plazo se cuenta en días (la mayoría de las propuestas no trae fecha)
-  const [horas, setHoras] = useState('8');
-  const [personasDef, setPersonasDef] = useState('2');
-  const [calendario, setCalendario] = useState<TipoCalendario>('habiles');
-  const [diasLab, setDiasLab] = useState<number[]>([0, 1, 2, 3, 4]);
-  const [secuencia, setSecuencia] = useState<Secuencia>('logica_constructiva');
-  const [feriados, setFeriados] = useState('');
-  const [personas, setPersonas] = useState<Record<number, number>>({});
-  const [hitos, setHitos] = useState<Record<number, string>>({});
-  const [plazo, setPlazo] = useState('');
-  const [objetivo, setObjetivo] = useState<ObjetivoCrono>('manual');
-  const [maxPersonas, setMaxPersonas] = useState('30');
-  const [predecesoras, setPredecesoras] = useState<Record<number, number[]>>({});
-  const [frentes, setFrentes] = useState('2');
-  const [costoDia, setCostoDia] = useState('');
-  const [costoPersona, setCostoPersona] = useState('');
-  const [rendimiento, setRendimiento] = useState('100');  // % de rendimiento de la mano de obra respecto del APU
-  const [empresa, setEmpresa] = useState('');
-  const [papel, setPapel] = useState<PapelPdf>('carta');
-  const [escalaPdf, setEscalaPdf] = useState<EscalaPdf>('auto');
-  const [orientacion, setOrientacion] = useState<OrientacionPdf>('horizontal');
-  const [repetirNombres, setRepetirNombres] = useState(false);  // por defecto, hojas para pegar: las que continúan llevan solo el Gantt
+  const [inicio, setInicio] = useEstadoCrono(proyecto.id, 'inicio', '');  // vacío = sin fecha: el plazo se cuenta en días (la mayoría de las propuestas no trae fecha)
+  const [horas, setHoras] = useEstadoCrono(proyecto.id, 'horas', '8');
+  const [personasDef, setPersonasDef] = useEstadoCrono(proyecto.id, 'personasDef', '2');
+  const [calendario, setCalendario] = useEstadoCrono<TipoCalendario>(proyecto.id, 'calendario', 'habiles');
+  const [diasLab, setDiasLab] = useEstadoCrono<number[]>(proyecto.id, 'diasLab', [0, 1, 2, 3, 4]);
+  const [secuencia, setSecuencia] = useEstadoCrono<Secuencia>(proyecto.id, 'secuencia', 'logica_constructiva');
+  const [feriados, setFeriados] = useEstadoCrono(proyecto.id, 'feriados', '');
+  const [personas, setPersonas] = useEstadoCrono<Record<number, number>>(proyecto.id, 'personas', {});
+  const [hitos, setHitos] = useEstadoCrono<Record<number, string>>(proyecto.id, 'hitos', {});
+  const [plazo, setPlazo] = useEstadoCrono(proyecto.id, 'plazo', '');
+  const [objetivo, setObjetivo] = useEstadoCrono<ObjetivoCrono>(proyecto.id, 'objetivo', 'manual');
+  const [maxPersonas, setMaxPersonas] = useEstadoCrono(proyecto.id, 'maxPersonas', '30');
+  const [predecesoras, setPredecesoras] = useEstadoCrono<Record<number, number[]>>(proyecto.id, 'predecesoras', {});
+  const [frentes, setFrentes] = useEstadoCrono(proyecto.id, 'frentes', '2');
+  const [costoDia, setCostoDia] = useEstadoCrono(proyecto.id, 'costoDia', '');
+  const [costoPersona, setCostoPersona] = useEstadoCrono(proyecto.id, 'costoPersona', '');
+  const [rendimiento, setRendimiento] = useEstadoCrono(proyecto.id, 'rendimiento', '100');  // % de rendimiento de la mano de obra respecto del APU
+  const [papel, setPapel] = useEstadoCrono<PapelPdf>(proyecto.id, 'papel', 'carta');
+  const [escalaPdf, setEscalaPdf] = useEstadoCrono<EscalaPdf>(proyecto.id, 'escalaPdf', 'auto');
+  const [orientacion, setOrientacion] = useEstadoCrono<OrientacionPdf>(proyecto.id, 'orientacion', 'horizontal');
+  const [repetirNombres, setRepetirNombres] = useEstadoCrono(proyecto.id, 'repetirNombres', false);  // por defecto, hojas para pegar: las que continúan llevan solo el Gantt
   const [opcionesForm, setOpcionesForm] = usePapelFormularios();  // el diseño elegido es el mismo de B-1 y B-2
   const diseno = opcionesForm.diseno === DISENO_CLASICO ? null : opcionesForm.diseno;  // Clásico = el cronograma de siempre
   const [plan, setPlan] = useState<PlanPdfOut | null>(null);  // cuántas hojas saldrán con las opciones elegidas
-  const [resultado, setResultado] = useState<CronogramaOut | null>(null);
+  const [resultado, setResultado] = useEstadoCrono<CronogramaOut | null>(proyecto.id, 'resultado', null);
+  const firmaProyecto = `${proyecto.total ?? ''}|${proyecto.modulos.length}|${proyecto.modulos.reduce((n, m) => n + m.items.length, 0)}`;
+  const [firmaCalculada, setFirmaCalculada] = useEstadoCrono(proyecto.id, 'firmaCalculada', '');  // cómo estaba el presupuesto cuando se calculó
   const [error, setError] = useState('');
   const [ocupado, setOcupado] = useState(false);
 
@@ -131,7 +149,7 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
     if (!resultado || resultado.actividades.length === 0) { setPlan(null); return; }
     let vigente = true;
     const espera = window.setTimeout(() => {
-      api.planPdfCronograma(proyecto.id, { ...cuerpo(), empresa: null, papel, escala: escalaPdf, orientacion, repetir_nombres: repetirNombres, diseno })
+      api.planPdfCronograma(proyecto.id, { ...cuerpo(), papel, escala: escalaPdf, orientacion, repetir_nombres: repetirNombres, diseno, cronograma: resultado })
         .then((p) => { if (vigente) setPlan(p); })
         .catch(() => { if (vigente) setPlan(null); });
     }, 350);
@@ -200,6 +218,7 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
       if (cambios?.frentes) setFrentes(String(cambios.frentes));
       if (cambios?.predecesoras) setPredecesoras(cambios.predecesoras);
       setResultado(nuevo);
+      setFirmaCalculada(firmaProyecto);
     } catch (e) {
       setError(mensajeDe(e));
     } finally {
@@ -224,7 +243,7 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
     try {
       setError('');
       setOcupado(true);
-      await api.abrirPdfCronograma(proyecto.id, { ...cuerpo(), empresa: empresa.trim() || null, papel, escala: escalaPdf, orientacion, repetir_nombres: repetirNombres, diseno });
+      await api.abrirPdfCronograma(proyecto.id, { ...cuerpo(), papel, escala: escalaPdf, orientacion, repetir_nombres: repetirNombres, diseno, cronograma: resultado });
     } catch (e) {
       setError(mensajeDe(e));
     } finally {
@@ -294,8 +313,16 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
         Solo se programan los ítems cuyo APU tiene <strong>toda</strong> su mano de obra con cantidad.
       </p>
 
+      <details className="crono-bloque" open>
+        <summary>
+          <span className="crono-bloque-titulo">Configuración del cálculo</span>
+          <span className="crono-bloque-resumen">
+            {metodo.titulo} · {calendario === 'corridos' ? 'días calendario' : 'días hábiles'} · {horas} h por día
+          </span>
+        </summary>
+      <div className="crono-bloque-cuerpo">
       <fieldset className="crono-params crono-metodos" disabled={ocupado}>
-        <legend>1 · ¿Cómo quieres calcular?</legend>
+        <legend><span className="crono-paso">1</span> ¿Cómo quieres calcular?</legend>
         {METODOS.map((m) => (
           <label key={m.valor} className={objetivo === m.valor ? 'crono-metodo sel' : 'crono-metodo'}>
             <input type="radio" name="metodo-crono" checked={objetivo === m.valor} onChange={() => setObjetivo(m.valor)} />
@@ -311,7 +338,7 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
       </fieldset>
 
       <fieldset className="crono-params" disabled={ocupado}>
-        <legend>2 · Datos del método «{metodo.titulo}»</legend>
+        <legend><span className="crono-paso">2</span> Datos del método «{metodo.titulo}»</legend>
         <label className="crono-campo">
           <span>Plazo máximo de la obra <small>({unidadPlazo}, {metodo.plazo === 'requerido' ? 'obligatorio' : 'opcional: solo avisa si cumple'})</small></span>
           <input inputMode="numeric" value={plazo} placeholder="Ej.: 33" onChange={(e) => setPlazo(e.target.value)} />
@@ -376,7 +403,7 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
       </fieldset>
 
       <fieldset className="crono-params crono-metodos" disabled={ocupado}>
-        <legend>3 · Calendario y jornada de trabajo</legend>
+        <legend><span className="crono-paso">3</span> Calendario y jornada de trabajo</legend>
         <label className={calendario === 'corridos' ? 'crono-metodo sel' : 'crono-metodo'}>
           <input type="radio" name="calendario-crono" checked={calendario === 'corridos'} onChange={() => setCalendario('corridos')} />
           <strong>Días calendario</strong>
@@ -422,15 +449,17 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
             <input value={feriados} placeholder="2026-12-25, 2027-01-01" onChange={(e) => setFeriados(e.target.value)} />
           </label>
         )}
-        <label className="crono-campo crono-ancho">
-          <span>Contratista <small>(se imprime en el PDF)</small></span>
-          <input value={empresa} placeholder="Nombre de tu empresa" onChange={(e) => setEmpresa(e.target.value)} />
-        </label>
+        <p className="crono-nota crono-ancho-total">
+          El nombre de la empresa (contratista), el logo, el encabezado y el pie del PDF salen de <strong>Configuración</strong> y del
+          <strong> Diseño de formularios</strong>, igual que en el B-1 y el B-2.
+        </p>
         {calendario === 'habiles' && <p className="crono-nota crono-ancho-total">
           Las horas por día valen para los dos calendarios: la duración de cada ítem es horas-hombre ÷ (personas × horas por día).
           Más horas por día (extras o doble turno) acortan los días, pero no cambian las horas-hombre del APU.
         </p>}
       </fieldset>
+      </div>
+      </details>
 
       <div className="crono-acciones">
         <button type="button" className="boton primario" disabled={ocupado} onClick={() => void calcular()}>
@@ -448,6 +477,12 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
           Abrir PDF (diseño Project)
         </button>
       </div>
+      <details className="crono-bloque">
+        <summary>
+          <span className="crono-bloque-titulo">Opciones de impresión (PDF)</span>
+          <span className="crono-bloque-resumen">{papel} · {orientacion} · Gantt {escalaPdf.replace('_', ' ')}</span>
+        </summary>
+      <div className="crono-bloque-cuerpo">
       <div className="crono-impresion">
         <label>Papel del PDF{' '}
           <select value={papel} onChange={(e) => setPapel(e.target.value as PapelPdf)}>
@@ -470,6 +505,7 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
           <select value={escalaPdf} onChange={(e) => setEscalaPdf(e.target.value as EscalaPdf)}>
             <option value="auto">Automática (una hoja si se lee bien; si no, varias)</option>
             <option value="una_hoja">Todo en una hoja (se ajusta al ancho y al alto)</option>
+            <option value="meses">Por meses (obras largas: cada mes con su nombre, en varias hojas)</option>
             <option value="semanas">Por semanas (más detalle: cada semana con su fecha, en varias hojas)</option>
             <option value="dias">Por días (el máximo detalle: cada día numerado, en más hojas)</option>
           </select>
@@ -491,10 +527,17 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
           </ul>
         </details>
       </div>
+      </div>
+      </details>
       {error && <p className="mensaje error" role="alert">{error}</p>}
+
+      {resultado && firmaCalculada !== firmaProyecto && (
+        <p className="mensaje" role="status">El presupuesto cambió después de calcular este cronograma. Pulsa «Calcular cronograma» para actualizarlo.</p>
+      )}
 
       {resultado && (
         <>
+          <h2 className="crono-titulo">Resultado</h2>
           {resultado.fecha_fin ? (
             <div className="crono-resumen">
               <div><span>Inicio</span><strong>{sinFecha ? 'Día 1' : fd(resultado.fecha_inicio)}</strong></div>
@@ -823,7 +866,7 @@ function marcasDeSemana(total: number): { clave: string; texto: string; izq: num
 }
 
 
-const NOMBRE_ESCALA: Record<PlanPdfOut['escala'], string> = { una_hoja: 'comprimida a una hoja', semanas: 'por semanas', dias: 'por días' };
+const NOMBRE_ESCALA: Record<PlanPdfOut['escala'], string> = { una_hoja: 'comprimida a una hoja', meses: 'por meses', semanas: 'por semanas', dias: 'por días' };
 
 /** Dice cuántas hojas saldrán con las opciones elegidas y cómo armarlas; avisa cuando una opción no cambia nada o no hace lo que parece. */
 function PlanHojas({ plan, escala, orientacionPedida, repetir }: { plan: PlanPdfOut; escala: EscalaPdf; orientacionPedida: OrientacionPdf; repetir: boolean }) {

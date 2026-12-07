@@ -339,11 +339,11 @@ export type OrientacionElegida = 'auto' | OrientacionPagina;
 export interface OpcionesPapel { papel: PapelFormulario; orientacion: OrientacionElegida; diseno: string }
 
 export type PapelPdf = 'carta' | 'oficio' | 'a4' | 'a3' | 'tabloide';
-export type EscalaPdf = 'auto' | 'una_hoja' | 'semanas' | 'dias';
+export type EscalaPdf = 'auto' | 'una_hoja' | 'meses' | 'semanas' | 'dias';
 export type OrientacionPdf = 'auto' | 'horizontal' | 'vertical';
 
 export interface CronogramaPdfIn extends CronogramaIn {
-  empresa: string | null;
+  empresa?: string | null;  // ya no se manda: el contratista sale de Configuración
   /** Papel, orientación y escala del Gantt: si el plazo es largo, se reparte en varias hojas legibles. */
   papel: PapelPdf;
   orientacion: OrientacionPdf;
@@ -352,12 +352,14 @@ export interface CronogramaPdfIn extends CronogramaIn {
   repetir_nombres: boolean;
   /** Diseño de formularios (predefinido:… o propio:<id>); sin él, el cronograma sale como siempre. */
   diseno?: string | null;
+  /** El cronograma ya calculado y a la vista: con él el servidor no lo recalcula (el PDF y la vista previa de hojas salen al instante). */
+  cronograma?: CronogramaOut | null;
 }
 
 /** Cómo saldrá el PDF con esas opciones (lo calcula el servidor, sin generar el PDF). */
 export interface PlanPdfOut {
   hojas: number; columnas: number; filas: number;
-  orientacion: 'horizontal' | 'vertical'; escala: 'una_hoja' | 'semanas' | 'dias'; papel: string;
+  orientacion: 'horizontal' | 'vertical'; escala: 'una_hoja' | 'meses' | 'semanas' | 'dias'; papel: string;
   dias_totales: number; filas_tabla: number; dias_por_hoja: number; puntos_por_dia: number; filas_por_hoja: number; texto_pct: number; gantt_ocupa_pct: number;
 }
 
@@ -691,5 +693,5 @@ export interface DisenoDef {
 export interface DisenoOut { clave: string; nombre: string; descripcion: string; propio: boolean; id: number | null; definicion: DisenoDef }
 export interface DisenosOut { disenos: DisenoOut[]; variables: { nombre: string; descripcion: string }[] }
 export interface VistaPreviaIn {
-  definicion: DisenoDef; formulario: 'b1' | 'b2'; papel: PapelFormulario; orientacion: OrientacionPagina; proyecto_id: number | null;
+  definicion: DisenoDef; formulario: 'b1' | 'b2' | 'cronograma'; papel: PapelFormulario; orientacion: OrientacionPagina; proyecto_id: number | null;
 }

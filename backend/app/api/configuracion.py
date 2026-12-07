@@ -8,9 +8,10 @@ from sqlalchemy.orm import Session
 from ..db.models import Proyecto
 from ..db.session import get_db
 from ..exportadores.diseno import VARIABLES, DisenoDef
-from ..exportadores.ejemplo import proyecto_ejemplo
+from ..exportadores.ejemplo import cronograma_ejemplo, proyecto_ejemplo
 from ..exportadores.papel import OrientacionPagina, PapelFormulario
 from ..exportadores.pdf import exportar_b1_pdf, exportar_b2_pdf
+from ..exportadores.pdf_cronograma import exportar_cronograma_pdf
 from ..services import configuracion as srv
 from ..services import proyectos as proy_srv
 
@@ -105,7 +106,7 @@ def borrar_diseno(diseno_id: int, db: Session = Depends(get_db)) -> Response:
 
 class VistaPreviaIn(BaseModel):
     definicion: dict  # el diseño tal como se está editando, sin guardar
-    formulario: Literal["b1", "b2"] = "b1"
+    formulario: Literal["b1", "b2", "cronograma"] = "b1"
     papel: PapelFormulario = "carta"
     orientacion: OrientacionPagina = "vertical"
     proyecto_id: Optional[int] = None  # None = proyecto de ejemplo
@@ -118,6 +119,8 @@ def vista_previa(datos: VistaPreviaIn, db: Session = Depends(get_db)) -> Respons
         diseno = DisenoDef.model_validate(datos.definicion)
     except ValueError as e:
         raise HTTPException(status_code=422, detail="El diseño no es válido: revisa los colores y los tamaños.") from e
+    if datos.formulario == "cronograma":
+        return _vista_previa_cronograma(datos, diseno, db)
     if datos.proyecto_id is None:
         proyecto = proyecto_ejemplo()
     else:
@@ -127,4 +130,24 @@ def vista_previa(datos: VistaPreviaIn, db: Session = Depends(get_db)) -> Respons
         proyecto = proy_srv.a_proyecto_out(fila).model_dump(mode="json")
     exportar = exportar_b1_pdf if datos.formulario == "b1" else exportar_b2_pdf
     contenido = exportar(proyecto, datos.papel, datos.orientacion, diseno, srv.empresa_para_exportar(db))
+    return Response(content=contenido, media_type="application/pdf", headers={"Content-Disposition": 'inline; filename="vista-previa.pdf"'})
+
+
+def _vista_previa_cronograma(datos: VistaPreviaIn, diseno: DisenoDef, db: Session) -> Response:
+    """Cronograma (tabla + Gantt) con el diseño que se está editando: el del proyecto elegido con sus valores por defecto, o uno de ejemplo."""
+    from ..schemas import CronogramaIn
+    from ..services import cronograma as crono_srv
+    if datos.proyecto_id is None:
+        proyecto, crono = cronograma_ejemplo()
+    else:
+        fila = db.get(Proyecto, datos.proyecto_id)
+        if fila is None:
+            raise HTTPException(status_code=404, detail="Ese proyecto ya no existe.")
+        try:
+            crono = crono_srv.calcular_cronograma(fila, CronogramaIn()).model_dump(mode="json")
+        except (ValueError, LookupError) as e:
+            raise HTTPException(status_code=422, detail=f"No se pudo calcular el cronograma de ese proyecto: {e}") from e
+        proyecto = {"nombre": fila.nombre, "entidad": getattr(fila, "entidad", "") or ""}
+    empresa = srv.empresa_para_exportar(db)
+    contenido = exportar_cronograma_pdf(proyecto, crono, empresa.get("nombre") if empresa else None, diseno=diseno, datos_empresa=empresa)
     return Response(content=contenido, media_type="application/pdf", headers={"Content-Disposition": 'inline; filename="vista-previa.pdf"'})

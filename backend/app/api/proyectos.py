@@ -423,18 +423,29 @@ def cronograma(proyecto_id: int, datos: CronogramaIn, db: Session = Depends(get_
     return _convertir_errores(lambda: crono_srv.calcular_cronograma(proyecto, datos))
 
 
+def _cronograma_para_pdf(proyecto: Proyecto, datos: CronogramaPdfIn) -> dict:
+    """El cronograma que se imprime: el que la pantalla ya calculó (viene en la petición) o, si no viene, se calcula aquí."""
+    if datos.cronograma is not None:
+        return datos.cronograma.model_dump(mode="json")
+    return _convertir_errores(lambda: crono_srv.calcular_cronograma(proyecto, datos)).model_dump(mode="json")
+
+
 @router.post("/{proyecto_id}/cronograma/pdf")
 def cronograma_pdf(proyecto_id: int, datos: CronogramaPdfIn, db: Session = Depends(get_db)):
     """PDF del cronograma con diseño tipo MS Project (tabla + Gantt, ruta crítica en rojo); se abre en la pestaña."""
     proyecto = _solo_proyecto(db, proyecto_id, "El cronograma")
-    crono = _convertir_errores(lambda: crono_srv.calcular_cronograma(proyecto, datos)).model_dump(mode="json")
+    crono = _cronograma_para_pdf(proyecto, datos)
     semana, feriados = crono_srv.calendario_de(crono_srv.con_referencia(datos))
     diseno = _diseno_o_404(db, datos.diseno) if datos.diseno else None  # sin diseño: el formato de siempre
+    empresa_cfg = config_srv.empresa_para_exportar(db)
+    # El contratista que se imprime sale de Configuración (datos de la empresa), igual que en B-1 y B-2; `empresa` de la petición solo
+    # sirve a quien lo mande expresamente.
+    contratista = (datos.empresa or "").strip() or (empresa_cfg or {}).get("nombre") or None
     contenido = exportar_cronograma_pdf(
-        {"nombre": proyecto.nombre, "entidad": proyecto.entidad}, crono, datos.empresa, datos.trabaja_sabados,
+        {"nombre": proyecto.nombre, "entidad": proyecto.entidad}, crono, contratista, datos.trabaja_sabados,
         [f.isoformat() for f in sorted(feriados)], datos.tipo_plazo, sorted(semana), datos.papel, datos.escala,
         datos.orientacion, datos.repetir_nombres, diseno,
-        config_srv.empresa_para_exportar(db) if diseno is not None else None)
+        empresa_cfg if diseno is not None else None)
     return Response(
         content=contenido, media_type="application/pdf",
         headers={"Content-Disposition": f'inline; filename="cronograma-{_nombre_seguro(proyecto.nombre)}.pdf"'},
@@ -445,7 +456,7 @@ def cronograma_pdf(proyecto_id: int, datos: CronogramaPdfIn, db: Session = Depen
 def cronograma_pdf_plan(proyecto_id: int, datos: CronogramaPdfIn, db: Session = Depends(get_db)):
     """Cuántas hojas saldrán con esas opciones de papel, orientación y escala (sin generar el PDF)."""
     proyecto = _solo_proyecto(db, proyecto_id, "El cronograma")
-    crono = _convertir_errores(lambda: crono_srv.calcular_cronograma(proyecto, datos)).model_dump(mode="json")
+    crono = _cronograma_para_pdf(proyecto, datos)
     diseno = _diseno_o_404(db, datos.diseno) if datos.diseno else None
     hay_logo = diseno is not None and _cargar_logo(config_srv.empresa_para_exportar(db)) is not None
     return plan_cronograma_pdf(crono, datos.papel, datos.orientacion, datos.escala, datos.repetir_nombres, extra_superior(diseno, hay_logo))

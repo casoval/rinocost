@@ -121,7 +121,7 @@ export function DisenoFormularios({ proyectos, onIrAConfiguracion }: { proyectos
   const [error, setError] = useState('');
   const [ocupado, setOcupado] = useState(false);
 
-  const [formulario, setFormulario] = useState<'b1' | 'b2'>('b1');
+  const [formulario, setFormulario] = useState<'b1' | 'b2' | 'cronograma'>('b1');
   const [proyectoId, setProyectoId] = useState<number | null>(null);
   const [urlVista, setUrlVista] = useState<string | null>(null);
   const [cargandoVista, setCargandoVista] = useState(false);
@@ -382,12 +382,13 @@ export function DisenoFormularios({ proyectos, onIrAConfiguracion }: { proyectos
         <div className="dis-vista">
           <div className="dis-vista-barra">
             <div className="dis-pestanas" role="tablist" aria-label="Formulario de la vista previa">
-              {(['b1', 'b2'] as const).map((f) => (
+              {(['b1', 'b2', 'cronograma'] as const).map((f) => (
                 <button key={f} type="button" role="tab" aria-selected={formulario === f} className={formulario === f ? 'boton primario chico' : 'boton chico'} onClick={() => setFormulario(f)}>
-                  Formulario {f.toUpperCase().replace('B', 'B-')}
+                  {f === 'cronograma' ? 'Cronograma' : `Formulario ${f.toUpperCase().replace('B', 'B-')}`}
                 </button>
               ))}
             </div>
+            {formulario === 'cronograma' && <span className="tenue">El cronograma se imprime en horizontal; su papel y escala se eligen en la pantalla del cronograma.</span>}
             <label>Papel{' '}
               <select value={opciones.papel} onChange={(e) => setOpciones({ ...opciones, papel: e.target.value as PapelFormulario })}>
                 {PAPELES.map((p) => <option key={p.valor} value={p.valor}>{p.titulo}</option>)}

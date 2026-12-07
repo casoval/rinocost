@@ -1,5 +1,5 @@
 import './plantillas.css';
-import { Fragment, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { api, descargar, mensajeDe, nombreArchivo } from '../api';
 import type { BibliotecaOut, ModoRecursos, ProyectoDatos, ProyectoOut, ModeloCostos, RecursoProyectoOut } from '../types';
 import { CeldaPrecio } from './CeldaPrecio';
@@ -64,6 +64,8 @@ function origenPrecioRecurso(r: RecursoProyectoOut): string {
 
 export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiaron, onActualizar, onBorrar, onDuplicar, onGuardarPlantilla, onVolverPlantillas }: Props) {
   const [pestana, setPestana] = useState<Pestana>('presupuesto');
+  const [cronogramaVisto, setCronogramaVisto] = useState(false);  // true desde que se abre la pestaña por primera vez
+  useEffect(() => { if (pestana === 'cronograma') setCronogramaVisto(true); }, [pestana]);
   const [busqueda, setBusqueda] = useState('');
   const [cerrados, setCerrados] = useState<Set<number>>(new Set());
   const [abiertos, setAbiertos] = useState<Set<number>>(new Set());
@@ -697,7 +699,10 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
         </>
       )}
 
-      {!esPlantilla && pestana === 'cronograma' && <Cronograma proyecto={proyecto} />}
+      {/* Una vez abierta, la pestaña del cronograma sigue montada (oculta) para no perder lo calculado al cambiar de pestaña. */}
+      {!esPlantilla && cronogramaVisto && (
+        <div hidden={pestana !== 'cronograma'}><Cronograma proyecto={proyecto} /></div>
+      )}
 
       {!esPlantilla && pestana === 'avisos' && (
         <ul className="alertas">

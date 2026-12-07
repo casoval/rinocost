@@ -805,9 +805,10 @@ class CronogramaPdfIn(CronogramaIn):
     empresa: Optional[str] = Field(None, max_length=200)  # contratista que se imprime en el encabezado
     papel: Literal["carta", "oficio", "a4", "a3", "tabloide"] = "carta"
     orientacion: Literal["auto", "horizontal", "vertical"] = "horizontal"  # horizontal = como siempre; auto: la que use menos hojas (en un empate, horizontal)
-    escala: Literal["auto", "una_hoja", "semanas", "dias"] = "auto"  # auto: una hoja si se lee bien, si no por semanas en varias hojas
+    escala: Literal["auto", "una_hoja", "meses", "semanas", "dias"] = "auto"  # auto: una hoja si se lee bien, si no por semanas en varias hojas
     repetir_nombres: bool = True  # False = las hojas de continuación llevan solo el Gantt (para pegarlas de lado sin columnas en medio)
     diseno: Optional[str] = Field(None, max_length=60)  # «predefinido:…» o «propio:<id>» (Diseño de formularios); sin él, el formato de siempre
+    cronograma: Optional[CronogramaOut] = None  # el cronograma YA calculado y a la vista: con él no se vuelve a calcular (el PDF y la vista previa de hojas salen al instante)
 
 
 class PlanPdfOut(BaseModel):
@@ -816,7 +817,7 @@ class PlanPdfOut(BaseModel):
     columnas: int  # hojas de ancho (para pegarlas de lado)
     filas: int  # hojas de alto
     orientacion: Literal["horizontal", "vertical"]
-    escala: Literal["una_hoja", "semanas", "dias"]
+    escala: Literal["una_hoja", "meses", "semanas", "dias"]
     papel: str
     dias_totales: int
     filas_tabla: int  # actividades + módulos + fin de obra
