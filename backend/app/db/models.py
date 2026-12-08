@@ -377,3 +377,40 @@ class DisenoGuardado(Base):
     nombre: Mapped[str] = mapped_column(String(120), unique=True)
     definicion: Mapped[dict] = mapped_column(JSON)
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+
+
+# ---- Cuentas y sesiones (Etapa 0.1) ----------------------------------------
+
+
+class Usuario(Base):
+    """Cuenta de una persona. `rol` es «usuario» o «admin». El correo se guarda siempre en minúsculas."""
+
+    __tablename__ = "usuario"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    correo: Mapped[str] = mapped_column(String(254), unique=True)
+    nombre: Mapped[str] = mapped_column(String(120))
+    clave_hash: Mapped[str] = mapped_column(String(255))
+    rol: Mapped[str] = mapped_column(String(20), default="usuario", server_default="usuario")  # usuario | admin
+    activo: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")  # False = suspendida por el administrador
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+    ultimo_acceso: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    intentos_fallidos: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    bloqueado_hasta: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+
+    sesiones: Mapped[list["Sesion"]] = relationship(back_populates="usuario", cascade="all, delete-orphan")
+
+
+class Sesion(Base):
+    """Sesión iniciada. Solo se guarda el hash (SHA-256) del token: quien lea la base no puede usarlo. Se revoca al cerrar sesión."""
+
+    __tablename__ = "sesion"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+    expira_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revocada: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    ip: Mapped[Optional[str]] = mapped_column(String(45))
+    agente: Mapped[Optional[str]] = mapped_column(String(255))
+
+    usuario: Mapped["Usuario"] = relationship(back_populates="sesiones")

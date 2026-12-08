@@ -8,11 +8,12 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, File, UploadFile
+from fastapi import Depends, FastAPI, File, UploadFile
 from fastapi.responses import FileResponse
 
-from .api import bibliotecas, configuracion, confirmaciones, equivalencias, modelos, plantillas, proyectos, rendimientos, unidades
+from .api import auth, bibliotecas, configuracion, confirmaciones, equivalencias, modelos, plantillas, proyectos, rendimientos, unidades
 from .api.subida import leer_b1_subido
+from .auth.dependencias import usuario_actual
 from .db.init_db import crear, sembrar_regiones
 
 PANTALLA = Path(__file__).parent / "static" / "index.html"
@@ -29,15 +30,14 @@ async def ciclo_de_vida(_app: FastAPI):
 
 
 app = FastAPI(title="Presupuestos de Construcción", version="0.3.0", lifespan=ciclo_de_vida)
-app.include_router(proyectos.router)
-app.include_router(plantillas.router)
-app.include_router(bibliotecas.router)
-app.include_router(modelos.router)
-app.include_router(configuracion.router)
-app.include_router(unidades.router)
-app.include_router(equivalencias.router)
-app.include_router(confirmaciones.router)
-app.include_router(rendimientos.router)
+app.include_router(auth.router)  # la única parte pública (registro, inicio de sesión)
+
+# Todo lo demás exige haber iniciado sesión (autenticación). OJO: el aislamiento por dueño llega en la etapa 0.2; hasta entonces
+# todas las cuentas ven los mismos datos, así que no abrir el registro a desconocidos antes de esa etapa.
+_protegido = [Depends(usuario_actual)]
+for _router in (proyectos.router, plantillas.router, bibliotecas.router, modelos.router, configuracion.router,
+                unidades.router, equivalencias.router, confirmaciones.router, rendimientos.router):
+    app.include_router(_router, dependencies=_protegido)
 
 
 @app.get("/", include_in_schema=False)
@@ -51,7 +51,7 @@ def salud() -> dict:
     return {"estado": "ok"}
 
 
-@app.post("/importar/b1")
+@app.post("/importar/b1", dependencies=_protegido)
 def vista_previa_b1(archivo: UploadFile = File(...)) -> dict:
     """Lee el B-1 y devuelve el resultado sin guardar nada."""
     return leer_b1_subido(archivo).to_dict()

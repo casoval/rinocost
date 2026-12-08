@@ -190,6 +190,7 @@ class TestApiPdf(unittest.TestCase):
 
         from app.db.base import Base
         from app.db.session import get_db
+        from app.auth.pruebas import usuario_de_prueba
         from app.importers.b1_parser import ItemB1, ModuloB1, ResultadoB1
         from app.main import app
         from app.services import proyectos as srv
@@ -214,6 +215,8 @@ class TestApiPdf(unittest.TestCase):
                 s.close()
 
         app.dependency_overrides[get_db] = sesion
+
+        usuario_de_prueba(app)
         self.app, self.get_db = app, get_db
         self.cliente = TestClient(app)
 

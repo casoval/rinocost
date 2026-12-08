@@ -10,6 +10,7 @@ if HAY:
 
     from app.db.base import Base
     from app.db.session import get_db
+    from app.auth.pruebas import usuario_de_prueba
     from app.main import app
     from app.services import unidades
 
@@ -32,6 +33,7 @@ class TestPlantillas(unittest.TestCase):
             finally:
                 db.close()
         app.dependency_overrides[get_db] = get_db_
+        usuario_de_prueba(app)
         self.c = TestClient(app)
 
     def tearDown(self):

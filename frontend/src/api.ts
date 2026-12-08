@@ -8,6 +8,9 @@ import type {
 
 const BASE = '/api';
 
+/** Se dispara cuando la API responde «sin sesión» a una petición normal (sesión vencida o cerrada en otro lado). */
+export const EVENTO_SESION_VENCIDA = 'rinocost:sesion-vencida';
+
 async function pedir<T>(ruta: string, init?: RequestInit): Promise<T> {
   let r: Response;
   try {
@@ -15,6 +18,7 @@ async function pedir<T>(ruta: string, init?: RequestInit): Promise<T> {
   } catch {
     throw new Error('No se pudo conectar con la API. Verifica que uvicorn esté en ejecución.');
   }
+  if (r.status === 401 && !ruta.startsWith('/auth/')) window.dispatchEvent(new Event(EVENTO_SESION_VENCIDA)); // la sesión venció: vuelve a la pantalla de acceso
   if (!r.ok) {
     let detalle = `La API respondió con el error ${r.status}.`;
     try {
@@ -47,6 +51,7 @@ async function descargaBlob(ruta: string, opciones: RequestInit): Promise<Blob> 
   } catch {
     throw new Error('No se pudo conectar con la API. Verifica que uvicorn esté en ejecución.');
   }
+  if (r.status === 401) window.dispatchEvent(new Event(EVENTO_SESION_VENCIDA));
   if (!r.ok) {
     let detalle = `La API respondió con el error ${r.status}.`;
     try {
@@ -92,7 +97,15 @@ function consultaPapel(opciones?: OpcionesPapel): string {
 
 export const URL_LOGO = `${BASE}/configuracion/empresa/logo`;
 
+export interface UsuarioActual { id: number; correo: string; nombre: string; rol: 'usuario' | 'admin' }
+
 export const api = {
+  // Cuentas
+  yo: () => pedir<UsuarioActual>('/auth/yo'),
+  login: (correo: string, clave: string) => pedir<UsuarioActual>('/auth/login', J('POST', { correo, clave })),
+  registro: (correo: string, nombre: string, clave: string) => pedir<UsuarioActual>('/auth/registro', J('POST', { correo, nombre, clave })),
+  logout: () => pedir<void>('/auth/logout', { method: 'POST' }),
+  cambiarClave: (actual: string, nueva: string) => pedir<void>('/auth/cambiar-clave', J('POST', { actual, nueva })),
   // --- datos de la empresa y diseño de los formularios
   empresa: () => pedir<EmpresaOut>('/configuracion/empresa'),
   guardarEmpresa: (d: Partial<EmpresaIn>) => pedir<EmpresaOut>('/configuracion/empresa', J('PUT', d)),

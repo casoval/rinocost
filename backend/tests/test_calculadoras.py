@@ -11,6 +11,7 @@ from app.costos import obtener_predefinido
 from app.db.base import Base
 from app.db.models import Apu, Item, Modulo, Proyecto
 from app.db.session import get_db
+from app.auth.pruebas import usuario_de_prueba
 from app.main import app
 from app.rendimientos import cobertura, cuadrilla, mezclas, piezas, pliego, razon
 from app.rendimientos.comun import ejecutar, resolver_parametros, volumen_por_unidad_item
@@ -297,6 +298,7 @@ class TestApi(unittest.TestCase):
             finally:
                 s.close()
         app.dependency_overrides[get_db] = sesion
+        usuario_de_prueba(app)
         cls.c = TestClient(app)
 
     @classmethod

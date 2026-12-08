@@ -15,6 +15,7 @@ if HAY:
     from app.db.base import Base
     from app.db.models import Apu, ApuLinea, Item, Modulo, Proyecto
     from app.db.session import get_db
+    from app.auth.pruebas import usuario_de_prueba
     from app.main import app
     from app.schemas import AjusteIn
     from app.services import ajuste as aj
@@ -77,6 +78,7 @@ class Base_(unittest.TestCase):
             finally:
                 d.close()
         app.dependency_overrides[get_db] = get_db_
+        usuario_de_prueba(app)
         self.c = TestClient(app)
 
     def tearDown(self):

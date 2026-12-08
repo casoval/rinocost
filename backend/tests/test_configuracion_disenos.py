@@ -12,6 +12,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.db.base import Base
 from app.db.session import get_db
+from app.auth.pruebas import usuario_de_prueba
 from app.exportadores.diseno import PREDEFINIDOS, DisenoDef, contexto_texto, predefinido, rellenar
 from app.exportadores.excel import exportar_xlsx
 from app.exportadores.pdf import exportar_b1_pdf, exportar_b2_item_pdf, exportar_b2_pdf
@@ -188,6 +189,8 @@ class TestServiciosYApi(unittest.TestCase):
                 s.close()
 
         app.dependency_overrides[get_db] = sesion
+
+        usuario_de_prueba(app)
         self.c = TestClient(app)
 
     def tearDown(self):
