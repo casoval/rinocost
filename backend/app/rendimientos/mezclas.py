@@ -55,7 +55,7 @@ def parsear_dosificacion(texto: str) -> list[Decimal]:
 
 def calcular(*, tipo: str, partes: list, volumen: Decimal, u_item: str, p: dict, kg_bolsa: Decimal = D(50),
              relacion_agua_cemento: Optional[Decimal] = None, desperdicio_pct: Decimal = D(0), cemento_minimo_kg_m3: Optional[Decimal] = None,
-             etiqueta: str = "", prefijo: str = "") -> Calculo:
+             etiqueta: str = "", prefijo: str = "", piedra_pct: Optional[Decimal] = None) -> Calculo:
     """`volumen`: m³ de mezcla por unidad del ítem. `etiqueta`/`prefijo` sirven para distinguir una mezcla dentro de un ítem compuesto."""
     F, rho = Decimal(p["factor_volumen"]), Decimal(p["densidad_cemento"])
     valor_positivo(F, "el factor de volumen"); valor_positivo(rho, "la densidad del cemento"); valor_positivo(kg_bolsa, "el peso de la bolsa")
@@ -66,6 +66,12 @@ def calcular(*, tipo: str, partes: list, volumen: Decimal, u_item: str, p: dict,
         valor_positivo(relacion_agua_cemento, "la relación agua/cemento")
     total = sum(partes, D(0))
     mult = 1 + Decimal(desperdicio_pct) / 100
+    piedra_m3 = D(0)
+    if piedra_pct is not None:   # hormigón ciclópeo: parte del volumen la ocupa piedra desplazadora y solo el resto lleva mezcla
+        if not (D(0) <= Decimal(piedra_pct) < 100):
+            raise ValueError("El porcentaje de piedra debe estar entre 0 y 100.")
+        piedra_m3 = volumen * Decimal(piedra_pct) / 100
+        volumen = volumen - piedra_m3
     suelto = volumen * F
     desp = f" × (1 + {fmt(desperdicio_pct, 1)} %)" if desperdicio_pct else ""
     sufijo = f" {etiqueta}" if etiqueta else ""
@@ -86,9 +92,13 @@ def calcular(*, tipo: str, partes: list, volumen: Decimal, u_item: str, p: dict,
         lineas.append(Linea(prefijo + "agua", "material", "Agua" + sufijo, "l", {"l": litros, "m3": litros / 1000},
                             f"{fmt(cem_kg)} kg de cemento × a/c {fmt(relacion_agua_cemento)} = {fmt(litros, 1)} l por {u_item}"))
 
+    if piedra_pct is not None and piedra_m3 > 0:
+        lineas.append(Linea(prefijo + "piedra", "material", "Piedra desplazadora" + sufijo, "m3", {"m3": piedra_m3 * mult},
+                            f"{fmt(piedra_pct, 1)} % de piedra × {fmt(piedra_m3 / (Decimal(piedra_pct) / 100), 4)} m³{desp} = {fmt(piedra_m3 * mult, 4)} m³ colocados por {u_item} "
+                            f"(la piedra se compra suelta: pide más según su esponjamiento)"))
     cem_m3_mezcla = F * partes[0] / total * rho  # kg de cemento por m³ de mezcla, sin desperdicio
     dosif = ":".join(fmt(x, 0) if x == x.to_integral_value() else fmt(x, 1) for x in partes)
-    resumen = [("Dosificación en volumen", dosif),
+    resumen = ([("Piedra desplazadora", f"{fmt(piedra_pct, 1)} % del volumen")] if piedra_pct is not None and piedra_m3 > 0 else []) + [("Dosificación en volumen", dosif),
                ("Cemento por m³ de mezcla", f"{fmt(cem_m3_mezcla, 1)} kg ({fmt(cem_m3_mezcla / kg_bolsa, 2)} bolsas)"),
                ("Material suelto por m³ de mezcla", f"{fmt(F)} m³")]
     avisos = []

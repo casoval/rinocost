@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { DatosPliegoOut, ItemOut, OpcionesCalculoOut, ProyectoOut } from '../../types';
-import { AplicarLineas, Avisos, Campo, Chip, Resumen, Selector, Supuestos, num, useCalculadora } from './comun';
+import { AplicarLineas, Avisos, Campo, Chip, RangoBiblioteca, Resumen, Selector, Supuestos, num, useCalculadora } from './comun';
 
 const ETIQ = { l: 'l', gal: 'gal' };
 
@@ -34,6 +34,7 @@ export function Cobertura({ item, onActualizar, pliego, opciones }: { item: Item
         {tipo === 'otro' && <Campo etiqueta="Nombre del producto" valor={descripcion} onCambio={setDescripcion} area />}
       </div>
       <label className="calc-check"><input type="checkbox" checked={porMano} onChange={(e) => setPorMano(e.target.checked)} />El rendimiento es por mano (desmárcalo si la etiqueta da el rendimiento total de todas las manos)</label>
+      <RangoBiblioteca consulta="pintura_litros" etiqueta="Pintura por m²" unidad="l/m²" dec={3} />
       {!enM2 && <p className="mensaje error">Este ítem está en «{item.unidad}»: esta calculadora es para ítems en m².</p>}
       <button type="button" className="boton primario" disabled={calc.ocupado || !enM2} onClick={() => void calc.correr(cuerpo())}>Calcular</button>
       {calc.error && <p className="mensaje error" role="alert">{calc.error}</p>}

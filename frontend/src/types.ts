@@ -669,6 +669,27 @@ export interface DatosPliegoOut {
   espesores: { valor: string; metros: string; pagina: number | null }[];
   cemento_minimo: { kg_m3: string; pagina: number | null } | null;
   rendimientos: { valor: string; cantidad: string; unidad: string; por: string; pagina: number | null }[];
+  resistencias: { valor: string; kg_cm2: string; mpa: string; pagina: number | null }[];
+}
+
+// ---- Rango de las bibliotecas, resistencia del hormigón y opciones de las calculadoras ampliadas
+export interface RangoBibliotecaOut {
+  n: number; minimo: string | null; mediana: string | null; maximo: string | null; unidad: string; descartadas: number; nota: string;
+  muestras: { apu: string; biblioteca: string; valor: string }[];
+}
+export interface ResistenciaOut {
+  fck_kgcm2: string; fck_mpa: string; cemento_minimo: string; cemento_maximo: string; aviso: string;
+  puntos: { fck: number; minimo: string; maximo: string; fuente: string; url: string }[];
+  candidatas: { dosificacion: string; cemento_kg_m3: string; dentro: boolean; bajo: boolean }[];
+}
+export interface OpcionesExtraOut {
+  encofrado: { elementos: { clave: string; nombre: string; dims: string[] }[]; materiales: { clave: string; nombre: string }[]; etiquetas_dims: Record<string, string> };
+  tierras: {
+    suelos: { clave: string; nombre: string; abundamiento: string; minimo: string; maximo: string }[]; materiales: { clave: string; nombre: string }[];
+    cargas: { clave: string; nombre: string }[]; estados: { clave: string; nombre: string }[];
+  };
+  perfiles: { tipos: { clave: string; nombre: string; dims: string[]; unidad: string }[]; etiquetas_dims: Record<string, string> };
+  capa: { clave: string; nombre: string }[];
 }
 
 // ---- datos de la empresa y diseño de los formularios

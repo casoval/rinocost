@@ -12,6 +12,9 @@ DATABASE_URL=sqlite:////tmp/rino_ui.db PYTHONPATH=. python ../tools/ui_calculado
 bash ../tools/ui_calculadoras/correr.sh ../tools/ui_calculadoras/prueba_1_mezclas_cuadrilla.py
 rm -f /tmp/rino_ui.db && DATABASE_URL=sqlite:////tmp/rino_ui.db PYTHONPATH=. python ../tools/ui_calculadoras/sembrar.py
 bash ../tools/ui_calculadoras/correr.sh ../tools/ui_calculadoras/prueba_2_pintura_acero_muros.py
+rm -f /tmp/rino_ui.db && DATABASE_URL=sqlite:////tmp/rino_ui.db PYTHONPATH=. python ../tools/ui_calculadoras/sembrar.py
+bash ../tools/ui_calculadoras/correr.sh ../tools/ui_calculadoras/prueba_3_ampliadas.py     # biblioteca, resistencia, ciclópeo, encofrado, tierras, perfiles, adhesivo
+bash ../tools/ui_calculadoras/correr.sh ../tools/ui_calculadoras/prueba_0_recorrido.py     # recorre las pestañas del proyecto y la hoja B-2 (no cambia datos)
 ```
 
 Cada prueba necesita la base recién sembrada (aplicar cantidades la modifica). `correr.sh` levanta la API (8000) y el frontend (5173), corre el

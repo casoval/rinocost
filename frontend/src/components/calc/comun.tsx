@@ -1,9 +1,12 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { api, mensajeDe } from '../../api';
-import type { AvisoNorma, ItemOut, LineaApuOut, LineaPropuestaOut, OrigenSupuesto, ProyectoOut, ResultadoCalculoOut } from '../../types';
+import type { AvisoNorma, ItemOut, LineaApuOut, LineaPropuestaOut, OrigenSupuesto, ProyectoOut, RangoBibliotecaOut, ResultadoCalculoOut } from '../../types';
 import './../hojab2.css';
 import './../calculadora.css';
+
+/** La unidad del ítem sin tildes ni superíndices: «m²» → «m2», «M3» → «m3». */
+export const unidadClave = (u: string | null | undefined): string => (u ?? '').toLowerCase().replace(/²/g, '2').replace(/³/g, '3').replace(/\s/g, '');
 
 /** Acepta coma o punto decimal y devuelve el número, o undefined si está vacío o no es un número. */
 export const num = (v: string): number | undefined => {
@@ -14,6 +17,9 @@ export const num = (v: string): number | undefined => {
 };
 /** «120.0000» → «120»: el número tal como lo escribiría una persona. */
 export const limpio = (v: string | null | undefined): string => (v == null || v === '' ? '' : String(Number(v)));
+/** Decimales según el tamaño: 120,00 · 8,820 · 0,0550 · 0,008925 (las horas de equipo por m³ son muy pequeñas). */
+export const decCant = (v: string | number): number => { const n = Math.abs(Number(v)); return n >= 100 ? 2 : n >= 1 ? 3 : n >= 0.01 ? 4 : 6; };
+export const fmtCant = (v: string | number | null | undefined): string => (v == null ? '—' : fmt(v, decCant(v)));
 export const fmt = (v: string | number | null | undefined, dec = 2) =>
   v == null ? '—' : new Intl.NumberFormat('es-BO', { minimumFractionDigits: dec, maximumFractionDigits: dec }).format(Number(v));
 
@@ -138,6 +144,7 @@ const ALIAS: Record<string, string[]> = {
   bolsa: ['bolsa', 'bolsas', 'bls', 'bol', 'saco', 'sacos'], kg: ['kg', 'kgs', 'kilo', 'kilos', 'kilogramo', 'kilogramos'],
   m3: ['m3', 'metrocubico', 'metroscubicos'], l: ['l', 'lt', 'lts', 'litro', 'litros'], gal: ['gal', 'gl', 'galon', 'galones'],
   pza: ['pza', 'pz', 'pieza', 'piezas', 'u', 'un', 'und', 'unidad'], m: ['m', 'ml', 'metro', 'metros', 'mt', 'mts'], hr: ['hr', 'hrs', 'h', 'hora', 'horas'],
+  pt: ['pt', 'p2', 'pie2', 'pie', 'pies', 'pietablar', 'pietabla', 'piestablares'], saco: ['saco', 'sacos', 'bolsa', 'bolsas', 'bls', 'bol'], m2: ['m2', 'metrocuadrado'],
 };
 const limpiar = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/³/g, '3').replace(/²/g, '2').replace(/[\s.]/g, '');
 /** La clave de `valores` que corresponde a la unidad de una línea del APU, o null si no hay equivalencia conocida. */
@@ -151,7 +158,8 @@ const palabrasDe = (t: string): string[] => t.toLowerCase().normalize('NFD').rep
 const PATRON: Record<string, RegExp> = {
   cemento: /cemento/i, arena: /arena/i, grava: /grava|ripio|piedra|agregado/i, agua: /agua/i, fragua: /fragua|pastina|junta/i,
   ladrillos: /ladrillo|bloque/i, mortero: /mortero/i, asiento_cemento: /cemento/i, asiento_arena: /arena/i, asiento_grava: /grava|ripio/i,
-  mortero_cemento: /cemento/i, mortero_arena: /arena/i,
+  mortero_cemento: /cemento/i, mortero_arena: /arena/i, piedra: /piedra/i, madera: /madera|tabla|cuart[oó]n|tabl[oó]n|pie tablar/i, puntilla: /puntilla|clavo/i,
+  tablero: /tablero|panel|fen[oó]lic|triplay|plywood|molde/i, operador: /operador|chofer|conductor/i,
 };
 function mejorLinea(p: LineaPropuestaOut, existentes: LineaApuOut[]): LineaApuOut | undefined {
   const candidatas = existentes.filter((l) => l.tipo === p.tipo);
@@ -192,7 +200,7 @@ export function AplicarLineas({ item, resultado, onActualizar, etiquetas }: {
         const rango = f.clave ? f.p.rango?.[f.clave] : undefined;
         const nota = `supuestos por defecto: ${resultado.supuestos.filter((s) => resultado.por_defecto.includes(s.clave)).map((s) => s.etiqueta.toLowerCase()).join(', ')}`;
         const extra = defecto && rango
-          ? { origen_rendimiento: 'referencial', formula: `${f.p.formula} · ${nota}`, estimacion: { minimo: rango[0], maximo: rango[1], n: 0, nota: `Calculada con ${nota}. Rango: ${fmt(rango[0], 3)}–${fmt(rango[1], 3)}.` } }
+          ? { origen_rendimiento: 'referencial', formula: `${f.p.formula} · ${nota}`, estimacion: { minimo: rango[0], maximo: rango[1], n: 0, nota: `Calculada con ${nota}. Rango: ${fmtCant(rango[0])}–${fmtCant(rango[1])}.` } }
           : { origen_rendimiento: 'calculado', formula: f.p.formula };
         ultimo = f.linea
           ? await api.editarLinea(f.linea.id, { cantidad: f.cantidad, ...extra })
@@ -214,8 +222,8 @@ export function AplicarLineas({ item, resultado, onActualizar, etiquetas }: {
               <div className="calc-linea-datos">
                 <strong>{p.descripcion}</strong>
                 <span className="calc-linea-cant">
-                  {cantidad != null ? `${fmt(cantidad, 3)} ${clave ? nombre(clave) : ''}` : '—'}
-                  {rango && rango[0] !== rango[1] && <span className="tenue"> (entre {fmt(rango[0], 3)} y {fmt(rango[1], 3)})</span>}
+                  {cantidad != null ? `${fmtCant(cantidad)} ${clave ? nombre(clave) : ''}` : '—'}
+                  {rango && rango[0] !== rango[1] && <span className="tenue"> (entre {fmtCant(rango[0])} y {fmtCant(rango[1])})</span>}
                 </span>
                 <span className="tenue calc-formula">{p.formula}</span>
                 {incompatible && <span className="mensaje error">La línea está en «{linea?.unidad}» y el cálculo da {Object.keys(p.valores).map(nombre).join(' o ')}: elige otra línea o cambia su unidad.</span>}
@@ -244,6 +252,40 @@ export function Resumen({ r }: { r: ResultadoCalculoOut }) {
   return (
     <div className="b2-resumen">
       {r.resumen.map((x) => <div className="b2-dato" key={x.etiqueta}><span>{x.etiqueta}</span><strong>{x.valor}</strong></div>)}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- lo que dicen las bibliotecas del usuario
+
+/** «En tus bibliotecas: 90–140 kg/m³ (mediana 115, 4 APU)», con las muestras a la vista. Solo informa; con `onUsar` ofrece usar la mediana. */
+export function RangoBiblioteca({ consulta, similares, etiqueta, unidad, dec = 2, kgBolsa, onUsar }: {
+  consulta?: string; similares?: { descripcion: string; unidad: string; tipo?: string; unidad_resultado?: string }; etiqueta: string; unidad: string; dec?: number;
+  kgBolsa?: number; onUsar?: (mediana: string) => void;
+}) {
+  const [r, setR] = useState<RangoBibliotecaOut | null>(null);
+  const [fallo, setFallo] = useState(false);
+  const clave = JSON.stringify([consulta, similares, kgBolsa]);
+  useEffect(() => {
+    let vivo = true; setR(null); setFallo(false);
+    (consulta ? api.rangoBiblioteca(consulta, kgBolsa) : api.similaresBiblioteca(similares!)).then((x) => vivo && setR(x)).catch(() => vivo && setFallo(true));
+    return () => { vivo = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clave]);
+  if (fallo || !r) return null;
+  if (r.n === 0) return <p className="calc-biblioteca vacio">En tus bibliotecas no hay APU comparables para {etiqueta.toLowerCase()}.</p>;
+  const igual = r.minimo === r.maximo;
+  return (
+    <div className="calc-biblioteca">
+      <p>
+        <strong>En tus bibliotecas</strong> ({etiqueta.toLowerCase()}): {igual ? `${fmt(r.mediana, dec)}` : `${fmt(r.minimo, dec)} – ${fmt(r.maximo, dec)}`} {unidad}
+        {' '}<span className="tenue">(mediana {fmt(r.mediana, dec)}; {r.n} APU{r.descartadas > 0 ? `; ${r.descartadas} sin unidad equivalente` : ''})</span>
+        {onUsar && r.mediana && <> <button type="button" className="enlace" onClick={() => onUsar(String(Number(r.mediana)))}>Usar la mediana</button></>}
+      </p>
+      <details>
+        <summary className="tenue">Ver los APU</summary>
+        <ul>{r.muestras.map((m, i) => <li key={i}>{fmt(m.valor, dec)} {unidad} · {m.apu} <span className="tenue">({m.biblioteca})</span></li>)}</ul>
+      </details>
     </div>
   );
 }

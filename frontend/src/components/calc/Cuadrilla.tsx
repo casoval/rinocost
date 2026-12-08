@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { DatosPliegoOut, ItemOut, ProyectoOut } from '../../types';
-import { AplicarLineas, Avisos, Campo, Chip, Resumen, limpio, num, useCalculadora } from './comun';
+import { AplicarLineas, Avisos, Campo, Chip, RangoBiblioteca, Resumen, limpio, num, useCalculadora } from './comun';
 
 interface Oficio { descripcion: string; personas: string }
 interface Equipo { descripcion: string; cantidad: string; horas: string }
@@ -38,6 +38,7 @@ export function Cuadrilla({ item, onActualizar, pliego }: { item: ItemOut; onAct
         <Campo etiqueta="Horas de la jornada" valor={jornada} onCambio={setJornada} corto />
         <Campo etiqueta={`Cantidad del ítem (${unidad})`} valor={cantidad} onCambio={setCantidad} corto ayuda="Opcional: da la duración de la cuadrilla" />
       </div>
+      <RangoBiblioteca similares={{ descripcion: item.descripcion, unidad: item.unidad, tipo: 'mano_obra', unidad_resultado: 'h' }} etiqueta="Horas-hombre de APU parecidos" unidad={`hr por ${unidad || 'unidad'}`} dec={2} />
       <strong>Oficios</strong>
       <div className="calc-filas">
         {oficios.map((o, i) => (

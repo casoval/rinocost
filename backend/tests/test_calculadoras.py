@@ -280,7 +280,7 @@ class TestPliego(unittest.TestCase):
 
     def test_ignora_lo_que_no_entiende(self):
         r = pliego.interpretar([{"tipo": "dosificacion", "valor": "9", "pagina": 1}, {"tipo": "espesor", "valor": "mucho", "pagina": 1}, {"tipo": "otro", "valor": "x", "pagina": 1}])
-        self.assertEqual(r, {"dosificaciones": [], "espesores": [], "cemento_minimo": None, "rendimientos": []})
+        self.assertEqual(r, {"dosificaciones": [], "espesores": [], "cemento_minimo": None, "rendimientos": [], "resistencias": []})
 
 
 class TestApi(unittest.TestCase):

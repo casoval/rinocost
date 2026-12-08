@@ -2,7 +2,7 @@ import type {
   AgregarOut, ApuBusquedaOut, CompletarOut, ConfirmacionOut, PreguntasOut, RespuestaOut, BibliotecaOut, CandidatoOut, RecursoBusquedaOut, Confianza, CronogramaIn, CronogramaOut, CronogramaPdfIn, ImportacionBibliotecaOut, ModoRecursos, ProyectoOut, ProyectoResumen, ProyectoNuevo, ProyectoDatos, ApuLibreOut,
   ModeloCostos, AjusteIn, AjusteOut, AjusteAplicadoOut, PlanPdfOut, OpcionesPapel, PlantillaOut, ProbarModeloOut, ApuOtraOut, ItemUsoOut, ResultadoBusqueda, TipoBusqueda, ResultadoCopiaOut, CalculoItemOut, VincularAutoOut, UnidadOut, EquivalenciaRecursoOut, GrupoOut, ApuResumenOut, RecursoBibOut, ApuBibDetalleOut, LineaNueva, TipoRecurso, HojaB2Out,
   ReferenciaAceroOut, PlanillaAceroOut, CuantiaAceroOut, VerificacionAceroOut,
-  ResultadoCalculoOut, OpcionesCalculoOut, DatosPliegoOut,
+  ResultadoCalculoOut, OpcionesCalculoOut, DatosPliegoOut, RangoBibliotecaOut, ResistenciaOut, OpcionesExtraOut,
   EmpresaIn, EmpresaOut, DisenoDef, DisenoOut, DisenosOut, VistaPreviaIn,
 } from './types';
 
@@ -242,7 +242,14 @@ export const api = {
   opcionesCalculo: () => pedir<OpcionesCalculoOut>('/rendimientos/opciones'),
   interpretarDatos: (datos: object[]) =>
     pedir<DatosPliegoOut>('/rendimientos/interpretar-datos', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ datos }) }),
-  calcular: (calculadora: 'mezcla' | 'cobertura' | 'piezas' | 'muro' | 'lineal' | 'razon' | 'cuadrilla', cuerpo: object) =>
+  opcionesExtra: () => pedir<OpcionesExtraOut>('/rendimientos/opciones-extra'),
+  rangoBiblioteca: (consulta: string, kgBolsa?: number) =>
+    pedir<RangoBibliotecaOut>(`/rendimientos/biblioteca/${encodeURIComponent(consulta)}${kgBolsa ? `?kg_bolsa=${kgBolsa}` : ''}`),
+  similaresBiblioteca: (cuerpo: { descripcion: string; unidad: string; tipo?: string; unidad_resultado?: string }) =>
+    pedir<RangoBibliotecaOut>('/rendimientos/biblioteca/similares', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(cuerpo) }),
+  resistencia: (cuerpo: { fck_kgcm2?: number; fck_mpa?: number; factor_volumen?: number; densidad_cemento?: number }) =>
+    pedir<ResistenciaOut>('/rendimientos/resistencia', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(cuerpo) }),
+  calcular: (calculadora: 'mezcla' | 'cobertura' | 'piezas' | 'muro' | 'lineal' | 'razon' | 'cuadrilla' | 'encofrado' | 'tierras/equipo' | 'tierras/transporte' | 'tierras/volumenes' | 'perfiles' | 'madera' | 'capa', cuerpo: object) =>
     pedir<ResultadoCalculoOut>(`/rendimientos/${calculadora}`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(cuerpo) }),
   referenciaAcero: () => pedir<ReferenciaAceroOut>('/rendimientos/acero/referencia'),
   planillaAcero: (cuerpo: object) =>

@@ -39,7 +39,7 @@ class RecursoRequerido:
 
 @dataclass
 class DatoTecnico:
-    tipo: str  # dosificacion | espesor | cemento_minimo | rendimiento_declarado | espera
+    tipo: str  # dosificacion | espesor | cemento_minimo | rendimiento_declarado | espera | resistencia
     valor: str
     fragmento: str
     pagina: int
@@ -278,6 +278,32 @@ _REND_RE = re.compile(rf"rendimiento\s*:?\s*({_NUM}\s*(?:m2|m²|m3|m³|ml|m)\s+p
 _CEMENTO_MIN_RE = re.compile(
     rf"contenido\s+m[ií]nimo\s+de\s+cemento\s+de\s+({_NUM})\s*(?:kilogramos|kg)\s+por\s+metro\s+c[uú]bico", re.IGNORECASE
 )
+_UNID_RESIST = r"(kg\s*/\s*cm\s*2|kg\s*/\s*cm²|kgf\s*/\s*cm\s*2|kgf\s*/\s*cm²|mpa)"
+_RESISTENCIA_RES = [  # f'c = 210 kg/cm2 · fck = 21 MPa: específicos del hormigón, no necesitan contexto
+    re.compile(rf"\bf\s*['’´`]?\s*c\s*[=:]?\s*({_NUM})\s*{_UNID_RESIST}", re.IGNORECASE),
+    re.compile(rf"\bfck\s*[=:]?\s*({_NUM})\s*{_UNID_RESIST}", re.IGNORECASE),
+]
+_RESISTENCIA_CTX_RES = re.compile(rf"resistencia[^.\d]{{0,60}}?({_NUM})\s*{_UNID_RESIST}", re.IGNORECASE)  # «resistencia ... 210 kg/cm2»: pide contexto de hormigón
+_H_RE = re.compile(r"\bH\s*[°º\-]?\s*(\d{2})\b")  # H21, H-21, H°21 (MPa)
+_H_CONTEXTO_RE = re.compile(r"hormig|concreto", re.IGNORECASE)
+
+
+def _resistencias(texto: str) -> list[str]:
+    """Resistencias del hormigón que declara el texto, normalizadas a «210 kg/cm2» o «21 MPa». Se descartan valores fuera de lo razonable para un
+    hormigón (100–600 kg/cm², 10–80 MPa) para no confundirlas con la capacidad del suelo (2 kg/cm²) o la de un ladrillo (80 kg/cm²)."""
+    hallados = []
+    pares = [(m.group(1), m.group(2)) for rx in _RESISTENCIA_RES for m in rx.finditer(texto)]
+    if _H_CONTEXTO_RE.search(texto):
+        pares += [(m.group(1), m.group(2)) for m in _RESISTENCIA_CTX_RES.finditer(texto)]
+        pares += [(m.group(1), "mpa") for m in _H_RE.finditer(texto)]
+    for num, unidad in pares:
+        v = float(num.replace(",", "."))
+        mpa = unidad.lower().replace(" ", "") == "mpa"
+        if (mpa and 10 <= v <= 80) or (not mpa and 100 <= v <= 600):
+            hallados.append(f"{num.replace(',', '.')} {'MPa' if mpa else 'kg/cm2'}")
+    return hallados
+
+
 _RANGO = r"(\d+(?:\s*a\s*\d+)?)\s*(d[ií]as|horas)"
 _ESPERA_RES = [
     re.compile(rf"durante\s+(?:las\s+primeras\s+)?{_RANGO}", re.IGNORECASE),
@@ -315,6 +341,8 @@ def _buscar_datos(lineas: Sequence[tuple[int, str]]) -> list[DatoTecnico]:
             agregar("rendimiento_declarado", re.sub(r"\s+", " ", m.group(1)).strip(), texto, pag)
         for m in _CEMENTO_MIN_RE.finditer(texto):
             agregar("cemento_minimo", f"{m.group(1)} kg/m3", texto, pag)
+        for valor in _resistencias(texto):
+            agregar("resistencia", valor, texto, pag)
         for rx in _ESPERA_RES:
             for m in rx.finditer(texto):
                 cantidad = re.sub(r"\s+", " ", m.group(1))
