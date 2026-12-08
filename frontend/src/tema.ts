@@ -49,20 +49,26 @@ export function useTema(): [Tema, (t: Tema) => void] {
   return [tema, elegir];
 }
 
-/** Estilo visual: «clasico» (azul, sobrio) o «moderno» (negro y naranja, más llamativo). Es independiente de la apariencia clara/oscura. */
-export type Estilo = 'clasico' | 'moderno';
+/**
+ * Estilo visual, independiente de la apariencia clara/oscura:
+ *  «clasico» azul y sobrio · «moderno» negro y naranja · «bob» Bob el Constructor (amarillo casco, azul overol, rayas de obra)
+ *  «plano» azul de planos con cuadrícula · «neon» oscuro con brillo magenta y cian · «brutal» colores plenos, bordes negros y sombras duras
+ */
+export const ESTILOS_VALIDOS = ['clasico', 'moderno', 'bob', 'plano', 'neon', 'brutal'] as const;
+export type Estilo = (typeof ESTILOS_VALIDOS)[number];
 
 const CLAVE_ESTILO = 'rinocost.estilo';
 
 export function leerEstilo(): Estilo {
   try {
-    return localStorage.getItem(CLAVE_ESTILO) === 'moderno' ? 'moderno' : 'clasico';
+    const v = localStorage.getItem(CLAVE_ESTILO);
+    return (ESTILOS_VALIDOS as readonly string[]).includes(v ?? '') ? (v as Estilo) : 'clasico';
   } catch {
     return 'clasico';
   }
 }
 
-/** Escribe en <html data-estilo="clasico|moderno">. */
+/** Escribe en <html data-estilo="clasico|moderno|bob|plano|neon|brutal">. */
 export function aplicarEstilo(e: Estilo): void {
   document.documentElement.dataset.estilo = e;
 }

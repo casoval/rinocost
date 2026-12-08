@@ -72,9 +72,13 @@ const TEMAS: { id: Tema; texto: string; icono: Dibujo; ayuda: string }[] = [
   { id: 'sistema', texto: 'Sistema', icono: 'pantalla', ayuda: 'Igual que tu dispositivo' },
 ];
 
-const ESTILOS: { id: Estilo; texto: string; ayuda: string }[] = [
-  { id: 'clasico', texto: 'Clásico', ayuda: 'Sobrio, en azul' },
-  { id: 'moderno', texto: 'Moderno', ayuda: 'Negro y naranja, más llamativo' },
+const ESTILOS: { id: Estilo; texto: string; ayuda: string; muestra: [string, string, string] }[] = [
+  { id: 'clasico', texto: 'Clásico', ayuda: 'Sobrio, en azul', muestra: ['#173753', '#EBCB7E', '#F1F3F4'] },
+  { id: 'moderno', texto: 'Moderno', ayuda: 'Negro y naranja, más llamativo', muestra: ['#121316', '#FF8A1F', '#F4F3F1'] },
+  { id: 'bob', texto: 'Bob', ayuda: 'Bob el Constructor: amarillo casco, azul overol y rayas de obra', muestra: ['#1E5BB8', '#FFC400', '#FFF4C2'] },
+  { id: 'plano', texto: 'Plano', ayuda: 'Azul de planos, con cuadrícula y letra técnica', muestra: ['#0A3C78', '#8BD8FF', '#E8F1FB'] },
+  { id: 'neon', texto: 'Neón', ayuda: 'Oscuro, con brillo magenta y cian', muestra: ['#0D0820', '#FF2BD6', '#19E3FF'] },
+  { id: 'brutal', texto: 'Brutal', ayuda: 'Colores plenos, bordes negros y sombras duras', muestra: ['#B9A1FF', '#FFE14D', '#FF90E8'] },
 ];
 
 const POSICIONES: { id: PosicionMenu; texto: string; icono: Dibujo; ayuda: string }[] = [
@@ -347,7 +351,7 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEd
               {ESTILOS.map((e) => (
                 <button key={e.id} type="button" role="radio" aria-checked={estilo === e.id} title={e.ayuda}
                         className={estilo === e.id ? 'lat-tema-op activo' : 'lat-tema-op'} onClick={() => elegirEstilo(e.id)}>
-                  {e.texto}
+                  <span className="lat-muestra" aria-hidden="true">{e.muestra.map((c) => <i key={c} style={{ background: c }} />)}</span> {e.texto}
                 </button>
               ))}
             </div>

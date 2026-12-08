@@ -1,0 +1,55 @@
+/* =====================================================================================
+   Animaciones sutiles: aparecer y deslizar un poco, nunca llamar la atención.
+   Todas duran ≤ 0,25 s y se apagan con «reducir movimiento» del sistema.
+
+   IMPORTANTE: un contenedor con `transform` (o con una animación de transform que se queda «aplicada») pasa a ser el
+   bloque de referencia de sus descendientes con `position:fixed`, y entonces las capas por encima de la pantalla
+   (p. ej. la Hoja B-2) salen desplazadas y recortadas. Por eso:
+     · los contenedores grandes (pantalla, pestañas) solo se desvanecen: nada de transform;
+     · ninguna animación usa fill-mode «both/forwards»: al terminar, no queda nada aplicado.
+   ===================================================================================== */
+@keyframes anim-entra { from { opacity:0; transform:translateY(6px); } }   /* solo para piezas pequeñas sin capas dentro */
+@keyframes anim-aparece { from { opacity:0; } }
+@keyframes anim-entra-der { from { opacity:0; transform:translateX(-6px); } }
+@keyframes anim-ventana { from { opacity:0; transform:translateY(10px) scale(.985); } }
+@keyframes anim-fondo { from { opacity:0; } }
+@keyframes anim-menu { from { opacity:0; transform:translateY(-4px) scale(.98); } }
+@keyframes anim-pop { from { opacity:0; transform:scale(.6); } }
+
+/* Al cambiar de pantalla o de pestaña, el contenido aparece con un suave desvanecido (sin transform: ver nota de arriba) */
+.principal > * { animation:anim-aparece .22s ease-out backwards; }
+.pestanas ~ * { animation:anim-aparece .2s ease-out backwards; }
+.mensaje, .aviso-plantilla { animation:anim-entra .2s ease-out backwards; }
+
+/* Ventanas (diálogos): suben y aparecen; el fondo se oscurece suavemente */
+dialog.ventana[open] { animation:anim-ventana .2s cubic-bezier(.2,.8,.3,1) backwards; }
+dialog.ventana[open]::backdrop { animation:anim-fondo .2s ease-out backwards; }
+
+/* Hoja B-2 y otras capas propias: el fondo se desvanece y la hoja sube un poco (el transform va en la hoja, no en el fondo) */
+.b2-fondo { animation:anim-fondo .18s ease-out backwards; }
+.b2-ventana { animation:anim-ventana .2s cubic-bezier(.2,.8,.3,1) backwards; }
+
+/* Menús desplegables y recuadros */
+.descargas-menu { transform-origin:top left; animation:anim-menu .14s ease-out backwards; }
+.cinta-grupo { animation:anim-entra-der .18s ease-out backwards; }
+.cinta-grupo:nth-child(2) { animation-delay:.03s; }
+.cinta-grupo:nth-child(3) { animation-delay:.06s; }
+.cinta-grupo:nth-child(4) { animation-delay:.09s; }
+.cinta-grupo:nth-child(n+5) { animation-delay:.12s; }
+.cinta-insignia, .insignia { animation:anim-pop .18s ease-out backwards; }
+
+/* Respuesta al mouse: transiciones cortas en lo que se puede pulsar */
+.boton, .opcion, .pestana, .paso, .cinta-cmd, .cinta-pestana, .lat-tema-op, .lat-nuevo, .lat-ajustes, .modelo-item, .nuevo-opcion, .enlace {
+  transition:background-color .15s ease, border-color .15s ease, color .15s ease, box-shadow .18s ease, transform .12s ease, opacity .15s ease;
+}
+.boton:active:not(:disabled), .cinta-cmd:active:not(:disabled), .lat-tema-op:active { transform:scale(.97); }
+.tarjeta-bib, ul.lista-tarjetas > li, .modelo-item, .nuevo-opcion, .paso { transition:box-shadow .2s ease, border-color .15s ease, background-color .15s ease; }
+.tarjeta-bib:hover, ul.lista-tarjetas > li:hover { box-shadow:0 8px 18px -12px rgba(16,24,40,.35); }
+.modelo-item:hover, .nuevo-opcion:hover, .paso:hover { box-shadow:0 6px 14px -10px rgba(16,24,40,.35); }
+.tabla-caja tbody tr { transition:background-color .12s ease; }
+.cinta-cmd-ico .cinta-ico { transition:transform .16s ease; }
+.cinta-cmd:hover:not(:disabled) .cinta-ico { transform:translateY(-1px) scale(1.06); }
+
+@media (prefers-reduced-motion:reduce) {
+  *, *::before, *::after { animation-duration:.001ms !important; animation-delay:0s !important; transition-duration:.001ms !important; }
+}

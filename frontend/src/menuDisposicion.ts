@@ -21,7 +21,7 @@ function leer(clave: string): string | null {
 }
 
 export function leerPosicion(): PosicionMenu {
-  return leer(CLAVE_POS) === 'arriba' ? 'arriba' : 'izquierda';
+  return leer(CLAVE_POS) === 'izquierda' ? 'izquierda' : 'arriba'; // predeterminado: barra arriba, fija, expandida y simple
 }
 
 export function leerModo(): ModoMenu {
