@@ -18,6 +18,20 @@
         var e = 'clasico';
         try { e = localStorage.getItem('rinocost.estilo') === 'moderno' ? 'moderno' : 'clasico'; } catch (x) {}
         document.documentElement.setAttribute('data-estilo', e);
+        // Disposición del menú (misma lógica que src/menuDisposicion.ts)
+        var mp = 'izquierda', mm = 'fijo', mt = 'expandida';
+        try { mp = localStorage.getItem('rinocost.menu.posicion') === 'arriba' ? 'arriba' : 'izquierda'; } catch (x) {}
+        try {
+          var v = localStorage.getItem('rinocost.menu.modo'), w = localStorage.getItem('rinocost.menu.tam');
+          mm = v === 'auto' ? 'auto' : 'fijo';
+          mt = w === 'iconos' || w === 'expandida' ? w : (v === 'iconos' ? 'iconos' : 'expandida');
+        } catch (x) {}
+        document.documentElement.setAttribute('data-menu-pos', mp);
+        document.documentElement.setAttribute('data-menu-modo', mm);
+        document.documentElement.setAttribute('data-menu-tam', mt);
+        var mc = 'no';
+        try { mc = mp === 'arriba' && localStorage.getItem('rinocost.menu.cinta') === 'si' ? 'si' : 'no'; } catch (x) {}
+        document.documentElement.setAttribute('data-menu-cinta', mc);
       })();
     </script>
   </head>

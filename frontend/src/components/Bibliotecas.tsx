@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { useCinta } from '../cintaContexto';
 import { URL_PLANTILLA, urlExportarBiblioteca } from '../api';
 import type { BibliotecaOut } from '../types';
 import { Confirmaciones } from './Confirmaciones';
@@ -30,6 +31,7 @@ function Dato({ clase, valor, etiqueta }: { clase: string; valor: number; etique
 export function Bibliotecas({ bibliotecas, onImportar, onBorrar, onCrear, onAbrir, onOrden }: Props) {
   const entrada = useRef<HTMLInputElement>(null);
   const [nombre, setNombre] = useState('');
+  const campoNombre = useRef<HTMLInputElement>(null);
   const ids = bibliotecas.map((b) => b.id);
 
   const mover = (i: number, delta: -1 | 1) => {
@@ -37,6 +39,15 @@ export function Bibliotecas({ bibliotecas, onImportar, onBorrar, onCrear, onAbri
     [nuevo[i], nuevo[i + delta]] = [nuevo[i + delta], nuevo[i]];
     onOrden(nuevo);
   };
+
+  useCinta('bibliotecas', 1, [
+    { titulo: 'Agregar', comandos: [
+      { id: 'nueva', titulo: 'Nueva biblioteca', icono: 'carpetaMas', destacado: true, ayuda: 'Crear una biblioteca vacía: escribe su nombre',
+        onClick: () => { campoNombre.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }); campoNombre.current?.focus(); } },
+      { id: 'importar', titulo: 'Importar Excel', icono: 'subir', ayuda: 'Traer una biblioteca completa desde un archivo Excel', onClick: () => entrada.current?.click() },
+      { id: 'modelo', titulo: 'Plantilla de Excel', icono: 'tabla', ayuda: 'Descargar el Excel de ejemplo para importar', onClick: () => window.location.assign(URL_PLANTILLA) },
+    ] },
+  ]);
 
   return (
     <section aria-labelledby="t-bib" className="pantalla-bib">
@@ -55,7 +66,7 @@ export function Bibliotecas({ bibliotecas, onImportar, onBorrar, onCrear, onAbri
             <strong>Crear una vacía</strong>
             <span className="tenue">Empiezas desde cero y agregas tus propios ítems y recursos.</span>
             <div className="acciones">
-              <input className="campo" aria-label="Nombre de la biblioteca nueva" placeholder="Nombre, p. ej. «Obras de Cochabamba»" value={nombre} onChange={(e) => setNombre(e.target.value)} />
+              <input ref={campoNombre} className="campo" aria-label="Nombre de la biblioteca nueva" placeholder="Nombre, p. ej. «Obras de Cochabamba»" value={nombre} onChange={(e) => setNombre(e.target.value)} />
               <button type="submit" className="boton primario" disabled={!nombre.trim()}>Crear</button>
             </div>
           </form>

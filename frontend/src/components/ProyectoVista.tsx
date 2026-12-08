@@ -1,4 +1,5 @@
 import './plantillas.css';
+import { useCinta, type GrupoCinta, type IconoCinta } from '../cintaContexto';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { api, descargar, mensajeDe, nombreArchivo } from '../api';
 import type { BibliotecaOut, ModoRecursos, ProyectoDatos, ProyectoOut, ModeloCostos, RecursoProyectoOut } from '../types';
@@ -264,6 +265,33 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
     { id: 'avisos', titulo: 'Avisos', insignia: avisos.length || undefined },
   ];
   const PESTANAS = esPlantilla ? TODAS_PESTANAS.filter((t) => ['presupuesto', 'precios', 'calculo'].includes(t.id)) : TODAS_PESTANAS;
+
+  // Acciones de este proyecto en la cinta de la barra superior
+  const ICONO_PESTANA: Record<Pestana, IconoCinta> = { presupuesto: 'lista', apu: 'vinculo', precios: 'precios', calculo: 'calculo', cronograma: 'cronograma', avisos: 'aviso' };
+  const cmdDescargar: GrupoCinta['comandos'][number] = {
+    id: 'descargar', titulo: 'Descargar formularios', icono: 'descargar', destacado: true, ayuda: 'Descargar el presupuesto y los formularios en Excel o PDF',
+    onClick: () => window.dispatchEvent(new Event('rinocost:descargas')),
+  };
+  const gruposCinta: GrupoCinta[] = [
+    esPlantilla
+      ? { titulo: 'Plantilla', comandos: [
+          { id: 'volver', titulo: 'Volver a plantillas', icono: 'volver', onClick: onVolverPlantillas },
+          { id: 'datos', titulo: 'Editar datos', icono: 'editar', activo: editandoDatos, ayuda: 'Cambiar el nombre y los datos', onClick: () => setEditandoDatos((v) => !v) },
+          cmdDescargar,
+        ] }
+      : { titulo: 'Proyecto', comandos: [
+          cmdDescargar,
+          { id: 'ajustar', titulo: 'Ajustar presupuesto', icono: 'ajustar', deshabilitado: proyecto.items_con_precio === 0,
+            ayuda: proyecto.items_con_precio === 0 ? 'Primero arma los precios de los ítems' : 'Bajar o subir el presupuesto hasta un precio referencial', onClick: () => setAjustando(true) },
+          { id: 'datos', titulo: 'Editar datos', icono: 'editar', activo: editandoDatos, ayuda: 'Cambiar el nombre y los datos del proyecto', onClick: () => setEditandoDatos((v) => !v) },
+          { id: 'plantilla', titulo: 'Guardar como plantilla', icono: 'plantilla', ayuda: 'Guardar una copia como plantilla para empezar otros', onClick: onGuardarPlantilla },
+          { id: 'duplicar', titulo: 'Duplicar', icono: 'duplicar', ayuda: 'Crear una copia completa de este proyecto', onClick: onDuplicar },
+          { id: 'eliminar', titulo: 'Eliminar', icono: 'papelera', peligro: true, onClick: onBorrar },
+        ] },
+    { titulo: 'Secciones', comandos: PESTANAS.map((t) => ({ id: `p-${t.id}`, titulo: t.titulo, icono: ICONO_PESTANA[t.id], activo: pestana === t.id, insignia: t.insignia, onClick: () => setPestana(t.id) })) },
+    ...(pestana === 'presupuesto' ? [{ titulo: 'Presupuesto', comandos: [{ id: 'modulo', titulo: 'Nuevo módulo', icono: 'modulo' as IconoCinta, ayuda: 'Agregar un módulo al presupuesto', onClick: () => abrirFormModulo('nuevo') }] }] : []),
+  ];
+  useCinta('proyecto', 1, gruposCinta);
 
   return (
     <section>

@@ -1,3 +1,4 @@
+import { useCinta, type ComandoCinta } from '../cintaContexto';
 import { createContext, useContext, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { api, mensajeDe } from '../api';
 import type { DisenoDef, DisenoOut, OrientacionElegida, PapelFormulario, ProyectoResumen } from '../types';
@@ -253,6 +254,19 @@ export function DisenoFormularios({ proyectos, onIrAConfiguracion }: { proyectos
   );
 
   const sinDatos = !def;
+
+  const FORMULARIOS: { id: 'b1' | 'b2' | 'cronograma'; texto: string }[] = [{ id: 'b1', texto: 'Formulario B-1' }, { id: 'b2', texto: 'Formulario B-2' }, { id: 'cronograma', texto: 'Cronograma' }];
+  const comandosDiseno: ComandoCinta[] = [
+    ...(elegido?.propio ? [{ id: 'guardar', titulo: 'Guardar cambios', icono: 'guardar' as const, destacado: true, deshabilitado: !sucio || ocupado, onClick: () => void guardarCambios() }] : []),
+    { id: 'nuevo', titulo: 'Guardar como nuevo', icono: 'duplicar', destacado: !elegido?.propio, deshabilitado: sinDatos || ocupado, ayuda: 'Guardar este diseño con otro nombre', onClick: () => setNombreNuevo(elegido?.propio ? `${elegido.nombre} (copia)` : '') },
+    { id: 'descartar', titulo: 'Descartar cambios', icono: 'deshacer', deshabilitado: !sucio, onClick: () => elegido && setDef(clonar(elegido.definicion)) },
+    ...(elegido?.propio ? [{ id: 'eliminar', titulo: 'Eliminar', icono: 'papelera' as const, peligro: true, deshabilitado: ocupado, onClick: () => void eliminar() }] : []),
+  ];
+  useCinta('diseno', 1, [
+    { titulo: 'Diseño', comandos: comandosDiseno },
+    { titulo: 'Vista previa de', comandos: FORMULARIOS.map((f) => ({ id: `f-${f.id}`, titulo: f.texto, icono: 'documento' as const, activo: formulario === f.id, onClick: () => setFormulario(f.id) })) },
+    { titulo: 'Ir a', comandos: [{ id: 'config', titulo: 'Configuración', icono: 'engranaje', onClick: onIrAConfiguracion }] },
+  ]);
 
   return (
     <section aria-labelledby="t-dis" className="diseno">

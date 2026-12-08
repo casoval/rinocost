@@ -1,11 +1,15 @@
+import { useEffect, useRef, useState } from 'react';
 import { useEstilo, useTema, type Estilo, type Tema } from '../tema';
+import { BarraCinta, type PestanaCinta } from './BarraCinta';
+import { useDisposicionMenu, type ModoMenu, type PosicionMenu, type TamanoMenu } from '../menuDisposicion';
 import logoClaro from '../assets/logo-claro.png';
 import logoOscuro from '../assets/logo-oscuro.png';
 import logoModerno from '../assets/logo-alt-oscuro.png';
 
 export type Vista = 'proyectos' | 'nuevo' | 'bibliotecas' | 'modelos' | 'diseno' | 'configuracion';
 
-type Dibujo = 'carpeta' | 'libro' | 'calculo' | 'pincel' | 'engranaje' | 'mas' | 'sol' | 'luna' | 'auto' | 'pantalla';
+type Dibujo = 'carpeta' | 'libro' | 'calculo' | 'pincel' | 'engranaje' | 'mas' | 'sol' | 'luna' | 'auto' | 'pantalla'
+  | 'izquierda' | 'arriba' | 'fijo' | 'iconos' | 'ocultar' | 'ajustes' | 'expandida' | 'simple' | 'cinta';
 const TRAZOS: Record<Dibujo, string> = {
   carpeta: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
   libro: 'M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11',
@@ -17,6 +21,15 @@ const TRAZOS: Record<Dibujo, string> = {
   luna: 'M20 14.2A8 8 0 1 1 9.8 4a6.3 6.3 0 0 0 10.2 10.2z',
   auto: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 3v18M12 3a9 9 0 0 1 0 18z',
   pantalla: 'M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM9 20h6M12 17v3',
+  izquierda: 'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM9 5v14',
+  arriba: 'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM3 10h18',
+  fijo: 'M9 4h6l-1 6 3 3H7l3-3zM12 13v7',
+  iconos: 'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM7.5 5v14M5.2 9h.01M5.2 12h.01M5.2 15h.01',
+  ocultar: 'M3 4v16M8 12h13M16 7l5 5-5 5',
+  simple: 'M4 9h16a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1z',
+  cinta: 'M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM3 8h18M6.5 11.5h3v4h-3zM12 11.5h3v4h-3z',
+  expandida: 'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM12 5v14M5.5 9.5h3.5M5.5 12h3.5M5.5 14.5h3.5',
+  ajustes: 'M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6',
 };
 
 function Icono({ forma }: { forma: Dibujo }) {
@@ -64,6 +77,49 @@ const ESTILOS: { id: Estilo; texto: string; ayuda: string }[] = [
   { id: 'moderno', texto: 'Moderno', ayuda: 'Negro y naranja, más llamativo' },
 ];
 
+const POSICIONES: { id: PosicionMenu; texto: string; icono: Dibujo; ayuda: string }[] = [
+  { id: 'izquierda', texto: 'Izquierda', icono: 'izquierda', ayuda: 'Barra vertical a la izquierda' },
+  { id: 'arriba', texto: 'Arriba', icono: 'arriba', ayuda: 'Barra horizontal en la parte superior' },
+];
+
+const MODOS: { id: ModoMenu; texto: string; icono: Dibujo; ayuda: string }[] = [
+  { id: 'fijo', texto: 'Fijar', icono: 'fijo', ayuda: 'Siempre visible, bloqueado en su sitio' },
+  { id: 'auto', texto: 'Ocultar', icono: 'ocultar', ayuda: 'Se esconde y aparece al acercar el mouse al borde de la pantalla' },
+];
+
+const BARRAS: { id: 'simple' | 'cinta'; texto: string; icono: Dibujo; ayuda: string }[] = [
+  { id: 'simple', texto: 'Simple', icono: 'simple', ayuda: 'Una sola fila con las secciones' },
+  { id: 'cinta', texto: 'Cinta', icono: 'cinta', ayuda: 'Pestañas y, debajo, los íconos de cada una (como Word o Excel)' },
+];
+
+/** Pestañas de la cinta: las mismas secciones del menú, en versión corta. */
+const PESTANAS: (PestanaCinta & { id: Vista })[] = [
+  { id: 'nuevo', texto: 'Nuevo proyecto', icono: 'mas', destacada: true },
+  { id: 'proyectos', texto: 'Proyectos', icono: 'carpeta' },
+  { id: 'bibliotecas', texto: 'Bibliotecas', icono: 'libro' },
+  { id: 'modelos', texto: 'Modelos', icono: 'calculo' },
+  { id: 'diseno', texto: 'Diseño', icono: 'pincel' },
+  { id: 'configuracion', texto: 'Configuración', icono: 'engranaje' },
+];
+
+/** ¿Cumple la consulta de pantalla? (se actualiza si cambia el tamaño de la ventana) */
+function useMedia(consulta: string): boolean {
+  const [ok, setOk] = useState(() => window.matchMedia(consulta).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(consulta);
+    const alCambiar = () => setOk(mq.matches);
+    mq.addEventListener('change', alCambiar);
+    alCambiar();
+    return () => mq.removeEventListener('change', alCambiar);
+  }, [consulta]);
+  return ok;
+}
+
+const TAMANOS: { id: TamanoMenu; texto: string; icono: Dibujo; ayuda: string }[] = [
+  { id: 'expandida', texto: 'Expandida', icono: 'expandida', ayuda: 'Con íconos y textos' },
+  { id: 'iconos', texto: 'Íconos', icono: 'iconos', ayuda: 'Muy delgada, solo símbolos' },
+];
+
 interface Props {
   vista: Vista;
   onCambiar: (v: Vista) => void;
@@ -79,11 +135,60 @@ interface Props {
 export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEdicion, onInicio }: Props) {
   const [tema, elegirTema] = useTema();
   const [estilo, elegirEstilo] = useEstilo();
+  const { posicion, modo, tamano, cinta, elegirPosicion, elegirModo, elegirTamano, elegirCinta } = useDisposicionMenu();
+  const esCinta = useMedia('(min-width:801px)') && posicion === 'arriba' && cinta;
+
+  // Menú oculto: se muestra mientras el mouse esté encima (o el teclado dentro, o el recuadro de ajustes abierto)
+  const [visible, setVisible] = useState(false);
+  const [foco, setFoco] = useState(false);
+  const [ajustes, setAjustes] = useState(false); // recuadro de apariencia y disposición
+  const expandida = visible || foco || ajustes;
+  const reloj = useRef<number>();
+  const caja = useRef<HTMLElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const pendiente = () => window.clearTimeout(reloj.current);
+  const mostrar = () => { pendiente(); setVisible(true); };
+  const ocultar = () => { pendiente(); reloj.current = window.setTimeout(() => setVisible(false), 280); };
+  useEffect(() => pendiente, []);
+  useEffect(() => { if (modo === 'fijo') setVisible(false); }, [modo]);
+  useEffect(() => {
+    if (!ajustes) return;
+    const fuera = (e: MouseEvent) => {
+      const n = e.target as Node;
+      if (!caja.current?.contains(n) && !panel.current?.contains(n)) setAjustes(false);
+    };
+    const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape') setAjustes(false); };
+    document.addEventListener('mousedown', fuera);
+    document.addEventListener('keydown', tecla);
+    return () => { document.removeEventListener('mousedown', fuera); document.removeEventListener('keydown', tecla); };
+  }, [ajustes]);
+
+  /** Al elegir una opción, el menú oculto se vuelve a recoger. */
+  function recoger() {
+    setAjustes(false);
+    if (modo === 'fijo') return;
+    pendiente();
+    setVisible(false);
+  }
+  const cambiar = (v: Vista) => { onCambiar(v); recoger(); };
+  const inicio = () => { onInicio(); recoger(); };
+
+  /** Pestaña de la cinta: abrir una plantilla cuenta como estar en Bibliotecas. */
+  const pestanaActiva: Vista = vista === 'proyectos' && enEdicion?.plantilla ? 'bibliotecas' : vista;
+  const irPestana = (id: string) => {
+    if (id === 'proyectos') {
+      if (vista === 'proyectos' && enEdicion === null) return;
+      if (enEdicion && !enEdicion.plantilla) cambiar('proyectos'); else inicio(); // con un proyecto abierto, vuelve a él
+      return;
+    }
+    cambiar(id as Vista);
+  };
+
   const enListado = vista === 'proyectos' && enEdicion === null;
   // Acceso rápido a lo abierto: debajo de «Proyectos» si es un proyecto y debajo de «Bibliotecas» si es una plantilla
   const filaAbierta = enEdicion && (
     <button type="button" className={vista === 'proyectos' ? 'proyecto sub activo' : 'proyecto sub'}
-            aria-current={vista === 'proyectos' ? 'page' : undefined} onClick={() => onCambiar('proyectos')} title={enEdicion.nombre}>
+            aria-current={vista === 'proyectos' ? 'page' : undefined} onClick={() => cambiar('proyectos')} title={enEdicion.nombre}>
       <span className="lat-texto">
         <strong>{enEdicion.nombre}</strong>
         <span className="tenue">{enEdicion.plantilla ? 'Plantilla abierta' : 'Proyecto abierto'}</span>
@@ -91,23 +196,45 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEd
     </button>
   );
 
-  return (
-    <>
-      <button type="button" className="boton hamburguesa" aria-expanded={abierto} aria-controls="menu-lateral" onClick={onAlternar}>
-        {abierto ? 'Cerrar menú' : 'Menú'}
-      </button>
-      <aside id="menu-lateral" className={abierto ? 'lateral abierto' : 'lateral'}>
-        <div className="marca">
-          <h1>
+  const logo = (
+    <h1>
             {/* Se muestra un solo logo según el estilo y la apariencia (el CSS oculta los demás) */}
             <img className="logo logo-claro" src={logoClaro} width={720} height={175} alt="RinoCost: presupuesta, planifica, ahorra" />
             <img className="logo logo-oscuro" src={logoOscuro} width={720} height={168} alt="RinoCost: presupuesta, planifica, ahorra" />
             <img className="logo logo-moderno" src={logoModerno} width={720} height={157} alt="RinoCost: presupuesta, planifica, ahorra" />
           </h1>
-        </div>
+  );
+  const botonAjustes = (
+        <button type="button" className={ajustes ? 'lat-ajustes activo' : 'lat-ajustes'} aria-expanded={ajustes} aria-haspopup="dialog" aria-controls="lat-panel-ajustes"
+                title="Apariencia y menú" onClick={() => setAjustes((a) => !a)}>
+          <Icono forma="ajustes" /> <span className="lat-texto-btn">Apariencia y menú</span>
+        </button>
+  );
 
-        <button type="button" className={vista === 'nuevo' ? 'lat-nuevo activo' : 'lat-nuevo'} onClick={() => onCambiar('nuevo')}>
-          <Icono forma="mas" /> Nuevo proyecto
+  return (
+    <>
+      <button type="button" className="boton hamburguesa" aria-expanded={abierto} aria-controls="menu-lateral" onClick={onAlternar}>
+        {abierto ? 'Cerrar menú' : 'Menú'}
+      </button>
+      {modo === 'auto' && (
+        <button type="button" className="lat-zona" aria-label="Mostrar el menú" title="Mostrar el menú"
+                onMouseEnter={mostrar} onMouseLeave={ocultar} onClick={() => { pendiente(); setVisible(true); }} />
+      )}
+      <aside id="menu-lateral" ref={caja}
+             className={['lateral', abierto && 'abierto', expandida && 'expandida', esCinta && 'cinta'].filter(Boolean).join(' ')}
+             onFocus={(e) => setFoco(e.target.matches(':focus-visible'))}
+             onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFoco(false); }}
+             onMouseEnter={() => { if (modo === 'auto') mostrar(); }}
+             onMouseLeave={() => { if (modo === 'auto') ocultar(); }}>
+        {esCinta ? (
+          <BarraCinta pestanas={PESTANAS} activa={pestanaActiva} onPestana={irPestana} logo={logo} ajustes={botonAjustes}
+                      contexto={enEdicion ? `${enEdicion.plantilla ? 'Plantilla' : 'Proyecto'}: ${enEdicion.nombre}` : null} />
+        ) : (
+          <>
+        <div className="marca">{logo}</div>
+
+        <button type="button" className={vista === 'nuevo' ? 'lat-nuevo activo' : 'lat-nuevo'} onClick={() => cambiar('nuevo')} title="Nuevo proyecto" aria-label="Nuevo proyecto">
+          <Icono forma="mas" /> <span className="lat-texto-btn">Nuevo proyecto</span>
         </button>
 
         <nav aria-label="Secciones de la aplicación" className="lat-nav">
@@ -115,7 +242,7 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEd
             <ul className="menu">
               <li>
                 <button type="button" className={enListado ? 'opcion activa' : 'opcion'}
-                        aria-current={enListado ? 'page' : undefined} onClick={onInicio}>
+                        aria-current={enListado ? 'page' : undefined} onClick={inicio} title="Proyectos">
                   <Icono forma="carpeta" />
                   <span className="lat-texto">
                     <strong>Proyectos{total > 0 && <span className="lat-cuenta">{total}</span>}</strong>
@@ -135,7 +262,7 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEd
                 {s.opciones.map((o) => (
                   <li key={o.id}>
                     <button type="button" className={vista === o.id ? 'opcion activa' : 'opcion'}
-                            aria-current={vista === o.id ? 'page' : undefined} onClick={() => onCambiar(o.id)}>
+                            aria-current={vista === o.id ? 'page' : undefined} onClick={() => cambiar(o.id)} title={o.titulo}>
                       <Icono forma={o.icono} />
                       <span className="lat-texto"><strong>{o.titulo}</strong><span className="tenue">{o.ayuda}</span></span>
                     </button>
@@ -147,7 +274,62 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEd
           ))}
         </nav>
 
-        <div className="lat-tema">
+        {botonAjustes}
+          </>
+        )}
+      </aside>
+      {ajustes && (
+        <div ref={panel} id="lat-panel-ajustes" className="lat-panel" role="dialog" aria-label="Apariencia y menú"
+             onMouseEnter={() => { if (modo === 'auto') mostrar(); }} onMouseLeave={() => { if (modo === 'auto') ocultar(); }}>
+          <div className="lat-disp-grupo">
+            <div role="radiogroup" aria-label="Fijar u ocultar el menú">
+              <span className="lat-tema-titulo">Fijar u ocultar</span>
+              <div className="lat-tema-opciones dos">
+                {MODOS.map((m) => (
+                  <button key={m.id} type="button" role="radio" aria-checked={modo === m.id} title={m.ayuda}
+                          className={modo === m.id ? 'lat-tema-op activo' : 'lat-tema-op'} onClick={() => elegirModo(m.id)}>
+                    <Icono forma={m.icono} /> {m.texto}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div role="radiogroup" aria-label="Tamaño del menú">
+              <span className="lat-tema-titulo">Tamaño</span>
+              <div className="lat-tema-opciones dos">
+                {TAMANOS.map((t) => (
+                  <button key={t.id} type="button" role="radio" aria-checked={tamano === t.id} title={t.ayuda}
+                          className={tamano === t.id ? 'lat-tema-op activo' : 'lat-tema-op'} onClick={() => elegirTamano(t.id)}>
+                    <Icono forma={t.icono} /> {t.texto}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div role="radiogroup" aria-label="Posición del menú">
+              <span className="lat-tema-titulo">Posición</span>
+              <div className="lat-tema-opciones dos">
+                {POSICIONES.map((p) => (
+                  <button key={p.id} type="button" role="radio" aria-checked={posicion === p.id} title={p.ayuda}
+                          className={posicion === p.id ? 'lat-tema-op activo' : 'lat-tema-op'} onClick={() => elegirPosicion(p.id)}>
+                    <Icono forma={p.icono} /> {p.texto}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {posicion === 'arriba' && (
+              <div role="radiogroup" aria-label="Tipo de barra superior">
+                <span className="lat-tema-titulo">Barra superior</span>
+                <div className="lat-tema-opciones dos">
+                  {BARRAS.map((b) => (
+                    <button key={b.id} type="button" role="radio" aria-checked={(b.id === 'cinta') === cinta} title={b.ayuda}
+                            className={(b.id === 'cinta') === cinta ? 'lat-tema-op activo' : 'lat-tema-op'} onClick={() => elegirCinta(b.id === 'cinta')}>
+                      <Icono forma={b.icono} /> {b.texto}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+          <div className="lat-panel-linea" />
           <div role="radiogroup" aria-label="Apariencia">
             <span className="lat-tema-titulo">Apariencia</span>
             <div className="lat-tema-opciones cuatro">
@@ -171,7 +353,7 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEd
             </div>
           </div>
         </div>
-      </aside>
+      )}
     </>
   );
 }

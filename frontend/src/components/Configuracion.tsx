@@ -1,3 +1,4 @@
+import { useCinta } from '../cintaContexto';
 import { useEffect, useRef, useState } from 'react';
 import { api, mensajeDe, URL_LOGO } from '../api';
 import type { EmpresaIn, EmpresaOut } from '../types';
@@ -57,8 +58,8 @@ export function Configuracion({ onIrADiseno }: { onIrADiseno?: () => void }) {
   const agregarTel = () => { setE((a) => (a.telefonos.length >= 8 ? a : { ...a, telefonos: [...a.telefonos, ''] })); setSucio(true); };
   const quitarTel = (i: number) => { setE((a) => ({ ...a, telefonos: a.telefonos.length > 1 ? a.telefonos.filter((_, k) => k !== i) : [''] })); setSucio(true); };
 
-  async function guardar(ev: React.FormEvent) {
-    ev.preventDefault();
+  async function guardar(ev?: React.FormEvent) {
+    ev?.preventDefault();
     try {
       setError(''); setOcupado(true);
       const r = await api.guardarEmpresa(e);
@@ -84,6 +85,18 @@ export function Configuracion({ onIrADiseno }: { onIrADiseno?: () => void }) {
       setTieneLogo(r.tiene_logo); setAviso('Logo quitado.');
     } catch (x) { setError(mensajeDe(x)); } finally { setOcupado(false); }
   }
+
+  useCinta('configuracion', 1, [
+    { titulo: 'Datos', comandos: [
+      { id: 'guardar', titulo: 'Guardar', icono: 'guardar', destacado: true, deshabilitado: ocupado || !cargado || !sucio, ayuda: 'Guardar los datos de tu empresa', onClick: () => void guardar() },
+      { id: 'telefono', titulo: 'Otro teléfono', icono: 'telefono', deshabilitado: e.telefonos.length >= 8, onClick: agregarTel },
+    ] },
+    { titulo: 'Logo', comandos: [
+      { id: 'logo', titulo: tieneLogo ? 'Cambiar logo' : 'Subir logo', icono: 'imagen', deshabilitado: ocupado, onClick: () => archivo.current?.click() },
+      { id: 'quitar-logo', titulo: 'Quitar logo', icono: 'papelera', peligro: true, deshabilitado: !tieneLogo || ocupado, onClick: () => void quitarLogo() },
+    ] },
+    ...(onIrADiseno ? [{ titulo: 'Ir a', comandos: [{ id: 'diseno', titulo: 'Diseño de formularios', icono: 'pincel' as const, onClick: onIrADiseno }] }] : []),
+  ]);
 
   const campo = (k: Texto, titulo: string, ayuda?: string, tipo = 'text') => (
     <label key={k}>{titulo}

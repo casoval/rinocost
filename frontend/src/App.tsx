@@ -10,6 +10,7 @@ import { NuevoProyecto } from './components/NuevoProyecto';
 import { ProyectoVista } from './components/ProyectoVista';
 import type { BibliotecaOut, ModeloCostos, PlantillaOut, ProyectoNuevo, ProyectoOut, ProyectoResumen } from './types';
 import { Plantillas } from './components/Plantillas';
+import { useCinta, type GrupoCinta } from './cintaContexto';
 
 const formato = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -186,6 +187,25 @@ export default function App() {
     setActual(p);
     recargar().catch(() => undefined);
   }
+
+  // Acciones de la cinta que dependen de la pantalla en que se está (las propias de cada pantalla las registra ella misma)
+  const gruposApp: GrupoCinta[] = [];
+  if (vista === 'proyectos' && !actual) {
+    gruposApp.push({ titulo: 'Proyectos', comandos: [{ id: 'nuevo', titulo: 'Nuevo proyecto', icono: 'carpetaMas', destacado: true, ayuda: 'Empezar un presupuesto nuevo', onClick: () => cambiarVista('nuevo') }] });
+  } else if (vista === 'proyectos' && actual && !actual.es_plantilla) {
+    gruposApp.push({ titulo: 'Ir a', comandos: [
+      { id: 'todos', titulo: 'Todos los proyectos', icono: 'carpeta', ayuda: 'Volver a la lista de proyectos', onClick: irAInicio },
+      { id: 'nuevo', titulo: 'Nuevo proyecto', icono: 'carpetaMas', onClick: () => cambiarVista('nuevo') },
+    ] });
+  } else if (vista === 'bibliotecas' && bibAbierta) {
+    gruposApp.push({ titulo: 'Biblioteca', comandos: [{ id: 'volver', titulo: 'Volver a Bibliotecas', icono: 'volver', onClick: () => setBibAbierta(null) }] });
+  } else if (vista === 'bibliotecas') {
+    gruposApp.push({ titulo: 'Ver', comandos: [
+      { id: 'bibliotecas', titulo: 'Bibliotecas', icono: 'libro', activo: bibTab === 'bibliotecas', onClick: () => setBibTab('bibliotecas') },
+      { id: 'plantillas', titulo: 'Plantillas', icono: 'plantilla', activo: bibTab === 'plantillas', onClick: () => setBibTab('plantillas') },
+    ] });
+  }
+  useCinta('app', 0, gruposApp);
 
   return (
     <div className="app">

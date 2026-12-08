@@ -386,8 +386,6 @@ table { font-variant-numeric:tabular-nums; }   /* los dígitos de las columnas n
 .traer-cab .boton { white-space:nowrap; flex:none; }
 
 /* Selector de apariencia (pie del menú) */
-.lat-tema { margin-top:auto; padding-top:12px; border-top:1px solid var(--lat-linea); display:grid; gap:10px; }
-.lat-tema > div { display:grid; gap:5px; }
 .lat-tema-opciones.dos, .lat-tema-opciones.cuatro { grid-template-columns:repeat(2,1fr); }
 .lat-tema-titulo { padding:0 6px; font-size:.78rem; color:var(--lat-tenue); }
 .lat-tema-opciones { display:grid; grid-template-columns:repeat(3,1fr); gap:3px; padding:3px; border:1px solid var(--lat-linea); border-radius:7px; background:var(--lat-campo); }
@@ -517,3 +515,211 @@ table { font-variant-numeric:tabular-nums; }   /* los dígitos de las columnas n
 
 /* Plantillas y selector Simple/Experto: que sigan los estilos (su CSS usa blanco fijo sobre el color primario) */
 :root[data-estilo="moderno"] .modo-op.activo { background:linear-gradient(135deg,#FFA21F,#FF5A00); color:#1A0F05; }
+
+/* =====================================================================================
+   Disposición del menú (<html data-menu-pos data-menu-modo data-menu-tam>); ver src/menuDisposicion.ts.
+   Tres decisiones independientes, que se cambian desde el recuadro «Apariencia y menú»:
+     modo      fijo (siempre visible) · auto (oculto; aparece al acercar el mouse al borde)
+     tamaño    expandida (con textos) · iconos (muy delgada, solo símbolos)
+     posición  izquierda · arriba
+   Sirven todas las combinaciones. En el teléfono se conserva el botón «Menú» de siempre.
+   ===================================================================================== */
+.lat-zona { display:none; }
+
+/* Barra de desplazamiento fina que solo aparece al acercarse (en vez de la gruesa del sistema) */
+.lateral, .lat-panel { scrollbar-width:thin; scrollbar-color:transparent transparent; }
+.lateral:hover, .lateral:focus-within, .lat-panel:hover { scrollbar-color:color-mix(in srgb, var(--lat-tinta) 32%, transparent) transparent; }
+@supports not (scrollbar-color:auto) {
+  .lateral::-webkit-scrollbar { width:8px; }
+  .lateral::-webkit-scrollbar-track { background:transparent; }
+  .lateral::-webkit-scrollbar-thumb { background:transparent; border-radius:8px; border:2px solid transparent; background-clip:content-box; }
+  .lateral:hover::-webkit-scrollbar-thumb { background-color:color-mix(in srgb, var(--lat-tinta) 32%, transparent); }
+}
+
+/* Botón que abre el recuadro de apariencia y menú, al pie del menú */
+.lateral .lat-ajustes {
+  all:unset; box-sizing:border-box; display:flex; align-items:center; gap:9px; width:100%; margin-top:auto; padding:8px 10px;
+  border:1px solid var(--lat-linea); border-radius:8px; background:var(--lat-campo); color:var(--lat-tenue); cursor:pointer; white-space:nowrap;
+}
+.lateral .lat-ajustes .lat-icono { flex:none; }
+.lateral .lat-ajustes:hover, .lateral .lat-ajustes.activo { background:var(--lat-activo); color:var(--lat-tinta); }
+.lateral .lat-ajustes:focus-visible { outline:2px solid var(--lat-acento); outline-offset:1px; }
+
+/* Recuadro flotante: así el menú no carga con todas las opciones a la vista */
+.lat-panel {
+  position:fixed; z-index:60; left:12px; right:12px; bottom:12px; display:grid; gap:12px; padding:12px; max-height:calc(100vh / var(--escala) - 24px); overflow-y:auto;
+  border:1px solid var(--lat-linea); border-radius:12px; background:var(--lat-fondo); color:var(--lat-tinta);
+  box-shadow:0 18px 44px -12px rgba(0,0,0,.55); animation:lat-panel-entra .14s ease-out;
+}
+.lat-panel > div, .lat-disp-grupo > div { display:grid; gap:5px; }
+.lat-disp-grupo { display:grid; gap:10px; }
+.lat-panel-linea { height:1px; background:var(--lat-linea); }
+.lat-panel .lat-tema-opciones { grid-template-columns:repeat(2,1fr); }
+@keyframes lat-panel-entra { from { opacity:0; transform:translateY(6px) scale(.98); } }
+
+/* En el teléfono el recuadro es una hoja al pie y no se ofrecen las opciones de posición */
+@media (max-width:800px) {
+  .lat-disp-grupo, .lat-panel-linea, .lat-zona { display:none !important; }
+}
+
+@media (min-width:801px) {
+  :root { --lat-ancho:224px; --lat-delgado:58px; --lat-actual:var(--lat-ancho); --barra-h:52px; }
+  :root[data-menu-tam="iconos"] { --lat-actual:var(--lat-delgado); --barra-h:42px; }
+
+  .lat-panel { right:auto; width:262px; }
+
+  /* ---------- Izquierda ---------- */
+  :root[data-menu-pos="izquierda"] .app { grid-template-columns:var(--lat-actual) minmax(0,1fr); }
+  :root[data-menu-pos="izquierda"] .lat-panel { left:calc(var(--lat-actual) + 8px); }
+  /* Oculta: la barra flota encima del contenido y se desliza desde el borde */
+  :root[data-menu-pos="izquierda"][data-menu-modo="auto"] .app { grid-template-columns:minmax(0,1fr); }
+  :root[data-menu-pos="izquierda"][data-menu-modo="auto"] .lateral {
+    position:fixed; top:0; left:0; z-index:40; width:var(--lat-actual); transition:transform .2s ease, box-shadow .2s ease;
+  }
+  :root[data-menu-pos="izquierda"][data-menu-modo="auto"] .lateral:not(.expandida) { transform:translateX(-103%); box-shadow:none; }
+  :root[data-menu-pos="izquierda"][data-menu-modo="auto"] .lateral.expandida { box-shadow:8px 0 28px -8px rgba(0,0,0,.5); }
+
+  /* Solo íconos (fijo u oculta): columna delgada con símbolos centrados */
+  :root[data-menu-pos="izquierda"][data-menu-tam="iconos"] .lateral { padding:14px 7px; overflow-x:hidden; }
+  :root[data-menu-pos="izquierda"][data-menu-tam="iconos"] .lateral :is(.lat-texto, .lat-texto-btn, .lat-cab, .lat-nota, .lat-cuenta, .proyecto.sub) { display:none; }
+  :root[data-menu-pos="izquierda"][data-menu-tam="iconos"] .lateral .marca { padding:2px 0 10px; display:flex; justify-content:center; }
+  :root[data-menu-pos="izquierda"][data-menu-tam="iconos"] .lateral .marca h1 { width:38px; height:31px; overflow:hidden; }
+  :root[data-menu-pos="izquierda"][data-menu-tam="iconos"] .lateral .marca .logo { width:127px; max-width:none; }
+  :root[data-menu-pos="izquierda"][data-menu-tam="iconos"] .lateral .lat-nuevo { padding:9px 0; }
+  :root[data-menu-pos="izquierda"][data-menu-tam="iconos"] .lateral .lat-seccion { padding:8px 0; }
+  :root[data-menu-pos="izquierda"][data-menu-tam="iconos"] .lateral .opcion { justify-content:center; padding:9px 0; }
+  :root[data-menu-pos="izquierda"][data-menu-tam="iconos"] .lateral .lat-ajustes { justify-content:center; padding:9px 0; }
+  :root[data-menu-pos="izquierda"][data-menu-tam="iconos"] .lateral .lat-icono { width:20px; height:20px; }
+
+  /* Pestaña del borde (modo oculto): zona sensible al mouse con una marca que avisa que ahí hay un menú */
+  :root[data-menu-modo="auto"] .lat-zona { display:block; position:fixed; z-index:39; top:0; left:0; border:0; padding:0; background:transparent; cursor:pointer; }
+  :root[data-menu-modo="auto"] .lat-zona::after { content:""; position:absolute; background:var(--obra); opacity:.55; transition:opacity .15s, width .15s, height .15s; }
+  :root[data-menu-modo="auto"] .lat-zona:is(:hover, :focus-visible)::after { opacity:1; }
+  :root[data-menu-pos="izquierda"][data-menu-modo="auto"] .lat-zona { width:14px; height:calc(100vh / var(--escala)); }
+  :root[data-menu-pos="izquierda"][data-menu-modo="auto"] .lat-zona::after { left:0; top:50%; width:5px; height:64px; margin-top:-32px; border-radius:0 5px 5px 0; }
+  :root[data-menu-pos="izquierda"][data-menu-modo="auto"] .lat-zona:hover::after { width:9px; }
+
+  /* ---------- Arriba: barra horizontal ---------- */
+  :root[data-menu-pos="arriba"] .app { grid-template-columns:minmax(0,1fr); grid-template-rows:auto 1fr; }
+  :root[data-menu-pos="arriba"] .lat-panel { left:auto; right:12px; bottom:auto; top:calc(var(--barra-h) + 6px); }
+  :root[data-menu-pos="arriba"] .lateral {
+    position:sticky; top:0; z-index:40; height:var(--barra-h); width:auto; padding:0 14px; overflow:visible;
+    flex-direction:row; align-items:center; gap:14px; border-right:0; border-bottom:1px solid var(--lat-linea);
+  }
+  :root[data-menu-pos="arriba"] .lateral .marca { flex:none; width:128px; padding:0 14px 0 0; border:0; }
+  :root[data-menu-pos="arriba"] .lateral .lat-nuevo { flex:none; width:auto; padding:7px 13px; white-space:nowrap; }
+  :root[data-menu-pos="arriba"] .lateral .lat-nav { display:flex; align-items:center; flex:1; min-width:0; overflow-x:auto; scrollbar-width:none; }
+  :root[data-menu-pos="arriba"] .lateral .lat-seccion { display:flex; align-items:center; gap:0; padding:0 8px; border-top:0; border-left:1px solid var(--lat-linea); }
+  :root[data-menu-pos="arriba"] .lateral .lat-seccion:first-child { border-left:0; padding-top:0; padding-left:0; }
+  :root[data-menu-pos="arriba"] .lateral :is(.lat-cab, .lat-nota) { display:none; }
+  :root[data-menu-pos="arriba"] .lateral ul.menu { display:flex; align-items:center; gap:2px; }
+  :root[data-menu-pos="arriba"] .lateral li { display:flex; align-items:center; gap:2px; }
+  :root[data-menu-pos="arriba"] .lateral .opcion { width:auto; padding:6px 10px; white-space:nowrap; font-size:.95rem; }
+  :root[data-menu-pos="arriba"] .lateral .lat-nuevo { font-size:.95rem; }
+  :root[data-menu-pos="arriba"] .lateral :is(.opcion, .proyecto) .tenue { display:none; }
+  :root[data-menu-pos="arriba"] .lateral .proyecto.sub { margin:0 0 0 2px; width:auto; max-width:190px; padding:5px 10px; }
+  :root[data-menu-pos="arriba"] .lateral .lat-cuenta { margin-left:6px; }
+  :root[data-menu-pos="arriba"] .lateral .lat-ajustes { width:auto; flex:none; margin:0 0 0 auto; padding:6px 10px; border-color:transparent; background:transparent; }
+  :root[data-menu-pos="arriba"] .lateral .lat-ajustes:is(:hover, .activo) { background:var(--lat-activo); }
+
+  /* Arriba · oculta: la barra baja desde el borde superior */
+  :root[data-menu-pos="arriba"][data-menu-modo="auto"] .app { grid-template-rows:auto; }
+  :root[data-menu-pos="arriba"][data-menu-modo="auto"] .principal { grid-row:1; }
+  :root[data-menu-pos="arriba"][data-menu-modo="auto"] .lateral { position:fixed; left:0; right:0; transition:transform .2s ease, box-shadow .2s ease; }
+  :root[data-menu-pos="arriba"][data-menu-modo="auto"] .lateral:not(.expandida) { transform:translateY(-103%); box-shadow:none; }
+  :root[data-menu-pos="arriba"][data-menu-modo="auto"] .lateral.expandida { box-shadow:0 12px 30px -10px rgba(0,0,0,.5); }
+  :root[data-menu-pos="arriba"][data-menu-modo="auto"] .lat-zona { right:0; width:auto; height:12px; }
+  :root[data-menu-pos="arriba"][data-menu-modo="auto"] .lat-zona::after { left:50%; top:0; width:72px; height:5px; margin-left:-36px; border-radius:0 0 5px 5px; }
+  :root[data-menu-pos="arriba"][data-menu-modo="auto"] .lat-zona:hover::after { height:9px; }
+
+  /* Arriba · solo íconos: barra baja con símbolos */
+  :root[data-menu-pos="arriba"][data-menu-tam="iconos"] .lateral :is(.lat-texto, .lat-texto-btn, .proyecto.sub, .lat-cuenta) { display:none; }
+  :root[data-menu-pos="arriba"][data-menu-tam="iconos"] .lateral .marca { width:52px; padding:0; }
+  :root[data-menu-pos="arriba"][data-menu-tam="iconos"] .lateral .marca h1 { width:38px; height:30px; overflow:hidden; }
+  :root[data-menu-pos="arriba"][data-menu-tam="iconos"] .lateral .marca .logo { width:127px; max-width:none; }
+  :root[data-menu-pos="arriba"][data-menu-tam="iconos"] .lateral .lat-nuevo { padding:6px 10px; }
+  :root[data-menu-pos="arriba"][data-menu-tam="iconos"] .lateral .opcion { padding:7px 10px; }
+  :root[data-menu-pos="arriba"][data-menu-tam="iconos"] .lateral .lat-icono { width:19px; height:19px; }
+
+  /* Con la barra arriba fija, lo que se pega al borde superior del contenido queda justo debajo de ella */
+  :root[data-menu-pos="arriba"]:not([data-menu-modo="auto"]) .item-fila.abierto .item-cab { top:var(--barra-h); }
+  :root[data-menu-pos="arriba"]:not([data-menu-modo="auto"]) .dis-vista { top:calc(var(--barra-h) + 8px); }
+}
+
+/* Bajo 1100 px, con la barra arriba, solo símbolos para que todo quepa */
+@media (min-width:801px) and (max-width:1100px) {
+  :root[data-menu-pos="arriba"] .lateral :is(.lat-texto, .lat-texto-btn, .proyecto.sub) { display:none; }
+}
+
+@media (prefers-reduced-motion:reduce) {
+  .lateral, .lat-panel { transition:none !important; animation:none !important; }
+}
+
+/* =====================================================================================
+   Barra superior «cinta» (<html data-menu-cinta="si">, solo con el menú arriba): pestañas arriba y, debajo,
+   los botones con ícono de la pestaña elegida, agrupados como en Word o Excel. Ver src/cintaContexto.tsx.
+   Tamaño «expandida»: íconos grandes con su nombre y el título del grupo. Tamaño «íconos»: solo símbolos.
+   ===================================================================================== */
+@media (min-width:801px) {
+  :root[data-menu-pos="arriba"][data-menu-cinta="si"] { --cinta-tabs-h:36px; --barra-h:126px; }
+  :root[data-menu-pos="arriba"][data-menu-cinta="si"][data-menu-tam="iconos"] { --barra-h:82px; }
+  :root[data-menu-pos="arriba"][data-menu-cinta="si"] .lat-panel { top:calc(var(--cinta-tabs-h) + 6px); }
+
+  :root[data-menu-pos="arriba"][data-menu-cinta="si"] .lateral.cinta {
+    --cinta-panel-fondo:color-mix(in srgb, var(--lat-fondo) 91%, var(--lat-tinta) 9%);
+    flex-direction:column; align-items:stretch; gap:0; padding:0; overflow:visible;
+  }
+  .cinta-pestanas {
+    display:flex; align-items:flex-end; gap:2px; height:var(--cinta-tabs-h); flex:none; padding:0 10px;
+    overflow-x:auto; overflow-y:hidden; scrollbar-width:none;
+  }
+  .cinta-pestanas > .marca, .cinta-pestanas > .lat-ajustes, .cinta-contexto { align-self:center; }
+  .cinta-pestanas > .marca { margin-right:8px; }
+  .cinta-pestana {
+    all:unset; box-sizing:border-box; position:relative; z-index:1; display:flex; align-items:center; gap:6px; flex:none; height:31px; margin-bottom:-1px;
+    padding:0 12px; border-top:2px solid transparent; border-radius:7px 7px 0 0; color:var(--lat-tenue); font-size:.92rem; white-space:nowrap; cursor:pointer;
+  }
+  .cinta-pestana .cinta-ico { flex:none; }
+  .cinta-pestana:hover { color:var(--lat-tinta); background:var(--lat-activo); }
+  .cinta-pestana.destacada { color:var(--lat-acento); font-weight:600; }
+  .cinta-pestana.activa { background:var(--cinta-panel-fondo); color:var(--lat-tinta); font-weight:600; border-top-color:var(--obra); }
+  .cinta-pestana.activa .cinta-ico { color:var(--lat-acento); }
+  .cinta-pestana:focus-visible { outline:2px solid var(--lat-acento); outline-offset:-2px; }
+  .cinta-contexto { margin:0 12px 0 auto; max-width:280px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.82rem; color:var(--lat-tenue); }
+  .cinta-contexto + .lat-ajustes { margin-left:0 !important; }
+
+  .cinta-panel {
+    display:flex; align-items:stretch; flex:1; min-height:0; padding:5px 10px 3px; overflow-x:auto; overflow-y:hidden; scrollbar-width:thin;
+    background:var(--cinta-panel-fondo); border-top:1px solid var(--lat-linea);
+  }
+  .cinta-grupo { display:flex; flex-direction:column; justify-content:space-between; flex:none; padding:0 8px; border-right:1px solid var(--lat-linea); }
+  .cinta-grupo:first-child { padding-left:0; }
+  .cinta-grupo:last-child { border-right:0; }
+  .cinta-botones { display:flex; align-items:stretch; gap:2px; flex:1; min-height:0; }
+  .cinta-grupo-titulo { padding-top:2px; font-size:.72rem; line-height:1.2; text-align:center; white-space:nowrap; color:var(--lat-tenue); }
+
+  .cinta-cmd {
+    all:unset; box-sizing:border-box; position:relative; display:flex; flex-direction:column; align-items:center; justify-content:flex-start; gap:4px;
+    min-width:60px; max-width:94px; padding:6px 7px 4px; border-radius:7px; color:var(--lat-tinta); font-size:.78rem; line-height:1.15; text-align:center; cursor:pointer;
+  }
+  .cinta-cmd-ico { position:relative; display:grid; place-items:center; color:var(--lat-acento); }
+  .cinta-cmd:hover:not(:disabled) { background:var(--lat-activo); }
+  .cinta-cmd.activo { background:var(--lat-activo); box-shadow:inset 0 -2px 0 var(--obra); }
+  .cinta-cmd.destacado .cinta-etiqueta { font-weight:650; }
+  .cinta-cmd:disabled { opacity:.4; cursor:default; }
+  .cinta-cmd.peligro .cinta-cmd-ico { color:var(--cinta-peligro, #F2918A); }
+  .cinta-cmd:focus-visible { outline:2px solid var(--lat-acento); outline-offset:-2px; }
+  .cinta-insignia {
+    position:absolute; top:-6px; right:-10px; min-width:16px; height:16px; padding:0 4px; display:grid; place-items:center;
+    border-radius:8px; background:var(--obra); color:#1B1B1B; font-size:.68rem; font-weight:700; line-height:1;
+  }
+
+  /* Tamaño «íconos»: cinta baja, solo símbolos (el nombre queda como ayuda al pasar el mouse) */
+  :root[data-menu-tam="iconos"] .cinta-etiqueta, :root[data-menu-tam="iconos"] .cinta-grupo-titulo { display:none; }
+  :root[data-menu-tam="iconos"] .cinta-panel { align-items:center; padding:3px 10px; }
+  :root[data-menu-tam="iconos"] .cinta-grupo { justify-content:center; }
+  :root[data-menu-tam="iconos"] .cinta-cmd { min-width:0; padding:7px 9px; }
+  :root[data-menu-tam="iconos"] .cinta-cmd .cinta-ico { width:20px; height:20px; }
+}
+:root[data-estilo="moderno"][data-tema="claro"] { --cinta-peligro:#B3261E; }
+:root[data-tema="claro"]:not([data-estilo="moderno"]) .cinta-cmd.peligro .cinta-cmd-ico { color:#B3261E; }

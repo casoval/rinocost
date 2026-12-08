@@ -1,3 +1,4 @@
+import { useCinta } from '../cintaContexto';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, mensajeDe } from '../api';
 import { copia, formulaTexto, mapaLetras } from '../modeloCalculo';
@@ -52,6 +53,22 @@ export function Modelos({ modelos, onCambio }: Props) {
     if (m.id == null || !window.confirm(`¿Eliminar el perfil «${m.nombre}»? Los proyectos que ya lo usan conservan su copia.`)) return;
     try { await api.borrarPerfil(m.id); onCambio(); setSel(''); avisar(`Perfil «${m.nombre}» eliminado.`); } catch (e) { avisar(mensajeDe(e), true); }
   }
+
+  useCinta('modelos', 1, [
+    { titulo: 'Modelo', comandos: [
+      { id: 'desde-cero', titulo: 'Nuevo modelo', icono: 'carpetaMas', destacado: true, ayuda: 'Crear un modelo nuevo desde cero', onClick: () => void desdeCero() },
+      { id: 'copiar', titulo: 'Copiar como mío', icono: 'duplicar', deshabilitado: !actual, ayuda: 'Copiar el modelo elegido a tus perfiles', onClick: () => actual && void copiar(actual, true) },
+    ] },
+    ...(actual ? [actual.propio
+      ? { titulo: 'Mi perfil', comandos: [
+          { id: 'editar', titulo: 'Editar fórmulas', icono: 'editar' as const, destacado: true, onClick: () => setEditando(actual) },
+          { id: 'duplicar', titulo: 'Duplicar', icono: 'duplicar' as const, onClick: () => void copiar(actual, false) },
+          { id: 'eliminar', titulo: 'Eliminar', icono: 'papelera' as const, peligro: true, onClick: () => void borrar(actual) },
+        ] }
+      : { titulo: 'Modelo base', comandos: [
+          { id: 'crear-perfil', titulo: 'Crear mi perfil', icono: 'editar' as const, destacado: true, ayuda: 'Crear mi perfil con este modelo', onClick: () => void copiar(actual, true) },
+        ] }] : []),
+  ]);
 
   const fila = (m: ModeloCostos) => (
     <li key={m.clave}>

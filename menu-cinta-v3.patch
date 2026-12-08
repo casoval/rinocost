@@ -1,0 +1,849 @@
+From b02038a8458538411cb3095cf8892f8803dea0f6 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 7 Dec 2026 23:47:20 +0000
+Subject: [PATCH] =?UTF-8?q?Barra=20superior=20tipo=20cinta:=20pesta=C3=B1a?=
+ =?UTF-8?q?s=20con=20=C3=ADconos=20de=20acciones=20por=20secci=C3=B3n?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ frontend/index.html                           |   3 +
+ frontend/src/App.tsx                          |  20 +++
+ frontend/src/cintaContexto.tsx                | 122 ++++++++++++++++++
+ frontend/src/components/BarraCinta.tsx        |  58 +++++++++
+ frontend/src/components/Bibliotecas.tsx       |  13 +-
+ frontend/src/components/Configuracion.tsx     |  17 ++-
+ .../src/components/DescargasFormularios.tsx   |   7 +
+ frontend/src/components/DisenoFormularios.tsx |  14 ++
+ frontend/src/components/MenuLateral.tsx       |  98 +++++++++++---
+ frontend/src/components/Modelos.tsx           |  17 +++
+ frontend/src/components/NuevoProyecto.tsx     |  15 ++-
+ frontend/src/components/ProyectoVista.tsx     |  28 ++++
+ frontend/src/main.tsx                         |   5 +-
+ frontend/src/menuDisposicion.ts               |  17 ++-
+ frontend/src/styles.css                       |  69 ++++++++++
+ 15 files changed, 478 insertions(+), 25 deletions(-)
+ create mode 100644 frontend/src/cintaContexto.tsx
+ create mode 100644 frontend/src/components/BarraCinta.tsx
+
+diff --git a/frontend/index.html b/frontend/index.html
+index c0e1302..c6a2096 100644
+--- a/frontend/index.html
++++ b/frontend/index.html
+@@ -29,6 +29,9 @@
+         document.documentElement.setAttribute('data-menu-pos', mp);
+         document.documentElement.setAttribute('data-menu-modo', mm);
+         document.documentElement.setAttribute('data-menu-tam', mt);
++        var mc = 'no';
++        try { mc = mp === 'arriba' && localStorage.getItem('rinocost.menu.cinta') === 'si' ? 'si' : 'no'; } catch (x) {}
++        document.documentElement.setAttribute('data-menu-cinta', mc);
+       })();
+     </script>
+   </head>
+diff --git a/frontend/src/App.tsx b/frontend/src/App.tsx
+index 7dd80e6..6f83ab6 100644
+--- a/frontend/src/App.tsx
++++ b/frontend/src/App.tsx
+@@ -10,6 +10,7 @@ import { NuevoProyecto } from './components/NuevoProyecto';
+ import { ProyectoVista } from './components/ProyectoVista';
+ import type { BibliotecaOut, ModeloCostos, PlantillaOut, ProyectoNuevo, ProyectoOut, ProyectoResumen } from './types';
+ import { Plantillas } from './components/Plantillas';
++import { useCinta, type GrupoCinta } from './cintaContexto';
+ 
+ const formato = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+ 
+@@ -187,6 +188,25 @@ export default function App() {
+     recargar().catch(() => undefined);
+   }
+ 
++  // Acciones de la cinta que dependen de la pantalla en que se está (las propias de cada pantalla las registra ella misma)
++  const gruposApp: GrupoCinta[] = [];
++  if (vista === 'proyectos' && !actual) {
++    gruposApp.push({ titulo: 'Proyectos', comandos: [{ id: 'nuevo', titulo: 'Nuevo proyecto', icono: 'carpetaMas', destacado: true, ayuda: 'Empezar un presupuesto nuevo', onClick: () => cambiarVista('nuevo') }] });
++  } else if (vista === 'proyectos' && actual && !actual.es_plantilla) {
++    gruposApp.push({ titulo: 'Ir a', comandos: [
++      { id: 'todos', titulo: 'Todos los proyectos', icono: 'carpeta', ayuda: 'Volver a la lista de proyectos', onClick: irAInicio },
++      { id: 'nuevo', titulo: 'Nuevo proyecto', icono: 'carpetaMas', onClick: () => cambiarVista('nuevo') },
++    ] });
++  } else if (vista === 'bibliotecas' && bibAbierta) {
++    gruposApp.push({ titulo: 'Biblioteca', comandos: [{ id: 'volver', titulo: 'Volver a Bibliotecas', icono: 'volver', onClick: () => setBibAbierta(null) }] });
++  } else if (vista === 'bibliotecas') {
++    gruposApp.push({ titulo: 'Ver', comandos: [
++      { id: 'bibliotecas', titulo: 'Bibliotecas', icono: 'libro', activo: bibTab === 'bibliotecas', onClick: () => setBibTab('bibliotecas') },
++      { id: 'plantillas', titulo: 'Plantillas', icono: 'plantilla', activo: bibTab === 'plantillas', onClick: () => setBibTab('plantillas') },
++    ] });
++  }
++  useCinta('app', 0, gruposApp);
++
+   return (
+     <div className="app">
+       <MenuLateral
+diff --git a/frontend/src/cintaContexto.tsx b/frontend/src/cintaContexto.tsx
+new file mode 100644
+index 0000000..033b9c1
+--- /dev/null
++++ b/frontend/src/cintaContexto.tsx
+@@ -0,0 +1,122 @@
++import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
++
++/**
++ * Cinta de opciones (la barra superior «tipo Word o Excel»).
++ * Cada pantalla registra aquí sus acciones con `useCinta(...)`; mientras la pantalla está abierta,
++ * la cinta las muestra como botones con ícono, agrupados. Al cerrarla, se retiran solas.
++ */
++
++/** Trazos de los íconos (rejilla de 24, línea de 1,8). */
++const TRAZOS = {
++  mas: 'M12 5v14M5 12h14',
++  carpeta: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
++  libro: 'M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11',
++  calculo: 'M6 3h12a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM8 7h8M8 12h2M14 12h2M8 16h2M14 16h2',
++  pincel: 'M5 4h11a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM17 7h2a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-7v3M10 15h4v6h-4z',
++  engranaje: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM19 12l2-1-1-3-2 .5-1.5-1.5.5-2-3-1-1 2h-2l-1-2-3 1 .5 2L6.5 8 4.5 7.5l-1 3 2 1v2l-2 1 1 3 2-.5L8 18.5l-.5 2 3 1 1-2h2l1 2 3-1-.5-2 1.5-1.5 2 .5 1-3-2-1z',
++  duplicar: 'M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1zM16 9V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3',
++  plantilla: 'M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 9h16M9 9v11',
++  papelera: 'M4 7h16M10 11v6M14 11v6M6 7l1 12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-12M9 7V4h6v3',
++  guardar: 'M5 4h11l3 3v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM8 4v5h7V4M8 20v-6h8v6',
++  deshacer: 'M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3',
++  editar: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4',
++  volver: 'M10 6l-6 6 6 6M4 12h16',
++  ajustar: 'M12 4v16M8 8l4-4 4 4M8 16l4 4 4-4',
++  lista: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
++  vinculo: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
++  precios: 'M12 3v18M16 7.5c0-1.7-1.8-3-4-3s-4 1.3-4 3 1.8 2.7 4 3.5 4 1.8 4 3.5-1.8 3-4 3-4-1.3-4-3',
++  cronograma: 'M4 5h9M8 10h12M6 15h9M11 20h9',
++  aviso: 'M12 4l9 16H3zM12 10v4M12 17h.01',
++  modulo: 'M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8',
++  subir: 'M12 16V4M7 9l5-5 5 5M5 20h14',
++  descargar: 'M12 4v12M7 11l5 5 5-5M5 20h14',
++  tabla: 'M4 5h16v14H4zM4 10h16M4 15h16M10 5v14',
++  documento: 'M6 3h8l4 4v14H6zM14 3v4h4M9 13h6M9 17h6',
++  imagen: 'M4 5h16v14H4zM9 10.5a1.5 1.5 0 1 0 0-.01M20 16l-5-5-8 8',
++  telefono: 'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 14l5 2v4a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z',
++  estrella: 'M12 4l2.5 5 5.5.8-4 3.9.9 5.5-4.9-2.6-4.9 2.6.9-5.5-4-3.9 5.5-.8z',
++  check: 'M5 12l5 5 9-10',
++  carpetaMas: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10v6M9 13h6',
++} as const;
++
++export type IconoCinta = keyof typeof TRAZOS;
++
++export function IconoC({ forma, tam = 22 }: { forma: IconoCinta; tam?: number }) {
++  return (
++    <svg className="cinta-ico" viewBox="0 0 24 24" width={tam} height={tam} fill="none" stroke="currentColor" strokeWidth="1.8"
++         strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
++      <path d={TRAZOS[forma]} />
++    </svg>
++  );
++}
++
++export interface ComandoCinta {
++  id: string;
++  titulo: string;
++  ayuda?: string;
++  icono: IconoCinta;
++  /** Resaltado como «elegido» (una sección o vista que está abierta). */
++  activo?: boolean;
++  deshabilitado?: boolean;
++  peligro?: boolean;
++  /** La acción principal del grupo: se dibuja con más fuerza. */
++  destacado?: boolean;
++  /** Número pequeño sobre el ícono (avisos, pendientes…). */
++  insignia?: number;
++  onClick: () => void;
++}
++
++export interface GrupoCinta {
++  titulo: string;
++  comandos: ComandoCinta[];
++}
++
++interface Entrada { orden: number; firma: string; leer: () => GrupoCinta[] }
++interface Valor { entradas: Record<string, Entrada>; registrar: (clave: string, e: Entrada | null) => void }
++
++const Contexto = createContext<Valor>({ entradas: {}, registrar: () => undefined });
++
++export function CintaProvider({ children }: { children: ReactNode }) {
++  const [entradas, setEntradas] = useState<Record<string, Entrada>>({});
++  const registrar = useCallback((clave: string, e: Entrada | null) => {
++    setEntradas((prev) => {
++      if (!e) {
++        if (!(clave in prev)) return prev;
++        const { [clave]: _quitada, ...resto } = prev;
++        return resto;
++      }
++      const antes = prev[clave];
++      if (antes && antes.firma === e.firma && antes.orden === e.orden) { antes.leer = e.leer; return prev; }
++      return { ...prev, [clave]: e };
++    });
++  }, []);
++  const valor = useMemo(() => ({ entradas, registrar }), [entradas, registrar]);
++  return <Contexto.Provider value={valor}>{children}</Contexto.Provider>;
++}
++
++/**
++ * Registra las acciones de una pantalla en la cinta (se retiran al cerrarla).
++ * `orden` decide qué grupos van primero. Solo se vuelve a dibujar la cinta cuando cambia lo visible
++ * (títulos, estado, íconos); al pulsar siempre se usa la versión más reciente de la acción.
++ */
++export function useCinta(clave: string, orden: number, grupos: GrupoCinta[]) {
++  const { registrar } = useContext(Contexto);
++  const ultimo = useRef(grupos);
++  ultimo.current = grupos;
++  const firma = JSON.stringify(grupos.map((g) => [g.titulo, g.comandos.map((c) => [c.id, c.titulo, c.icono, c.ayuda, !!c.activo, !!c.deshabilitado, !!c.peligro, !!c.destacado, c.insignia ?? 0])]));
++  useEffect(() => {
++    registrar(clave, { orden, firma, leer: () => ultimo.current });
++    return () => registrar(clave, null);
++  }, [clave, orden, firma, registrar]);
++}
++
++/** Lo que la cinta muestra: los grupos de todas las pantallas abiertas, y cómo ejecutar uno. */
++export function useGruposCinta() {
++  const { entradas } = useContext(Contexto);
++  const ordenadas = Object.entries(entradas).sort((a, b) => a[1].orden - b[1].orden || a[0].localeCompare(b[0]));
++  const grupos = ordenadas.flatMap(([clave, e]) => e.leer().filter((g) => g.comandos.length > 0).map((g) => ({ ...g, clave })));
++  const ejecutar = (clave: string, id: string) => {
++    entradas[clave]?.leer().flatMap((g) => g.comandos).find((c) => c.id === id)?.onClick();
++  };
++  return { grupos, ejecutar };
++}
+diff --git a/frontend/src/components/BarraCinta.tsx b/frontend/src/components/BarraCinta.tsx
+new file mode 100644
+index 0000000..5d75869
+--- /dev/null
++++ b/frontend/src/components/BarraCinta.tsx
+@@ -0,0 +1,58 @@
++import type { ReactNode } from 'react';
++import { IconoC, useGruposCinta, type IconoCinta } from '../cintaContexto';
++
++export interface PestanaCinta { id: string; texto: string; icono: IconoCinta; cuenta?: number; destacada?: boolean }
++
++interface Props {
++  pestanas: PestanaCinta[];
++  activa: string;
++  onPestana: (id: string) => void;
++  /** Lo que está abierto ahora (proyecto o plantilla), a la derecha de las pestañas. */
++  contexto: string | null;
++  logo: ReactNode;
++  ajustes: ReactNode;
++}
++
++/** Barra superior «tipo cinta»: pestañas arriba y, debajo, los botones con ícono de la pestaña elegida. */
++export function BarraCinta({ pestanas, activa, onPestana, contexto, logo, ajustes }: Props) {
++  const { grupos, ejecutar } = useGruposCinta();
++  const actual = pestanas.find((p) => p.id === activa);
++  return (
++    <>
++      <div className="cinta-pestanas" role="tablist" aria-label="Secciones de la aplicación">
++        <div className="marca">{logo}</div>
++        {pestanas.map((p) => (
++          <button key={p.id} type="button" role="tab" aria-selected={activa === p.id} title={p.texto}
++                  className={['cinta-pestana', activa === p.id && 'activa', p.destacada && 'destacada'].filter(Boolean).join(' ')}
++                  onClick={() => onPestana(p.id)}>
++            <IconoC forma={p.icono} tam={15} />
++            <span>{p.texto}</span>
++            {p.cuenta !== undefined && p.cuenta > 0 && <span className="lat-cuenta">{p.cuenta}</span>}
++          </button>
++        ))}
++        {contexto && <span className="cinta-contexto" title={contexto}>{contexto}</span>}
++        {ajustes}
++      </div>
++      <div className="cinta-panel" role="tabpanel" aria-label={`Acciones de ${actual?.texto ?? 'la sección'}`}>
++        {grupos.map((g) => (
++          <div key={`${g.clave}:${g.titulo}`} className="cinta-grupo" role="group" aria-label={g.titulo}>
++            <div className="cinta-botones">
++              {g.comandos.map((c) => (
++                <button key={c.id} type="button" title={c.ayuda ?? c.titulo} disabled={c.deshabilitado} aria-pressed={c.activo === undefined ? undefined : c.activo}
++                        className={['cinta-cmd', c.activo && 'activo', c.peligro && 'peligro', c.destacado && 'destacado'].filter(Boolean).join(' ')}
++                        onClick={() => ejecutar(g.clave, c.id)}>
++                  <span className="cinta-cmd-ico">
++                    <IconoC forma={c.icono} />
++                    {c.insignia !== undefined && c.insignia > 0 && <span className="cinta-insignia">{c.insignia}</span>}
++                  </span>
++                  <span className="cinta-etiqueta">{c.titulo}</span>
++                </button>
++              ))}
++            </div>
++            <div className="cinta-grupo-titulo">{g.titulo}</div>
++          </div>
++        ))}
++      </div>
++    </>
++  );
++}
+diff --git a/frontend/src/components/Bibliotecas.tsx b/frontend/src/components/Bibliotecas.tsx
+index 4d15168..2bb849c 100644
+--- a/frontend/src/components/Bibliotecas.tsx
++++ b/frontend/src/components/Bibliotecas.tsx
+@@ -1,4 +1,5 @@
+ import { useRef, useState } from 'react';
++import { useCinta } from '../cintaContexto';
+ import { URL_PLANTILLA, urlExportarBiblioteca } from '../api';
+ import type { BibliotecaOut } from '../types';
+ import { Confirmaciones } from './Confirmaciones';
+@@ -30,6 +31,7 @@ function Dato({ clase, valor, etiqueta }: { clase: string; valor: number; etique
+ export function Bibliotecas({ bibliotecas, onImportar, onBorrar, onCrear, onAbrir, onOrden }: Props) {
+   const entrada = useRef<HTMLInputElement>(null);
+   const [nombre, setNombre] = useState('');
++  const campoNombre = useRef<HTMLInputElement>(null);
+   const ids = bibliotecas.map((b) => b.id);
+ 
+   const mover = (i: number, delta: -1 | 1) => {
+@@ -38,6 +40,15 @@ export function Bibliotecas({ bibliotecas, onImportar, onBorrar, onCrear, onAbri
+     onOrden(nuevo);
+   };
+ 
++  useCinta('bibliotecas', 1, [
++    { titulo: 'Agregar', comandos: [
++      { id: 'nueva', titulo: 'Nueva biblioteca', icono: 'carpetaMas', destacado: true, ayuda: 'Crear una biblioteca vacía: escribe su nombre',
++        onClick: () => { campoNombre.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }); campoNombre.current?.focus(); } },
++      { id: 'importar', titulo: 'Importar Excel', icono: 'subir', ayuda: 'Traer una biblioteca completa desde un archivo Excel', onClick: () => entrada.current?.click() },
++      { id: 'modelo', titulo: 'Plantilla de Excel', icono: 'tabla', ayuda: 'Descargar el Excel de ejemplo para importar', onClick: () => window.location.assign(URL_PLANTILLA) },
++    ] },
++  ]);
++
+   return (
+     <section aria-labelledby="t-bib" className="pantalla-bib">
+       <header className="cab-pantalla">
+@@ -55,7 +66,7 @@ export function Bibliotecas({ bibliotecas, onImportar, onBorrar, onCrear, onAbri
+             <strong>Crear una vacía</strong>
+             <span className="tenue">Empiezas desde cero y agregas tus propios ítems y recursos.</span>
+             <div className="acciones">
+-              <input className="campo" aria-label="Nombre de la biblioteca nueva" placeholder="Nombre, p. ej. «Obras de Cochabamba»" value={nombre} onChange={(e) => setNombre(e.target.value)} />
++              <input ref={campoNombre} className="campo" aria-label="Nombre de la biblioteca nueva" placeholder="Nombre, p. ej. «Obras de Cochabamba»" value={nombre} onChange={(e) => setNombre(e.target.value)} />
+               <button type="submit" className="boton primario" disabled={!nombre.trim()}>Crear</button>
+             </div>
+           </form>
+diff --git a/frontend/src/components/Configuracion.tsx b/frontend/src/components/Configuracion.tsx
+index 0a6033e..148e203 100644
+--- a/frontend/src/components/Configuracion.tsx
++++ b/frontend/src/components/Configuracion.tsx
+@@ -1,3 +1,4 @@
++import { useCinta } from '../cintaContexto';
+ import { useEffect, useRef, useState } from 'react';
+ import { api, mensajeDe, URL_LOGO } from '../api';
+ import type { EmpresaIn, EmpresaOut } from '../types';
+@@ -57,8 +58,8 @@ export function Configuracion({ onIrADiseno }: { onIrADiseno?: () => void }) {
+   const agregarTel = () => { setE((a) => (a.telefonos.length >= 8 ? a : { ...a, telefonos: [...a.telefonos, ''] })); setSucio(true); };
+   const quitarTel = (i: number) => { setE((a) => ({ ...a, telefonos: a.telefonos.length > 1 ? a.telefonos.filter((_, k) => k !== i) : [''] })); setSucio(true); };
+ 
+-  async function guardar(ev: React.FormEvent) {
+-    ev.preventDefault();
++  async function guardar(ev?: React.FormEvent) {
++    ev?.preventDefault();
+     try {
+       setError(''); setOcupado(true);
+       const r = await api.guardarEmpresa(e);
+@@ -85,6 +86,18 @@ export function Configuracion({ onIrADiseno }: { onIrADiseno?: () => void }) {
+     } catch (x) { setError(mensajeDe(x)); } finally { setOcupado(false); }
+   }
+ 
++  useCinta('configuracion', 1, [
++    { titulo: 'Datos', comandos: [
++      { id: 'guardar', titulo: 'Guardar', icono: 'guardar', destacado: true, deshabilitado: ocupado || !cargado || !sucio, ayuda: 'Guardar los datos de tu empresa', onClick: () => void guardar() },
++      { id: 'telefono', titulo: 'Otro teléfono', icono: 'telefono', deshabilitado: e.telefonos.length >= 8, onClick: agregarTel },
++    ] },
++    { titulo: 'Logo', comandos: [
++      { id: 'logo', titulo: tieneLogo ? 'Cambiar logo' : 'Subir logo', icono: 'imagen', deshabilitado: ocupado, onClick: () => archivo.current?.click() },
++      { id: 'quitar-logo', titulo: 'Quitar logo', icono: 'papelera', peligro: true, deshabilitado: !tieneLogo || ocupado, onClick: () => void quitarLogo() },
++    ] },
++    ...(onIrADiseno ? [{ titulo: 'Ir a', comandos: [{ id: 'diseno', titulo: 'Diseño de formularios', icono: 'pincel' as const, onClick: onIrADiseno }] }] : []),
++  ]);
++
+   const campo = (k: Texto, titulo: string, ayuda?: string, tipo = 'text') => (
+     <label key={k}>{titulo}
+       <input type={tipo} value={e[k]} onChange={(ev) => cambiar(k, ev.target.value)} disabled={!cargado} />
+diff --git a/frontend/src/components/DescargasFormularios.tsx b/frontend/src/components/DescargasFormularios.tsx
+index bd867c8..627dc5c 100644
+--- a/frontend/src/components/DescargasFormularios.tsx
++++ b/frontend/src/components/DescargasFormularios.tsx
+@@ -55,6 +55,13 @@ export function DescargasFormularios({ proyecto }: { proyecto: Pick<ProyectoOut,
+     </button>
+   );
+ 
++  // La cinta de la barra superior pide abrir este menú
++  useEffect(() => {
++    const abrir = () => { setAbierto(true); raiz.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
++    window.addEventListener('rinocost:descargas', abrir);
++    return () => window.removeEventListener('rinocost:descargas', abrir);
++  }, []);
++
+   return (
+     <div className="descargas" ref={raiz}>
+       <button type="button" className="boton primario" aria-haspopup="true" aria-expanded={abierto} onClick={() => setAbierto(!abierto)}>
+diff --git a/frontend/src/components/DisenoFormularios.tsx b/frontend/src/components/DisenoFormularios.tsx
+index 0e947ec..3aa5fb5 100644
+--- a/frontend/src/components/DisenoFormularios.tsx
++++ b/frontend/src/components/DisenoFormularios.tsx
+@@ -1,3 +1,4 @@
++import { useCinta, type ComandoCinta } from '../cintaContexto';
+ import { createContext, useContext, useEffect, useRef, useState, type MutableRefObject } from 'react';
+ import { api, mensajeDe } from '../api';
+ import type { DisenoDef, DisenoOut, OrientacionElegida, PapelFormulario, ProyectoResumen } from '../types';
+@@ -254,6 +255,19 @@ export function DisenoFormularios({ proyectos, onIrAConfiguracion }: { proyectos
+ 
+   const sinDatos = !def;
+ 
++  const FORMULARIOS: { id: 'b1' | 'b2' | 'cronograma'; texto: string }[] = [{ id: 'b1', texto: 'Formulario B-1' }, { id: 'b2', texto: 'Formulario B-2' }, { id: 'cronograma', texto: 'Cronograma' }];
++  const comandosDiseno: ComandoCinta[] = [
++    ...(elegido?.propio ? [{ id: 'guardar', titulo: 'Guardar cambios', icono: 'guardar' as const, destacado: true, deshabilitado: !sucio || ocupado, onClick: () => void guardarCambios() }] : []),
++    { id: 'nuevo', titulo: 'Guardar como nuevo', icono: 'duplicar', destacado: !elegido?.propio, deshabilitado: sinDatos || ocupado, ayuda: 'Guardar este diseño con otro nombre', onClick: () => setNombreNuevo(elegido?.propio ? `${elegido.nombre} (copia)` : '') },
++    { id: 'descartar', titulo: 'Descartar cambios', icono: 'deshacer', deshabilitado: !sucio, onClick: () => elegido && setDef(clonar(elegido.definicion)) },
++    ...(elegido?.propio ? [{ id: 'eliminar', titulo: 'Eliminar', icono: 'papelera' as const, peligro: true, deshabilitado: ocupado, onClick: () => void eliminar() }] : []),
++  ];
++  useCinta('diseno', 1, [
++    { titulo: 'Diseño', comandos: comandosDiseno },
++    { titulo: 'Vista previa de', comandos: FORMULARIOS.map((f) => ({ id: `f-${f.id}`, titulo: f.texto, icono: 'documento' as const, activo: formulario === f.id, onClick: () => setFormulario(f.id) })) },
++    { titulo: 'Ir a', comandos: [{ id: 'config', titulo: 'Configuración', icono: 'engranaje', onClick: onIrAConfiguracion }] },
++  ]);
++
+   return (
+     <section aria-labelledby="t-dis" className="diseno">
+       <header className="cabecera">
+diff --git a/frontend/src/components/MenuLateral.tsx b/frontend/src/components/MenuLateral.tsx
+index 2d94e01..5b1c74f 100644
+--- a/frontend/src/components/MenuLateral.tsx
++++ b/frontend/src/components/MenuLateral.tsx
+@@ -1,5 +1,6 @@
+ import { useEffect, useRef, useState } from 'react';
+ import { useEstilo, useTema, type Estilo, type Tema } from '../tema';
++import { BarraCinta, type PestanaCinta } from './BarraCinta';
+ import { useDisposicionMenu, type ModoMenu, type PosicionMenu, type TamanoMenu } from '../menuDisposicion';
+ import logoClaro from '../assets/logo-claro.png';
+ import logoOscuro from '../assets/logo-oscuro.png';
+@@ -8,7 +9,7 @@ import logoModerno from '../assets/logo-alt-oscuro.png';
+ export type Vista = 'proyectos' | 'nuevo' | 'bibliotecas' | 'modelos' | 'diseno' | 'configuracion';
+ 
+ type Dibujo = 'carpeta' | 'libro' | 'calculo' | 'pincel' | 'engranaje' | 'mas' | 'sol' | 'luna' | 'auto' | 'pantalla'
+-  | 'izquierda' | 'arriba' | 'fijo' | 'iconos' | 'ocultar' | 'ajustes' | 'expandida';
++  | 'izquierda' | 'arriba' | 'fijo' | 'iconos' | 'ocultar' | 'ajustes' | 'expandida' | 'simple' | 'cinta';
+ const TRAZOS: Record<Dibujo, string> = {
+   carpeta: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+   libro: 'M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11',
+@@ -25,6 +26,8 @@ const TRAZOS: Record<Dibujo, string> = {
+   fijo: 'M9 4h6l-1 6 3 3H7l3-3zM12 13v7',
+   iconos: 'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM7.5 5v14M5.2 9h.01M5.2 12h.01M5.2 15h.01',
+   ocultar: 'M3 4v16M8 12h13M16 7l5 5-5 5',
++  simple: 'M4 9h16a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1z',
++  cinta: 'M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM3 8h18M6.5 11.5h3v4h-3zM12 11.5h3v4h-3z',
+   expandida: 'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM12 5v14M5.5 9.5h3.5M5.5 12h3.5M5.5 14.5h3.5',
+   ajustes: 'M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6',
+ };
+@@ -84,6 +87,34 @@ const MODOS: { id: ModoMenu; texto: string; icono: Dibujo; ayuda: string }[] = [
+   { id: 'auto', texto: 'Ocultar', icono: 'ocultar', ayuda: 'Se esconde y aparece al acercar el mouse al borde de la pantalla' },
+ ];
+ 
++const BARRAS: { id: 'simple' | 'cinta'; texto: string; icono: Dibujo; ayuda: string }[] = [
++  { id: 'simple', texto: 'Simple', icono: 'simple', ayuda: 'Una sola fila con las secciones' },
++  { id: 'cinta', texto: 'Cinta', icono: 'cinta', ayuda: 'Pestañas y, debajo, los íconos de cada una (como Word o Excel)' },
++];
++
++/** Pestañas de la cinta: las mismas secciones del menú, en versión corta. */
++const PESTANAS: (PestanaCinta & { id: Vista })[] = [
++  { id: 'nuevo', texto: 'Nuevo proyecto', icono: 'mas', destacada: true },
++  { id: 'proyectos', texto: 'Proyectos', icono: 'carpeta' },
++  { id: 'bibliotecas', texto: 'Bibliotecas', icono: 'libro' },
++  { id: 'modelos', texto: 'Modelos', icono: 'calculo' },
++  { id: 'diseno', texto: 'Diseño', icono: 'pincel' },
++  { id: 'configuracion', texto: 'Configuración', icono: 'engranaje' },
++];
++
++/** ¿Cumple la consulta de pantalla? (se actualiza si cambia el tamaño de la ventana) */
++function useMedia(consulta: string): boolean {
++  const [ok, setOk] = useState(() => window.matchMedia(consulta).matches);
++  useEffect(() => {
++    const mq = window.matchMedia(consulta);
++    const alCambiar = () => setOk(mq.matches);
++    mq.addEventListener('change', alCambiar);
++    alCambiar();
++    return () => mq.removeEventListener('change', alCambiar);
++  }, [consulta]);
++  return ok;
++}
++
+ const TAMANOS: { id: TamanoMenu; texto: string; icono: Dibujo; ayuda: string }[] = [
+   { id: 'expandida', texto: 'Expandida', icono: 'expandida', ayuda: 'Con íconos y textos' },
+   { id: 'iconos', texto: 'Íconos', icono: 'iconos', ayuda: 'Muy delgada, solo símbolos' },
+@@ -104,7 +135,8 @@ interface Props {
+ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEdicion, onInicio }: Props) {
+   const [tema, elegirTema] = useTema();
+   const [estilo, elegirEstilo] = useEstilo();
+-  const { posicion, modo, tamano, elegirPosicion, elegirModo, elegirTamano } = useDisposicionMenu();
++  const { posicion, modo, tamano, cinta, elegirPosicion, elegirModo, elegirTamano, elegirCinta } = useDisposicionMenu();
++  const esCinta = useMedia('(min-width:801px)') && posicion === 'arriba' && cinta;
+ 
+   // Menú oculto: se muestra mientras el mouse esté encima (o el teclado dentro, o el recuadro de ajustes abierto)
+   const [visible, setVisible] = useState(false);
+@@ -141,6 +173,17 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEd
+   const cambiar = (v: Vista) => { onCambiar(v); recoger(); };
+   const inicio = () => { onInicio(); recoger(); };
+ 
++  /** Pestaña de la cinta: abrir una plantilla cuenta como estar en Bibliotecas. */
++  const pestanaActiva: Vista = vista === 'proyectos' && enEdicion?.plantilla ? 'bibliotecas' : vista;
++  const irPestana = (id: string) => {
++    if (id === 'proyectos') {
++      if (vista === 'proyectos' && enEdicion === null) return;
++      if (enEdicion && !enEdicion.plantilla) cambiar('proyectos'); else inicio(); // con un proyecto abierto, vuelve a él
++      return;
++    }
++    cambiar(id as Vista);
++  };
++
+   const enListado = vista === 'proyectos' && enEdicion === null;
+   // Acceso rápido a lo abierto: debajo de «Proyectos» si es un proyecto y debajo de «Bibliotecas» si es una plantilla
+   const filaAbierta = enEdicion && (
+@@ -153,6 +196,21 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEd
+     </button>
+   );
+ 
++  const logo = (
++    <h1>
++            {/* Se muestra un solo logo según el estilo y la apariencia (el CSS oculta los demás) */}
++            <img className="logo logo-claro" src={logoClaro} width={720} height={175} alt="RinoCost: presupuesta, planifica, ahorra" />
++            <img className="logo logo-oscuro" src={logoOscuro} width={720} height={168} alt="RinoCost: presupuesta, planifica, ahorra" />
++            <img className="logo logo-moderno" src={logoModerno} width={720} height={157} alt="RinoCost: presupuesta, planifica, ahorra" />
++          </h1>
++  );
++  const botonAjustes = (
++        <button type="button" className={ajustes ? 'lat-ajustes activo' : 'lat-ajustes'} aria-expanded={ajustes} aria-haspopup="dialog" aria-controls="lat-panel-ajustes"
++                title="Apariencia y menú" onClick={() => setAjustes((a) => !a)}>
++          <Icono forma="ajustes" /> <span className="lat-texto-btn">Apariencia y menú</span>
++        </button>
++  );
++
+   return (
+     <>
+       <button type="button" className="boton hamburguesa" aria-expanded={abierto} aria-controls="menu-lateral" onClick={onAlternar}>
+@@ -163,19 +221,17 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEd
+                 onMouseEnter={mostrar} onMouseLeave={ocultar} onClick={() => { pendiente(); setVisible(true); }} />
+       )}
+       <aside id="menu-lateral" ref={caja}
+-             className={['lateral', abierto && 'abierto', expandida && 'expandida'].filter(Boolean).join(' ')}
++             className={['lateral', abierto && 'abierto', expandida && 'expandida', esCinta && 'cinta'].filter(Boolean).join(' ')}
+              onFocus={(e) => setFoco(e.target.matches(':focus-visible'))}
+              onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFoco(false); }}
+              onMouseEnter={() => { if (modo === 'auto') mostrar(); }}
+              onMouseLeave={() => { if (modo === 'auto') ocultar(); }}>
+-        <div className="marca">
+-          <h1>
+-            {/* Se muestra un solo logo según el estilo y la apariencia (el CSS oculta los demás) */}
+-            <img className="logo logo-claro" src={logoClaro} width={720} height={175} alt="RinoCost: presupuesta, planifica, ahorra" />
+-            <img className="logo logo-oscuro" src={logoOscuro} width={720} height={168} alt="RinoCost: presupuesta, planifica, ahorra" />
+-            <img className="logo logo-moderno" src={logoModerno} width={720} height={157} alt="RinoCost: presupuesta, planifica, ahorra" />
+-          </h1>
+-        </div>
++        {esCinta ? (
++          <BarraCinta pestanas={PESTANAS} activa={pestanaActiva} onPestana={irPestana} logo={logo} ajustes={botonAjustes}
++                      contexto={enEdicion ? `${enEdicion.plantilla ? 'Plantilla' : 'Proyecto'}: ${enEdicion.nombre}` : null} />
++        ) : (
++          <>
++        <div className="marca">{logo}</div>
+ 
+         <button type="button" className={vista === 'nuevo' ? 'lat-nuevo activo' : 'lat-nuevo'} onClick={() => cambiar('nuevo')} title="Nuevo proyecto" aria-label="Nuevo proyecto">
+           <Icono forma="mas" /> <span className="lat-texto-btn">Nuevo proyecto</span>
+@@ -218,10 +274,9 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEd
+           ))}
+         </nav>
+ 
+-        <button type="button" className={ajustes ? 'lat-ajustes activo' : 'lat-ajustes'} aria-expanded={ajustes} aria-haspopup="dialog" aria-controls="lat-panel-ajustes"
+-                title="Apariencia y menú" onClick={() => setAjustes((a) => !a)}>
+-          <Icono forma="ajustes" /> <span className="lat-texto-btn">Apariencia y menú</span>
+-        </button>
++        {botonAjustes}
++          </>
++        )}
+       </aside>
+       {ajustes && (
+         <div ref={panel} id="lat-panel-ajustes" className="lat-panel" role="dialog" aria-label="Apariencia y menú"
+@@ -260,6 +315,19 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEd
+                 ))}
+               </div>
+             </div>
++            {posicion === 'arriba' && (
++              <div role="radiogroup" aria-label="Tipo de barra superior">
++                <span className="lat-tema-titulo">Barra superior</span>
++                <div className="lat-tema-opciones dos">
++                  {BARRAS.map((b) => (
++                    <button key={b.id} type="button" role="radio" aria-checked={(b.id === 'cinta') === cinta} title={b.ayuda}
++                            className={(b.id === 'cinta') === cinta ? 'lat-tema-op activo' : 'lat-tema-op'} onClick={() => elegirCinta(b.id === 'cinta')}>
++                      <Icono forma={b.icono} /> {b.texto}
++                    </button>
++                  ))}
++                </div>
++              </div>
++            )}
+           </div>
+           <div className="lat-panel-linea" />
+           <div role="radiogroup" aria-label="Apariencia">
+diff --git a/frontend/src/components/Modelos.tsx b/frontend/src/components/Modelos.tsx
+index 02404a3..c344142 100644
+--- a/frontend/src/components/Modelos.tsx
++++ b/frontend/src/components/Modelos.tsx
+@@ -1,3 +1,4 @@
++import { useCinta } from '../cintaContexto';
+ import { useEffect, useMemo, useRef, useState } from 'react';
+ import { api, mensajeDe } from '../api';
+ import { copia, formulaTexto, mapaLetras } from '../modeloCalculo';
+@@ -53,6 +54,22 @@ export function Modelos({ modelos, onCambio }: Props) {
+     try { await api.borrarPerfil(m.id); onCambio(); setSel(''); avisar(`Perfil «${m.nombre}» eliminado.`); } catch (e) { avisar(mensajeDe(e), true); }
+   }
+ 
++  useCinta('modelos', 1, [
++    { titulo: 'Modelo', comandos: [
++      { id: 'desde-cero', titulo: 'Nuevo modelo', icono: 'carpetaMas', destacado: true, ayuda: 'Crear un modelo nuevo desde cero', onClick: () => void desdeCero() },
++      { id: 'copiar', titulo: 'Copiar como mío', icono: 'duplicar', deshabilitado: !actual, ayuda: 'Copiar el modelo elegido a tus perfiles', onClick: () => actual && void copiar(actual, true) },
++    ] },
++    ...(actual ? [actual.propio
++      ? { titulo: 'Mi perfil', comandos: [
++          { id: 'editar', titulo: 'Editar fórmulas', icono: 'editar' as const, destacado: true, onClick: () => setEditando(actual) },
++          { id: 'duplicar', titulo: 'Duplicar', icono: 'duplicar' as const, onClick: () => void copiar(actual, false) },
++          { id: 'eliminar', titulo: 'Eliminar', icono: 'papelera' as const, peligro: true, onClick: () => void borrar(actual) },
++        ] }
++      : { titulo: 'Modelo base', comandos: [
++          { id: 'crear-perfil', titulo: 'Crear mi perfil', icono: 'editar' as const, destacado: true, ayuda: 'Crear mi perfil con este modelo', onClick: () => void copiar(actual, true) },
++        ] }] : []),
++  ]);
++
+   const fila = (m: ModeloCostos) => (
+     <li key={m.clave}>
+       <button type="button" className={m.clave === sel ? 'modelo-item activo' : 'modelo-item'} aria-current={m.clave === sel} onClick={() => setSel(m.clave ?? '')}>
+diff --git a/frontend/src/components/NuevoProyecto.tsx b/frontend/src/components/NuevoProyecto.tsx
+index 5bc45c5..8114f8c 100644
+--- a/frontend/src/components/NuevoProyecto.tsx
++++ b/frontend/src/components/NuevoProyecto.tsx
+@@ -1,3 +1,4 @@
++import { useCinta, type IconoCinta } from '../cintaContexto';
+ import { useRef, useState, type FormEvent } from 'react';
+ import type { ModeloCostos, PlantillaOut, ProyectoNuevo } from '../types';
+ import './nuevo.css';
+@@ -52,8 +53,8 @@ export function NuevoProyecto({ modelos, ocupado, onCrearBlanco, onImportarB1, p
+ 
+   const puedeEnviar = !ocupado && (como === 'blanco' ? nombre.trim() !== '' : como === 'plantilla' ? nombre.trim() !== '' && !!elegida : archivo !== null);
+ 
+-  function enviar(e: FormEvent) {
+-    e.preventDefault();
++  function enviar(e?: FormEvent) {
++    e?.preventDefault();
+     if (!puedeEnviar) return;
+     if (como === 'plantilla' && elegida) {
+       onAplicarPlantilla(elegida.id, { nombre: nombre.trim(), entidad: entidad.trim(), ubicacion: ubicacion.trim(), notas: notas.trim(), modelo: modeloPl });
+@@ -64,6 +65,16 @@ export function NuevoProyecto({ modelos, ocupado, onCrearBlanco, onImportarB1, p
+     }
+   }
+ 
++  const COMO: Record<Como, { texto: string; icono: IconoCinta }> = {
++    blanco: { texto: 'En blanco', icono: 'documento' },
++    b1: { texto: 'Importar B-1', icono: 'subir' },
++    plantilla: { texto: 'Desde plantilla', icono: 'plantilla' },
++  };
++  useCinta('nuevo', 1, [
++    { titulo: 'Empezar', comandos: OPCIONES.map((o) => ({ id: o.id, titulo: COMO[o.id].texto, icono: COMO[o.id].icono, activo: como === o.id, ayuda: o.titulo, onClick: () => setComo(o.id) })) },
++    { titulo: 'Proyecto', comandos: [{ id: 'crear', titulo: como === 'b1' ? 'Importar y crear' : 'Crear proyecto', icono: 'check', destacado: true, deshabilitado: !puedeEnviar, ayuda: 'Crear el proyecto con lo que llenaste', onClick: () => enviar() }] },
++  ]);
++
+   return (
+     <section className="nuevo">
+       <header className="cabecera">
+diff --git a/frontend/src/components/ProyectoVista.tsx b/frontend/src/components/ProyectoVista.tsx
+index 7b02084..48acd9d 100644
+--- a/frontend/src/components/ProyectoVista.tsx
++++ b/frontend/src/components/ProyectoVista.tsx
+@@ -1,4 +1,5 @@
+ import './plantillas.css';
++import { useCinta, type GrupoCinta, type IconoCinta } from '../cintaContexto';
+ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+ import { api, descargar, mensajeDe, nombreArchivo } from '../api';
+ import type { BibliotecaOut, ModoRecursos, ProyectoDatos, ProyectoOut, ModeloCostos, RecursoProyectoOut } from '../types';
+@@ -265,6 +266,33 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
+   ];
+   const PESTANAS = esPlantilla ? TODAS_PESTANAS.filter((t) => ['presupuesto', 'precios', 'calculo'].includes(t.id)) : TODAS_PESTANAS;
+ 
++  // Acciones de este proyecto en la cinta de la barra superior
++  const ICONO_PESTANA: Record<Pestana, IconoCinta> = { presupuesto: 'lista', apu: 'vinculo', precios: 'precios', calculo: 'calculo', cronograma: 'cronograma', avisos: 'aviso' };
++  const cmdDescargar: GrupoCinta['comandos'][number] = {
++    id: 'descargar', titulo: 'Descargar formularios', icono: 'descargar', destacado: true, ayuda: 'Descargar el presupuesto y los formularios en Excel o PDF',
++    onClick: () => window.dispatchEvent(new Event('rinocost:descargas')),
++  };
++  const gruposCinta: GrupoCinta[] = [
++    esPlantilla
++      ? { titulo: 'Plantilla', comandos: [
++          { id: 'volver', titulo: 'Volver a plantillas', icono: 'volver', onClick: onVolverPlantillas },
++          { id: 'datos', titulo: 'Editar datos', icono: 'editar', activo: editandoDatos, ayuda: 'Cambiar el nombre y los datos', onClick: () => setEditandoDatos((v) => !v) },
++          cmdDescargar,
++        ] }
++      : { titulo: 'Proyecto', comandos: [
++          cmdDescargar,
++          { id: 'ajustar', titulo: 'Ajustar presupuesto', icono: 'ajustar', deshabilitado: proyecto.items_con_precio === 0,
++            ayuda: proyecto.items_con_precio === 0 ? 'Primero arma los precios de los ítems' : 'Bajar o subir el presupuesto hasta un precio referencial', onClick: () => setAjustando(true) },
++          { id: 'datos', titulo: 'Editar datos', icono: 'editar', activo: editandoDatos, ayuda: 'Cambiar el nombre y los datos del proyecto', onClick: () => setEditandoDatos((v) => !v) },
++          { id: 'plantilla', titulo: 'Guardar como plantilla', icono: 'plantilla', ayuda: 'Guardar una copia como plantilla para empezar otros', onClick: onGuardarPlantilla },
++          { id: 'duplicar', titulo: 'Duplicar', icono: 'duplicar', ayuda: 'Crear una copia completa de este proyecto', onClick: onDuplicar },
++          { id: 'eliminar', titulo: 'Eliminar', icono: 'papelera', peligro: true, onClick: onBorrar },
++        ] },
++    { titulo: 'Secciones', comandos: PESTANAS.map((t) => ({ id: `p-${t.id}`, titulo: t.titulo, icono: ICONO_PESTANA[t.id], activo: pestana === t.id, insignia: t.insignia, onClick: () => setPestana(t.id) })) },
++    ...(pestana === 'presupuesto' ? [{ titulo: 'Presupuesto', comandos: [{ id: 'modulo', titulo: 'Nuevo módulo', icono: 'modulo' as IconoCinta, ayuda: 'Agregar un módulo al presupuesto', onClick: () => abrirFormModulo('nuevo') }] }] : []),
++  ];
++  useCinta('proyecto', 1, gruposCinta);
++
+   return (
+     <section>
+       {proyecto.es_plantilla && (
+diff --git a/frontend/src/main.tsx b/frontend/src/main.tsx
+index cf91907..188e1c2 100644
+--- a/frontend/src/main.tsx
++++ b/frontend/src/main.tsx
+@@ -1,10 +1,13 @@
+ import { StrictMode } from 'react';
+ import { createRoot } from 'react-dom/client';
+ import App from './App';
++import { CintaProvider } from './cintaContexto';
+ import './styles.css';
+ 
+ createRoot(document.getElementById('root')!).render(
+   <StrictMode>
+-    <App />
++    <CintaProvider>
++      <App />
++    </CintaProvider>
+   </StrictMode>,
+ );
+diff --git a/frontend/src/menuDisposicion.ts b/frontend/src/menuDisposicion.ts
+index 074f658..656be85 100644
+--- a/frontend/src/menuDisposicion.ts
++++ b/frontend/src/menuDisposicion.ts
+@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
+  *  - modo:     «fijo» (siempre visible, bloqueado) u «auto» (oculto; aparece al acercar el mouse al borde)
+  *  - tamaño:   «expandida» (con textos) o «iconos» (muy delgada, solo símbolos). Vale para fijo y para oculto.
+  *  - posición: «izquierda» (barra vertical) o «arriba» (barra horizontal)
++ *  - cinta:    solo con la barra arriba: pestañas arriba y, debajo, los botones con ícono de la pestaña elegida (como Word o Excel)
+  */
+ export type PosicionMenu = 'izquierda' | 'arriba';
+ export type ModoMenu = 'fijo' | 'auto';
+@@ -13,6 +14,7 @@ export type TamanoMenu = 'expandida' | 'iconos';
+ const CLAVE_POS = 'rinocost.menu.posicion';
+ const CLAVE_MODO = 'rinocost.menu.modo';
+ const CLAVE_TAM = 'rinocost.menu.tam';
++const CLAVE_CINTA = 'rinocost.menu.cinta';
+ 
+ function leer(clave: string): string | null {
+   try { return localStorage.getItem(clave); } catch { return null; }
+@@ -32,28 +34,35 @@ export function leerTamano(): TamanoMenu {
+   return leer(CLAVE_MODO) === 'iconos' ? 'iconos' : 'expandida'; // versión anterior: «iconos» era un modo
+ }
+ 
+-/** Escribe en <html data-menu-pos data-menu-modo data-menu-tam>: el CSS se apoya solo en esos atributos. */
+-export function aplicarDisposicion(pos: PosicionMenu, modo: ModoMenu, tam: TamanoMenu): void {
++export function leerCinta(): boolean {
++  return leer(CLAVE_CINTA) === 'si';
++}
++
++/** Escribe en <html data-menu-pos data-menu-modo data-menu-tam data-menu-cinta>: el CSS se apoya solo en esos atributos. */
++export function aplicarDisposicion(pos: PosicionMenu, modo: ModoMenu, tam: TamanoMenu, cinta: boolean): void {
+   const d = document.documentElement.dataset;
+   d.menuPos = pos;
+   d.menuModo = modo;
+   d.menuTam = tam;
++  d.menuCinta = cinta && pos === 'arriba' ? 'si' : 'no';
+ }
+ 
+ export function useDisposicionMenu() {
+   const [posicion, setPosicion] = useState<PosicionMenu>(leerPosicion);
+   const [modo, setModo] = useState<ModoMenu>(leerModo);
+   const [tamano, setTamano] = useState<TamanoMenu>(leerTamano);
++  const [cinta, setCinta] = useState<boolean>(leerCinta);
+ 
+-  useEffect(() => { aplicarDisposicion(posicion, modo, tamano); }, [posicion, modo, tamano]);
++  useEffect(() => { aplicarDisposicion(posicion, modo, tamano, cinta); }, [posicion, modo, tamano, cinta]);
+ 
+   const guardar = (clave: string, valor: string) => {
+     try { localStorage.setItem(clave, valor); } catch { /* sin almacenamiento: vale solo para esta sesión */ }
+   };
+   return {
+-    posicion, modo, tamano,
++    posicion, modo, tamano, cinta,
+     elegirPosicion: (p: PosicionMenu) => { guardar(CLAVE_POS, p); setPosicion(p); },
+     elegirModo: (m: ModoMenu) => { guardar(CLAVE_MODO, m); setModo(m); },
+     elegirTamano: (t: TamanoMenu) => { guardar(CLAVE_TAM, t); setTamano(t); },
++    elegirCinta: (c: boolean) => { guardar(CLAVE_CINTA, c ? 'si' : 'no'); setCinta(c); },
+   };
+ }
+diff --git a/frontend/src/styles.css b/frontend/src/styles.css
+index dae872d..7e0dd3c 100644
+--- a/frontend/src/styles.css
++++ b/frontend/src/styles.css
+@@ -654,3 +654,72 @@ table { font-variant-numeric:tabular-nums; }   /* los dígitos de las columnas n
+ @media (prefers-reduced-motion:reduce) {
+   .lateral, .lat-panel { transition:none !important; animation:none !important; }
+ }
++
++/* =====================================================================================
++   Barra superior «cinta» (<html data-menu-cinta="si">, solo con el menú arriba): pestañas arriba y, debajo,
++   los botones con ícono de la pestaña elegida, agrupados como en Word o Excel. Ver src/cintaContexto.tsx.
++   Tamaño «expandida»: íconos grandes con su nombre y el título del grupo. Tamaño «íconos»: solo símbolos.
++   ===================================================================================== */
++@media (min-width:801px) {
++  :root[data-menu-pos="arriba"][data-menu-cinta="si"] { --cinta-tabs-h:36px; --barra-h:126px; }
++  :root[data-menu-pos="arriba"][data-menu-cinta="si"][data-menu-tam="iconos"] { --barra-h:82px; }
++  :root[data-menu-pos="arriba"][data-menu-cinta="si"] .lat-panel { top:calc(var(--cinta-tabs-h) + 6px); }
++
++  :root[data-menu-pos="arriba"][data-menu-cinta="si"] .lateral.cinta {
++    --cinta-panel-fondo:color-mix(in srgb, var(--lat-fondo) 91%, var(--lat-tinta) 9%);
++    flex-direction:column; align-items:stretch; gap:0; padding:0; overflow:visible;
++  }
++  .cinta-pestanas {
++    display:flex; align-items:flex-end; gap:2px; height:var(--cinta-tabs-h); flex:none; padding:0 10px;
++    overflow-x:auto; overflow-y:hidden; scrollbar-width:none;
++  }
++  .cinta-pestanas > .marca, .cinta-pestanas > .lat-ajustes, .cinta-contexto { align-self:center; }
++  .cinta-pestanas > .marca { margin-right:8px; }
++  .cinta-pestana {
++    all:unset; box-sizing:border-box; position:relative; z-index:1; display:flex; align-items:center; gap:6px; flex:none; height:31px; margin-bottom:-1px;
++    padding:0 12px; border-top:2px solid transparent; border-radius:7px 7px 0 0; color:var(--lat-tenue); font-size:.92rem; white-space:nowrap; cursor:pointer;
++  }
++  .cinta-pestana .cinta-ico { flex:none; }
++  .cinta-pestana:hover { color:var(--lat-tinta); background:var(--lat-activo); }
++  .cinta-pestana.destacada { color:var(--lat-acento); font-weight:600; }
++  .cinta-pestana.activa { background:var(--cinta-panel-fondo); color:var(--lat-tinta); font-weight:600; border-top-color:var(--obra); }
++  .cinta-pestana.activa .cinta-ico { color:var(--lat-acento); }
++  .cinta-pestana:focus-visible { outline:2px solid var(--lat-acento); outline-offset:-2px; }
++  .cinta-contexto { margin:0 12px 0 auto; max-width:280px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.82rem; color:var(--lat-tenue); }
++  .cinta-contexto + .lat-ajustes { margin-left:0 !important; }
++
++  .cinta-panel {
++    display:flex; align-items:stretch; flex:1; min-height:0; padding:5px 10px 3px; overflow-x:auto; overflow-y:hidden; scrollbar-width:thin;
++    background:var(--cinta-panel-fondo); border-top:1px solid var(--lat-linea);
++  }
++  .cinta-grupo { display:flex; flex-direction:column; justify-content:space-between; flex:none; padding:0 8px; border-right:1px solid var(--lat-linea); }
++  .cinta-grupo:first-child { padding-left:0; }
++  .cinta-grupo:last-child { border-right:0; }
++  .cinta-botones { display:flex; align-items:stretch; gap:2px; flex:1; min-height:0; }
++  .cinta-grupo-titulo { padding-top:2px; font-size:.72rem; line-height:1.2; text-align:center; white-space:nowrap; color:var(--lat-tenue); }
++
++  .cinta-cmd {
++    all:unset; box-sizing:border-box; position:relative; display:flex; flex-direction:column; align-items:center; justify-content:flex-start; gap:4px;
++    min-width:60px; max-width:94px; padding:6px 7px 4px; border-radius:7px; color:var(--lat-tinta); font-size:.78rem; line-height:1.15; text-align:center; cursor:pointer;
++  }
++  .cinta-cmd-ico { position:relative; display:grid; place-items:center; color:var(--lat-acento); }
++  .cinta-cmd:hover:not(:disabled) { background:var(--lat-activo); }
++  .cinta-cmd.activo { background:var(--lat-activo); box-shadow:inset 0 -2px 0 var(--obra); }
++  .cinta-cmd.destacado .cinta-etiqueta { font-weight:650; }
++  .cinta-cmd:disabled { opacity:.4; cursor:default; }
++  .cinta-cmd.peligro .cinta-cmd-ico { color:var(--cinta-peligro, #F2918A); }
++  .cinta-cmd:focus-visible { outline:2px solid var(--lat-acento); outline-offset:-2px; }
++  .cinta-insignia {
++    position:absolute; top:-6px; right:-10px; min-width:16px; height:16px; padding:0 4px; display:grid; place-items:center;
++    border-radius:8px; background:var(--obra); color:#1B1B1B; font-size:.68rem; font-weight:700; line-height:1;
++  }
++
++  /* Tamaño «íconos»: cinta baja, solo símbolos (el nombre queda como ayuda al pasar el mouse) */
++  :root[data-menu-tam="iconos"] .cinta-etiqueta, :root[data-menu-tam="iconos"] .cinta-grupo-titulo { display:none; }
++  :root[data-menu-tam="iconos"] .cinta-panel { align-items:center; padding:3px 10px; }
++  :root[data-menu-tam="iconos"] .cinta-grupo { justify-content:center; }
++  :root[data-menu-tam="iconos"] .cinta-cmd { min-width:0; padding:7px 9px; }
++  :root[data-menu-tam="iconos"] .cinta-cmd .cinta-ico { width:20px; height:20px; }
++}
++:root[data-estilo="moderno"][data-tema="claro"] { --cinta-peligro:#B3261E; }
++:root[data-tema="claro"]:not([data-estilo="moderno"]) .cinta-cmd.peligro .cinta-cmd-ico { color:#B3261E; }
+-- 
+2.43.0
+

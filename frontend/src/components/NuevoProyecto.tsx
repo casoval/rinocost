@@ -1,3 +1,4 @@
+import { useCinta, type IconoCinta } from '../cintaContexto';
 import { useRef, useState, type FormEvent } from 'react';
 import type { ModeloCostos, PlantillaOut, ProyectoNuevo } from '../types';
 import './nuevo.css';
@@ -52,8 +53,8 @@ export function NuevoProyecto({ modelos, ocupado, onCrearBlanco, onImportarB1, p
 
   const puedeEnviar = !ocupado && (como === 'blanco' ? nombre.trim() !== '' : como === 'plantilla' ? nombre.trim() !== '' && !!elegida : archivo !== null);
 
-  function enviar(e: FormEvent) {
-    e.preventDefault();
+  function enviar(e?: FormEvent) {
+    e?.preventDefault();
     if (!puedeEnviar) return;
     if (como === 'plantilla' && elegida) {
       onAplicarPlantilla(elegida.id, { nombre: nombre.trim(), entidad: entidad.trim(), ubicacion: ubicacion.trim(), notas: notas.trim(), modelo: modeloPl });
@@ -63,6 +64,16 @@ export function NuevoProyecto({ modelos, ocupado, onCrearBlanco, onImportarB1, p
       onImportarB1(archivo, nombre, modelo);
     }
   }
+
+  const COMO: Record<Como, { texto: string; icono: IconoCinta }> = {
+    blanco: { texto: 'En blanco', icono: 'documento' },
+    b1: { texto: 'Importar B-1', icono: 'subir' },
+    plantilla: { texto: 'Desde plantilla', icono: 'plantilla' },
+  };
+  useCinta('nuevo', 1, [
+    { titulo: 'Empezar', comandos: OPCIONES.map((o) => ({ id: o.id, titulo: COMO[o.id].texto, icono: COMO[o.id].icono, activo: como === o.id, ayuda: o.titulo, onClick: () => setComo(o.id) })) },
+    { titulo: 'Proyecto', comandos: [{ id: 'crear', titulo: como === 'b1' ? 'Importar y crear' : 'Crear proyecto', icono: 'check', destacado: true, deshabilitado: !puedeEnviar, ayuda: 'Crear el proyecto con lo que llenaste', onClick: () => enviar() }] },
+  ]);
 
   return (
     <section className="nuevo">

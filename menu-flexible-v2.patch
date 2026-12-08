@@ -1,0 +1,565 @@
+From 42a12c0a08b8c87180b85a399a7b03ac0b2fda90 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 7 Dec 2026 23:25:28 +0000
+Subject: [PATCH] =?UTF-8?q?Men=C3=BA:=20fijar/ocultar=20=C3=97=20expandida?=
+ =?UTF-8?q?/=C3=ADconos,=20recuadro=20de=20apariencia=20y=20barra=20de=20d?=
+ =?UTF-8?q?esplazamiento=20fina?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ frontend/index.html                     |   9 +-
+ frontend/src/components/MenuLateral.tsx | 119 ++++++++++-------
+ frontend/src/menuDisposicion.ts         |  64 ++++-----
+ frontend/src/styles.css                 | 171 +++++++++++++-----------
+ 4 files changed, 203 insertions(+), 160 deletions(-)
+
+diff --git a/frontend/index.html b/frontend/index.html
+index 6195b4c..c0e1302 100644
+--- a/frontend/index.html
++++ b/frontend/index.html
+@@ -19,11 +19,16 @@
+         try { e = localStorage.getItem('rinocost.estilo') === 'moderno' ? 'moderno' : 'clasico'; } catch (x) {}
+         document.documentElement.setAttribute('data-estilo', e);
+         // Disposición del menú (misma lógica que src/menuDisposicion.ts)
+-        var mp = 'izquierda', mm = 'fijo';
++        var mp = 'izquierda', mm = 'fijo', mt = 'expandida';
+         try { mp = localStorage.getItem('rinocost.menu.posicion') === 'arriba' ? 'arriba' : 'izquierda'; } catch (x) {}
+-        try { var v = localStorage.getItem('rinocost.menu.modo'); mm = v === 'iconos' || v === 'auto' ? v : 'fijo'; } catch (x) {}
++        try {
++          var v = localStorage.getItem('rinocost.menu.modo'), w = localStorage.getItem('rinocost.menu.tam');
++          mm = v === 'auto' ? 'auto' : 'fijo';
++          mt = w === 'iconos' || w === 'expandida' ? w : (v === 'iconos' ? 'iconos' : 'expandida');
++        } catch (x) {}
+         document.documentElement.setAttribute('data-menu-pos', mp);
+         document.documentElement.setAttribute('data-menu-modo', mm);
++        document.documentElement.setAttribute('data-menu-tam', mt);
+       })();
+     </script>
+   </head>
+diff --git a/frontend/src/components/MenuLateral.tsx b/frontend/src/components/MenuLateral.tsx
+index dfa009a..2d94e01 100644
+--- a/frontend/src/components/MenuLateral.tsx
++++ b/frontend/src/components/MenuLateral.tsx
+@@ -1,6 +1,6 @@
+ import { useEffect, useRef, useState } from 'react';
+ import { useEstilo, useTema, type Estilo, type Tema } from '../tema';
+-import { useDisposicionMenu, type ModoMenu, type PosicionMenu } from '../menuDisposicion';
++import { useDisposicionMenu, type ModoMenu, type PosicionMenu, type TamanoMenu } from '../menuDisposicion';
+ import logoClaro from '../assets/logo-claro.png';
+ import logoOscuro from '../assets/logo-oscuro.png';
+ import logoModerno from '../assets/logo-alt-oscuro.png';
+@@ -8,7 +8,7 @@ import logoModerno from '../assets/logo-alt-oscuro.png';
+ export type Vista = 'proyectos' | 'nuevo' | 'bibliotecas' | 'modelos' | 'diseno' | 'configuracion';
+ 
+ type Dibujo = 'carpeta' | 'libro' | 'calculo' | 'pincel' | 'engranaje' | 'mas' | 'sol' | 'luna' | 'auto' | 'pantalla'
+-  | 'izquierda' | 'arriba' | 'fijo' | 'iconos' | 'ocultar' | 'ajustes';
++  | 'izquierda' | 'arriba' | 'fijo' | 'iconos' | 'ocultar' | 'ajustes' | 'expandida';
+ const TRAZOS: Record<Dibujo, string> = {
+   carpeta: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+   libro: 'M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11',
+@@ -25,6 +25,7 @@ const TRAZOS: Record<Dibujo, string> = {
+   fijo: 'M9 4h6l-1 6 3 3H7l3-3zM12 13v7',
+   iconos: 'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM7.5 5v14M5.2 9h.01M5.2 12h.01M5.2 15h.01',
+   ocultar: 'M3 4v16M8 12h13M16 7l5 5-5 5',
++  expandida: 'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM12 5v14M5.5 9.5h3.5M5.5 12h3.5M5.5 14.5h3.5',
+   ajustes: 'M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6',
+ };
+ 
+@@ -79,9 +80,13 @@ const POSICIONES: { id: PosicionMenu; texto: string; icono: Dibujo; ayuda: strin
+ ];
+ 
+ const MODOS: { id: ModoMenu; texto: string; icono: Dibujo; ayuda: string }[] = [
+-  { id: 'fijo', texto: 'Fijo', icono: 'fijo', ayuda: 'Siempre visible y completo' },
+-  { id: 'iconos', texto: 'Íconos', icono: 'iconos', ayuda: 'Muy delgado, solo símbolos. Se abre al pasar el mouse' },
+-  { id: 'auto', texto: 'Ocultar', icono: 'ocultar', ayuda: 'Oculto. Aparece al acercar el mouse al borde de la pantalla' },
++  { id: 'fijo', texto: 'Fijar', icono: 'fijo', ayuda: 'Siempre visible, bloqueado en su sitio' },
++  { id: 'auto', texto: 'Ocultar', icono: 'ocultar', ayuda: 'Se esconde y aparece al acercar el mouse al borde de la pantalla' },
++];
++
++const TAMANOS: { id: TamanoMenu; texto: string; icono: Dibujo; ayuda: string }[] = [
++  { id: 'expandida', texto: 'Expandida', icono: 'expandida', ayuda: 'Con íconos y textos' },
++  { id: 'iconos', texto: 'Íconos', icono: 'iconos', ayuda: 'Muy delgada, solo símbolos' },
+ ];
+ 
+ interface Props {
+@@ -99,35 +104,39 @@ interface Props {
+ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEdicion, onInicio }: Props) {
+   const [tema, elegirTema] = useTema();
+   const [estilo, elegirEstilo] = useEstilo();
+-  const { posicion, modo, elegirPosicion, elegirModo } = useDisposicionMenu();
++  const { posicion, modo, tamano, elegirPosicion, elegirModo, elegirTamano } = useDisposicionMenu();
+ 
+-  // Barra «delgada» u «oculta»: se muestra completa mientras el mouse esté encima (con una pequeña espera para no parpadear)
++  // Menú oculto: se muestra mientras el mouse esté encima (o el teclado dentro, o el recuadro de ajustes abierto)
+   const [visible, setVisible] = useState(false);
+-  const [foco, setFoco] = useState(false); // el teclado está dentro del menú: también se muestra completo
+-  const [ajustes, setAjustes] = useState(false); // panel de apariencia cuando el menú va arriba
+-  const expandida = visible || foco;
++  const [foco, setFoco] = useState(false);
++  const [ajustes, setAjustes] = useState(false); // recuadro de apariencia y disposición
++  const expandida = visible || foco || ajustes;
+   const reloj = useRef<number>();
+   const caja = useRef<HTMLElement>(null);
++  const panel = useRef<HTMLDivElement>(null);
+   const pendiente = () => window.clearTimeout(reloj.current);
+-  const mostrar = (demora = 0) => { pendiente(); reloj.current = window.setTimeout(() => setVisible(true), demora); };
+-  const ocultar = () => { pendiente(); reloj.current = window.setTimeout(() => { setVisible(false); setAjustes(false); }, 280); };
++  const mostrar = () => { pendiente(); setVisible(true); };
++  const ocultar = () => { pendiente(); reloj.current = window.setTimeout(() => setVisible(false), 280); };
+   useEffect(() => pendiente, []);
+   useEffect(() => { if (modo === 'fijo') setVisible(false); }, [modo]);
+   useEffect(() => {
+     if (!ajustes) return;
+-    const fuera = (e: MouseEvent) => { if (caja.current && !caja.current.contains(e.target as Node)) setAjustes(false); };
++    const fuera = (e: MouseEvent) => {
++      const n = e.target as Node;
++      if (!caja.current?.contains(n) && !panel.current?.contains(n)) setAjustes(false);
++    };
+     const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape') setAjustes(false); };
+     document.addEventListener('mousedown', fuera);
+     document.addEventListener('keydown', tecla);
+     return () => { document.removeEventListener('mousedown', fuera); document.removeEventListener('keydown', tecla); };
+   }, [ajustes]);
+ 
+-  /** Al elegir una opción, la barra delgada u oculta se vuelve a recoger. */
++  /** Al elegir una opción, el menú oculto se vuelve a recoger. */
+   function recoger() {
+-    if (modo === 'fijo') { setAjustes(false); return; }
++    setAjustes(false);
++    if (modo === 'fijo') return;
+     pendiente();
+     setVisible(false);
+-    setAjustes(false);
+   }
+   const cambiar = (v: Vista) => { onCambiar(v); recoger(); };
+   const inicio = () => { onInicio(); recoger(); };
+@@ -151,14 +160,14 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEd
+       </button>
+       {modo === 'auto' && (
+         <button type="button" className="lat-zona" aria-label="Mostrar el menú" title="Mostrar el menú"
+-                onMouseEnter={() => mostrar()} onMouseLeave={ocultar} onClick={() => { pendiente(); setVisible(true); }} />
++                onMouseEnter={mostrar} onMouseLeave={ocultar} onClick={() => { pendiente(); setVisible(true); }} />
+       )}
+       <aside id="menu-lateral" ref={caja}
+-             className={['lateral', abierto && 'abierto', expandida && 'expandida', ajustes && 'con-ajustes'].filter(Boolean).join(' ')}
++             className={['lateral', abierto && 'abierto', expandida && 'expandida'].filter(Boolean).join(' ')}
+              onFocus={(e) => setFoco(e.target.matches(':focus-visible'))}
+              onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFoco(false); }}
+-             onMouseEnter={() => { if (modo !== 'fijo') mostrar(modo === 'iconos' ? 120 : 0); }}
+-             onMouseLeave={() => { if (modo !== 'fijo') ocultar(); }}>
++             onMouseEnter={() => { if (modo === 'auto') mostrar(); }}
++             onMouseLeave={() => { if (modo === 'auto') ocultar(); }}>
+         <div className="marca">
+           <h1>
+             {/* Se muestra un solo logo según el estilo y la apariencia (el CSS oculta los demás) */}
+@@ -209,12 +218,50 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEd
+           ))}
+         </nav>
+ 
+-        <button type="button" className="lat-ajustes" aria-expanded={ajustes} aria-controls="lat-panel-ajustes"
++        <button type="button" className={ajustes ? 'lat-ajustes activo' : 'lat-ajustes'} aria-expanded={ajustes} aria-haspopup="dialog" aria-controls="lat-panel-ajustes"
+                 title="Apariencia y menú" onClick={() => setAjustes((a) => !a)}>
+-          <Icono forma="ajustes" /> <span className="lat-texto-btn">Apariencia</span>
++          <Icono forma="ajustes" /> <span className="lat-texto-btn">Apariencia y menú</span>
+         </button>
+-
+-        <div className="lat-tema" id="lat-panel-ajustes">
++      </aside>
++      {ajustes && (
++        <div ref={panel} id="lat-panel-ajustes" className="lat-panel" role="dialog" aria-label="Apariencia y menú"
++             onMouseEnter={() => { if (modo === 'auto') mostrar(); }} onMouseLeave={() => { if (modo === 'auto') ocultar(); }}>
++          <div className="lat-disp-grupo">
++            <div role="radiogroup" aria-label="Fijar u ocultar el menú">
++              <span className="lat-tema-titulo">Fijar u ocultar</span>
++              <div className="lat-tema-opciones dos">
++                {MODOS.map((m) => (
++                  <button key={m.id} type="button" role="radio" aria-checked={modo === m.id} title={m.ayuda}
++                          className={modo === m.id ? 'lat-tema-op activo' : 'lat-tema-op'} onClick={() => elegirModo(m.id)}>
++                    <Icono forma={m.icono} /> {m.texto}
++                  </button>
++                ))}
++              </div>
++            </div>
++            <div role="radiogroup" aria-label="Tamaño del menú">
++              <span className="lat-tema-titulo">Tamaño</span>
++              <div className="lat-tema-opciones dos">
++                {TAMANOS.map((t) => (
++                  <button key={t.id} type="button" role="radio" aria-checked={tamano === t.id} title={t.ayuda}
++                          className={tamano === t.id ? 'lat-tema-op activo' : 'lat-tema-op'} onClick={() => elegirTamano(t.id)}>
++                    <Icono forma={t.icono} /> {t.texto}
++                  </button>
++                ))}
++              </div>
++            </div>
++            <div role="radiogroup" aria-label="Posición del menú">
++              <span className="lat-tema-titulo">Posición</span>
++              <div className="lat-tema-opciones dos">
++                {POSICIONES.map((p) => (
++                  <button key={p.id} type="button" role="radio" aria-checked={posicion === p.id} title={p.ayuda}
++                          className={posicion === p.id ? 'lat-tema-op activo' : 'lat-tema-op'} onClick={() => elegirPosicion(p.id)}>
++                    <Icono forma={p.icono} /> {p.texto}
++                  </button>
++                ))}
++              </div>
++            </div>
++          </div>
++          <div className="lat-panel-linea" />
+           <div role="radiogroup" aria-label="Apariencia">
+             <span className="lat-tema-titulo">Apariencia</span>
+             <div className="lat-tema-opciones cuatro">
+@@ -237,30 +284,8 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEd
+               ))}
+             </div>
+           </div>
+-          <div role="radiogroup" aria-label="Posición del menú" className="lat-disp">
+-            <span className="lat-tema-titulo">Posición del menú</span>
+-            <div className="lat-tema-opciones dos">
+-              {POSICIONES.map((p) => (
+-                <button key={p.id} type="button" role="radio" aria-checked={posicion === p.id} title={p.ayuda}
+-                        className={posicion === p.id ? 'lat-tema-op activo' : 'lat-tema-op'} onClick={() => elegirPosicion(p.id)}>
+-                  <Icono forma={p.icono} /> {p.texto}
+-                </button>
+-              ))}
+-            </div>
+-          </div>
+-          <div role="radiogroup" aria-label="Comportamiento del menú" className="lat-disp">
+-            <span className="lat-tema-titulo">Comportamiento</span>
+-            <div className="lat-tema-opciones">
+-              {MODOS.map((m) => (
+-                <button key={m.id} type="button" role="radio" aria-checked={modo === m.id} title={m.ayuda}
+-                        className={modo === m.id ? 'lat-tema-op activo' : 'lat-tema-op'} onClick={() => elegirModo(m.id)}>
+-                  <Icono forma={m.icono} /> {m.texto}
+-                </button>
+-              ))}
+-            </div>
+-          </div>
+         </div>
+-      </aside>
++      )}
+     </>
+   );
+ }
+diff --git a/frontend/src/menuDisposicion.ts b/frontend/src/menuDisposicion.ts
+index 5b9d4b0..074f658 100644
+--- a/frontend/src/menuDisposicion.ts
++++ b/frontend/src/menuDisposicion.ts
+@@ -1,55 +1,59 @@
+ import { useEffect, useState } from 'react';
+ 
+ /**
+- * Disposición del menú, independiente de la apariencia y del estilo:
+- *  - posición:      «izquierda» (barra lateral) o «arriba» (barra horizontal)
+- *  - comportamiento:
+- *      «fijo»   siempre visible y completo (bloqueado)
+- *      «iconos» muy delgado, solo con símbolos; se despliega al pasar el mouse por encima
+- *      «auto»   oculto; aparece al acercar el mouse al borde de la pantalla
++ * Disposición del menú, independiente de la apariencia y del estilo. Son tres decisiones separadas:
++ *  - modo:     «fijo» (siempre visible, bloqueado) u «auto» (oculto; aparece al acercar el mouse al borde)
++ *  - tamaño:   «expandida» (con textos) o «iconos» (muy delgada, solo símbolos). Vale para fijo y para oculto.
++ *  - posición: «izquierda» (barra vertical) o «arriba» (barra horizontal)
+  */
+ export type PosicionMenu = 'izquierda' | 'arriba';
+-export type ModoMenu = 'fijo' | 'iconos' | 'auto';
++export type ModoMenu = 'fijo' | 'auto';
++export type TamanoMenu = 'expandida' | 'iconos';
+ 
+ const CLAVE_POS = 'rinocost.menu.posicion';
+ const CLAVE_MODO = 'rinocost.menu.modo';
++const CLAVE_TAM = 'rinocost.menu.tam';
++
++function leer(clave: string): string | null {
++  try { return localStorage.getItem(clave); } catch { return null; }
++}
+ 
+ export function leerPosicion(): PosicionMenu {
+-  try {
+-    return localStorage.getItem(CLAVE_POS) === 'arriba' ? 'arriba' : 'izquierda';
+-  } catch {
+-    return 'izquierda';
+-  }
++  return leer(CLAVE_POS) === 'arriba' ? 'arriba' : 'izquierda';
+ }
+ 
+ export function leerModo(): ModoMenu {
+-  try {
+-    const v = localStorage.getItem(CLAVE_MODO);
+-    return v === 'iconos' || v === 'auto' ? v : 'fijo';
+-  } catch {
+-    return 'fijo';
+-  }
++  return leer(CLAVE_MODO) === 'auto' ? 'auto' : 'fijo';
++}
++
++export function leerTamano(): TamanoMenu {
++  const t = leer(CLAVE_TAM);
++  if (t === 'iconos' || t === 'expandida') return t;
++  return leer(CLAVE_MODO) === 'iconos' ? 'iconos' : 'expandida'; // versión anterior: «iconos» era un modo
+ }
+ 
+-/** Escribe en <html data-menu-pos="izquierda|arriba" data-menu-modo="fijo|iconos|auto">: el CSS se apoya solo en esos atributos. */
+-export function aplicarDisposicion(pos: PosicionMenu, modo: ModoMenu): void {
+-  document.documentElement.dataset.menuPos = pos;
+-  document.documentElement.dataset.menuModo = modo;
++/** Escribe en <html data-menu-pos data-menu-modo data-menu-tam>: el CSS se apoya solo en esos atributos. */
++export function aplicarDisposicion(pos: PosicionMenu, modo: ModoMenu, tam: TamanoMenu): void {
++  const d = document.documentElement.dataset;
++  d.menuPos = pos;
++  d.menuModo = modo;
++  d.menuTam = tam;
+ }
+ 
+ export function useDisposicionMenu() {
+   const [posicion, setPosicion] = useState<PosicionMenu>(leerPosicion);
+   const [modo, setModo] = useState<ModoMenu>(leerModo);
++  const [tamano, setTamano] = useState<TamanoMenu>(leerTamano);
+ 
+-  useEffect(() => { aplicarDisposicion(posicion, modo); }, [posicion, modo]);
++  useEffect(() => { aplicarDisposicion(posicion, modo, tamano); }, [posicion, modo, tamano]);
+ 
+-  const elegirPosicion = (p: PosicionMenu) => {
+-    try { localStorage.setItem(CLAVE_POS, p); } catch { /* sin almacenamiento: vale solo para esta sesión */ }
+-    setPosicion(p);
++  const guardar = (clave: string, valor: string) => {
++    try { localStorage.setItem(clave, valor); } catch { /* sin almacenamiento: vale solo para esta sesión */ }
+   };
+-  const elegirModo = (m: ModoMenu) => {
+-    try { localStorage.setItem(CLAVE_MODO, m); } catch { /* sin almacenamiento: vale solo para esta sesión */ }
+-    setModo(m);
++  return {
++    posicion, modo, tamano,
++    elegirPosicion: (p: PosicionMenu) => { guardar(CLAVE_POS, p); setPosicion(p); },
++    elegirModo: (m: ModoMenu) => { guardar(CLAVE_MODO, m); setModo(m); },
++    elegirTamano: (t: TamanoMenu) => { guardar(CLAVE_TAM, t); setTamano(t); },
+   };
+-  return { posicion, modo, elegirPosicion, elegirModo };
+ }
+diff --git a/frontend/src/styles.css b/frontend/src/styles.css
+index da1b427..dae872d 100644
+--- a/frontend/src/styles.css
++++ b/frontend/src/styles.css
+@@ -386,8 +386,6 @@ table { font-variant-numeric:tabular-nums; }   /* los dígitos de las columnas n
+ .traer-cab .boton { white-space:nowrap; flex:none; }
+ 
+ /* Selector de apariencia (pie del menú) */
+-.lat-tema { margin-top:auto; padding-top:12px; border-top:1px solid var(--lat-linea); display:grid; gap:10px; }
+-.lat-tema > div { display:grid; gap:5px; }
+ .lat-tema-opciones.dos, .lat-tema-opciones.cuatro { grid-template-columns:repeat(2,1fr); }
+ .lat-tema-titulo { padding:0 6px; font-size:.78rem; color:var(--lat-tenue); }
+ .lat-tema-opciones { display:grid; grid-template-columns:repeat(3,1fr); gap:3px; padding:3px; border:1px solid var(--lat-linea); border-radius:7px; background:var(--lat-campo); }
+@@ -519,61 +517,91 @@ table { font-variant-numeric:tabular-nums; }   /* los dígitos de las columnas n
+ :root[data-estilo="moderno"] .modo-op.activo { background:linear-gradient(135deg,#FFA21F,#FF5A00); color:#1A0F05; }
+ 
+ /* =====================================================================================
+-   Disposición del menú (<html data-menu-pos="izquierda|arriba" data-menu-modo="fijo|iconos|auto">).
+-   Se maneja desde el propio menú (Apariencia → «Posición del menú» y «Comportamiento»); ver src/menuDisposicion.ts.
+-     fijo    siempre visible y completo (bloqueado)
+-     iconos  muy delgado, solo símbolos; al pasar el mouse se abre encima del contenido
+-     auto    oculto; aparece al acercar el mouse al borde (o al tocar la pestaña del borde)
+-   Solo vale en pantallas anchas: en el teléfono se conserva el botón «Menú».
++   Disposición del menú (<html data-menu-pos data-menu-modo data-menu-tam>); ver src/menuDisposicion.ts.
++   Tres decisiones independientes, que se cambian desde el recuadro «Apariencia y menú»:
++     modo      fijo (siempre visible) · auto (oculto; aparece al acercar el mouse al borde)
++     tamaño    expandida (con textos) · iconos (muy delgada, solo símbolos)
++     posición  izquierda · arriba
++   Sirven todas las combinaciones. En el teléfono se conserva el botón «Menú» de siempre.
+    ===================================================================================== */
+-.lat-ajustes, .lat-zona { display:none; }
++.lat-zona { display:none; }
++
++/* Barra de desplazamiento fina que solo aparece al acercarse (en vez de la gruesa del sistema) */
++.lateral, .lat-panel { scrollbar-width:thin; scrollbar-color:transparent transparent; }
++.lateral:hover, .lateral:focus-within, .lat-panel:hover { scrollbar-color:color-mix(in srgb, var(--lat-tinta) 32%, transparent) transparent; }
++@supports not (scrollbar-color:auto) {
++  .lateral::-webkit-scrollbar { width:8px; }
++  .lateral::-webkit-scrollbar-track { background:transparent; }
++  .lateral::-webkit-scrollbar-thumb { background:transparent; border-radius:8px; border:2px solid transparent; background-clip:content-box; }
++  .lateral:hover::-webkit-scrollbar-thumb { background-color:color-mix(in srgb, var(--lat-tinta) 32%, transparent); }
++}
++
++/* Botón que abre el recuadro de apariencia y menú, al pie del menú */
++.lateral .lat-ajustes {
++  all:unset; box-sizing:border-box; display:flex; align-items:center; gap:9px; width:100%; margin-top:auto; padding:8px 10px;
++  border:1px solid var(--lat-linea); border-radius:8px; background:var(--lat-campo); color:var(--lat-tenue); cursor:pointer; white-space:nowrap;
++}
++.lateral .lat-ajustes .lat-icono { flex:none; }
++.lateral .lat-ajustes:hover, .lateral .lat-ajustes.activo { background:var(--lat-activo); color:var(--lat-tinta); }
++.lateral .lat-ajustes:focus-visible { outline:2px solid var(--lat-acento); outline-offset:1px; }
++
++/* Recuadro flotante: así el menú no carga con todas las opciones a la vista */
++.lat-panel {
++  position:fixed; z-index:60; left:12px; right:12px; bottom:12px; display:grid; gap:12px; padding:12px; max-height:calc(100vh / var(--escala) - 24px); overflow-y:auto;
++  border:1px solid var(--lat-linea); border-radius:12px; background:var(--lat-fondo); color:var(--lat-tinta);
++  box-shadow:0 18px 44px -12px rgba(0,0,0,.55); animation:lat-panel-entra .14s ease-out;
++}
++.lat-panel > div, .lat-disp-grupo > div { display:grid; gap:5px; }
++.lat-disp-grupo { display:grid; gap:10px; }
++.lat-panel-linea { height:1px; background:var(--lat-linea); }
++.lat-panel .lat-tema-opciones { grid-template-columns:repeat(2,1fr); }
++@keyframes lat-panel-entra { from { opacity:0; transform:translateY(6px) scale(.98); } }
++
++/* En el teléfono el recuadro es una hoja al pie y no se ofrecen las opciones de posición */
++@media (max-width:800px) {
++  .lat-disp-grupo, .lat-panel-linea, .lat-zona { display:none !important; }
++}
+ 
+ @media (min-width:801px) {
+-  :root { --lat-ancho:224px; --lat-delgado:58px; --barra-h:52px; }
+-  :root[data-menu-pos="arriba"][data-menu-modo="iconos"] { --barra-h:42px; }
++  :root { --lat-ancho:224px; --lat-delgado:58px; --lat-actual:var(--lat-ancho); --barra-h:52px; }
++  :root[data-menu-tam="iconos"] { --lat-actual:var(--lat-delgado); --barra-h:42px; }
+ 
+-  /* ---------- Izquierda · delgado (solo íconos) y oculto: la barra flota encima del contenido ---------- */
+-  :root[data-menu-pos="izquierda"]:is([data-menu-modo="iconos"], [data-menu-modo="auto"]) .lateral {
+-    position:fixed; top:0; left:0; z-index:40; width:var(--lat-ancho);
+-    transition:width .18s ease, transform .2s ease, box-shadow .2s ease, padding .18s ease;
+-  }
+-  :root[data-menu-pos="izquierda"][data-menu-modo="iconos"] .app { grid-template-columns:var(--lat-delgado) minmax(0,1fr); }
+-  :root[data-menu-pos="izquierda"][data-menu-modo="iconos"] .principal { grid-column:2; }
+-  :root[data-menu-pos="izquierda"][data-menu-modo="auto"] .app { grid-template-columns:minmax(0,1fr); }
+-  :root[data-menu-pos="izquierda"][data-menu-modo="auto"] .principal { grid-column:1; }
++  .lat-panel { right:auto; width:262px; }
+ 
+-  :root[data-menu-pos="izquierda"][data-menu-modo="iconos"] .lateral:not(.expandida) { width:var(--lat-delgado); padding:14px 7px; overflow:hidden; }
+-  :root[data-menu-pos="izquierda"][data-menu-modo="iconos"] .lateral.expandida,
+-  :root[data-menu-pos="izquierda"][data-menu-modo="auto"] .lateral.expandida { box-shadow:8px 0 28px -8px rgba(0,0,0,.5); }
+-  :root[data-menu-pos="izquierda"][data-menu-modo="iconos"] .lateral { overflow-x:hidden; }
++  /* ---------- Izquierda ---------- */
++  :root[data-menu-pos="izquierda"] .app { grid-template-columns:var(--lat-actual) minmax(0,1fr); }
++  :root[data-menu-pos="izquierda"] .lat-panel { left:calc(var(--lat-actual) + 8px); }
++  /* Oculta: la barra flota encima del contenido y se desliza desde el borde */
++  :root[data-menu-pos="izquierda"][data-menu-modo="auto"] .app { grid-template-columns:minmax(0,1fr); }
++  :root[data-menu-pos="izquierda"][data-menu-modo="auto"] .lateral {
++    position:fixed; top:0; left:0; z-index:40; width:var(--lat-actual); transition:transform .2s ease, box-shadow .2s ease;
++  }
+   :root[data-menu-pos="izquierda"][data-menu-modo="auto"] .lateral:not(.expandida) { transform:translateX(-103%); box-shadow:none; }
++  :root[data-menu-pos="izquierda"][data-menu-modo="auto"] .lateral.expandida { box-shadow:8px 0 28px -8px rgba(0,0,0,.5); }
+ 
+-  /* Barra delgada cerrada: solo símbolos, centrados */
+-  :root[data-menu-pos="izquierda"][data-menu-modo="iconos"] .lateral:not(.expandida) :is(.lat-texto, .lat-texto-btn, .lat-cab, .lat-nota, .lat-tema, .lat-cuenta, .proyecto.sub) { display:none; }
+-  :root[data-menu-pos="izquierda"][data-menu-modo="iconos"] .lateral:not(.expandida) .marca { padding:2px 0 10px; display:flex; justify-content:center; }
+-  :root[data-menu-pos="izquierda"][data-menu-modo="iconos"] .lateral:not(.expandida) .marca h1 { width:38px; height:31px; overflow:hidden; }
+-  :root[data-menu-pos="izquierda"][data-menu-modo="iconos"] .lateral:not(.expandida) .marca .logo { width:127px; max-width:none; }
+-  :root[data-menu-pos="izquierda"][data-menu-modo="iconos"] .lateral:not(.expandida) .lat-nuevo { padding:9px 0; }
+-  :root[data-menu-pos="izquierda"][data-menu-modo="iconos"] .lateral:not(.expandida) .lat-seccion { padding:8px 0; }
+-  :root[data-menu-pos="izquierda"][data-menu-modo="iconos"] .lateral:not(.expandida) .opcion { justify-content:center; padding:9px 0; }
+-  :root[data-menu-pos="izquierda"][data-menu-modo="iconos"] .lateral:not(.expandida) .lat-icono { width:20px; height:20px; }
+-  :root[data-menu-pos="izquierda"][data-menu-modo="iconos"] .lateral .lat-texto,
+-  :root[data-menu-pos="izquierda"][data-menu-modo="iconos"] .lateral .lat-texto-btn { white-space:nowrap; }
+-
+-  /* Pestaña del borde (oculto): zona sensible al mouse + una marca que avisa que ahí hay un menú */
+-  :root[data-menu-modo="auto"] .lat-zona {
+-    display:block; position:fixed; z-index:39; border:0; padding:0; background:transparent; cursor:pointer; top:0; left:0;
+-  }
+-  :root[data-menu-modo="auto"] .lat-zona::after {
+-    content:""; position:absolute; background:var(--obra); opacity:.55; transition:opacity .15s, width .15s, height .15s;
+-  }
+-  :root[data-menu-modo="auto"] .lat-zona:hover::after, :root[data-menu-modo="auto"] .lat-zona:focus-visible::after { opacity:1; }
++  /* Solo íconos (fijo u oculta): columna delgada con símbolos centrados */
++  :root[data-menu-pos="izquierda"][data-menu-tam="iconos"] .lateral { padding:14px 7px; overflow-x:hidden; }
++  :root[data-menu-pos="izquierda"][data-menu-tam="iconos"] .lateral :is(.lat-texto, .lat-texto-btn, .lat-cab, .lat-nota, .lat-cuenta, .proyecto.sub) { display:none; }
++  :root[data-menu-pos="izquierda"][data-menu-tam="iconos"] .lateral .marca { padding:2px 0 10px; display:flex; justify-content:center; }
++  :root[data-menu-pos="izquierda"][data-menu-tam="iconos"] .lateral .marca h1 { width:38px; height:31px; overflow:hidden; }
++  :root[data-menu-pos="izquierda"][data-menu-tam="iconos"] .lateral .marca .logo { width:127px; max-width:none; }
++  :root[data-menu-pos="izquierda"][data-menu-tam="iconos"] .lateral .lat-nuevo { padding:9px 0; }
++  :root[data-menu-pos="izquierda"][data-menu-tam="iconos"] .lateral .lat-seccion { padding:8px 0; }
++  :root[data-menu-pos="izquierda"][data-menu-tam="iconos"] .lateral .opcion { justify-content:center; padding:9px 0; }
++  :root[data-menu-pos="izquierda"][data-menu-tam="iconos"] .lateral .lat-ajustes { justify-content:center; padding:9px 0; }
++  :root[data-menu-pos="izquierda"][data-menu-tam="iconos"] .lateral .lat-icono { width:20px; height:20px; }
++
++  /* Pestaña del borde (modo oculto): zona sensible al mouse con una marca que avisa que ahí hay un menú */
++  :root[data-menu-modo="auto"] .lat-zona { display:block; position:fixed; z-index:39; top:0; left:0; border:0; padding:0; background:transparent; cursor:pointer; }
++  :root[data-menu-modo="auto"] .lat-zona::after { content:""; position:absolute; background:var(--obra); opacity:.55; transition:opacity .15s, width .15s, height .15s; }
++  :root[data-menu-modo="auto"] .lat-zona:is(:hover, :focus-visible)::after { opacity:1; }
+   :root[data-menu-pos="izquierda"][data-menu-modo="auto"] .lat-zona { width:14px; height:calc(100vh / var(--escala)); }
+   :root[data-menu-pos="izquierda"][data-menu-modo="auto"] .lat-zona::after { left:0; top:50%; width:5px; height:64px; margin-top:-32px; border-radius:0 5px 5px 0; }
+   :root[data-menu-pos="izquierda"][data-menu-modo="auto"] .lat-zona:hover::after { width:9px; }
+ 
+   /* ---------- Arriba: barra horizontal ---------- */
+   :root[data-menu-pos="arriba"] .app { grid-template-columns:minmax(0,1fr); grid-template-rows:auto 1fr; }
++  :root[data-menu-pos="arriba"] .lat-panel { left:auto; right:12px; bottom:auto; top:calc(var(--barra-h) + 6px); }
+   :root[data-menu-pos="arriba"] .lateral {
+     position:sticky; top:0; z-index:40; height:var(--barra-h); width:auto; padding:0 14px; overflow:visible;
+     flex-direction:row; align-items:center; gap:14px; border-right:0; border-bottom:1px solid var(--lat-linea);
+@@ -586,47 +614,33 @@ table { font-variant-numeric:tabular-nums; }   /* los dígitos de las columnas n
+   :root[data-menu-pos="arriba"] .lateral :is(.lat-cab, .lat-nota) { display:none; }
+   :root[data-menu-pos="arriba"] .lateral ul.menu { display:flex; align-items:center; gap:2px; }
+   :root[data-menu-pos="arriba"] .lateral li { display:flex; align-items:center; gap:2px; }
+-  :root[data-menu-pos="arriba"] .lateral .opcion { width:auto; padding:6px 10px; white-space:nowrap; }
+-  :root[data-menu-pos="arriba"] .lateral .opcion .tenue, :root[data-menu-pos="arriba"] .lateral .proyecto .tenue { display:none; }
++  :root[data-menu-pos="arriba"] .lateral .opcion { width:auto; padding:6px 10px; white-space:nowrap; font-size:.95rem; }
++  :root[data-menu-pos="arriba"] .lateral .lat-nuevo { font-size:.95rem; }
++  :root[data-menu-pos="arriba"] .lateral :is(.opcion, .proyecto) .tenue { display:none; }
+   :root[data-menu-pos="arriba"] .lateral .proyecto.sub { margin:0 0 0 2px; width:auto; max-width:190px; padding:5px 10px; }
+   :root[data-menu-pos="arriba"] .lateral .lat-cuenta { margin-left:6px; }
++  :root[data-menu-pos="arriba"] .lateral .lat-ajustes { width:auto; flex:none; margin:0 0 0 auto; padding:6px 10px; border-color:transparent; background:transparent; }
++  :root[data-menu-pos="arriba"] .lateral .lat-ajustes:is(:hover, .activo) { background:var(--lat-activo); }
+ 
+-  /* Apariencia y disposición: panel que se despliega desde el botón de la derecha */
+-  :root[data-menu-pos="arriba"] .lateral .lat-ajustes {
+-    all:unset; box-sizing:border-box; display:flex; flex:none; align-items:center; gap:7px; padding:6px 10px; border-radius:6px;
+-    color:var(--lat-tenue); cursor:pointer;
+-  }
+-  :root[data-menu-pos="arriba"] .lateral .lat-ajustes:hover, :root[data-menu-pos="arriba"] .lateral .lat-ajustes[aria-expanded="true"] { background:var(--lat-activo); color:var(--lat-tinta); }
+-  :root[data-menu-pos="arriba"] .lateral .lat-ajustes:focus-visible { outline:2px solid var(--lat-acento); outline-offset:1px; }
+-  :root[data-menu-pos="arriba"] .lateral .lat-tema {
+-    display:none; position:absolute; top:100%; right:12px; width:272px; margin:0; padding:12px;
+-    border:1px solid var(--lat-linea); border-radius:10px; background:var(--lat-fondo);
+-    box-shadow:0 18px 40px -10px rgba(0,0,0,.55);
+-  }
+-  :root[data-menu-pos="arriba"] .lateral.con-ajustes .lat-tema { display:grid; }
+-  :root[data-menu-pos="arriba"] .lateral .lat-nuevo, :root[data-menu-pos="arriba"] .lateral .opcion { font-size:.95rem; }
+-
+-  /* Arriba · delgado: solo símbolos en una barra baja */
+-  :root[data-menu-pos="arriba"][data-menu-modo="iconos"] .lateral :is(.lat-texto, .lat-texto-btn, .proyecto.sub, .lat-cuenta) { display:none; }
+-  :root[data-menu-pos="arriba"][data-menu-modo="iconos"] .lateral .marca { width:38px; height:30px; padding:0; overflow:hidden; }
+-  :root[data-menu-pos="arriba"][data-menu-modo="iconos"] .lateral .marca h1 { width:38px; height:30px; overflow:hidden; }
+-  :root[data-menu-pos="arriba"][data-menu-modo="iconos"] .lateral .marca .logo { width:127px; max-width:none; }
+-  :root[data-menu-pos="arriba"][data-menu-modo="iconos"] .lateral .lat-nuevo { padding:6px 10px; }
+-  :root[data-menu-pos="arriba"][data-menu-modo="iconos"] .lateral .opcion { padding:7px 10px; }
+-  :root[data-menu-pos="arriba"][data-menu-modo="iconos"] .lateral .lat-icono { width:19px; height:19px; }
+-
+-  /* Arriba · oculto: la barra baja desde el borde superior al acercar el mouse */
++  /* Arriba · oculta: la barra baja desde el borde superior */
+   :root[data-menu-pos="arriba"][data-menu-modo="auto"] .app { grid-template-rows:auto; }
+   :root[data-menu-pos="arriba"][data-menu-modo="auto"] .principal { grid-row:1; }
+-  :root[data-menu-pos="arriba"][data-menu-modo="auto"] .lateral {
+-    position:fixed; left:0; right:0; transition:transform .2s ease, box-shadow .2s ease;
+-  }
++  :root[data-menu-pos="arriba"][data-menu-modo="auto"] .lateral { position:fixed; left:0; right:0; transition:transform .2s ease, box-shadow .2s ease; }
+   :root[data-menu-pos="arriba"][data-menu-modo="auto"] .lateral:not(.expandida) { transform:translateY(-103%); box-shadow:none; }
+   :root[data-menu-pos="arriba"][data-menu-modo="auto"] .lateral.expandida { box-shadow:0 12px 30px -10px rgba(0,0,0,.5); }
+-  :root[data-menu-pos="arriba"][data-menu-modo="auto"] .lat-zona { left:0; right:0; width:auto; height:12px; }
++  :root[data-menu-pos="arriba"][data-menu-modo="auto"] .lat-zona { right:0; width:auto; height:12px; }
+   :root[data-menu-pos="arriba"][data-menu-modo="auto"] .lat-zona::after { left:50%; top:0; width:72px; height:5px; margin-left:-36px; border-radius:0 0 5px 5px; }
+   :root[data-menu-pos="arriba"][data-menu-modo="auto"] .lat-zona:hover::after { height:9px; }
+ 
++  /* Arriba · solo íconos: barra baja con símbolos */
++  :root[data-menu-pos="arriba"][data-menu-tam="iconos"] .lateral :is(.lat-texto, .lat-texto-btn, .proyecto.sub, .lat-cuenta) { display:none; }
++  :root[data-menu-pos="arriba"][data-menu-tam="iconos"] .lateral .marca { width:52px; padding:0; }
++  :root[data-menu-pos="arriba"][data-menu-tam="iconos"] .lateral .marca h1 { width:38px; height:30px; overflow:hidden; }
++  :root[data-menu-pos="arriba"][data-menu-tam="iconos"] .lateral .marca .logo { width:127px; max-width:none; }
++  :root[data-menu-pos="arriba"][data-menu-tam="iconos"] .lateral .lat-nuevo { padding:6px 10px; }
++  :root[data-menu-pos="arriba"][data-menu-tam="iconos"] .lateral .opcion { padding:7px 10px; }
++  :root[data-menu-pos="arriba"][data-menu-tam="iconos"] .lateral .lat-icono { width:19px; height:19px; }
++
+   /* Con la barra arriba fija, lo que se pega al borde superior del contenido queda justo debajo de ella */
+   :root[data-menu-pos="arriba"]:not([data-menu-modo="auto"]) .item-fila.abierto .item-cab { top:var(--barra-h); }
+   :root[data-menu-pos="arriba"]:not([data-menu-modo="auto"]) .dis-vista { top:calc(var(--barra-h) + 8px); }
+@@ -637,11 +651,6 @@ table { font-variant-numeric:tabular-nums; }   /* los dígitos de las columnas n
+   :root[data-menu-pos="arriba"] .lateral :is(.lat-texto, .lat-texto-btn, .proyecto.sub) { display:none; }
+ }
+ 
+-/* En el teléfono se mantiene el menú de siempre: no se ofrecen estas opciones */
+-@media (max-width:800px) {
+-  .lat-disp, .lat-ajustes, .lat-zona { display:none !important; }
+-}
+-
+ @media (prefers-reduced-motion:reduce) {
+-  .lateral { transition:none !important; }
++  .lateral, .lat-panel { transition:none !important; animation:none !important; }
+ }
+-- 
+2.43.0
+

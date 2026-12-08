@@ -55,6 +55,13 @@ export function DescargasFormularios({ proyecto }: { proyecto: Pick<ProyectoOut,
     </button>
   );
 
+  // La cinta de la barra superior pide abrir este menú
+  useEffect(() => {
+    const abrir = () => { setAbierto(true); raiz.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
+    window.addEventListener('rinocost:descargas', abrir);
+    return () => window.removeEventListener('rinocost:descargas', abrir);
+  }, []);
+
   return (
     <div className="descargas" ref={raiz}>
       <button type="button" className="boton primario" aria-haspopup="true" aria-expanded={abierto} onClick={() => setAbierto(!abierto)}>
