@@ -8,13 +8,15 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, File, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, File, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
 
-from .api import auth, bibliotecas, configuracion, confirmaciones, equivalencias, modelos, plantillas, proyectos, rendimientos, unidades
+from .api import admin, auth, planes as api_planes, bibliotecas, configuracion, confirmaciones, equivalencias, modelos, plantillas, proyectos, rendimientos, unidades
 from .api.subida import leer_b1_subido
 from .auth.dependencias import usuario_actual
+from .db.alcance import ErrorAislamiento
 from .db.init_db import crear, sembrar_regiones
+from .planes.limites import ErrorLimite
 
 PANTALLA = Path(__file__).parent / "static" / "index.html"
 
@@ -32,12 +34,23 @@ async def ciclo_de_vida(_app: FastAPI):
 app = FastAPI(title="Presupuestos de Construcción", version="0.3.0", lifespan=ciclo_de_vida)
 app.include_router(auth.router)  # la única parte pública (registro, inicio de sesión)
 
-# Todo lo demás exige haber iniciado sesión (autenticación). OJO: el aislamiento por dueño llega en la etapa 0.2; hasta entonces
-# todas las cuentas ven los mismos datos, así que no abrir el registro a desconocidos antes de esa etapa.
+# Todo lo demás exige haber iniciado sesión; cada petición ve solo los datos de su dueño (db/alcance.py).
 _protegido = [Depends(usuario_actual)]
 for _router in (proyectos.router, plantillas.router, bibliotecas.router, modelos.router, configuracion.router,
                 unidades.router, equivalencias.router, confirmaciones.router, rendimientos.router):
     app.include_router(_router, dependencies=_protegido)
+app.include_router(api_planes.router, dependencies=_protegido)
+app.include_router(admin.router)  # cada ruta exige rol admin
+
+
+@app.exception_handler(ErrorLimite)
+async def _limite(_r: Request, e: ErrorLimite) -> JSONResponse:
+    return JSONResponse(status_code=403, content={"detail": str(e), "codigo": "LIMITE_PLAN", "recurso": e.recurso, "limite": e.limite})
+
+
+@app.exception_handler(ErrorAislamiento)
+async def _ajeno(_r: Request, _e: ErrorAislamiento) -> JSONResponse:
+    return JSONResponse(status_code=404, content={"detail": "No encontrado."})
 
 
 @app.get("/", include_in_schema=False)

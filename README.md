@@ -674,6 +674,17 @@ PostgreSQL en producción, despliegue, respaldos.
   - Si ya tenías datos de antes de las cuentas, **nadie los ve hasta asignarlos**: `crear_admin` lo ofrece, o
     `python -m app.auth.adoptar correo@ejemplo.com`. De las unidades solo se asignan las que agregó la persona.
   - `REGISTRO_ABIERTO=0` cierra el registro; `SESION_DIAS` (30 por defecto) fija la duración de la sesión.
+- **Planes, descuentos y promociones (etapa 0.3).** Cuatro planes de ejemplo (Gratis, Independiente, Profesional, Empresa) que el administrador
+  edita desde la API (`/admin/planes`): precio mensual y topes de proyectos, bibliotecas, plantillas y usuarios (vacío = sin tope). Cada plan se
+  contrata por 1, 3, 6 o 12 meses con un % de descuento editable (`/admin/duraciones`); las promociones (`/admin/promociones`) pueden ser de
+  todos o de una persona, de un plan o de todos, con fechas, en % o en monto. Los precios, topes y descuentos de ejemplo son **valores de partida
+  sin validar con el mercado**. Reglas: la promoción individual gana sobre la general; en `/admin/configuracion` se elige si el descuento por
+  duración y la promoción se acumulan o vale solo el mayor; tras vencer se conserva el plan `dias_gracia` días; cada suscripción guarda el
+  precio que se aplicó, así que cambiar precios no altera lo ya cobrado. Quien baja de plan conserva sus datos y solo se le impide crear más.
+  Todo cambio del administrador queda en `auditoria`. Los administradores no tienen tope en sus propios datos.
+  - Hoy las suscripciones se acreditan a mano (`POST /admin/suscripciones`); el pago por QR es la 0.4 y usará la misma función.
+  - Aún sin aplicar: `max_usuarios` (no hay organizaciones), prorrateo al cambiar de plan, avisos de vencimiento y las pantallas del
+    administrador y de «Mi plan» (0.5). Las rutas de usuario son `GET /planes` y `GET /suscripcion`.
 - El precio en letras del Excel no se actualiza si se cambia un precio dentro del archivo.
 - `precio_recurso` y `proyecto.region_id` existen pero no se usan; `static/index.html` es una pantalla antigua.
 - Sin pruebas del frontend ni de la API con servidor real (solo lógica y servicios).

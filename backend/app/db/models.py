@@ -426,3 +426,99 @@ class Sesion(Base):
     agente: Mapped[Optional[str]] = mapped_column(String(255))
 
     usuario: Mapped["Usuario"] = relationship(back_populates="sesiones")
+
+
+# ---- Planes, suscripciones y auditoría (Etapa 0.3) ---------------------------------------------------------
+# Todo lo que cobra el administrador se guarda como DATOS editables desde la app: precios, límites, descuentos y promociones.
+
+
+class Plan(Base):
+    """Un plan (Gratis, Independiente…). Los límites vacíos (None) significan «sin límite»."""
+
+    __tablename__ = "plan"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    codigo: Mapped[str] = mapped_column(String(30), unique=True)  # gratis | independiente | profesional | empresa (no se edita: lo usa el código)
+    nombre: Mapped[str] = mapped_column(String(60))  # lo que ve la persona; se puede cambiar
+    descripcion: Mapped[Optional[str]] = mapped_column(String(300))
+    precio_mensual: Mapped[float] = mapped_column(Numeric(12, 2), default=0)
+    moneda: Mapped[str] = mapped_column(String(3), default="BOB", server_default="BOB")
+    max_proyectos: Mapped[Optional[int]] = mapped_column(Integer)  # proyectos (sin contar plantillas)
+    max_bibliotecas: Mapped[Optional[int]] = mapped_column(Integer)
+    max_plantillas: Mapped[Optional[int]] = mapped_column(Integer)
+    max_usuarios: Mapped[Optional[int]] = mapped_column(Integer)  # usuarios internos (Empresa); aún sin aplicar: no hay organizaciones
+    funciones: Mapped[dict] = mapped_column(JSON, default=dict)  # banderas: marca_agua, logo_propio… (las usa la interfaz y las exportaciones)
+    activo: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")  # False = ya no se ofrece (quien lo tiene lo conserva)
+    orden: Mapped[int] = mapped_column(Integer, default=100)
+
+
+class PlanDuracion(Base):
+    """Duraciones que se pueden contratar (1, 3, 6, 12 meses) y su descuento sobre el precio mensual."""
+
+    __tablename__ = "plan_duracion"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    meses: Mapped[int] = mapped_column(Integer, unique=True)
+    descuento_pct: Mapped[float] = mapped_column(Numeric(5, 2), default=0)  # 0 a 100
+    activo: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+
+
+class Promocion(Base):
+    """Descuento por tiempo limitado. Alcance: todos los planes o uno; todas las personas o una sola (la individual gana sobre la general)."""
+
+    __tablename__ = "promocion"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nombre: Mapped[str] = mapped_column(String(120))
+    tipo: Mapped[str] = mapped_column(String(12))  # porcentaje | monto
+    valor: Mapped[float] = mapped_column(Numeric(12, 2))  # % (0 a 100) o monto fijo en la moneda del plan
+    plan_id: Mapped[Optional[int]] = mapped_column(ForeignKey("plan.id"), index=True)  # None = todos los planes
+    usuario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"), index=True)  # None = todas las personas
+    inicio: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))  # None = ya empezó
+    fin: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))  # None = sin fecha de fin
+    activa: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")  # el borrado es lógico: queda el historial
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+
+
+class Suscripcion(Base):
+    """Un periodo contratado. Guarda el PRECIO APLICADO (lista, descuentos, final): cambiar precios después no altera lo ya cobrado."""
+
+    __tablename__ = "suscripcion"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id"), index=True)
+    plan_id: Mapped[int] = mapped_column(ForeignKey("plan.id"))
+    meses: Mapped[int] = mapped_column(Integer)
+    inicio: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    fin: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    estado: Mapped[str] = mapped_column(String(15), default="activa", server_default="activa")  # activa | reemplazada | cancelada
+    origen: Mapped[str] = mapped_column(String(10), default="manual", server_default="manual")  # manual | qr
+    referencia: Mapped[Optional[str]] = mapped_column(String(120))  # nota del administrador o comprobante
+    moneda: Mapped[str] = mapped_column(String(3), default="BOB", server_default="BOB")
+    precio_lista: Mapped[float] = mapped_column(Numeric(12, 2))  # precio mensual × meses
+    descuento_duracion: Mapped[float] = mapped_column(Numeric(12, 2), default=0)  # monto descontado por la duración
+    promocion_id: Mapped[Optional[int]] = mapped_column(ForeignKey("promocion.id"))
+    descuento_promocion: Mapped[float] = mapped_column(Numeric(12, 2), default=0)  # monto descontado por la promoción
+    precio_final: Mapped[float] = mapped_column(Numeric(12, 2))
+    creado_por: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"))  # el administrador que la registró, si fue manual
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+
+    plan: Mapped["Plan"] = relationship()
+
+
+class ConfiguracionPlataforma(Base):
+    """Ajustes generales que cambia el administrador. Una sola fila (id 1)."""
+
+    __tablename__ = "configuracion_plataforma"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    combinar_descuentos: Mapped[str] = mapped_column(String(10), default="acumular", server_default="acumular")  # acumular | mayor
+    dias_gracia: Mapped[int] = mapped_column(Integer, default=7, server_default="7")  # días que se conserva el plan tras vencer
+
+
+class Auditoria(Base):
+    """Registro de lo que hace el administrador (y los pagos). Solo se agregan filas; nunca se editan ni se borran."""
+
+    __tablename__ = "auditoria"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    fecha: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora, index=True)
+    actor_id: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"), index=True)  # None = el sistema
+    accion: Mapped[str] = mapped_column(String(60), index=True)  # p. ej. PLAN_EDITADO, PROMOCION_CREADA, SUSCRIPCION_ACREDITADA
+    objeto: Mapped[Optional[str]] = mapped_column(String(60))  # p. ej. «plan:2»
+    detalle: Mapped[Optional[dict]] = mapped_column(JSON)  # antes y después
+    ip: Mapped[Optional[str]] = mapped_column(String(45))

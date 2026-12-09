@@ -77,7 +77,7 @@ def _sin_preguntas(db: Session, p: Proyecto) -> Proyecto:
 def crear_vacia(db: Session, nombre: str, descripcion: Optional[str] = None) -> Proyecto:
     """Plantilla sin módulos: se arma en el editor de proyectos, trayendo ítems de las bibliotecas."""
     titulo = _libre(db, _titulo(nombre))
-    p = proyectos_srv.crear_vacio(db, titulo, notas=descripcion)
+    p = proyectos_srv.crear_vacio(db, titulo, notas=descripcion, es_plantilla=True)
     p.es_plantilla, p.notas = True, _descripcion(descripcion)
     db.commit()
     db.refresh(p)

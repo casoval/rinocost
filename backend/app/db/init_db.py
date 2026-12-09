@@ -76,6 +76,8 @@ def crear() -> None:
     from ..services import unidades
     with SessionLocal() as db:
         unidades.sembrar(db)  # las predefinidas son de todos; las equivalencias iniciales se siembran al crear cada cuenta
+        from ..planes import servicio as planes
+        planes.sembrar(db)  # planes de ejemplo y ajustes: solo agrega lo que falta
 
 
 def reiniciar() -> None:

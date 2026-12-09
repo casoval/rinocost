@@ -32,7 +32,8 @@ def usuario_actual(request: Request, db: Session = Depends(get_db)) -> Usuario:
     return u
 
 
-def admin_actual(u: Usuario = Depends(usuario_actual)) -> Usuario:
+def admin_actual(u: Usuario = Depends(usuario_actual), db: Session = Depends(get_db)) -> Usuario:
     if u.rol != "admin":
         raise HTTPException(status_code=403, detail="Esta acción es solo para administradores.")
+    alcance.fijar(db, None)  # el administrador ve las cuentas de todos: su sesión no se filtra por dueño
     return u
