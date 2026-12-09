@@ -11,7 +11,7 @@ from pathlib import Path
 from fastapi import FastAPI, File, UploadFile
 from fastapi.responses import FileResponse
 
-from .api import bibliotecas, configuracion, confirmaciones, equivalencias, modelos, plantillas, proyectos, rendimientos, unidades
+from .api import bibliotecas, configuracion, confirmaciones, equivalencias, modelos, plantillas, proyectos, rendimientos, unidades, archivos
 from .api.subida import leer_b1_subido
 from .db.init_db import crear, sembrar_regiones
 
@@ -33,6 +33,7 @@ app.include_router(proyectos.router)
 app.include_router(plantillas.router)
 app.include_router(bibliotecas.router)
 app.include_router(modelos.router)
+app.include_router(archivos.router)
 app.include_router(configuracion.router)
 app.include_router(unidades.router)
 app.include_router(equivalencias.router)

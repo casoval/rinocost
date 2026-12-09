@@ -11,6 +11,7 @@ import { ProyectoVista } from './components/ProyectoVista';
 import type { BibliotecaOut, ModeloCostos, PlantillaOut, ProyectoNuevo, ProyectoOut, ProyectoResumen } from './types';
 import { Plantillas } from './components/Plantillas';
 import { useCinta, type GrupoCinta } from './cintaContexto';
+import BarraArchivo from './components/BarraArchivo';
 
 const formato = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -215,6 +216,8 @@ export default function App() {
       />
 
       <main className="principal">
+        <BarraArchivo proyecto={vista === 'proyectos' && actual && !actual.es_plantilla ? actual : null}
+          onAbierto={(id) => { void abrir(id).then(recargar); }} onMensaje={(texto, error) => setMensaje({ texto, error })} />
         {mensaje.texto && (
           <p className={mensaje.error ? 'mensaje error' : 'mensaje'} role={mensaje.error ? 'alert' : 'status'}>
             {mensaje.texto}
