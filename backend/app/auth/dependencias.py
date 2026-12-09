@@ -6,6 +6,7 @@ servidor: la interfaz solo oculta botones.
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
+from ..db import alcance
 from ..db.models import Usuario
 from ..db.session import get_db
 from . import ajustes, servicio
@@ -25,6 +26,9 @@ def usuario_actual(request: Request, db: Session = Depends(get_db)) -> Usuario:
         raise HTTPException(status_code=401, detail="Inicia sesión para continuar.")
     if not u.activo:
         raise HTTPException(status_code=403, detail="Tu cuenta está suspendida. Comunícate con el administrador.")
+    # A partir de aquí, TODA consulta de esta petición ve solo los datos de esta persona (ver db/alcance.py).
+    # `get_db` entrega la misma sesión a la ruta y a esta dependencia, así que la marca llega a todo el código de la ruta.
+    alcance.fijar(db, u.id)
     return u
 
 

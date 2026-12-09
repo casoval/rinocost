@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from ..db import alcance
 from ..db.models import Sesion, Usuario
 from . import claves
 
@@ -63,7 +64,19 @@ def crear_usuario(db: Session, correo: str, nombre: str, clave: str, rol: str = 
     u = Usuario(correo=correo, nombre=nombre, clave_hash=claves.hashear(clave), rol=rol)
     db.add(u)
     db.commit()
+    _sembrar_datos_iniciales(db, u)
     return u
+
+
+def _sembrar_datos_iniciales(db: Session, u: Usuario) -> None:
+    """Lo que toda cuenta nueva trae de fábrica (hoy, las equivalencias de recursos conocidas). Se guarda a nombre de la cuenta."""
+    from ..services import equivalencias  # aquí dentro: evita un import circular al cargar la app
+    anterior = alcance.dueno(db)
+    alcance.fijar(db, u.id)
+    try:
+        equivalencias.sembrar(db)
+    finally:
+        alcance.fijar(db, anterior)
 
 
 def autenticar(db: Session, correo: str, clave: str) -> Usuario:

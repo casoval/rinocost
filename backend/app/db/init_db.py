@@ -71,14 +71,11 @@ def reparar_datos() -> None:
 
 
 def crear() -> None:
-    equivalencias_nuevas = not inspect(engine).has_table("equivalencia_recurso")
     migrar()
     reparar_datos()
-    from ..services import equivalencias, unidades
+    from ..services import unidades
     with SessionLocal() as db:
-        unidades.sembrar(db)
-        if equivalencias_nuevas:  # se siembran una sola vez: si las borras, no vuelven
-            equivalencias.sembrar(db)
+        unidades.sembrar(db)  # las predefinidas son de todos; las equivalencias iniciales se siembran al crear cada cuenta
 
 
 def reiniciar() -> None:
@@ -87,9 +84,6 @@ def reiniciar() -> None:
     with engine.begin() as con:
         con.execute(text("DROP TABLE IF EXISTS alembic_version"))
     migrar()
-    from ..services import equivalencias
-    with SessionLocal() as db:
-        equivalencias.sembrar(db)
 
 
 def sembrar_regiones() -> None:

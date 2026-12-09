@@ -87,7 +87,7 @@ módulo. Idioma: español (la interfaz, los mensajes y el código están en espa
   D-11) y de la tabla de rangos que él indicó; la app **avisa, no bloquea**, si un porcentaje sale del rango de referencia, y
   la nota del modelo dice que se confirme con el DBC.
 - Un APU **incompleto sigue sin precio**: el modelo no inventa nada.
-- **Perfiles propios** (`perfil_costos`): copias guardadas con nombre único, **globales** por ahora (sin cuentas de usuario).
+- **Perfiles propios** (`perfil_costos`): copias guardadas con nombre único **por cuenta** (dos personas pueden tener un perfil con el mismo nombre).
 
 **Bibliotecas, precios y repositorio compartido** *(decidido el 26-27 nov; aún sin construir salvo el lector de la revista; ver sección 16)*
 - Hay una **biblioteca básica** (la primera): los análisis de la «Revista Presupuesto y Construcción» (el usuario indica que
@@ -621,7 +621,7 @@ elegir, usar y bajar bibliotecas.
   estadísticas (mediana y rango por región) y términos de uso (consultar a un abogado sobre bases de terceros).
 - Planillas de avance y certificados, control de obra, subcontratos, nivelación de recursos, modo sin conexión, vista móvil.
 
-**Transversal pendiente:** cuentas de usuario y autenticación, planes y cobros, pasar a
+**Transversal pendiente:** planes y cobros, recuperación de contraseña y verificación de correo, pasar a
 PostgreSQL en producción, despliegue, respaldos.
 
 ### Estado por área (detalle)
@@ -666,7 +666,14 @@ PostgreSQL en producción, despliegue, respaldos.
 - Los umbrales de coincidencia están calibrados con pocos ejemplos.
 - El cronograma asume horas-hombre para unidades desconocidas, convierte las esperas a días hábiles de forma
   aproximada y no considera esperas finales del último ítem. No guarda parámetros.
-- No hay autenticación: cualquier persona que alcance la API puede leer y borrar todo. **No exponer a internet así.**
+- **Cuentas (etapas 0.1 y 0.2).** Hay registro e inicio de sesión (contraseña con scrypt, sesión por cookie `httpOnly`, bloqueo tras 5 intentos fallidos)
+  y cada dato tiene dueño: lo de una cuenta no existe para otra (filtro central en `backend/app/db/alcance.py`, con pruebas en
+  `tests/test_aislamiento.py`). Faltan: recuperación de contraseña y verificación de correo (necesitan enviar correos), límite de intentos
+  por IP, y HTTPS/proxy en producción (poner `COOKIE_SECURE=1`).
+  - Administradores: `python -m app.auth.crear_admin correo@ejemplo.com "Nombre"` (solo por línea de comandos).
+  - Si ya tenías datos de antes de las cuentas, **nadie los ve hasta asignarlos**: `crear_admin` lo ofrece, o
+    `python -m app.auth.adoptar correo@ejemplo.com`. De las unidades solo se asignan las que agregó la persona.
+  - `REGISTRO_ABIERTO=0` cierra el registro; `SESION_DIAS` (30 por defecto) fija la duración de la sesión.
 - El precio en letras del Excel no se actualiza si se cambia un precio dentro del archivo.
 - `precio_recurso` y `proyecto.region_id` existen pero no se usan; `static/index.html` es una pantalla antigua.
 - Sin pruebas del frontend ni de la API con servidor real (solo lógica y servicios).
@@ -809,7 +816,7 @@ Bibliotecas → **Abrir y editar** (o «Crear biblioteca vacía»). Pestañas **
 ### 16.7 Etapa D — Cuentas
 Registro e ingreso (correo y contraseña con hash, sesión con tokens, recuperación por correo), `usuario_id` en proyectos,
 bibliotecas, listas, cotizaciones, perfiles de cálculo y equivalencias, con todas las consultas filtradas por dueño; roles
-(`usuario`, `curador`, `admin`). Los datos actuales se asignan al primer usuario. Seguridad mínima: HTTPS, límite de intentos, CORS cerrado.
+(`usuario`, `curador`, `admin`). Los datos actuales se asignan a la cuenta que elijas (`python -m app.auth.adoptar`). *Hecho en las etapas 0.1 y 0.2, salvo recuperación por correo y el rol `curador`.* Seguridad mínima: HTTPS, límite de intentos, CORS cerrado.
 Va antes de publicar entre usuarios: sin identidad no hay autor.
 
 ### 16.8 Etapa E — Publicación entre usuarios

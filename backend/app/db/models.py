@@ -36,6 +36,7 @@ class Region(Base):
 class Proyecto(Base):
     __tablename__ = "proyecto"
     id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"), index=True)  # dueño; None = sin dueño (aún no asignado)
     nombre: Mapped[str] = mapped_column(String(200))
     entidad: Mapped[Optional[str]] = mapped_column(String(200))
     ubicacion: Mapped[Optional[str]] = mapped_column(String(200))
@@ -169,6 +170,7 @@ class AlertaImportacion(Base):
 class Biblioteca(Base):
     __tablename__ = "biblioteca"
     id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"), index=True)  # dueño; None = sin dueño (aún no asignado)
     nombre: Mapped[str] = mapped_column(String(200))
     descripcion: Mapped[Optional[str]] = mapped_column(Text)
     publica: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -201,8 +203,9 @@ class Unidad(Base):
     """Unidades de medida que se ofrecen al elegir (predefinidas + las que agrega la persona), por tipo de recurso."""
 
     __tablename__ = "unidad"
-    __table_args__ = (UniqueConstraint("tipo", "clave", name="uq_unidad_tipo_clave"),)
+    __table_args__ = (UniqueConstraint("usuario_id", "tipo", "clave", name="uq_unidad_usuario_tipo_clave"),)
     id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"), index=True)  # None = predefinida (la ven todos); con valor = la agregó esa persona
     tipo: Mapped[str] = mapped_column(String(20))  # material | mano_obra | equipo | item
     simbolo: Mapped[str] = mapped_column(String(20))
     clave: Mapped[str] = mapped_column(String(20))  # símbolo normalizado (kg == KG == Kg)
@@ -290,8 +293,9 @@ class EquivalenciaRecurso(Base):
     """Dos nombres de recurso que son lo mismo (p. ej. «Plomero» y «Plomero certificado»). Vale en los dos sentidos."""
 
     __tablename__ = "equivalencia_recurso"
-    __table_args__ = (UniqueConstraint("tipo", "clave_a", "clave_b", name="uq_equivalencia_recurso"),)
+    __table_args__ = (UniqueConstraint("usuario_id", "tipo", "clave_a", "clave_b", name="uq_equivalencia_recurso_usuario"),)
     id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"), index=True)  # dueño; None = sin dueño (aún no asignado)
     tipo: Mapped[str] = mapped_column(String(20))  # material | mano_obra | equipo
     nombre_a: Mapped[str] = mapped_column(String(200))
     nombre_b: Mapped[str] = mapped_column(String(200))
@@ -304,8 +308,10 @@ class Equivalencia(Base):
     """Vínculo ítem -> APU que la persona confirmó: la próxima vez se propone con confianza alta."""
 
     __tablename__ = "equivalencia"
+    __table_args__ = (UniqueConstraint("usuario_id", "clave", name="uq_equivalencia_usuario_clave"),)
     id: Mapped[int] = mapped_column(primary_key=True)
-    clave: Mapped[str] = mapped_column(String(400), unique=True, index=True)
+    usuario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"), index=True)  # dueño; None = sin dueño (aún no asignado)
+    clave: Mapped[str] = mapped_column(String(400), index=True)
     apu_id: Mapped[int] = mapped_column(ForeignKey("apu.id", ondelete="CASCADE"))
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
 
@@ -315,8 +321,9 @@ class Confirmacion(Base):
     recurso (y, para cantidades, un ítem igual) se usa como dato confiable (verde) y ya no se pregunta."""
 
     __tablename__ = "confirmacion"
-    __table_args__ = (UniqueConstraint("dato", "clave", "contexto", name="uq_confirmacion"),)
+    __table_args__ = (UniqueConstraint("usuario_id", "dato", "clave", "contexto", name="uq_confirmacion_usuario"),)
     id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"), index=True)  # dueño; None = sin dueño (aún no asignado)
     dato: Mapped[str] = mapped_column(String(10))  # precio | cantidad
     clave: Mapped[str] = mapped_column(String(300), index=True)  # tipo|nombre normalizado del recurso
     contexto: Mapped[str] = mapped_column(String(400), default="")  # cantidad: ítem normalizado; precio: vacío
@@ -340,19 +347,22 @@ class PerfilCostos(Base):
     """Perfil de cálculo creado por la persona (copia de un modelo, con sus porcentajes y bases)."""
 
     __tablename__ = "perfil_costos"
+    __table_args__ = (UniqueConstraint("usuario_id", "nombre", name="uq_perfil_costos_usuario_nombre"),)
     id: Mapped[int] = mapped_column(primary_key=True)
-    nombre: Mapped[str] = mapped_column(String(120), unique=True)
+    usuario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"), index=True)  # dueño; None = sin dueño (aún no asignado)
+    nombre: Mapped[str] = mapped_column(String(120))
     descripcion: Mapped[Optional[str]] = mapped_column(Text)
     definicion: Mapped[dict] = mapped_column(JSON)
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
 
 
 class PerfilEmpresa(Base):
-    """Datos de la empresa y del profesional responsable (una sola fila, id 1). Alimentan los encabezados, pies, marca de agua y
+    """Datos de la empresa y del profesional responsable (una fila por persona). Alimentan los encabezados, pies, marca de agua y
     firma de los formularios B-1 y B-2 (PDF y Excel). El logo se guarda aquí mismo (PNG o JPG, hasta 1 MB)."""
 
     __tablename__ = "perfil_empresa"
     id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"), index=True, unique=True)  # una por persona
     nombre: Mapped[str] = mapped_column(String(200), default="")
     nit: Mapped[str] = mapped_column(String(40), default="")
     direccion: Mapped[str] = mapped_column(String(300), default="")
@@ -373,8 +383,10 @@ class DisenoGuardado(Base):
     """Diseño de formularios creado por la persona (ver exportadores/diseno.py)."""
 
     __tablename__ = "diseno_guardado"
+    __table_args__ = (UniqueConstraint("usuario_id", "nombre", name="uq_diseno_guardado_usuario_nombre"),)
     id: Mapped[int] = mapped_column(primary_key=True)
-    nombre: Mapped[str] = mapped_column(String(120), unique=True)
+    usuario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"), index=True)  # dueño; None = sin dueño (aún no asignado)
+    nombre: Mapped[str] = mapped_column(String(120))
     definicion: Mapped[dict] = mapped_column(JSON)
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
 
