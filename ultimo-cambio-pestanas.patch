@@ -1,0 +1,104 @@
+From 5a8f62e2aa785e1b7c41224727e7798e0a5d449b Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 9 Dec 2026 00:32:26 +0000
+Subject: [PATCH] =?UTF-8?q?barra=20inferior:=20en=20pesta=C3=B1as=20solo?=
+ =?UTF-8?q?=20m=C3=B3dulos,=20referencial,=20m=C3=B3dulo=20y=20total?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ frontend/src/components/BarraInferior.tsx  | 10 ++++++++--
+ frontend/src/components/ProyectoVista.tsx  | 14 ++++++++++----
+ frontend/src/components/barra-inferior.css |  3 +++
+ 3 files changed, 21 insertions(+), 6 deletions(-)
+
+diff --git a/frontend/src/components/BarraInferior.tsx b/frontend/src/components/BarraInferior.tsx
+index 48f1c29..35c4e95 100644
+--- a/frontend/src/components/BarraInferior.tsx
++++ b/frontend/src/components/BarraInferior.tsx
+@@ -134,10 +134,14 @@ export function BarraInferior(p: Props) {
+             <IconoC forma="pestanas" tam={15} /><span>Pestañas</span>
+           </button>
+         </div>
++        {!enPestanas && (
++          <>
+         <button type="button" className="bi-btn" title="Contraer todo: cierra los módulos y los detalles abiertos" aria-label="Contraer todo"
+                 disabled={!p.contraerHabilitado} onClick={p.onContraer}><IconoC forma="plegar" tam={16} /></button>
+         <button type="button" className="bi-btn" title={p.expandirAyuda} aria-label="Expandir todo"
+                 disabled={!p.expandirHabilitado} onClick={p.onExpandir}><IconoC forma="desplegar" tam={16} /></button>
++          </>
++        )}
+         <button type="button" className={lista ? 'bi-btn bi-ir activo' : 'bi-btn bi-ir'} aria-expanded={lista} aria-haspopup="dialog"
+                 title="Ir a un módulo (útil cuando son muchos)" onClick={() => setLista((v) => !v)}>
+           <IconoC forma="modulo" tam={16} /><span>{enPestanas ? p.modulos.length : 'Ir a módulo'}</span><IconoC forma="arriba" tam={13} />
+@@ -175,11 +179,12 @@ export function BarraInferior(p: Props) {
+       )}
+ 
+       <div className="bi-der">
+-        {p.siguientePaso && (
++        {!enPestanas && p.siguientePaso && (
+           <button type="button" className="bi-paso" title={`${p.siguientePaso.titulo}: ${p.siguientePaso.detalle}`} onClick={p.siguientePaso.ir}>
+             <span className="bi-etq">Siguiente</span><strong>{p.siguientePaso.titulo}</strong>
+           </button>
+         )}
++        {!enPestanas && (<>
+         <span className="bi-dato bi-conteo" title="Módulos e ítems del proyecto">
+           <strong>{p.modulos.length}</strong> {p.modulos.length === 1 ? 'módulo' : 'módulos'}
+           <i className="bi-sep" aria-hidden="true" />
+@@ -189,7 +194,8 @@ export function BarraInferior(p: Props) {
+           <span className={completo ? 'bi-barra completo' : 'bi-barra'} role="img" aria-label={`${avance} % con precio`}><i style={{ width: `${avance}%` }} /></span>
+           <strong>{avance}%</strong> con precio
+         </span>
+-        {p.avisos > 0 && p.onAvisos && (
++        </>)}
++        {!enPestanas && p.avisos > 0 && p.onAvisos && (
+           <button type="button" className={p.hayError ? 'bi-aviso error' : 'bi-aviso'} title="Ver los avisos del proyecto" onClick={p.onAvisos}>
+             <IconoC forma="aviso" tam={14} /><strong>{p.avisos}</strong> {p.avisos === 1 ? 'aviso' : 'avisos'}
+           </button>
+diff --git a/frontend/src/components/ProyectoVista.tsx b/frontend/src/components/ProyectoVista.tsx
+index a1bcbd4..2b41933 100644
+--- a/frontend/src/components/ProyectoVista.tsx
++++ b/frontend/src/components/ProyectoVista.tsx
+@@ -344,8 +344,10 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
+       { titulo: 'Ver módulos', comandos: [
+         { id: 'v-lista', titulo: 'En lista', icono: 'lista' as IconoCinta, activo: !enPestanas, ayuda: 'Todos los módulos, uno bajo otro', onClick: () => setVistaMod('lista') },
+         { id: 'v-pest', titulo: 'En pestañas', icono: 'pestanas' as IconoCinta, activo: enPestanas, ayuda: 'Un módulo a la vez, con pestañas en la barra inferior', onClick: () => setVistaMod('pestanas') },
+-        { id: 'plegar', titulo: 'Contraer todo', icono: 'plegar' as IconoCinta, ayuda: 'Cierra los módulos y los detalles abiertos', onClick: contraerTodo },
+-        { id: 'desplegar', titulo: 'Expandir todo', icono: 'desplegar' as IconoCinta, deshabilitado: !puedeExpandir, ayuda: ayudaExpandir, onClick: expandirTodo },
++        ...(enPestanas ? [] : [
++          { id: 'plegar', titulo: 'Contraer todo', icono: 'plegar' as IconoCinta, ayuda: 'Cierra los módulos y los detalles abiertos', onClick: contraerTodo },
++          { id: 'desplegar', titulo: 'Expandir todo', icono: 'desplegar' as IconoCinta, deshabilitado: !puedeExpandir, ayuda: ayudaExpandir, onClick: expandirTodo },
++        ]),
+       ] },
+     ] : enPrecios ? [
+       { titulo: 'Recursos', comandos: [
+@@ -445,8 +447,12 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
+             <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
+                    placeholder="Buscar por número o descripción" aria-label="Buscar ítems" />
+             <button type="button" className="boton" onClick={() => abrirFormModulo('nuevo')}>＋ Módulo</button>
+-            <button type="button" className="boton" onClick={contraerTodo} title="Cierra los módulos y los detalles abiertos">⊟ Contraer todo</button>
+-            <button type="button" className="boton" onClick={expandirTodo} disabled={!puedeExpandir} title={ayudaExpandir}>⊞ Expandir todo</button>
++            {!enPestanas && (
++              <>
++                <button type="button" className="boton" onClick={contraerTodo} title="Cierra los módulos y los detalles abiertos">⊟ Contraer todo</button>
++                <button type="button" className="boton" onClick={expandirTodo} disabled={!puedeExpandir} title={ayudaExpandir}>⊞ Expandir todo</button>
++              </>
++            )}
+             {abiertos.size > 0 && (
+               <button type="button" className="boton" onClick={() => setAbiertos(new Set())} title="Cerrar el detalle de todos los ítems que están abiertos">
+                 Cerrar {abiertos.size} {abiertos.size === 1 ? 'detalle' : 'detalles'}
+diff --git a/frontend/src/components/barra-inferior.css b/frontend/src/components/barra-inferior.css
+index 4f09399..5bd7372 100644
+--- a/frontend/src/components/barra-inferior.css
++++ b/frontend/src/components/barra-inferior.css
+@@ -105,3 +105,6 @@ tr.modulo { scroll-margin-top:calc(var(--barra-h, 0px) + 8px); }
+ 
+ /* Encabezado del módulo cuando se ve con pestañas: ya no se pliega */
+ tr.modulo .modulo-toggle.fijo { cursor:default; padding-left:12px; }
++
++/* Con pestañas la barra deja el sitio a los módulos: la información de la derecha se recorta a lo esencial */
++@media (max-width:1000px) { .bi-ref { display:none; } }
+-- 
+2.43.0
+

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useEstilo, useTema, type Estilo, type Tema } from '../tema';
 import { BarraCinta, type PestanaCinta } from './BarraCinta';
+import { useBarraInferior } from '../barraInferior';
 import { useDisposicionMenu, type ModoMenu, type PosicionMenu, type TamanoMenu } from '../menuDisposicion';
 import logoClaro from '../assets/logo-claro.png';
 import logoOscuro from '../assets/logo-oscuro.png';
@@ -139,6 +140,7 @@ interface Props {
 export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEdicion, onInicio }: Props) {
   const [tema, elegirTema] = useTema();
   const [estilo, elegirEstilo] = useEstilo();
+  const [barraInf, elegirBarraInf] = useBarraInferior();
   const { posicion, modo, tamano, cinta, elegirPosicion, elegirModo, elegirTamano, elegirCinta } = useDisposicionMenu();
   const esCinta = useMedia('(min-width:801px)') && posicion === 'arriba' && cinta;
 
@@ -356,6 +358,11 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEd
               ))}
             </div>
           </div>
+          <div className="lat-panel-linea" />
+          <label className="lat-check" title="Barra al pie de la pantalla con los módulos en pestañas y los datos del proyecto">
+            <input type="checkbox" checked={barraInf} onChange={(e) => elegirBarraInf(e.target.checked)} />
+            <span>Barra inferior del proyecto<small>Módulos en pestañas y datos clave</small></span>
+          </label>
         </div>
       )}
     </>

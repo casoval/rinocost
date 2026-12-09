@@ -17,6 +17,9 @@ import { FormItem, type DatosItem } from './FormItem';
 import { TraerDeBiblioteca } from './TraerDeBiblioteca';
 import './nuevo.css';
 import { ChipSemaforo, ResumenConfianza } from './Semaforo';
+import { BarraInferior, type ModuloBarra } from './BarraInferior';
+import { useVistaModulos } from '../vistaModulos';
+import { useBarraInferior } from '../barraInferior';
 
 const TITULO_GRUPO = { material: 'Materiales', mano_obra: 'Mano de obra', equipo: 'Equipo' } as const;
 const formatoBs = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -92,6 +95,9 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   const [nombreModulo, setNombreModulo] = useState('');
   const [formItem, setFormItem] = useState<{ moduloId: number } | { itemId: number } | null>(null);
   const [traerModulo, setTraerModulo] = useState<number | null>(null); // módulo al que se traen ítems de las bibliotecas
+  const [vistaMod, setVistaMod] = useVistaModulos(); // módulos en lista o en pestañas (barra inferior)
+  const [barraInf, setBarraInf] = useBarraInferior(); // se puede ocultar desde «Apariencia y menú»
+  const [moduloActivo, setModuloActivo] = useState<number | null>(proyecto.modulos[0]?.id ?? null);
 
   const bibliotecaIds = bibliotecaSel === 'todas' ? bibliotecas.map((b) => b.id) : [bibliotecaSel];
 
@@ -175,9 +181,11 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
 
   const guardarModulo = () =>
     ejecutar(async () => {
-      onActualizar(typeof formModulo === 'number'
+      const nuevo = typeof formModulo === 'number'
         ? await api.editarModulo(formModulo, { nombre: nombreModulo })
-        : await api.crearModulo(proyecto.id, nombreModulo));
+        : await api.crearModulo(proyecto.id, nombreModulo);
+      onActualizar(nuevo);
+      if (formModulo === 'nuevo' && nuevo.modulos.length > 0) setModuloActivo(nuevo.modulos[nuevo.modulos.length - 1].id); // el módulo nuevo queda a la vista
       setFormModulo(null);
       setNombreModulo('');
     });
@@ -238,6 +246,50 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   const hayError = avisos.some((a) => a.nivel === 'error');
 
   const esPlantilla = !!proyecto.es_plantilla;
+
+  // ---- Módulos: lista o pestañas, y contraer / expandir todo ----
+  const coincide = (it: { numero: number; descripcion: string }) => !q || String(it.numero) === q || it.descripcion.toLowerCase().includes(q);
+  const enPestanas = vistaMod === 'pestanas' && barraInf; // las pestañas viven en la barra: sin ella, los módulos se ven en lista
+  const idActivo = proyecto.modulos.some((m) => m.id === moduloActivo) ? moduloActivo : (proyecto.modulos[0]?.id ?? null); // si el módulo activo se borró, vale el primero
+  const modulosVisibles = enPestanas ? proyecto.modulos.filter((m) => m.id === idActivo) : proyecto.modulos;
+  const modulosBarra: ModuloBarra[] = proyecto.modulos.map((m) => ({
+    id: m.id, codigo: m.codigo, nombre: m.nombre, total: m.total, items: m.items.length, conPrecio: m.items_con_precio,
+    coincidencias: q ? m.items.filter(coincide).length : null,
+  }));
+  // Al buscar con pestañas, si el módulo elegido no tiene coincidencias se pasa al primero que sí las tenga
+  useEffect(() => {
+    if (!q || !enPestanas) return;
+    const actualM = modulosBarra.find((m) => m.id === idActivo);
+    if (actualM && (actualM.coincidencias ?? 0) > 0) return;
+    const otro = modulosBarra.find((m) => (m.coincidencias ?? 0) > 0);
+    if (otro) setModuloActivo(otro.id);
+  }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function irAModulo(id: number) {
+    setPestana('presupuesto');
+    setModuloActivo(id);
+    if (vistaMod === 'lista') {
+      setCerrados((c) => { const n = new Set(c); n.delete(id); return n; });
+      window.setTimeout(() => document.getElementById(`modulo-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+    }
+  }
+  const enPrecios = pestana === 'precios';
+  const puedePlegar = pestana === 'presupuesto' || enPrecios;
+  /** Cierra los detalles abiertos y, en lista, también los módulos; en «Precios», la lista de ítems de cada recurso. */
+  function contraerTodo() {
+    if (enPrecios) { setRecursosAbiertos(new Set()); return; }
+    setAbiertos(new Set());
+    setFormItem(null);
+    if (!enPestanas) setCerrados(new Set(proyecto.modulos.map((m) => m.id)));
+  }
+  /** Abre todos los módulos (en «Precios», todos los recursos). Los detalles de cada ítem se abren a mano: cargan datos. */
+  function expandirTodo() {
+    if (enPrecios) { setRecursosAbiertos(new Set(proyecto.recursos.map((r) => r.clave))); return; }
+    setCerrados(new Set());
+  }
+  const puedeExpandir = enPrecios || (pestana === 'presupuesto' && !enPestanas);
+  const ayudaExpandir = enPrecios ? 'Expandir todo: muestra los ítems de cada recurso'
+    : enPestanas ? 'Con pestañas cada módulo ya se ve completo' : 'Expandir todo: abre todos los módulos';
   const pasosProyecto: { titulo: string; detalle: string; hecho: boolean; ir: () => void }[] = [
     proyecto.archivo_b1
       ? { titulo: 'Importar el B-1', detalle: `${total} ítems`, hecho: true, ir: () => setPestana('presupuesto') }
@@ -289,7 +341,22 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
           { id: 'eliminar', titulo: 'Eliminar', icono: 'papelera', peligro: true, onClick: onBorrar },
         ] },
     { titulo: 'Secciones', comandos: PESTANAS.map((t) => ({ id: `p-${t.id}`, titulo: t.titulo, icono: ICONO_PESTANA[t.id], activo: pestana === t.id, insignia: t.insignia, onClick: () => setPestana(t.id) })) },
-    ...(pestana === 'presupuesto' ? [{ titulo: 'Presupuesto', comandos: [{ id: 'modulo', titulo: 'Nuevo módulo', icono: 'modulo' as IconoCinta, ayuda: 'Agregar un módulo al presupuesto', onClick: () => abrirFormModulo('nuevo') }] }] : []),
+    ...(pestana === 'presupuesto' ? [
+      { titulo: 'Presupuesto', comandos: [{ id: 'modulo', titulo: 'Nuevo módulo', icono: 'modulo' as IconoCinta, ayuda: 'Agregar un módulo al presupuesto', onClick: () => abrirFormModulo('nuevo') }] },
+      { titulo: 'Ver módulos', comandos: [
+        { id: 'v-lista', titulo: 'En lista', icono: 'lista' as IconoCinta, activo: !enPestanas, ayuda: 'Todos los módulos, uno bajo otro', onClick: () => setVistaMod('lista') },
+        { id: 'v-pest', titulo: 'En pestañas', icono: 'pestanas' as IconoCinta, activo: enPestanas, ayuda: 'Un módulo a la vez, con pestañas en la barra inferior', onClick: () => { setVistaMod('pestanas'); setBarraInf(true); } },
+        ...(enPestanas ? [] : [
+          { id: 'plegar', titulo: 'Contraer todo', icono: 'plegar' as IconoCinta, ayuda: 'Cierra los módulos y los detalles abiertos', onClick: contraerTodo },
+          { id: 'desplegar', titulo: 'Expandir todo', icono: 'desplegar' as IconoCinta, deshabilitado: !puedeExpandir, ayuda: ayudaExpandir, onClick: expandirTodo },
+        ]),
+      ] },
+    ] : enPrecios ? [
+      { titulo: 'Recursos', comandos: [
+        { id: 'plegar', titulo: 'Contraer todo', icono: 'plegar' as IconoCinta, onClick: contraerTodo },
+        { id: 'desplegar', titulo: 'Expandir todo', icono: 'desplegar' as IconoCinta, ayuda: ayudaExpandir, onClick: expandirTodo },
+      ] },
+    ] : []),
   ];
   useCinta('proyecto', 1, gruposCinta);
 
@@ -382,6 +449,17 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
             <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
                    placeholder="Buscar por número o descripción" aria-label="Buscar ítems" />
             <button type="button" className="boton" onClick={() => abrirFormModulo('nuevo')}>＋ Módulo</button>
+            {!enPestanas && (
+              <>
+                <button type="button" className="boton" onClick={contraerTodo} title="Cierra los módulos y los detalles abiertos">⊟ Contraer todo</button>
+                <button type="button" className="boton" onClick={expandirTodo} disabled={!puedeExpandir} title={ayudaExpandir}>⊞ Expandir todo</button>
+              </>
+            )}
+            {abiertos.size > 0 && (
+              <button type="button" className="boton" onClick={() => setAbiertos(new Set())} title="Cerrar el detalle de todos los ítems que están abiertos">
+                Cerrar {abiertos.size} {abiertos.size === 1 ? 'detalle' : 'detalles'}
+              </button>
+            )}
             <span className="tenue">Escribe el precio unitario directo en la columna «Precio unitario»; con APU se calcula solo.</span>
           </div>
           {formModulo !== null && (
@@ -410,20 +488,29 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                 </tr>
               </thead>
               <tbody>
-                {proyecto.modulos.map((m, mi) => {
-                  const items = m.items.filter((it) => !q || String(it.numero) === q || it.descripcion.toLowerCase().includes(q));
+                {modulosVisibles.map((m) => {
+                  const mi = proyecto.modulos.indexOf(m); // lugar real (para subir y bajar), aunque solo se vea un módulo
+                  const items = m.items.filter(coincide);
                   if (q && items.length === 0) return null;
-                  const cerrado = !q && cerrados.has(m.id);
+                  const cerrado = !enPestanas && !q && cerrados.has(m.id); // con pestañas, el módulo elegido siempre está abierto
                   return (
                     <Fragment key={m.id}>
-                      <tr className="modulo">
+                      <tr className="modulo" id={`modulo-${m.id}`}>
                         <td colSpan={6}>
                           <div className="modulo-linea">
-                            <button type="button" className="modulo-toggle" aria-expanded={!cerrado} onClick={() => alternar(cerrados, setCerrados, m.id)}>
-                              <span>{cerrado ? '▸' : '▾'} {m.codigo || '—'}</span>
-                              <span>{m.nombre}</span>
-                              <span className="resumen-modulo">{m.items_con_precio}/{m.items.length} con precio · Bs {bs(m.total)}</span>
-                            </button>
+                            {enPestanas ? (
+                              <div className="modulo-toggle fijo">
+                                <span>{m.codigo || '—'}</span>
+                                <span>{m.nombre}</span>
+                                <span className="resumen-modulo">{m.items_con_precio}/{m.items.length} con precio · Bs {bs(m.total)}</span>
+                              </div>
+                            ) : (
+                              <button type="button" className="modulo-toggle" aria-expanded={!cerrado} onClick={() => alternar(cerrados, setCerrados, m.id)}>
+                                <span>{cerrado ? '▸' : '▾'} {m.codigo || '—'}</span>
+                                <span>{m.nombre}</span>
+                                <span className="resumen-modulo">{m.items_con_precio}/{m.items.length} con precio · Bs {bs(m.total)}</span>
+                              </button>
+                            )}
                             <div className="modulo-acciones">
                               <button type="button" className="boton chico" title="Agregar un ítem escrito por ti a este módulo"
                                       onClick={() => { setFormModulo(null); setFormItem({ moduloId: m.id }); setCerrados((c) => { const n = new Set(c); n.delete(m.id); return n; }); }}>＋ Ítem</button>
@@ -540,6 +627,9 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
               </tbody>
             </table>
           </div>
+          {enPestanas && q && modulosVisibles.every((m) => !m.items.some(coincide)) && (
+            <p className="tenue nota">Este módulo no tiene ítems que coincidan con «{busqueda}». Las pestañas muestran cuántas coincidencias tiene cada módulo.</p>
+          )}
         </>
       )}
 
@@ -745,6 +835,14 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
           )}
         </ul>
       )}
+      {barraInf && <BarraInferior
+        modulos={modulosBarra} vista={vistaMod} onVista={setVistaMod} moduloActivo={idActivo} onModulo={irAModulo}
+        onNuevoModulo={() => { setPestana('presupuesto'); abrirFormModulo('nuevo'); }}
+        onContraer={contraerTodo} onExpandir={expandirTodo} contraerHabilitado={puedePlegar} expandirHabilitado={puedeExpandir} expandirAyuda={ayudaExpandir}
+        total={proyecto.total} totalItems={total} itemsConPrecio={proyecto.items_con_precio}
+        avisos={esPlantilla ? 0 : avisos.length} hayError={hayError} onAvisos={() => setPestana('avisos')}
+        referencial={proyecto.precio_referencial ?? null} siguientePaso={actual >= 0 ? pasos[actual] : null} esPlantilla={esPlantilla}
+      />}
       {ajustando && (
         <AjustePresupuesto proyecto={proyecto} onCerrar={() => setAjustando(false)} onActualizar={onActualizar}
                            onAplicado={(p, aviso) => { onActualizar(p); setAjustando(false); setError(''); setInfo(aviso); }} />

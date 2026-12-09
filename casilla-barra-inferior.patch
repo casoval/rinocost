@@ -1,0 +1,148 @@
+From 5f4d42ad1097dfafec7588cf4294be7b285f8c66 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 9 Dec 2026 00:38:10 +0000
+Subject: [PATCH] apariencia: casilla para mostrar u ocultar la barra inferior
+
+---
+ frontend/src/barraInferior.ts              | 25 ++++++++++++++++++++++
+ frontend/src/components/MenuLateral.tsx    |  7 ++++++
+ frontend/src/components/ProyectoVista.tsx  | 10 +++++----
+ frontend/src/components/barra-inferior.css |  6 ++++++
+ 4 files changed, 44 insertions(+), 4 deletions(-)
+ create mode 100644 frontend/src/barraInferior.ts
+
+diff --git a/frontend/src/barraInferior.ts b/frontend/src/barraInferior.ts
+new file mode 100644
+index 0000000..e4743d3
+--- /dev/null
++++ b/frontend/src/barraInferior.ts
+@@ -0,0 +1,25 @@
++import { useEffect, useState } from 'react';
++
++/** ¿Se muestra la barra inferior del proyecto? Se elige en «Apariencia y menú» y se recuerda entre sesiones. */
++const CLAVE = 'rinocost.barraInferior';
++const EVENTO = 'rinocost:barra-inferior';
++
++export function leerBarraInferior(): boolean {
++  try { return localStorage.getItem(CLAVE) !== 'no'; } catch { return true; } // predeterminado: visible
++}
++
++export function useBarraInferior(): [boolean, (v: boolean) => void] {
++  const [visible, setVisible] = useState<boolean>(leerBarraInferior);
++  // El recuadro de apariencia y la pantalla del proyecto son componentes distintos: se avisan por evento
++  useEffect(() => {
++    const alCambiar = () => setVisible(leerBarraInferior());
++    window.addEventListener(EVENTO, alCambiar);
++    return () => window.removeEventListener(EVENTO, alCambiar);
++  }, []);
++  const elegir = (v: boolean) => {
++    try { localStorage.setItem(CLAVE, v ? 'si' : 'no'); } catch { /* sin almacenamiento: vale solo para esta sesión */ }
++    setVisible(v);
++    window.dispatchEvent(new Event(EVENTO));
++  };
++  return [visible, elegir];
++}
+diff --git a/frontend/src/components/MenuLateral.tsx b/frontend/src/components/MenuLateral.tsx
+index 6c513cf..37118f9 100644
+--- a/frontend/src/components/MenuLateral.tsx
++++ b/frontend/src/components/MenuLateral.tsx
+@@ -1,6 +1,7 @@
+ import { useEffect, useRef, useState } from 'react';
+ import { useEstilo, useTema, type Estilo, type Tema } from '../tema';
+ import { BarraCinta, type PestanaCinta } from './BarraCinta';
++import { useBarraInferior } from '../barraInferior';
+ import { useDisposicionMenu, type ModoMenu, type PosicionMenu, type TamanoMenu } from '../menuDisposicion';
+ import logoClaro from '../assets/logo-claro.png';
+ import logoOscuro from '../assets/logo-oscuro.png';
+@@ -139,6 +140,7 @@ interface Props {
+ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEdicion, onInicio }: Props) {
+   const [tema, elegirTema] = useTema();
+   const [estilo, elegirEstilo] = useEstilo();
++  const [barraInf, elegirBarraInf] = useBarraInferior();
+   const { posicion, modo, tamano, cinta, elegirPosicion, elegirModo, elegirTamano, elegirCinta } = useDisposicionMenu();
+   const esCinta = useMedia('(min-width:801px)') && posicion === 'arriba' && cinta;
+ 
+@@ -356,6 +358,11 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEd
+               ))}
+             </div>
+           </div>
++          <div className="lat-panel-linea" />
++          <label className="lat-check" title="Barra al pie de la pantalla con los módulos en pestañas y los datos del proyecto">
++            <input type="checkbox" checked={barraInf} onChange={(e) => elegirBarraInf(e.target.checked)} />
++            <span>Barra inferior del proyecto<small>Módulos en pestañas y datos clave</small></span>
++          </label>
+         </div>
+       )}
+     </>
+diff --git a/frontend/src/components/ProyectoVista.tsx b/frontend/src/components/ProyectoVista.tsx
+index 2b41933..74c3890 100644
+--- a/frontend/src/components/ProyectoVista.tsx
++++ b/frontend/src/components/ProyectoVista.tsx
+@@ -19,6 +19,7 @@ import './nuevo.css';
+ import { ChipSemaforo, ResumenConfianza } from './Semaforo';
+ import { BarraInferior, type ModuloBarra } from './BarraInferior';
+ import { useVistaModulos } from '../vistaModulos';
++import { useBarraInferior } from '../barraInferior';
+ 
+ const TITULO_GRUPO = { material: 'Materiales', mano_obra: 'Mano de obra', equipo: 'Equipo' } as const;
+ const formatoBs = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+@@ -95,6 +96,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
+   const [formItem, setFormItem] = useState<{ moduloId: number } | { itemId: number } | null>(null);
+   const [traerModulo, setTraerModulo] = useState<number | null>(null); // módulo al que se traen ítems de las bibliotecas
+   const [vistaMod, setVistaMod] = useVistaModulos(); // módulos en lista o en pestañas (barra inferior)
++  const [barraInf, setBarraInf] = useBarraInferior(); // se puede ocultar desde «Apariencia y menú»
+   const [moduloActivo, setModuloActivo] = useState<number | null>(proyecto.modulos[0]?.id ?? null);
+ 
+   const bibliotecaIds = bibliotecaSel === 'todas' ? bibliotecas.map((b) => b.id) : [bibliotecaSel];
+@@ -247,7 +249,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
+ 
+   // ---- Módulos: lista o pestañas, y contraer / expandir todo ----
+   const coincide = (it: { numero: number; descripcion: string }) => !q || String(it.numero) === q || it.descripcion.toLowerCase().includes(q);
+-  const enPestanas = vistaMod === 'pestanas';
++  const enPestanas = vistaMod === 'pestanas' && barraInf; // las pestañas viven en la barra: sin ella, los módulos se ven en lista
+   const idActivo = proyecto.modulos.some((m) => m.id === moduloActivo) ? moduloActivo : (proyecto.modulos[0]?.id ?? null); // si el módulo activo se borró, vale el primero
+   const modulosVisibles = enPestanas ? proyecto.modulos.filter((m) => m.id === idActivo) : proyecto.modulos;
+   const modulosBarra: ModuloBarra[] = proyecto.modulos.map((m) => ({
+@@ -343,7 +345,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
+       { titulo: 'Presupuesto', comandos: [{ id: 'modulo', titulo: 'Nuevo módulo', icono: 'modulo' as IconoCinta, ayuda: 'Agregar un módulo al presupuesto', onClick: () => abrirFormModulo('nuevo') }] },
+       { titulo: 'Ver módulos', comandos: [
+         { id: 'v-lista', titulo: 'En lista', icono: 'lista' as IconoCinta, activo: !enPestanas, ayuda: 'Todos los módulos, uno bajo otro', onClick: () => setVistaMod('lista') },
+-        { id: 'v-pest', titulo: 'En pestañas', icono: 'pestanas' as IconoCinta, activo: enPestanas, ayuda: 'Un módulo a la vez, con pestañas en la barra inferior', onClick: () => setVistaMod('pestanas') },
++        { id: 'v-pest', titulo: 'En pestañas', icono: 'pestanas' as IconoCinta, activo: enPestanas, ayuda: 'Un módulo a la vez, con pestañas en la barra inferior', onClick: () => { setVistaMod('pestanas'); setBarraInf(true); } },
+         ...(enPestanas ? [] : [
+           { id: 'plegar', titulo: 'Contraer todo', icono: 'plegar' as IconoCinta, ayuda: 'Cierra los módulos y los detalles abiertos', onClick: contraerTodo },
+           { id: 'desplegar', titulo: 'Expandir todo', icono: 'desplegar' as IconoCinta, deshabilitado: !puedeExpandir, ayuda: ayudaExpandir, onClick: expandirTodo },
+@@ -833,14 +835,14 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
+           )}
+         </ul>
+       )}
+-      <BarraInferior
++      {barraInf && <BarraInferior
+         modulos={modulosBarra} vista={vistaMod} onVista={setVistaMod} moduloActivo={idActivo} onModulo={irAModulo}
+         onNuevoModulo={() => { setPestana('presupuesto'); abrirFormModulo('nuevo'); }}
+         onContraer={contraerTodo} onExpandir={expandirTodo} contraerHabilitado={puedePlegar} expandirHabilitado={puedeExpandir} expandirAyuda={ayudaExpandir}
+         total={proyecto.total} totalItems={total} itemsConPrecio={proyecto.items_con_precio}
+         avisos={esPlantilla ? 0 : avisos.length} hayError={hayError} onAvisos={() => setPestana('avisos')}
+         referencial={proyecto.precio_referencial ?? null} siguientePaso={actual >= 0 ? pasos[actual] : null} esPlantilla={esPlantilla}
+-      />
++      />}
+       {ajustando && (
+         <AjustePresupuesto proyecto={proyecto} onCerrar={() => setAjustando(false)} onActualizar={onActualizar}
+                            onAplicado={(p, aviso) => { onActualizar(p); setAjustando(false); setError(''); setInfo(aviso); }} />
+diff --git a/frontend/src/components/barra-inferior.css b/frontend/src/components/barra-inferior.css
+index 5bd7372..6dd840d 100644
+--- a/frontend/src/components/barra-inferior.css
++++ b/frontend/src/components/barra-inferior.css
+@@ -108,3 +108,9 @@ tr.modulo .modulo-toggle.fijo { cursor:default; padding-left:12px; }
+ 
+ /* Con pestañas la barra deja el sitio a los módulos: la información de la derecha se recorta a lo esencial */
+ @media (max-width:1000px) { .bi-ref { display:none; } }
++
++/* Casilla «Barra inferior del proyecto» en el recuadro de apariencia y menú */
++.lat-panel .lat-check { display:flex; align-items:flex-start; gap:9px; cursor:pointer; }
++.lat-panel .lat-check input { margin:2px 0 0; accent-color:var(--obra); }
++.lat-panel .lat-check span { display:grid; }
++.lat-panel .lat-check small { color:var(--lat-tenue); font-size:.82rem; }
+-- 
+2.43.0
+
