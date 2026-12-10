@@ -105,13 +105,17 @@ def costo_unitario(lineas: Sequence[LineaApuNueva]) -> tuple[Optional[Decimal], 
     return total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP), 0
 
 
-def costos_directos(lineas: Sequence[LineaApuNueva]) -> Optional[dict[str, Decimal]]:
-    """Costo directo por tipo (material | mano_obra | equipo), sin redondear. None si falta algo (misma regla que costo_unitario)."""
+def costos_directos(lineas: Sequence[LineaApuNueva], decimales: Optional[int] = None) -> Optional[dict[str, Decimal]]:
+    """Costo directo por tipo (material | mano_obra | equipo), sin redondear; con `decimales`, el importe de cada línea
+    (cantidad × precio) se redondea a esos decimales antes de sumar (como PRESCOM). None si falta algo (misma regla que costo_unitario)."""
     if not lineas or any(l.cantidad is None or l.precio_unitario is None for l in lineas):
         return None
     out = {"material": Decimal("0"), "mano_obra": Decimal("0"), "equipo": Decimal("0")}
     for l in lineas:
-        out[l.tipo] = out.get(l.tipo, Decimal("0")) + l.cantidad * l.precio_unitario  # type: ignore[operator]
+        importe = l.cantidad * l.precio_unitario  # type: ignore[operator]
+        if decimales is not None:
+            importe = importe.quantize(Decimal(1).scaleb(-decimales), rounding=ROUND_HALF_UP)
+        out[l.tipo] = out.get(l.tipo, Decimal("0")) + importe
     return out
 
 

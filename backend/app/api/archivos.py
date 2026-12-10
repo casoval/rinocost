@@ -25,6 +25,12 @@ def abrir(archivo: UploadFile = File(...), db: Session = Depends(get_db)):
     if lector is None or len(contenido) > 25 * 1024 * 1024:
         raise HTTPException(400, "Elige un archivo .rino o .DDP de hasta 25 MB.")
     try:
+        if lector is srv.importar_ddp:  # PRESCOM: además del proyecto, el resultado de la comprobación contra los precios del archivo
+            p, informe = srv.importar_ddp_con_informe(db, contenido)
+            return {"id": p.id, "informe": informe}
+        if lector is srv.abrir_rino:  # .rino: dice si el modelo de cálculo del proyecto ya existe entre los modelos de esta instalación
+            p, modelo = srv.abrir_rino_con_informe(db, contenido)
+            return {"id": p.id, "informe": {"modelo": modelo, "mensaje": modelo.get("mensaje"), "coincide": True}}
         return {"id": lector(db, contenido).id}
     except Exception as e:
         db.rollback()

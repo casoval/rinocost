@@ -9,6 +9,8 @@ reportlab>=4.0
 httpx>=0.27
 # Solo si usas PostgreSQL en lugar de SQLite:
 psycopg[binary]>=3.1
+# Lector de modelos IFC/BIM (cantidades de obra):
+ifcopenshell>=0.8
 # Migraciones de la base de datos (carpeta alembic/):
 alembic>=1.16
 # Próximos pasos (aún sin usar):

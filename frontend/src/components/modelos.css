@@ -122,3 +122,7 @@ table.formulas.simple td { vertical-align:middle; }
 .pct-caja { display:inline-flex; align-items:center; gap:4px; }
 .fila-nota td { border-bottom:0; padding-left:14px; }
 .formulas-caja.simple .fila-precio td { padding:10px 8px; }
+
+/* Pestaña Cálculo de un proyecto: de qué modelo parte y cuánto se ha cambiado */
+.origen-modelo { margin: .25rem 0 .75rem; font-weight: 600; }
+.origen-modelo .boton.chico { min-height: 0; padding: 2px 9px; margin-left: .5rem; font-weight: 400; }

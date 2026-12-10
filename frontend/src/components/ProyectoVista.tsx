@@ -7,6 +7,7 @@ import { CeldaPrecio } from './CeldaPrecio';
 import { ModeloProyecto } from './ModeloProyecto';
 import { AjustePresupuesto } from './AjustePresupuesto';
 import { Cronograma } from './Cronograma';
+import { ModeloBim } from './ModeloBim';
 import { DetalleItem } from './DetalleItem';
 import { HojaB2Modal } from './HojaB2Modal';
 import './hojab2.css';
@@ -27,7 +28,7 @@ const formatoNum = new Intl.NumberFormat('es-BO', { maximumFractionDigits: 4 });
 
 const formato = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const bs = (v: string | null) => (v == null ? '—' : formato.format(Number(v)));
-type Pestana = 'presupuesto' | 'apu' | 'precios' | 'calculo' | 'cronograma' | 'avisos';
+type Pestana = 'presupuesto' | 'apu' | 'precios' | 'calculo' | 'cronograma' | 'bim' | 'avisos';
 const ROTULO = { error: 'Error', advertencia: 'Advertencia', info: 'Información' } as const;
 const ORIGEN_ALERTA = { b1: '', especificaciones: ' (especificaciones)', apu: ' (APU)' } as const;
 type Forma = 'automatico' | 'semi' | 'manual';
@@ -314,12 +315,13 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
     { id: 'precios', titulo: 'Precios', insignia: sinPrecioRec || undefined },
     { id: 'calculo', titulo: 'Cálculo' },
     { id: 'cronograma', titulo: 'Cronograma' },
+    { id: 'bim', titulo: 'Modelo BIM' },
     { id: 'avisos', titulo: 'Avisos', insignia: avisos.length || undefined },
   ];
   const PESTANAS = esPlantilla ? TODAS_PESTANAS.filter((t) => ['presupuesto', 'precios', 'calculo'].includes(t.id)) : TODAS_PESTANAS;
 
   // Acciones de este proyecto en la cinta de la barra superior
-  const ICONO_PESTANA: Record<Pestana, IconoCinta> = { presupuesto: 'lista', apu: 'vinculo', precios: 'precios', calculo: 'calculo', cronograma: 'cronograma', avisos: 'aviso' };
+  const ICONO_PESTANA: Record<Pestana, IconoCinta> = { presupuesto: 'lista', apu: 'vinculo', precios: 'precios', calculo: 'calculo', cronograma: 'cronograma', bim: 'modulo', avisos: 'aviso' };
   const cmdDescargar: GrupoCinta['comandos'][number] = {
     id: 'descargar', titulo: 'Descargar formularios', icono: 'descargar', destacado: true, ayuda: 'Descargar el presupuesto y los formularios en Excel o PDF',
     onClick: () => window.dispatchEvent(new Event('rinocost:descargas')),
@@ -821,6 +823,9 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
       {!esPlantilla && cronogramaVisto && (
         <div hidden={pestana !== 'cronograma'}><Cronograma proyecto={proyecto} /></div>
       )}
+
+      {/* Siempre montada (solo se oculta): así una importación en curso sigue aunque cambies de pestaña. */}
+      {!esPlantilla && <div hidden={pestana !== 'bim'}><ModeloBim proyecto={proyecto} onActualizar={onActualizar} /></div>}
 
       {!esPlantilla && pestana === 'avisos' && (
         <ul className="alertas">

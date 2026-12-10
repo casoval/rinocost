@@ -1,0 +1,31 @@
+{
+ "avisos": [],
+ "elementos": [
+  {
+   "cantidades": [
+    {
+     "conjunto": "Qto_BaseQuantities",
+     "nombre": "Length",
+     "tipo": "longitud",
+     "unidad": "m",
+     "valor": 2.54
+    },
+    {
+     "conjunto": "Qto_BaseQuantities",
+     "nombre": "Height",
+     "tipo": "longitud",
+     "unidad": "m",
+     "valor": 2.4384
+    }
+   ],
+   "clase": "IfcWall",
+   "global_id": "1VoSZRndfFFROyNK3sXUsF",
+   "materiales": [],
+   "nivel": "Nivel 1",
+   "nombre": "Muro",
+   "tipo": null
+  }
+ ],
+ "esquema": "IFC4",
+ "unidad_longitud": "INCH"
+}

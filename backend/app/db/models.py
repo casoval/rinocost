@@ -377,3 +377,68 @@ class DisenoGuardado(Base):
     nombre: Mapped[str] = mapped_column(String(120), unique=True)
     definicion: Mapped[dict] = mapped_column(JSON)
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+
+
+# ---- Modelos BIM (IFC) -----------------------------------------------------
+# Las cantidades del modelo NO tocan Item.cantidad: el B-1 manda. Se guardan aparte, con su trazabilidad (GlobalId), para
+# compararlas con el B-1 y, en proyectos en blanco, proponerlas como cantidad.
+
+
+class ModeloBim(Base):
+    """Un archivo IFC subido a un proyecto."""
+
+    __tablename__ = "modelo_bim"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    proyecto_id: Mapped[int] = mapped_column(ForeignKey("proyecto.id", ondelete="CASCADE"), index=True)
+    archivo: Mapped[str] = mapped_column(String(255))
+    esquema: Mapped[Optional[str]] = mapped_column(String(20))  # IFC2X3 | IFC4 | IFC4X3_ADD2 …
+    huella: Mapped[Optional[str]] = mapped_column(String(64))  # SHA-256 del archivo: detecta el mismo modelo subido dos veces
+    unidad_longitud: Mapped[Optional[str]] = mapped_column(String(20))  # informativo: unidad con la que venía el archivo
+    avisos: Mapped[Optional[list]] = mapped_column(JSON)  # lo dudoso del archivo, siempre reportado (nunca en silencio)
+    # «importando» mientras llegan los lotes del navegador; «listo» cuando se finaliza (o cuando el servidor leyó el archivo entero).
+    estado: Mapped[str] = mapped_column(String(12), default="listo", server_default="listo")
+    origen: Mapped[str] = mapped_column(String(12), default="servidor", server_default="servidor")  # servidor | navegador
+    ignorados: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # elementos con GlobalId repetido que se descartaron
+    conteos: Mapped[Optional[dict]] = mapped_column(JSON)  # acumulados de la importación por lotes (para los avisos al finalizar)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+
+    elementos: Mapped[list["ElementoBim"]] = relationship(
+        back_populates="modelo", cascade="all, delete-orphan", order_by="ElementoBim.id"
+    )
+
+
+class ElementoBim(Base):
+    """Un elemento constructivo del IFC (muro, losa, columna…) con las cantidades que trae el archivo."""
+
+    __tablename__ = "elemento_bim"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    modelo_id: Mapped[int] = mapped_column(ForeignKey("modelo_bim.id", ondelete="CASCADE"), index=True)
+    global_id: Mapped[str] = mapped_column(String(22), index=True)  # GlobalId del IFC: enlaza el visor con la tabla
+    clase: Mapped[str] = mapped_column(String(60), index=True)  # IfcWall, IfcSlab…
+    nombre: Mapped[Optional[str]] = mapped_column(String(255))
+    tipo: Mapped[Optional[str]] = mapped_column(String(255), index=True)  # nombre del tipo (p. ej. «Muro ladrillo 12 cm»)
+    nivel: Mapped[Optional[str]] = mapped_column(String(120), index=True)  # piso o nivel que lo contiene
+    materiales: Mapped[Optional[list]] = mapped_column(JSON)  # nombres de material, en orden
+    # Lista de {conjunto, nombre, tipo, valor, unidad}; valores ya en unidades SI (m, m², m³, kg, u).
+    cantidades: Mapped[Optional[list]] = mapped_column(JSON)
+
+    modelo: Mapped["ModeloBim"] = relationship(back_populates="elementos")
+
+
+class VinculoBim(Base):
+    """Regla que une elementos de un modelo IFC con un ítem del presupuesto: «los elementos que cumplan este filtro aportan esta
+    cantidad al ítem». Se guarda la REGLA, no el número: la cantidad se recalcula con lo que hay en el modelo. Nunca modifica
+    Item.cantidad (el B-1 manda): solo se compara con ella."""
+
+    __tablename__ = "vinculo_bim"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    proyecto_id: Mapped[int] = mapped_column(ForeignKey("proyecto.id", ondelete="CASCADE"), index=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("item.id", ondelete="CASCADE"), index=True)
+    modelo_id: Mapped[int] = mapped_column(ForeignKey("modelo_bim.id", ondelete="CASCADE"), index=True)
+    # {clases: [], tipos: [], niveles: [], materiales: [], global_ids: []}; lista vacía = «cualquiera». En tipos y niveles, "" = «sin tipo / sin nivel».
+    filtro: Mapped[dict] = mapped_column(JSON)
+    conjunto: Mapped[Optional[str]] = mapped_column(String(120))  # conjunto de cantidades (Qto_WallBaseQuantities…); None = el primero que tenga ese nombre
+    nombre: Mapped[str] = mapped_column(String(120))  # cantidad a sumar (NetSideArea…) o «__elementos__» para contar elementos
+    factor: Mapped[float] = mapped_column(Numeric(12, 6), default=1)  # p. ej. 2 si el revoque va por ambas caras
+    nota: Mapped[Optional[str]] = mapped_column(String(300))
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)

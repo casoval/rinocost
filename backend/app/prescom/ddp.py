@@ -6,6 +6,11 @@ Un .DDP es un ZIP con archivos binarios de registros fijos (cp1252, little-endia
 Especificaciones técnicas: <nombre>_ET/00001.RTF (número = posición del ítem).
 Al importar NO se leen empresa, logo, sello ni cliente: solo el presupuesto.
 Probado con archivos de 1 y 7 módulos.
+
+El CFG (73 bytes por línea) es la FÓRMULA de cálculo del precio unitario: cada línea trae su nombre [0:50], su porcentaje
+f32 [50:54] (negativo = es un total, no un porcentaje), la expresión base [54:69] («B+E+F»; «*» = suma de los recursos del
+APU) y un código [69:73]. Las letras de las bases son la posición de la línea (A = 1.ª línea, B = 2.ª…). Leer la fórmula del
+archivo, en vez de suponerla, es lo que permite que cualquier configuración dé el mismo precio que en PRESCOM.
 """
 import datetime, io, os, re, struct, zipfile
 
@@ -16,6 +21,15 @@ ENC = "cp1252"
 SECCIONES = (("material", 0, 30), ("mano_obra", 30, 10), ("equipo", 40, 20))
 LETRA = {"material": "M", "mano_obra": "O", "equipo": "E"}
 TIPO = {v: k for k, v in LETRA.items()}
+# Qué recurso suma cada línea «*»: se deduce del NOMBRE de la línea («MATERIAL», «OBRERO», «Mano de Obra:», «Equipo y Maquinaria:»…).
+# El código numérico de la línea NO sirve: cambia de un archivo a otro (1/4/2 en uno, 0xFFFF0001/2/3 en otro).
+_NOMBRE_RECURSO = (("material", "material"), ("obrero", "mano_obra"), ("obra", "mano_obra"), ("mano", "mano_obra"),
+                   ("equip", "equipo"), ("maquin", "equipo"))
+
+
+def _tipo_recurso(nombre: str):
+    n = nombre.lower()
+    return next((t for palabra, t in _NOMBRE_RECURSO if palabra in n), None)
 PCT = {"mo_indirecta": 4, "beneficios": 5, "herramientas": 7, "imprevistos": 10,
        "gastos_generales": 11, "utilidad": 12, "iva": 14, "it": 15}
 
@@ -40,6 +54,63 @@ def _abrir(src):
         if ext not in ("JPG", "RTF"):
             files[ext] = (info.filename, z.read(info))
     return z, files
+
+
+def _decimales(stt: bytes):
+    """Decimales que configura el proyecto: (rendimiento, precio, importe), tres enteros de 16 bits en STT[712:718] (4,3,4 de
+    fábrica; 2,2,2 en un proyecto a centavos). Que el tercero sea el del importe de cada línea del APU es una DEDUCCIÓN con dos
+    configuraciones distintas vistas: por eso la importación comprueba los precios. None si el dato no es creíble."""
+    if len(stt) < 718:
+        return None
+    r, p, i = struct.unpack_from("<3H", stt, 712)
+    return {"rendimiento": r, "precio": p, "importe": i} if max(r, p, i) <= 6 else None
+
+
+def leer_formula(cfg: bytes) -> list[dict]:
+    """La fórmula del CFG como lista de líneas {letra, nombre, pct, base, tipo}.
+    pct = None: la línea es un total (suma de su base). base = None: la línea suma los recursos de un tipo.
+    Lanza ValueError si el CFG no tiene el formato conocido (así nunca se calcula con una fórmula mal leída)."""
+    registros = _chunks(cfg, 73)
+    if not registros or len(cfg) % 73 or len(registros) > 26:
+        raise ValueError("El CFG no tiene el tamaño esperado.")
+    lineas = []
+    for i, r in enumerate(registros):
+        letra, nombre = chr(65 + i), _txt(r[0:50])
+        base, pct = _txt(r[54:69]).strip(), _f32(struct.unpack_from("<f", r, 50)[0])
+        if base == "*":
+            tipo = _tipo_recurso(nombre)
+            if tipo is None:
+                raise ValueError(f"La línea {letra} («{nombre}») suma recursos de un tipo desconocido.")
+            lineas.append({"letra": letra, "nombre": nombre, "pct": None, "base": None, "tipo": tipo})
+            continue
+        if base == "" and not nombre.strip() and pct < 0:   # una línea sin usar: vale 0 donde otra la cite
+            lineas.append({"letra": letra, "nombre": "", "pct": None, "base": [], "tipo": None, "vacia": True})
+            continue
+        if not re.fullmatch(r"[A-Z](\+[A-Z])*", base):
+            raise ValueError(f"La línea {letra} («{nombre}») tiene una base que no se entiende: «{base}».")
+        if not set(base.split("+")) <= {chr(65 + k) for k in range(len(registros))}:
+            raise ValueError(f"La línea {letra} («{nombre}») cita una línea que no existe: «{base}».")
+        lineas.append({"letra": letra, "nombre": nombre, "pct": None if pct < 0 else pct, "base": base.split("+"), "tipo": None})
+    tipos = sorted(l["tipo"] for l in lineas if l["tipo"])
+    if tipos != ["equipo", "mano_obra", "material"]:
+        raise ValueError("El CFG no tiene exactamente una línea de materiales, una de mano de obra y una de equipo.")
+    # PRESCOM permite citar líneas que vienen después (p. ej. «TOTAL MANO DE OBRA = E+F+O»); solo prohíbe lo recursivo.
+    por = {l["letra"]: l for l in lineas}
+    estado: dict[str, int] = {}
+
+    def visitar(letra: str) -> None:
+        if estado.get(letra) == 2:
+            return
+        if estado.get(letra) == 1:
+            raise ValueError(f"La línea {letra} («{por[letra]['nombre']}») se cita a sí misma (cálculo recursivo).")
+        estado[letra] = 1
+        for x in por[letra]["base"] or []:
+            visitar(x)
+        estado[letra] = 2
+
+    for l in lineas:
+        visitar(l["letra"])
+    return lineas
 
 
 def leer_ddp(src):
@@ -81,9 +152,14 @@ def leer_ddp(src):
             "precio_unitario": struct.unpack_from("<d", r, 108)[0],
             "apu": apu})
 
+    try:
+        formula, formula_error = leer_formula(d["CFG"]), None
+    except ValueError as e:
+        formula, formula_error = None, str(e)
     s = d["STT"]
-    return {"proyecto": _txt(s[0:130]), "porcentajes": pct, "modulos": modulos,
-            "insumos": list(insumos.values()), "items": items}
+    return {"proyecto": _txt(s[0:130]), "porcentajes": pct, "formula": formula, "formula_error": formula_error,
+            "decimales": _decimales(s),
+            "modulos": modulos, "insumos": list(insumos.values()), "items": items}
 
 
 def precio_unitario(apu, insumos, p):

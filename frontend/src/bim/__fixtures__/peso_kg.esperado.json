@@ -1,0 +1,31 @@
+{
+ "avisos": [],
+ "elementos": [
+  {
+   "cantidades": [
+    {
+     "conjunto": "Qto_BeamBaseQuantities",
+     "nombre": "Weight",
+     "tipo": "peso",
+     "unidad": "kg",
+     "valor": 5.0
+    },
+    {
+     "conjunto": "Qto_BeamBaseQuantities",
+     "nombre": "Length",
+     "tipo": "longitud",
+     "unidad": "m",
+     "valor": 0.006
+    }
+   ],
+   "clase": "IfcBeam",
+   "global_id": "1k6aFy1gHB6gCkXMrUQ5e$",
+   "materiales": [],
+   "nivel": "Nivel 1",
+   "nombre": "Viga",
+   "tipo": null
+  }
+ ],
+ "esquema": "IFC4",
+ "unidad_longitud": "MILLIMETRE"
+}

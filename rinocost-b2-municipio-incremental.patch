@@ -1,0 +1,433 @@
+diff --git a/backend/app/prescom/ddp.py b/backend/app/prescom/ddp.py
+index 1873a53..a9e8986 100644
+--- a/backend/app/prescom/ddp.py
++++ b/backend/app/prescom/ddp.py
+@@ -88,13 +88,28 @@ def leer_formula(cfg: bytes) -> list[dict]:
+             continue
+         if not re.fullmatch(r"[A-Z](\+[A-Z])*", base):
+             raise ValueError(f"La línea {letra} («{nombre}») tiene una base que no se entiende: «{base}».")
+-        antes = {chr(65 + k) for k in range(i)}
+-        if not set(base.split("+")) <= antes:
+-            raise ValueError(f"La línea {letra} («{nombre}») usa valores que vienen después: «{base}».")
++        if not set(base.split("+")) <= {chr(65 + k) for k in range(len(registros))}:
++            raise ValueError(f"La línea {letra} («{nombre}») cita una línea que no existe: «{base}».")
+         lineas.append({"letra": letra, "nombre": nombre, "pct": None if pct < 0 else pct, "base": base.split("+"), "tipo": None})
+     tipos = sorted(l["tipo"] for l in lineas if l["tipo"])
+     if tipos != ["equipo", "mano_obra", "material"]:
+         raise ValueError("El CFG no tiene exactamente una línea de materiales, una de mano de obra y una de equipo.")
++    # PRESCOM permite citar líneas que vienen después (p. ej. «TOTAL MANO DE OBRA = E+F+O»); solo prohíbe lo recursivo.
++    por = {l["letra"]: l for l in lineas}
++    estado: dict[str, int] = {}
++
++    def visitar(letra: str) -> None:
++        if estado.get(letra) == 2:
++            return
++        if estado.get(letra) == 1:
++            raise ValueError(f"La línea {letra} («{por[letra]['nombre']}») se cita a sí misma (cálculo recursivo).")
++        estado[letra] = 1
++        for x in por[letra]["base"] or []:
++            visitar(x)
++        estado[letra] = 2
++
++    for l in lineas:
++        visitar(l["letra"])
+     return lineas
+ 
+ 
+diff --git a/backend/app/prescom/formula.py b/backend/app/prescom/formula.py
+index 770d37f..8160ac4 100644
+--- a/backend/app/prescom/formula.py
++++ b/backend/app/prescom/formula.py
+@@ -15,8 +15,9 @@ expresar sin cambiar el resultado y se lanza ValueError (quien llama decide qué
+ from __future__ import annotations
+ 
+ from decimal import Decimal
++from typing import Optional
+ 
+-from ..costos import ModeloCostos, pct_decimal, validar_modelo
++from ..costos import ModeloCostos, b2_con_porcentajes, obtener_predefinido, pct_decimal, validar_modelo
+ from ..costos.modelo import Paso, Seccion
+ 
+ CODIGO_ESTANDAR = "prescom"
+@@ -73,26 +74,48 @@ def a_modelo(formula: list[dict]) -> ModeloCostos:
+ 
+     memo: dict[str, list[str]] = {}
+ 
++    en_curso: set[str] = set()
++
+     def atomos(letra: str) -> list[str]:
+         """Lo que realmente suma una línea: recursos y pasos (los totales se expanden)."""
+         if letra not in memo:
++            if letra in en_curso:
++                raise ValueError(f"la línea {letra} se cita a sí misma (cálculo recursivo)")
++            en_curso.add(letra)
+             l = por[letra]
+             memo[letra] = [codigo(l)] if (es_recurso(l) or es_paso(l)) else [a for x in l["base"] for a in atomos(x)]
++            en_curso.discard(letra)
+         return memo[letra]
+ 
+     tipos = [l["tipo"] for l in formula if es_recurso(l)]
+     if len(tipos) != len(set(tipos)):
+         raise ValueError("Dos líneas suman recursos del mismo tipo.")
+ 
+-    # Cada paso va en la sección del recurso al que acompaña (el primer total que lo suma junto a un recurso:
+-    # «TOTAL MANO DE OBRA = B+E+F» → beneficios sociales va con la mano de obra). Los demás, en su propia sección.
++    # Cada paso va en la sección del recurso al que acompaña: un total que suma un solo recurso y pasos sueltos
++    # («TOTAL MANO DE OBRA = B+E+F» o «E+F+O») deja esos pasos en la sección de ese recurso. Los demás, en su propia sección.
++    codigos_recurso = {codigo(l): l["tipo"] for l in formula if es_recurso(l)}
+     de_recurso: dict[str, str] = {}
+     for l in formula:
+         if l["base"] is not None and l["pct"] is None:
+-            recursos = [x for x in l["base"] if es_recurso(por[x])]
+-            for x in l["base"]:
+-                if recursos and es_paso(por[x]) and x not in de_recurso:
+-                    de_recurso[x] = por[recursos[0]]["tipo"]
++            ats = atomos(l["letra"])
++            recursos = [a for a in dict.fromkeys(ats) if a in codigos_recurso]
++            if len(recursos) == 1:
++                for a in ats:
++                    if a not in codigos_recurso:
++                        de_recurso.setdefault(a, codigos_recurso[recursos[0]])
++
++    # PRESCOM deja citar líneas que vienen después (solo prohíbe lo recursivo): los pasos se ordenan para que cada uno
++    # solo cite recursos y pasos anteriores, que es lo que permite el modelo de RinoCost.
++    pendientes = [l for l in formula if es_paso(l)]
++    orden_pasos: list[dict] = []
++    hechos = set(codigos_recurso)
++    while pendientes:
++        listo = next((l for l in pendientes if all(a in hechos for x in l["base"] for a in atomos(x))), None)
++        if listo is None:
++            raise ValueError("el cálculo es recursivo: unas líneas se citan entre sí")
++        orden_pasos.append(listo)
++        hechos.add(codigo(listo))
++        pendientes.remove(listo)
+ 
+     secciones: list[Seccion] = []
+     por_tipo: dict[str, Seccion] = {}
+@@ -101,9 +124,7 @@ def a_modelo(formula: list[dict]) -> ModeloCostos:
+             cod, titulo = _SECCION[l["tipo"]]
+             por_tipo[l["tipo"]] = s = Seccion(cod, titulo, l["tipo"], etiqueta_total="TOTAL " + titulo)
+             secciones.append(s)
+-    for l in formula:
+-        if not es_paso(l):
+-            continue
++    for l in orden_pasos:
+         nombres = " + ".join(por[x]["nombre"] for x in l["base"] if por[x]["nombre"])
+         ayuda = f"En PRESCOM se calcula sobre: {nombres}."
+         if l.get("repite"):
+@@ -111,8 +132,8 @@ def a_modelo(formula: list[dict]) -> ModeloCostos:
+                      "se reprodujo igual para que el precio coincida. " + ayuda)
+         paso = Paso(f"p_{l['letra']}", f"{l['nombre'].upper()} = {{pct}}%", pct_decimal(l["pct"]),
+                     [a for x in l["base"] for a in atomos(x)], ayuda=ayuda)
+-        if l["letra"] in de_recurso:
+-            por_tipo[de_recurso[l["letra"]]].pasos.append(paso)
++        if codigo(l) in de_recurso:
++            por_tipo[de_recurso[codigo(l)]].pasos.append(paso)
+         else:
+             nombre = l["nombre"].upper()
+             secciones.append(Seccion(f"s_{l['letra']}", nombre, None, [paso], etiqueta_total="TOTAL " + nombre))
+@@ -129,3 +150,37 @@ def a_modelo(formula: list[dict]) -> ModeloCostos:
+     if problemas:
+         raise ValueError(" | ".join(problemas))
+     return m
++
++
++def _pasos_expandidos(m: ModeloCostos) -> list[tuple[str, frozenset]]:
++    """Cada paso del modelo con lo que realmente suma su base (una sección citada se expande en su recurso y sus pasos)."""
++    secciones = {s.codigo: {*([f"{s.codigo}.directo"] if s.tipo_recurso else []), *(p.codigo for p in s.pasos)}
++                 for s in m.secciones}      # una sección sin recurso (gastos generales, utilidad...) solo suma sus pasos
++    return [(p.codigo, frozenset(a for r in p.base for a in secciones.get(r, {r})))
++            for s in m.secciones for p in s.pasos]
++
++
++def como_b2(modelo: ModeloCostos) -> Optional[ModeloCostos]:
++    """Si el modelo traducido de un archivo de PRESCOM calcula exactamente como el Formulario B-2 de Bolivia (los mismos seis
++    pasos, cada uno sobre las mismas bases, aunque las letras, el orden o los nombres sean otros), devuelve el modelo B-2 con
++    los porcentajes del archivo; si no, None. Solo se compara la estructura: con la misma estructura y los mismos porcentajes
++    el precio es el mismo, y ese es el que luego se comprueba contra el de PRESCOM."""
++    b2 = obtener_predefinido("bolivia_b2")
++    mios, ref = _pasos_expandidos(modelo), _pasos_expandidos(b2)
++    if len(mios) != len(ref):
++        return None
++    porcentaje = {p.codigo: p.porcentaje for s in modelo.secciones for p in s.pasos}
++    mapa: dict[str, str] = {}      # código del paso en B-2 → código del paso en el archivo
++    usados: set[str] = set()
++    for cod_b2, atomos_b2 in ref:
++        esperado = frozenset(mapa.get(a, a) for a in atomos_b2)
++        hallado = next((c for c, a in mios if c not in usados and a == esperado), None)
++        if hallado is None:
++            return None
++        mapa[cod_b2] = hallado
++        usados.add(hallado)
++    v = lambda cod: str(pct_decimal(porcentaje[mapa[cod]]))
++    m = b2_con_porcentajes(pct_cargas=v("cargas_sociales"), pct_iva_mo=v("iva_mo"), pct_herr=v("herramientas"),
++                           pct_gg=v("gg"), pct_util=v("util"), pct_it=v("it"))
++    m.decimales = modelo.decimales
++    return m
+diff --git a/backend/app/services/archivos.py b/backend/app/services/archivos.py
+index d23ea5e..c35531d 100644
+--- a/backend/app/services/archivos.py
++++ b/backend/app/services/archivos.py
+@@ -6,11 +6,12 @@ from typing import Optional
+ from sqlalchemy import Numeric
+ 
+ from ..costos import ModeloCostos, prescom_con_porcentajes, validar_modelo
++from ..costos.modelo import MAX_TEXTO
+ from ..db.models import (AlertaImportacion, Apu, ApuLinea, DatoTecnicoItem, EspecificacionItem, Item, Modulo,
+                          Proyecto, RequisitoRecurso)
+ from ..importers.b1_parser import normalizar_unidad
+ from ..prescom import escribir_ddp, leer_ddp
+-from ..prescom.formula import a_modelo, es_estandar
++from ..prescom.formula import a_modelo, como_b2, es_estandar
+ from .proyectos import total_item
+ from . import costos as costos_srv
+ from .apu import recalcular_item
+@@ -146,7 +147,12 @@ def _modelo_del_ddp(d: dict) -> tuple[ModeloCostos, str, str]:
+         return anotado(modelo_prescom(d["porcentajes"])), "estandar", "Fórmula estándar de PRESCOM."
+     if formula:
+         try:
+-            return anotado(a_modelo(formula)), "archivo", "El archivo trae una fórmula de cálculo distinta de la estándar; se creó un modelo con ella."
++            traducido = a_modelo(formula)
++            b2 = como_b2(traducido)
++            if b2 is not None:
++                return anotado(b2), "b2", ("La fórmula del archivo es la del Formulario B-2 de Bolivia: se usa el modelo «Bolivia – "
++                                           "Formulario B-2» con los porcentajes del archivo.")
++            return anotado(traducido), "archivo", "El archivo trae una fórmula de cálculo distinta de la estándar; se creó un modelo con ella."
+         except ValueError as e:
+             motivo = f"no se pudo traducir la fórmula del archivo ({e})"
+     else:
+@@ -160,8 +166,9 @@ def _construir_ddp(db, d: dict, modelo: ModeloCostos, tipo: str, nota: str, dec_
+     modelo = ModeloCostos.desde_dict(modelo.a_dict())
+     modelo.decimales_lineas = dec_lineas
+     if dec_lineas is not None:
+-        modelo.nota = (modelo.nota + " " if modelo.nota else "") + (
+-            f"El importe de cada línea del APU se redondea a {dec_lineas} decimales, como en el proyecto de PRESCOM.")
++        frase = f"El importe de cada línea del APU se redondea a {dec_lineas} decimales, como en el proyecto de PRESCOM."
++        junto = (modelo.nota + " " if modelo.nota else "") + frase
++        modelo.nota = junto if len(junto) <= MAX_TEXTO else frase     # el modelo B-2 trae una nota larga: se queda la del redondeo
+     insumos = {x["id"]: x for x in d["insumos"]}
+     p = Proyecto(nombre=d["proyecto"][:200] or "Proyecto PRESCOM", modelo_costos=modelo.a_dict())
+     db.add(p)
+diff --git a/backend/tests/fixtures/cordones_aceras_b2.DDP b/backend/tests/fixtures/cordones_aceras_b2.DDP
+new file mode 100644
+index 0000000000000000000000000000000000000000..e3e040a92446d4212fd666f556d1cb67e2ab7353
+GIT binary patch
+literal 7897
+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
+
+literal 0
+HcmV?d00001
+
+diff --git a/backend/tests/test_prescom_b2.py b/backend/tests/test_prescom_b2.py
+new file mode 100644
+index 0000000..080212c
+--- /dev/null
++++ b/backend/tests/test_prescom_b2.py
+@@ -0,0 +1,111 @@
++"""Un .DDP hecho en PRESCOM con la fórmula del Formulario B-2 de Bolivia (la de los municipios: IVA sobre mano de obra + cargas,
++herramientas sobre el total de mano de obra, utilidad sobre subtotal + gastos generales, IT sobre el parcial).
++
++Su CFG cita líneas que vienen después (TOTAL MANO DE OBRA = E+F+O, con el IVA en la línea O): PRESCOM lo permite y solo prohíbe
++lo recursivo. Se importa con el modelo «Bolivia – Formulario B-2» y los porcentajes del archivo, y cada precio coincide con el de PRESCOM.
++"""
++import os
++import struct
++import unittest
++import zipfile
++import io
++from decimal import Decimal as D
++
++from tests.test_proyecto_en_blanco import HAY, Base_
++
++if HAY:
++    from app.costos import calcular, obtener_predefinido
++    from app.prescom import ddp
++    from app.prescom.ddp import leer_ddp, leer_formula
++    from app.prescom.formula import a_modelo, como_b2, es_estandar
++    from app.services import archivos as arch
++
++AQUI = os.path.join(os.path.dirname(__file__), "fixtures")
++B2 = "cordones_aceras_b2.DDP"
++
++
++def _leer(nombre):
++    with open(os.path.join(AQUI, nombre), "rb") as f:
++        return f.read()
++
++
++def _cfg(nombre=B2):
++    return ddp._abrir(_leer(nombre))[1]["CFG"][1]
++
++
++def _con_base(cfg: bytes, letra: str, base: str) -> bytes:
++    i = (ord(letra) - 65) * 73
++    r = bytearray(cfg[i:i + 73])
++    r[54:69] = base.encode("latin-1").ljust(15, b"\0")
++    return cfg[:i] + bytes(r) + cfg[i + 73:]
++
++
++@unittest.skipUnless(HAY, "faltan las dependencias del backend")
++class FormulaTipoB2(Base_):
++    def test_el_lector_acepta_citar_lineas_que_vienen_despues(self):
++        f = {l["letra"]: l for l in leer_formula(_cfg())}
++        self.assertEqual(f["G"]["base"], ["E", "F", "O"])        # TOTAL MANO DE OBRA suma el IVA, que es la línea O
++        self.assertEqual((f["O"]["pct"], f["O"]["base"]), (14.94, ["E", "F"]))
++        self.assertEqual((f["H"]["pct"], f["H"]["base"]), (5.0, ["G"]))
++        self.assertEqual((f["M"]["pct"], f["M"]["base"]), (10.0, ["J", "L"]))
++
++    def test_lo_recursivo_se_rechaza(self):
++        with self.assertRaises(ValueError):
++            leer_formula(_con_base(_cfg(), "F", "G"))          # F = G, y G = E+F+O
++
++    def test_una_linea_que_no_existe_se_rechaza(self):
++        with self.assertRaises(ValueError):
++            leer_formula(_con_base(_cfg(), "F", "Z"))
++
++    def test_se_reconoce_como_b2_y_no_como_la_estandar(self):
++        f = leer_formula(_cfg())
++        self.assertFalse(es_estandar(f))
++        m = como_b2(a_modelo(f))
++        self.assertEqual(m.codigo, "bolivia_b2")
++        p = {x.codigo: str(x.porcentaje) for s in m.secciones for x in s.pasos}
++        self.assertEqual(p, {"cargas_sociales": "55", "iva_mo": "14.94", "herramientas": "5", "gg": "10", "util": "10", "it": "3.09"})
++
++    def test_el_traducido_y_el_b2_dan_lo_mismo_con_cualquier_porcentaje(self):
++        f = leer_formula(_cfg())
++        for k, nuevo in (("F", 61.5), ("O", 13), ("H", 6), ("L", 8), ("M", 7.5), ("P", 3)):
++            g = [dict(l, pct=nuevo) if l["letra"] == k else dict(l) for l in f]
++            traducido = a_modelo(g)
++            b2 = como_b2(traducido)
++            self.assertIsNotNone(b2, k)
++            for a, b, c in ((D("0"), D("38"), D("0")), (D("1234.5678"), D("77.7"), D("301.333")), (D("10"), D("0"), D("5"))):
++                self.assertEqual(calcular(traducido, a, b, c).precio, calcular(b2, a, b, c).precio, (k, a, b, c))
++
++    def test_la_hoja_del_municipio_da_88_67(self):       # DEMOLICION DE MUROS: 2 h de peón a 19 Bs
++        m = como_b2(a_modelo(leer_formula(_cfg())))
++        self.assertEqual(calcular(m, D("0"), D("38"), D("0")).precio, D("88.67"))
++
++    def test_otras_bases_ya_no_son_b2(self):
++        f = leer_formula(_con_base(_cfg(), "H", "B"))        # herramientas sobre la mano de obra directa, no sobre el total
++        self.assertIsNone(como_b2(a_modelo(f)))
++        f = leer_formula(_cfg(B2))
++        f = [dict(l, base=["E"] if l["letra"] == "O" else l["base"]) for l in f]     # IVA solo sobre la mano de obra directa
++        self.assertIsNone(como_b2(a_modelo(f)))
++
++    def test_la_estandar_de_fabrica_no_se_confunde_con_b2(self):
++        self.assertIsNone(como_b2(a_modelo(leer_formula(_cfg("alcantarillado.DDP")))))
++
++    def test_se_importa_con_el_modelo_b2_y_los_33_precios_coinciden(self):
++        with self.S() as db:
++            p, inf = arch.importar_ddp_con_informe(db, _leer(B2))
++            self.assertEqual((inf["tipo"], inf["items"], inf["verificados"], inf["coincide"]), ("b2", 33, 33, True))
++            self.assertEqual(p.modelo_costos["codigo"], "bolivia_b2")
++            self.assertEqual(inf["decimales_lineas"], 2)
++            self.assertEqual(p.modelo_costos["origen"]["clave"], "archivo:prescom")
++            self.assertEqual(p.modelo_costos["origen"]["valores"]["iva_mo"]["porcentaje"], "14.94")
++            self.assertEqual([a for a in p.alertas if a.codigo == "prescom_diferencia"], [])
++
++    def test_las_otras_importaciones_siguen_igual(self):
++        with self.S() as db:
++            _, inf = arch.importar_ddp_con_informe(db, _leer("alcantarillado.DDP"))
++            self.assertEqual((inf["tipo"], inf["verificados"], inf["items"]), ("estandar", 49, 49))
++            _, inf = arch.importar_ddp_con_informe(db, _leer("embovedado_formula_propia.DDP"))
++            self.assertEqual((inf["tipo"], inf["verificados"], inf["items"]), ("archivo", 8, 8))
++
++
++if __name__ == "__main__":
++    unittest.main()

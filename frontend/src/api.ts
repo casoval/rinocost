@@ -4,7 +4,10 @@ import type {
   ReferenciaAceroOut, PlanillaAceroOut, CuantiaAceroOut, VerificacionAceroOut,
   ResultadoCalculoOut, OpcionesCalculoOut, DatosPliegoOut, RangoBibliotecaOut, ResistenciaOut, OpcionesExtraOut,
   EmpresaIn, EmpresaOut, DisenoDef, DisenoOut, DisenosOut, VistaPreviaIn,
+  ModeloBimOut, LoteBimOut, ResumenBimGrupo, ElementosBimPagina,
+  ComparacionBimOut, VinculoBimIn, VinculoBimOut, FiltroBim, PrevisualizacionBim, OpcionesBim, CoberturaBim,
 } from './types';
+import type { ElementoCrudo } from './bim/extraerIfc';
 
 const BASE = '/api';
 
@@ -364,6 +367,35 @@ export const api = {
       headers: JSON_HEADERS,
       body: JSON.stringify({ precio_unitario: precio }),
     }),
+
+  // --- Modelos BIM (IFC): el navegador lee el archivo y manda solo lo extraído, por lotes ---
+  modelosBim: (proyectoId: number) => pedir<ModeloBimOut[]>(`/proyectos/${proyectoId}/bim`),
+  abrirImportacionBim: (proyectoId: number, cuerpo: { archivo: string; huella: string; esquema: string; unidad_longitud: string }) =>
+    pedir<ModeloBimOut>(`/proyectos/${proyectoId}/bim/importaciones`, J('POST', cuerpo)),
+  enviarLoteBim: (proyectoId: number, modeloId: number, elementos: ElementoCrudo[]) =>
+    pedir<LoteBimOut>(`/proyectos/${proyectoId}/bim/${modeloId}/lote`, J('POST', { elementos })),
+  finalizarImportacionBim: (proyectoId: number, modeloId: number, cantidadesConUnidadPropia: number) =>
+    pedir<ModeloBimOut>(`/proyectos/${proyectoId}/bim/${modeloId}/finalizar`, J('POST', { cantidades_con_unidad_propia: cantidadesConUnidadPropia })),
+  resumenBim: (proyectoId: number, modeloId: number) => pedir<ResumenBimGrupo[]>(`/proyectos/${proyectoId}/bim/${modeloId}/resumen`),
+  elementosBim: (proyectoId: number, modeloId: number, filtros: { clase?: string; nivel?: string; tipo?: string; buscar?: string; limite?: number; desde?: number; global_ids?: string[] } = {}) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(filtros)) {
+      if (k === 'global_ids') (v as string[] | undefined)?.forEach((g) => q.append('global_id', g)); // el servidor los recibe repetidos: ?global_id=a&global_id=b
+      else if (v !== undefined && v !== '') q.set(k, String(v));
+    }
+    return pedir<ElementosBimPagina>(`/proyectos/${proyectoId}/bim/${modeloId}/elementos${q.size ? `?${q}` : ''}`);
+  },
+  comparacionBim: (proyectoId: number) => pedir<ComparacionBimOut>(`/proyectos/${proyectoId}/bim/comparacion`),
+  previsualizarVinculoBim: (proyectoId: number, cuerpo: { modelo_id: number; filtro: FiltroBim; conjunto: string | null; nombre: string | null; factor: number; item_id: number | null }) =>
+    pedir<PrevisualizacionBim>(`/proyectos/${proyectoId}/bim/vinculos/previsualizar`, J('POST', cuerpo)),
+  crearVinculoBim: (proyectoId: number, cuerpo: VinculoBimIn) => pedir<VinculoBimOut>(`/proyectos/${proyectoId}/bim/vinculos`, J('POST', cuerpo)),
+  editarVinculoBim: (proyectoId: number, vinculoId: number, cuerpo: VinculoBimIn) => pedir<VinculoBimOut>(`/proyectos/${proyectoId}/bim/vinculos/${vinculoId}`, J('PUT', cuerpo)),
+  borrarVinculoBim: (proyectoId: number, vinculoId: number) => pedir<void>(`/proyectos/${proyectoId}/bim/vinculos/${vinculoId}`, { method: 'DELETE' }),
+  aplicarCantidadBim: (proyectoId: number, itemId: number) => pedir<{ item_id: number; cantidad: string }>(`/proyectos/${proyectoId}/bim/items/${itemId}/aplicar-cantidad`, { method: 'POST' }),
+  opcionesBim: (proyectoId: number, modeloId: number) => pedir<OpcionesBim>(`/proyectos/${proyectoId}/bim/${modeloId}/opciones`),
+  coberturaBim: (proyectoId: number, modeloId: number) => pedir<CoberturaBim>(`/proyectos/${proyectoId}/bim/${modeloId}/cobertura`),
+  estadosBim: (proyectoId: number, modeloId: number) => pedir<Record<string, string[]>>(`/proyectos/${proyectoId}/bim/${modeloId}/estados`),
+  borrarModeloBim: (proyectoId: number, modeloId: number) => pedir<void>(`/proyectos/${proyectoId}/bim/${modeloId}`, { method: 'DELETE' }),
 };
 
 export const mensajeDe = (e: unknown): string => (e instanceof Error ? e.message : 'Ocurrió un error inesperado.');

@@ -1,0 +1,69 @@
+{
+ "avisos": [],
+ "elementos": [
+  {
+   "cantidades": [
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "Length",
+     "tipo": "longitud",
+     "unidad": "m",
+     "valor": 0.003
+    },
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "NetSideArea",
+     "tipo": "area",
+     "unidad": "m2",
+     "valor": 7.5
+    },
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "NetVolume",
+     "tipo": "volumen",
+     "unidad": "m3",
+     "valor": 0.9
+    }
+   ],
+   "clase": "IfcWall",
+   "global_id": "0W0oBJwdzAhBcTzd1uuHsN",
+   "materiales": [],
+   "nivel": "Planta baja",
+   "nombre": "Muro 1",
+   "tipo": null
+  },
+  {
+   "cantidades": [
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "Length",
+     "tipo": "longitud",
+     "unidad": "m",
+     "valor": 0.006
+    },
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "NetSideArea",
+     "tipo": "area",
+     "unidad": "m2",
+     "valor": 15.0
+    },
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "NetVolume",
+     "tipo": "volumen",
+     "unidad": "m3",
+     "valor": 1.8
+    }
+   ],
+   "clase": "IfcWall",
+   "global_id": "3EtXKOPLzCV8bK3Bqno8oJ",
+   "materiales": [],
+   "nivel": "Planta baja",
+   "nombre": "Muro 2",
+   "tipo": null
+  }
+ ],
+ "esquema": "IFC2X3",
+ "unidad_longitud": "MILLIMETRE"
+}

@@ -1,0 +1,128 @@
+{
+ "avisos": [
+  {
+   "cantidad": 2,
+   "mensaje": "2 de 6 elementos no traen cantidades (IfcBeam: 1, IfcColumn: 1). Pide al proyectista que exporte el IFC con «Base Quantities» activado; la app no las inventa.",
+   "nivel": "advertencia"
+  },
+  {
+   "cantidad": 1,
+   "mensaje": "1 cantidad trae su propia unidad; se convirtió con ella.",
+   "nivel": "informacion"
+  },
+  {
+   "cantidad": 1,
+   "mensaje": "1 elemento no está asignado a ningún nivel.",
+   "nivel": "informacion"
+  }
+ ],
+ "elementos": [
+  {
+   "cantidades": [
+    {
+     "conjunto": "Qto_BaseQuantities",
+     "nombre": "NetArea",
+     "tipo": "area",
+     "unidad": "m2",
+     "valor": 0.0001
+    }
+   ],
+   "clase": "IfcRoof",
+   "global_id": "0902pulfL8XuKiYBXZIeBO",
+   "materiales": [],
+   "nivel": "Edificio",
+   "nombre": "Cubierta",
+   "tipo": null
+  },
+  {
+   "cantidades": [
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "Length",
+     "tipo": "longitud",
+     "unidad": "m",
+     "valor": 5.0
+    },
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "NetSideArea",
+     "tipo": "area",
+     "unidad": "m2",
+     "valor": 12.5
+    },
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "NetVolume",
+     "tipo": "volumen",
+     "unidad": "m3",
+     "valor": 3.125
+    }
+   ],
+   "clase": "IfcWall",
+   "global_id": "0dQZfpq5z0tfWszUyVEnSx",
+   "materiales": [
+    "Hormigón",
+    "Aislante"
+   ],
+   "nivel": "Nivel 1",
+   "nombre": "Muro compuesto",
+   "tipo": "Tipo A"
+  },
+  {
+   "cantidades": [
+    {
+     "conjunto": "Qto_SlabBaseQuantities",
+     "nombre": "NetArea",
+     "tipo": "area",
+     "unidad": "m2",
+     "valor": 25.0
+    }
+   ],
+   "clase": "IfcSlab",
+   "global_id": "1Q1rBQAZr7UOczUuRNP7SW",
+   "materiales": [],
+   "nivel": "Nivel 2",
+   "nombre": "Losa",
+   "tipo": "Losa genérica"
+  },
+  {
+   "cantidades": [],
+   "clase": "IfcBeam",
+   "global_id": "2CqAGznafDeQeKYT0ihXR6",
+   "materiales": [],
+   "nivel": null,
+   "nombre": "Viga suelta",
+   "tipo": null
+  },
+  {
+   "cantidades": [
+    {
+     "conjunto": "Qto_BaseQuantities",
+     "nombre": "Length",
+     "tipo": "longitud",
+     "unidad": "m",
+     "valor": 1.0
+    }
+   ],
+   "clase": "IfcBuildingElementPart",
+   "global_id": "35s66ryeT6Nw0hTcsnXJSi",
+   "materiales": [],
+   "nivel": "Nivel 1",
+   "nombre": "Parte del muro",
+   "tipo": null
+  },
+  {
+   "cantidades": [],
+   "clase": "IfcColumn",
+   "global_id": "3Ba12JOgvCQPGSnns_bYKb",
+   "materiales": [
+    "Acero"
+   ],
+   "nivel": "Nivel 2",
+   "nombre": "Columna tipada",
+   "tipo": "Tipo B"
+  }
+ ],
+ "esquema": "IFC4",
+ "unidad_longitud": "MILLIMETRE"
+}

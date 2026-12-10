@@ -1,0 +1,441 @@
+{
+ "avisos": [],
+ "elementos": [
+  {
+   "cantidades": [
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "Length",
+     "tipo": "longitud",
+     "unidad": "m",
+     "valor": 6.0
+    },
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "Height",
+     "tipo": "longitud",
+     "unidad": "m",
+     "valor": 3.0
+    },
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "Width",
+     "tipo": "longitud",
+     "unidad": "m",
+     "valor": 0.2
+    },
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "NetSideArea",
+     "tipo": "area",
+     "unidad": "m2",
+     "valor": 18.0
+    },
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "GrossVolume",
+     "tipo": "volumen",
+     "unidad": "m3",
+     "valor": 3.6
+    },
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "NetVolume",
+     "tipo": "volumen",
+     "unidad": "m3",
+     "valor": 3.6
+    }
+   ],
+   "clase": "IfcWall",
+   "global_id": "0OkDxWJ6b8wgRHGKttMLWp",
+   "materiales": [
+    "Ladrillo"
+   ],
+   "nivel": "Planta baja",
+   "nombre": "Muro sur",
+   "tipo": "Muro ladrillo 12 cm"
+  },
+  {
+   "cantidades": [
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "Length",
+     "tipo": "longitud",
+     "unidad": "m",
+     "valor": 4.0
+    },
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "Height",
+     "tipo": "longitud",
+     "unidad": "m",
+     "valor": 3.0
+    },
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "Width",
+     "tipo": "longitud",
+     "unidad": "m",
+     "valor": 0.2
+    },
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "NetSideArea",
+     "tipo": "area",
+     "unidad": "m2",
+     "valor": 12.0
+    },
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "GrossVolume",
+     "tipo": "volumen",
+     "unidad": "m3",
+     "valor": 2.4
+    },
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "NetVolume",
+     "tipo": "volumen",
+     "unidad": "m3",
+     "valor": 2.4
+    }
+   ],
+   "clase": "IfcWall",
+   "global_id": "0djEYt1b91ceRYZLk83kUx",
+   "materiales": [
+    "Ladrillo"
+   ],
+   "nivel": "Planta baja",
+   "nombre": "Muro este",
+   "tipo": "Muro ladrillo 12 cm"
+  },
+  {
+   "cantidades": [
+    {
+     "conjunto": "Qto_ColumnBaseQuantities",
+     "nombre": "Length",
+     "tipo": "longitud",
+     "unidad": "m",
+     "valor": 3.0
+    },
+    {
+     "conjunto": "Qto_ColumnBaseQuantities",
+     "nombre": "CrossSectionArea",
+     "tipo": "area",
+     "unidad": "m2",
+     "valor": 0.09
+    },
+    {
+     "conjunto": "Qto_ColumnBaseQuantities",
+     "nombre": "GrossVolume",
+     "tipo": "volumen",
+     "unidad": "m3",
+     "valor": 0.27
+    },
+    {
+     "conjunto": "Qto_ColumnBaseQuantities",
+     "nombre": "NetVolume",
+     "tipo": "volumen",
+     "unidad": "m3",
+     "valor": 0.27
+    }
+   ],
+   "clase": "IfcColumn",
+   "global_id": "2Wxs33DOv9NejaQPfNa9_G",
+   "materiales": [],
+   "nivel": "Planta baja",
+   "nombre": "Columna C1",
+   "tipo": null
+  },
+  {
+   "cantidades": [
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "Length",
+     "tipo": "longitud",
+     "unidad": "m",
+     "valor": 6.0
+    },
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "Height",
+     "tipo": "longitud",
+     "unidad": "m",
+     "valor": 3.0
+    },
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "Width",
+     "tipo": "longitud",
+     "unidad": "m",
+     "valor": 0.2
+    },
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "NetSideArea",
+     "tipo": "area",
+     "unidad": "m2",
+     "valor": 18.0
+    },
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "GrossVolume",
+     "tipo": "volumen",
+     "unidad": "m3",
+     "valor": 3.6
+    },
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "NetVolume",
+     "tipo": "volumen",
+     "unidad": "m3",
+     "valor": 3.6
+    }
+   ],
+   "clase": "IfcWall",
+   "global_id": "2zdx2bTbf2sOIsdfIaje6M",
+   "materiales": [
+    "Ladrillo"
+   ],
+   "nivel": "Planta baja",
+   "nombre": "Muro norte",
+   "tipo": "Muro ladrillo 12 cm"
+  },
+  {
+   "cantidades": [
+    {
+     "conjunto": "Qto_ColumnBaseQuantities",
+     "nombre": "Length",
+     "tipo": "longitud",
+     "unidad": "m",
+     "valor": 3.0
+    },
+    {
+     "conjunto": "Qto_ColumnBaseQuantities",
+     "nombre": "CrossSectionArea",
+     "tipo": "area",
+     "unidad": "m2",
+     "valor": 0.09
+    },
+    {
+     "conjunto": "Qto_ColumnBaseQuantities",
+     "nombre": "GrossVolume",
+     "tipo": "volumen",
+     "unidad": "m3",
+     "valor": 0.27
+    },
+    {
+     "conjunto": "Qto_ColumnBaseQuantities",
+     "nombre": "NetVolume",
+     "tipo": "volumen",
+     "unidad": "m3",
+     "valor": 0.27
+    }
+   ],
+   "clase": "IfcColumn",
+   "global_id": "3$9PV3Pn9BsBZXw_Ke_MMR",
+   "materiales": [],
+   "nivel": "Planta baja",
+   "nombre": "Columna C2",
+   "tipo": null
+  },
+  {
+   "cantidades": [
+    {
+     "conjunto": "Qto_SlabBaseQuantities",
+     "nombre": "Depth",
+     "tipo": "longitud",
+     "unidad": "m",
+     "valor": 0.2
+    },
+    {
+     "conjunto": "Qto_SlabBaseQuantities",
+     "nombre": "GrossArea",
+     "tipo": "area",
+     "unidad": "m2",
+     "valor": 24.0
+    },
+    {
+     "conjunto": "Qto_SlabBaseQuantities",
+     "nombre": "NetArea",
+     "tipo": "area",
+     "unidad": "m2",
+     "valor": 24.0
+    },
+    {
+     "conjunto": "Qto_SlabBaseQuantities",
+     "nombre": "GrossVolume",
+     "tipo": "volumen",
+     "unidad": "m3",
+     "valor": 4.8
+    },
+    {
+     "conjunto": "Qto_SlabBaseQuantities",
+     "nombre": "NetVolume",
+     "tipo": "volumen",
+     "unidad": "m3",
+     "valor": 4.8
+    },
+    {
+     "conjunto": "Qto_SlabBaseQuantities",
+     "nombre": "Perimeter",
+     "tipo": "longitud",
+     "unidad": "m",
+     "valor": 20.0
+    }
+   ],
+   "clase": "IfcSlab",
+   "global_id": "3$TcuCJBjCrBB2Wwa$I3YN",
+   "materiales": [],
+   "nivel": "Planta alta",
+   "nombre": "Losa cubierta",
+   "tipo": null
+  },
+  {
+   "cantidades": [
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "Length",
+     "tipo": "longitud",
+     "unidad": "m",
+     "valor": 4.0
+    },
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "Height",
+     "tipo": "longitud",
+     "unidad": "m",
+     "valor": 3.0
+    },
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "Width",
+     "tipo": "longitud",
+     "unidad": "m",
+     "valor": 0.2
+    },
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "NetSideArea",
+     "tipo": "area",
+     "unidad": "m2",
+     "valor": 12.0
+    },
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "GrossVolume",
+     "tipo": "volumen",
+     "unidad": "m3",
+     "valor": 2.4
+    },
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "NetVolume",
+     "tipo": "volumen",
+     "unidad": "m3",
+     "valor": 2.4
+    }
+   ],
+   "clase": "IfcWall",
+   "global_id": "3gj0tztGj1wQ$ey_$EHdkF",
+   "materiales": [
+    "Ladrillo"
+   ],
+   "nivel": "Planta baja",
+   "nombre": "Muro oeste",
+   "tipo": "Muro ladrillo 12 cm"
+  },
+  {
+   "cantidades": [
+    {
+     "conjunto": "Qto_ColumnBaseQuantities",
+     "nombre": "Length",
+     "tipo": "longitud",
+     "unidad": "m",
+     "valor": 3.0
+    },
+    {
+     "conjunto": "Qto_ColumnBaseQuantities",
+     "nombre": "CrossSectionArea",
+     "tipo": "area",
+     "unidad": "m2",
+     "valor": 0.09
+    },
+    {
+     "conjunto": "Qto_ColumnBaseQuantities",
+     "nombre": "GrossVolume",
+     "tipo": "volumen",
+     "unidad": "m3",
+     "valor": 0.27
+    },
+    {
+     "conjunto": "Qto_ColumnBaseQuantities",
+     "nombre": "NetVolume",
+     "tipo": "volumen",
+     "unidad": "m3",
+     "valor": 0.27
+    }
+   ],
+   "clase": "IfcColumn",
+   "global_id": "3ozz3_SgX2BRQTb4$FvVDh",
+   "materiales": [],
+   "nivel": "Planta alta",
+   "nombre": "Columna C3",
+   "tipo": null
+  },
+  {
+   "cantidades": [
+    {
+     "conjunto": "Qto_SlabBaseQuantities",
+     "nombre": "Depth",
+     "tipo": "longitud",
+     "unidad": "m",
+     "valor": 0.2
+    },
+    {
+     "conjunto": "Qto_SlabBaseQuantities",
+     "nombre": "GrossArea",
+     "tipo": "area",
+     "unidad": "m2",
+     "valor": 24.0
+    },
+    {
+     "conjunto": "Qto_SlabBaseQuantities",
+     "nombre": "NetArea",
+     "tipo": "area",
+     "unidad": "m2",
+     "valor": 24.0
+    },
+    {
+     "conjunto": "Qto_SlabBaseQuantities",
+     "nombre": "GrossVolume",
+     "tipo": "volumen",
+     "unidad": "m3",
+     "valor": 4.8
+    },
+    {
+     "conjunto": "Qto_SlabBaseQuantities",
+     "nombre": "NetVolume",
+     "tipo": "volumen",
+     "unidad": "m3",
+     "valor": 4.8
+    },
+    {
+     "conjunto": "Qto_SlabBaseQuantities",
+     "nombre": "Perimeter",
+     "tipo": "longitud",
+     "unidad": "m",
+     "valor": 20.0
+    }
+   ],
+   "clase": "IfcSlab",
+   "global_id": "3qnGnmi3f6HeI31tes4G5t",
+   "materiales": [],
+   "nivel": "Planta baja",
+   "nombre": "Losa entrepiso",
+   "tipo": null
+  }
+ ],
+ "esquema": "IFC4",
+ "unidad_longitud": "MILLIMETRE"
+}

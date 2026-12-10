@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from .modelo import ModeloCostos, Paso, Seccion
+from .modelo import ModeloCostos, Paso, Seccion, validar_modelo
 
 NOTA_B2 = ("Estructura del Formulario B-2 (análisis de precios unitarios) del DBC. Los porcentajes son valores "
            "iniciales editables: cada convocatoria define los suyos y el proponente debe señalarlos. Los precios de materiales y "
@@ -88,7 +88,47 @@ def _solo_directo() -> ModeloCostos:
         ])
 
 
-MODELOS_PREDEFINIDOS = {"bolivia_b2": _b2, "privado_simple": _privado_simple, "costo_directo": _solo_directo}
+PORCENTAJES_PRESCOM = {"mo_indirecta": 0, "beneficios": 55, "herramientas": 5, "imprevistos": 0, "gastos_generales": 10,
+                       "utilidad": 10, "iva": 14.94, "it": 3.09}   # los de fábrica de PRESCOM 2013
+
+
+def pct_decimal(x) -> Decimal:
+    """Un porcentaje como lo escribiría una persona: 55.0 → 55, 14.94 → 14.94, 0.0 → 0."""
+    return Decimal(format(Decimal(str(x)).normalize(), "f"))
+
+
+def prescom_con_porcentajes(pc: dict) -> ModeloCostos:
+    """La fórmula estándar de PRESCOM (la del CFG de fábrica) con los porcentajes `pc` (las 8 claves de PORCENTAJES_PRESCOM)."""
+    D = lambda k: pct_decimal(pc[k])
+    mo, base = ["mano_obra.directo"], ["materiales", "mano_obra", "equipo"]
+    todo = base + ["imprevistos_s", "gastos_generales", "utilidad"]
+    P = lambda cod, txt, k, b: Paso(cod, txt + " = {pct}%", D(k), b)
+    S = lambda cod, txt, tipo, pasos: Seccion(cod, txt, tipo, etiqueta_total="TOTAL " + txt, pasos=pasos)
+    m = ModeloCostos("prescom", "PRESCOM (estándar)", "Fórmula estándar de PRESCOM con los porcentajes del archivo.", [
+        S("materiales", "MATERIALES", "material", []),
+        S("mano_obra", "MANO DE OBRA", "mano_obra", [P("mo_ind", "MANO DE OBRA INDIRECTA", "mo_indirecta", mo),
+                                                    P("cargas_sociales", "BENEFICIOS SOCIALES", "beneficios", mo)]),
+        S("equipo", "EQUIPO Y HERRAMIENTAS", "equipo", [P("herramientas", "HERRAMIENTAS", "herramientas", mo)]),
+        S("imprevistos_s", "IMPREVISTOS", None, [P("imprevistos", "IMPREVISTOS", "imprevistos", base)]),
+        S("gastos_generales", "GASTOS GENERALES", None, [P("gg", "GASTOS GENERALES", "gastos_generales", base)]),
+        S("utilidad", "UTILIDAD", None, [P("util", "UTILIDAD", "utilidad", base)]),
+        S("impuestos", "IMPUESTOS", None, [P("iva", "IVA", "iva", todo), P("it", "IT", "it", todo)]),
+    ], 2, "Misma fórmula que PRESCOM: los porcentajes de mano de obra indirecta, beneficios y herramientas se calculan sobre la "
+          "mano de obra directa; imprevistos, gastos generales y utilidad sobre el subtotal; IVA e IT sobre el parcial.")
+    problemas = validar_modelo(m)
+    if problemas:
+        raise ValueError(" | ".join(problemas))
+    return m
+
+
+def _prescom() -> ModeloCostos:
+    m = prescom_con_porcentajes(PORCENTAJES_PRESCOM)
+    m.descripcion = "La fórmula de PRESCOM 2013 (la que trae de fábrica), para trabajar igual que allá y exportar a PRESCOM."
+    return m
+
+
+MODELOS_PREDEFINIDOS = {"bolivia_b2": _b2, "privado_simple": _privado_simple, "costo_directo": _solo_directo,
+                        "prescom": _prescom}
 
 
 def obtener_predefinido(codigo: str) -> ModeloCostos:

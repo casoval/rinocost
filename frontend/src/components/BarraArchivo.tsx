@@ -52,7 +52,10 @@ export default function BarraArchivo({ proyecto, onAbierto, onMensaje }: Props) 
     try {
       const form = new FormData();
       form.append('archivo', archivo);
-      onAbierto((await (await pedir('/abrir', { method: 'POST', body: form })).json()).id);
+      const { id, informe } = await (await pedir('/abrir', { method: 'POST', body: form })).json();
+      onAbierto(id);
+      // Un .DDP de PRESCOM trae la comprobación de precios: se muestra después de abrir (que limpia el mensaje anterior).
+      if (informe?.mensaje) onMensaje(informe.mensaje, !informe.coincide);
     } catch (e) {
       fallo(e);
     }

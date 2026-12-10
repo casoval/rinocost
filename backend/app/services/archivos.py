@@ -1,15 +1,18 @@
 """Archivos locales: .rino (proyecto completo) y .DDP de PRESCOM (solo el presupuesto)."""
 import gzip, io, json
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Optional
 
 from sqlalchemy import Numeric
 
-from ..costos import ModeloCostos, validar_modelo
-from ..costos.modelo import Paso, Seccion
-from ..db.models import (Apu, ApuLinea, DatoTecnicoItem, EspecificacionItem, Item, Modulo, Proyecto,
-                         RequisitoRecurso)
+from ..costos import ModeloCostos, prescom_con_porcentajes, validar_modelo
+from ..costos.modelo import MAX_TEXTO
+from ..db.models import (AlertaImportacion, Apu, ApuLinea, DatoTecnicoItem, EspecificacionItem, Item, Modulo,
+                         Proyecto, RequisitoRecurso)
 from ..importers.b1_parser import normalizar_unidad
 from ..prescom import escribir_ddp, leer_ddp
+from ..prescom.formula import a_modelo, como_b2, es_estandar
+from .proyectos import total_item
 from . import costos as costos_srv
 from .apu import recalcular_item
 
@@ -41,7 +44,7 @@ def guardar_rino(p: Proyecto) -> bytes:
     return gzip.compress(json.dumps(doc, ensure_ascii=False).encode())
 
 
-def abrir_rino(db, contenido: bytes) -> Proyecto:
+def _abrir_rino(db, contenido: bytes) -> Proyecto:
     with gzip.GzipFile(fileobj=io.BytesIO(contenido)) as g:
         crudo = g.read(100 * 1024 * 1024)
     doc = json.loads(crudo)
@@ -69,27 +72,53 @@ def abrir_rino(db, contenido: bytes) -> Proyecto:
     return p
 
 
+def _origen_local(db, p: Proyecto) -> dict:
+    """Deja el origen del modelo del proyecto abierto en algo que valga en ESTA instalación y devuelve qué se encontró.
+    Un `perfil:<id>` de otra instalación puede ser otro perfil aquí: se marca «externo» para que nunca se actualice por error."""
+    if not p.modelo_costos:
+        return {"tipo": "ninguno", "cambios": []}
+    definicion = dict(p.modelo_costos)
+    try:
+        info, candidato = costos_srv.reconocer_modelo(db, definicion)
+        origen = ModeloCostos.desde_dict(definicion).origen
+    except (KeyError, TypeError, ValueError, ArithmeticError, AttributeError):
+        return {"tipo": "ninguno", "cambios": []}   # un modelo raro no impide abrir el proyecto
+    if origen is not None:   # el archivo ya sabía de dónde venía: se conservan sus valores de partida
+        if not origen["clave"].startswith("predefinido:"):
+            origen = {**origen, "clave": "externo"}
+        definicion["origen"] = origen
+    elif candidato is not None:   # un .rino de antes: se averigua comparando con tus modelos
+        definicion["origen"] = candidato.origen
+    else:
+        definicion.pop("origen", None)
+    p.modelo_costos = definicion
+    return info
+
+
+def abrir_rino_con_informe(db, contenido: bytes) -> tuple[Proyecto, dict]:
+    p = _abrir_rino(db, contenido)
+    info = _origen_local(db, p)
+    nombre = (p.modelo_costos or {}).get("nombre", "")
+    if info["tipo"] == "nuevo":
+        parte = (p.modelo_costos or {}).get("origen")
+        quien = (f"parte de «{parte['nombre']}», pero se le cambió la estructura de cálculo, y ese modelo" if parte
+                 else f"usa un modelo de cálculo («{nombre}») que")
+        info["mensaje"] = (f"El proyecto {quien} no está entre tus modelos. Si lo vas a reutilizar, guárdalo como perfil "
+                           "desde la pestaña Cálculo del proyecto.")
+    elif info["tipo"] == "parecido":
+        n = len(info["cambios"])
+        info["mensaje"] = f"El modelo de cálculo del proyecto parte de «{info['nombre']}» con {n} {'cambio' if n == 1 else 'cambios'}."
+    db.commit()
+    return p, info
+
+
+def abrir_rino(db, contenido: bytes) -> Proyecto:
+    return abrir_rino_con_informe(db, contenido)[0]
+
+
 # ---- PRESCOM -----------------------------------------------------------------
 def modelo_prescom(pc: dict) -> ModeloCostos:
-    D = lambda k: Decimal(str(pc[k]))
-    mo, base = ["mano_obra.directo"], ["materiales", "mano_obra", "equipo"]
-    todo = base + ["imprevistos_s", "gastos_generales", "utilidad"]
-    P = lambda cod, txt, k, b: Paso(cod, txt + " = {pct}%", D(k), b)
-    S = lambda cod, txt, tipo, pasos: Seccion(cod, txt, tipo, etiqueta_total="TOTAL " + txt, pasos=pasos)
-    m = ModeloCostos("prescom", "PRESCOM (importado)", "Fórmula y porcentajes del archivo de PRESCOM.", [
-        S("materiales", "MATERIALES", "material", []),
-        S("mano_obra", "MANO DE OBRA", "mano_obra", [P("mo_ind", "MANO DE OBRA INDIRECTA", "mo_indirecta", mo),
-                                                    P("cargas_sociales", "BENEFICIOS SOCIALES", "beneficios", mo)]),
-        S("equipo", "EQUIPO Y HERRAMIENTAS", "equipo", [P("herramientas", "HERRAMIENTAS", "herramientas", mo)]),
-        S("imprevistos_s", "IMPREVISTOS", None, [P("imprevistos", "IMPREVISTOS", "imprevistos", base)]),
-        S("gastos_generales", "GASTOS GENERALES", None, [P("gg", "GASTOS GENERALES", "gastos_generales", base)]),
-        S("utilidad", "UTILIDAD", None, [P("util", "UTILIDAD", "utilidad", base)]),
-        S("impuestos", "IMPUESTOS", None, [P("iva", "IVA", "iva", todo), P("it", "IT", "it", todo)]),
-    ], 2)
-    problemas = validar_modelo(m)
-    if problemas:
-        raise ValueError(" | ".join(problemas))
-    return m
+    return prescom_con_porcentajes(pc)
 
 
 def porcentajes_prescom(m: ModeloCostos) -> dict:
@@ -108,13 +137,43 @@ def porcentajes_prescom(m: ModeloCostos) -> dict:
     return pc
 
 
-def importar_ddp(db, contenido: bytes) -> Proyecto:
-    d = leer_ddp(contenido)
+def _modelo_del_ddp(d: dict) -> tuple[ModeloCostos, str, str]:
+    """El modelo de cálculo con el que se importa. Devuelve (modelo, tipo, nota):
+    estandar = la fórmula de fábrica de PRESCOM · archivo = otra fórmula, leída del archivo · respaldo = no se pudo leer o
+    traducir la fórmula, se usa la estándar y cada precio se comprueba (lo que no coincida queda con el precio del archivo)."""
+    anotado = lambda m: m.con_origen("archivo:prescom", "Valores del archivo de PRESCOM")
+    formula = d.get("formula")
+    if formula and es_estandar(formula):
+        return anotado(modelo_prescom(d["porcentajes"])), "estandar", "Fórmula estándar de PRESCOM."
+    if formula:
+        try:
+            traducido = a_modelo(formula)
+            b2 = como_b2(traducido)
+            if b2 is not None:
+                return anotado(b2), "b2", ("La fórmula del archivo es la del Formulario B-2 de Bolivia: se usa el modelo «Bolivia – "
+                                           "Formulario B-2» con los porcentajes del archivo.")
+            return anotado(traducido), "archivo", "El archivo trae una fórmula de cálculo distinta de la estándar; se creó un modelo con ella."
+        except ValueError as e:
+            motivo = f"no se pudo traducir la fórmula del archivo ({e})"
+    else:
+        motivo = f"no se pudo leer la fórmula del archivo ({d.get('formula_error') or 'sin CFG'})"
+    return anotado(modelo_prescom(d["porcentajes"])), "respaldo", f"{motivo[0].upper()}{motivo[1:]}: se usó la estructura estándar de PRESCOM."
+
+
+def _construir_ddp(db, d: dict, modelo: ModeloCostos, tipo: str, nota: str, dec_lineas: Optional[int]):
+    """Arma el proyecto con el modelo y el redondeo de líneas dados, calcula todo con RinoCost y compara cada precio con el de
+    PRESCOM. No confirma la transacción (quien llama decide si se queda con este intento)."""
+    modelo = ModeloCostos.desde_dict(modelo.a_dict())
+    modelo.decimales_lineas = dec_lineas
+    if dec_lineas is not None:
+        frase = f"El importe de cada línea del APU se redondea a {dec_lineas} decimales, como en el proyecto de PRESCOM."
+        junto = (modelo.nota + " " if modelo.nota else "") + frase
+        modelo.nota = junto if len(junto) <= MAX_TEXTO else frase     # el modelo B-2 trae una nota larga: se queda la del redondeo
     insumos = {x["id"]: x for x in d["insumos"]}
-    p = Proyecto(nombre=d["proyecto"][:200] or "Proyecto PRESCOM",
-                 modelo_costos=modelo_prescom(d["porcentajes"]).a_dict())
+    p = Proyecto(nombre=d["proyecto"][:200] or "Proyecto PRESCOM", modelo_costos=modelo.a_dict())
     db.add(p)
     numero = 0
+    items: list[tuple[Item, dict]] = []
     for orden, nombre in enumerate(d["modulos"], 1):
         mod = Modulo(codigo=f"M{orden:02d}", orden=orden,
                      nombre=nombre.removeprefix(f"M{orden:02d}:").strip()[:200])
@@ -135,8 +194,75 @@ def importar_ddp(db, contenido: bytes) -> Proyecto:
                         bloqueado=False, origen="manual", apu=apu)
             mod.items.append(item)
             recalcular_item(item)
+            items.append((item, it))
+
+    # Comprobación (solo verifica; NUNCA cambia lo calculado): el precio de RinoCost contra el que guarda PRESCOM, al centavo.
+    # El precio vale siempre el de RinoCost, con su análisis de precios; PRESCOM sirve para detectar diferencias.
+    difieren: list[tuple[int, Decimal, Optional[Decimal]]] = []
+    total = total_exacto = total_prescom = Decimal(0)   # total como lo muestra la app (cada línea a centavos) y sin redondear líneas
+    for item, it in items:
+        pc = Decimal(str(round(it["precio_unitario"], 2)))
+        rino = item.precio_unitario
+        if rino is None and pc == 0:
+            rino = Decimal(0)
+        if rino is None or Decimal(rino) != pc:
+            difieren.append((item.numero, pc, None if rino is None else Decimal(rino)))
+        total += total_item(item) or Decimal(0)
+        total_exacto += (item.cantidad * Decimal(item.precio_unitario)) if item.precio_unitario is not None else Decimal(0)
+        total_prescom += (item.cantidad * pc).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return p, modelo, items, difieren, total, total_exacto, total_prescom
+
+
+def importar_ddp_con_informe(db, contenido: bytes) -> tuple[Proyecto, dict]:
+    """Importa un .DDP: el proyecto queda con la fórmula de PRESCOM y TODO lo calcula RinoCost (los precios de PRESCOM solo
+    verifican). PRESCOM redondea el importe de cada línea del APU a los decimales del proyecto: se prueba con los del archivo y sin
+    redondear, y se queda lo que más precios reproduce. Si aun así un ítem difiere, vale el precio de RinoCost y se avisa."""
+    d = leer_ddp(contenido)
+    modelo0, tipo, nota = _modelo_del_ddp(d)
+    dec_archivo = (d.get("decimales") or {}).get("importe")
+    candidatos = [dec_archivo, None] if dec_archivo is not None else [None]
+    pruebas: list[tuple[int, int]] = []   # (ítems sin coincidir, posición del candidato)
+    for pos, dec in enumerate(candidatos):
+        p, modelo, items, difieren, total, total_exacto, total_prescom = _construir_ddp(db, d, modelo0, tipo, nota, dec)
+        pruebas.append((len(difieren), pos))
+        if not difieren:
+            break
+        db.rollback()   # este intento no reprodujo todos los precios: se descarta
+    else:
+        pos = min(pruebas)[1]   # ninguno los reprodujo todos: el que más aciertos tuvo (el del archivo si empatan)
+        p, modelo, items, difieren, total, total_exacto, total_prescom = _construir_ddp(db, d, modelo0, tipo, nota, candidatos[pos])
+    dec = modelo.decimales_lineas
+
+    n, k = len(items), len(items) - len(difieren)
+    cuenta = Decimal("0.01")
+    informe = {"modelo": modelo.nombre, "tipo": tipo, "items": n, "verificados": k, "decimales_lineas": dec,
+               "diferencias": [f[0] for f in difieren], "total": str(total.quantize(cuenta)),
+               "total_sin_redondear": str(total_exacto.quantize(cuenta)), "total_prescom": str(total_prescom.quantize(cuenta)),
+               "coincide": not difieren}
+    redondeo = f" Importe de cada línea del APU redondeado a {dec} decimales." if dec is not None else ""
+    resumen = (f"Importado de PRESCOM con «{modelo.nombre}». {nota}{redondeo} Precios calculados por RinoCost y comprobados ítem por ítem contra PRESCOM: "
+               f"{k} de {n} coinciden. Total del presupuesto: {total:,.2f}"
+               + (f" (cada línea redondeada a centavos; sumando las líneas sin redondear sería {total_exacto.quantize(cuenta):,.2f})." if total.quantize(cuenta) != total_exacto.quantize(cuenta) else "."))
+    p.alertas.append(AlertaImportacion(origen="prescom", nivel="info" if (not difieren and tipo != "respaldo") else "advertencia",
+                                       codigo="prescom_comprobacion", mensaje=resumen))
+    for num, pc, rino in difieren:
+        if rino is None:
+            texto = (f"Ítem {num}: RinoCost no pudo calcular el precio (el análisis de precios está incompleto) y PRESCOM tenía "
+                     f"{pc:,.2f}. Queda sin precio hasta completarlo; no se usa el de PRESCOM.")
+        else:
+            texto = (f"Ítem {num}: RinoCost calcula {rino:,.2f} y PRESCOM tenía {pc:,.2f} (diferencia {rino - pc:+,.2f}). "
+                     "Vale el cálculo de RinoCost; revisa si el APU, los precios o los porcentajes coinciden con los de PRESCOM.")
+        p.alertas.append(AlertaImportacion(origen="prescom", nivel="advertencia", codigo="prescom_diferencia",
+                                           item_numero=num, mensaje=texto))
+    informe["mensaje"] = resumen + (
+        f" {len(difieren)} {'ítem difiere' if len(difieren) == 1 else 'ítems difieren'} de PRESCOM: vale el cálculo de RinoCost; "
+        f"revisa la pestaña Avisos. Con los precios de PRESCOM el total sería {total_prescom.quantize(cuenta):,.2f}." if difieren else "")
     db.commit()
-    return p
+    return p, informe
+
+
+def importar_ddp(db, contenido: bytes) -> Proyecto:
+    return importar_ddp_con_informe(db, contenido)[0]
 
 
 def exportar_ddp(p: Proyecto) -> tuple[bytes, list[str]]:

@@ -8,10 +8,13 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, File, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, File, Request, UploadFile
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.responses import FileResponse, JSONResponse
 
-from .api import bibliotecas, configuracion, confirmaciones, equivalencias, modelos, plantillas, proyectos, rendimientos, unidades, archivos
+from .api import archivos, bibliotecas, bim, bim_vinculos, configuracion, confirmaciones, equivalencias, modelos, plantillas, proyectos, rendimientos, unidades
 from .api.subida import leer_b1_subido
 from .db.init_db import crear, sembrar_regiones
 
@@ -29,7 +32,22 @@ async def ciclo_de_vida(_app: FastAPI):
 
 
 app = FastAPI(title="Presupuestos de Construcción", version="0.3.0", lifespan=ciclo_de_vida)
+
+
+@app.exception_handler(RequestValidationError)
+async def _validacion(request: Request, exc: RequestValidationError):
+    """Igual que el 422 de siempre, salvo cuando el valor rechazado es NaN/Infinity: FastAPI repite el valor recibido en el
+    detalle y JSON no puede escribirlo, lo que convertía un dato inválido en un error 500. Se devuelve el 422 sin ese eco."""
+    try:
+        return await request_validation_exception_handler(request, exc)
+    except ValueError:
+        errores = [{k: v for k, v in e.items() if k not in ("input", "ctx")} for e in jsonable_encoder(exc.errors(), custom_encoder={float: lambda f: str(f)})]
+        return JSONResponse(status_code=422, content={"detail": errores})
+
+
 app.include_router(proyectos.router)
+app.include_router(bim.router)
+app.include_router(bim_vinculos.router)
 app.include_router(plantillas.router)
 app.include_router(bibliotecas.router)
 app.include_router(modelos.router)

@@ -46,6 +46,15 @@ def _porcentaje(valor, codigo: str) -> Decimal:
     return d
 
 
+def _origen(o) -> Optional[dict]:
+    """El origen que viene de un archivo o de la red: solo se conserva lo que tiene la forma esperada."""
+    if not isinstance(o, dict) or not isinstance(o.get("clave"), str) or not isinstance(o.get("valores"), dict):
+        return None
+    valores = {str(k): {"porcentaje": str(v.get("porcentaje", "")), "activo": bool(v.get("activo", True))}
+               for k, v in o["valores"].items() if isinstance(v, dict)}
+    return {"clave": o["clave"][:80], "nombre": str(o.get("nombre", ""))[:MAX_TEXTO], "valores": valores}
+
+
 @dataclass
 class Paso:
     codigo: str
@@ -91,10 +100,32 @@ class ModeloCostos:
     secciones: list[Seccion] = field(default_factory=list)
     decimales: int = 2
     nota: str = ""                 # aclaración visible (p. ej. de dónde salen los porcentajes)
+    # De qué modelo se partió y con qué valores: {"clave", "nombre", "valores": {paso: {"porcentaje", "activo"}}}.
+    # Sirve para decir «basado en X · 2 cambios» y para volver a los valores de partida aunque el modelo de origen cambie.
+    origen: Optional[dict] = None
+    # Decimales a los que se redondea el importe de CADA LÍNEA del APU (cantidad × precio) antes de sumar el costo directo.
+    # None = sin redondear (lo normal). PRESCOM lo hace según los decimales del proyecto; así se reproduce su precio al centavo.
+    decimales_lineas: Optional[int] = None
 
     def a_dict(self) -> dict:
-        return {"codigo": self.codigo, "nombre": self.nombre, "descripcion": self.descripcion,
-                "decimales": self.decimales, "nota": self.nota, "secciones": [s.a_dict() for s in self.secciones]}
+        d = {"codigo": self.codigo, "nombre": self.nombre, "descripcion": self.descripcion,
+             "decimales": self.decimales, "nota": self.nota, "secciones": [s.a_dict() for s in self.secciones]}
+        if self.origen:
+            d["origen"] = self.origen
+        if self.decimales_lineas is not None:
+            d["decimales_lineas"] = self.decimales_lineas
+        return d
+
+    def con_origen(self, clave: str, nombre: Optional[str] = None) -> "ModeloCostos":
+        """Anota que este modelo parte de `clave` con los valores que tiene AHORA (se llama justo al copiarlo)."""
+        self.origen = {"clave": clave, "nombre": nombre or self.nombre,
+                       "valores": {p.codigo: {"porcentaje": str(p.porcentaje), "activo": p.activo}
+                                   for s in self.secciones for p in s.pasos}}
+        return self
+
+    def estructura(self) -> tuple:
+        """La forma del cálculo sin los valores: qué secciones suman qué recursos y sobre qué se calcula cada paso."""
+        return tuple((s.codigo, s.tipo_recurso, tuple((p.codigo, tuple(p.base)) for p in s.pasos)) for s in self.secciones)
 
     @classmethod
     def desde_dict(cls, d: dict) -> "ModeloCostos":
@@ -110,7 +141,8 @@ class ModeloCostos:
             for s in d.get("secciones", [])
         ]
         return cls(d["codigo"], d["nombre"], d.get("descripcion", ""), secciones, int(d.get("decimales", 2)),
-                   d.get("nota", ""))
+                   d.get("nota", ""), _origen(d.get("origen")),
+                   None if d.get("decimales_lineas") is None else int(d["decimales_lineas"]))
 
     def copia(self, codigo: Optional[str] = None, nombre: Optional[str] = None) -> "ModeloCostos":
         m = ModeloCostos.desde_dict(self.a_dict())
@@ -135,6 +167,8 @@ def validar_modelo(m: ModeloCostos) -> list[str]:
         errores.append("El modelo no tiene secciones.")
     if not 0 <= m.decimales <= 6:
         errores.append("Los decimales deben estar entre 0 y 6.")
+    if m.decimales_lineas is not None and not 0 <= m.decimales_lineas <= 6:
+        errores.append("Los decimales de cada línea del APU deben estar entre 0 y 6.")
     if len(m.secciones) > MAX_SECCIONES or sum(len(s.pasos) for s in m.secciones) > MAX_PASOS:
         errores.append(f"El modelo es demasiado grande (máximo {MAX_SECCIONES} secciones y {MAX_PASOS} pasos).")
     for texto in (m.codigo, m.nombre, m.descripcion, m.nota, *(s.titulo for s in m.secciones),

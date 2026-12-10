@@ -118,6 +118,9 @@ class MigracionesTest(unittest.TestCase):
                                    ("proyecto", "notas"), ("recurso", "precio_referencia"), ("apu_linea", "confianza"),
                                    ("apu_linea", "estimacion"), ("apu_linea", "valores_base"), ("biblioteca", "prioridad")]:
                 con.exec_driver_sql(f"ALTER TABLE {tabla} DROP COLUMN {columna}")
+            con.exec_driver_sql("DROP TABLE vinculo_bim")  # una base de antes de Alembic no tiene las tablas BIM (migraciones 0003 a 0005)
+            con.exec_driver_sql("DROP TABLE elemento_bim")
+            con.exec_driver_sql("DROP TABLE modelo_bim")
             con.exec_driver_sql("DROP TABLE pregunta_omitida")
             con.exec_driver_sql("DROP TABLE perfil_costos")
             con.exec_driver_sql("CREATE TABLE perfil_costos (id INTEGER NOT NULL, nombre VARCHAR(120) NOT NULL, descripcion TEXT,"
