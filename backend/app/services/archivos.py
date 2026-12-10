@@ -5,13 +5,13 @@ from typing import Optional
 
 from sqlalchemy import Numeric
 
-from ..costos import ModeloCostos, prescom_con_porcentajes, validar_modelo
+from ..costos import ModeloCostos, obtener_predefinido, prescom_con_porcentajes, validar_modelo
 from ..costos.modelo import MAX_TEXTO
 from ..db.models import (AlertaImportacion, Apu, ApuLinea, DatoTecnicoItem, EspecificacionItem, Item, Modulo,
                          Proyecto, RequisitoRecurso)
 from ..importers.b1_parser import normalizar_unidad
 from ..prescom import escribir_ddp, leer_ddp
-from ..prescom.formula import a_modelo, como_b2, es_estandar
+from ..prescom.formula import a_modelo, adaptar, emparejar, es_estandar
 from .proyectos import total_item
 from . import costos as costos_srv
 from .apu import recalcular_item
@@ -121,40 +121,62 @@ def modelo_prescom(pc: dict) -> ModeloCostos:
     return prescom_con_porcentajes(pc)
 
 
+_CLAVES_PRESCOM = ("mo_indirecta", "beneficios", "herramientas", "imprevistos", "gastos_generales", "utilidad", "iva", "it")
+
+
 def porcentajes_prescom(m: ModeloCostos) -> dict:
+    """Los 8 porcentajes de PRESCOM de un modelo, según su ESTRUCTURA (no su nombre): sirve la fórmula estándar de PRESCOM, el
+    Formulario B-2 y el solo costo directo, tengan el nombre o el perfil que tengan."""
     pasos = {p.codigo: (float(p.porcentaje) if p.activo else 0.0) for s in m.secciones for p in s.pasos}
-    v = lambda c: pasos.get(c, 0.0)
-    pc = {"mo_indirecta": v("mo_ind"), "beneficios": v("cargas_sociales"), "herramientas": v("herramientas"),
-          "imprevistos": v("imprevistos"), "gastos_generales": v("gg"), "utilidad": v("util"),
-          "iva": v("iva"), "it": v("it")}
-    if m.codigo == "bolivia_b2":  # misma cuenta, expresada con las bases fijas de PRESCOM
+    if not pasos:      # solo costo directo
+        return {k: 0.0 for k in _CLAVES_PRESCOM}
+    mapa = emparejar(m, prescom_con_porcentajes({k: 0 for k in _CLAVES_PRESCOM}))
+    if mapa is not None:
+        v = lambda c: pasos[mapa[c]]
+        return {"mo_indirecta": v("mo_ind"), "beneficios": v("cargas_sociales"), "herramientas": v("herramientas"),
+                "imprevistos": v("imprevistos"), "gastos_generales": v("gg"), "utilidad": v("util"), "iva": v("iva"), "it": v("it")}
+    mapa = emparejar(m, obtener_predefinido("bolivia_b2"))
+    if mapa is not None:    # misma cuenta, expresada con las bases fijas de PRESCOM
+        v = lambda c: pasos[mapa[c]]
         c, iva = v("cargas_sociales") / 100, v("iva_mo") / 100
-        pc["mo_indirecta"] = v("iva_mo") * (1 + c)
-        pc["herramientas"] = v("herramientas") * (1 + c) * (1 + iva)
-        pc["utilidad"] = v("util") * (1 + v("gg") / 100)
-    elif m.codigo not in ("prescom", "costo_directo"):
-        raise ValueError(f"El modelo de cálculo «{m.nombre}» aún no se puede exportar a PRESCOM.")
-    return pc
+        return {"mo_indirecta": v("iva_mo") * (1 + c), "beneficios": v("cargas_sociales"),
+                "herramientas": v("herramientas") * (1 + c) * (1 + iva), "imprevistos": 0.0, "gastos_generales": v("gg"),
+                "utilidad": v("util") * (1 + v("gg") / 100), "iva": 0.0, "it": v("it")}
+    raise ValueError(f"El modelo de cálculo «{m.nombre}» aún no se puede exportar a PRESCOM.")
 
 
-def _modelo_del_ddp(d: dict) -> tuple[ModeloCostos, str, str]:
+def _modelo_del_ddp(db, d: dict) -> tuple[ModeloCostos, str, str]:
     """El modelo de cálculo con el que se importa. Devuelve (modelo, tipo, nota):
-    estandar = la fórmula de fábrica de PRESCOM · archivo = otra fórmula, leída del archivo · respaldo = no se pudo leer o
-    traducir la fórmula, se usa la estándar y cada precio se comprueba (lo que no coincida queda con el precio del archivo)."""
+    biblioteca = la fórmula del archivo ya está entre tus modelos (base o perfiles): se usa ese, con los porcentajes del archivo ·
+    estandar = fórmula de fábrica de PRESCOM, que no está en tu biblioteca · archivo = otra fórmula que tampoco está ·
+    respaldo = no se pudo leer o traducir la fórmula, se usa la estándar y cada precio se comprueba.
+    Un modelo nuevo solo se crea cuando ninguno de los tuyos calcula igual; los porcentajes distintos no cuentan."""
     anotado = lambda m: m.con_origen("archivo:prescom", "Valores del archivo de PRESCOM")
     formula = d.get("formula")
-    if formula and es_estandar(formula):
-        return anotado(modelo_prescom(d["porcentajes"])), "estandar", "Fórmula estándar de PRESCOM."
     if formula:
         try:
-            traducido = a_modelo(formula)
-            b2 = como_b2(traducido)
-            if b2 is not None:
-                return anotado(b2), "b2", ("La fórmula del archivo es la del Formulario B-2 de Bolivia: se usa el modelo «Bolivia – "
-                                           "Formulario B-2» con los porcentajes del archivo.")
-            return anotado(traducido), "archivo", "El archivo trae una fórmula de cálculo distinta de la estándar; se creó un modelo con ella."
+            estandar = es_estandar(formula)
+            propio = modelo_prescom(d["porcentajes"]) if estandar else a_modelo(formula)
         except ValueError as e:
-            motivo = f"no se pudo traducir la fórmula del archivo ({e})"
+            propio, motivo = None, f"no se pudo traducir la fórmula del archivo ({e})"
+        if propio is not None:
+            mejor = None
+            for clave, cand, _ in costos_srv._candidatos(db):
+                m = adaptar(propio, cand)
+                if m is None:
+                    continue
+                valores = {p.codigo: p.porcentaje for s in cand.secciones for p in s.pasos}
+                cambios = sum(1 for s in m.secciones for p in s.pasos if p.porcentaje != valores[p.codigo])
+                if mejor is None or cambios < mejor[0]:
+                    mejor = (cambios, clave, cand, m)
+            if mejor is not None:
+                cambios, clave, cand, m = mejor
+                m.origen = ModeloCostos.desde_dict(cand.a_dict()).con_origen(clave, cand.nombre).origen
+                return m, "biblioteca", (f"La fórmula del archivo es la de «{cand.nombre}», que ya está entre tus modelos: se usa ese "
+                                         f"modelo con los porcentajes del archivo ({cambios} {'valor distinto' if cambios == 1 else 'valores distintos'}).")
+            if estandar:
+                return anotado(propio), "estandar", "Fórmula estándar de PRESCOM."
+            return anotado(propio), "archivo", "El archivo trae una fórmula de cálculo que no está entre tus modelos; se creó un modelo con ella."
     else:
         motivo = f"no se pudo leer la fórmula del archivo ({d.get('formula_error') or 'sin CFG'})"
     return anotado(modelo_prescom(d["porcentajes"])), "respaldo", f"{motivo[0].upper()}{motivo[1:]}: se usó la estructura estándar de PRESCOM."
@@ -218,7 +240,7 @@ def importar_ddp_con_informe(db, contenido: bytes) -> tuple[Proyecto, dict]:
     verifican). PRESCOM redondea el importe de cada línea del APU a los decimales del proyecto: se prueba con los del archivo y sin
     redondear, y se queda lo que más precios reproduce. Si aun así un ítem difiere, vale el precio de RinoCost y se avisa."""
     d = leer_ddp(contenido)
-    modelo0, tipo, nota = _modelo_del_ddp(d)
+    modelo0, tipo, nota = _modelo_del_ddp(db, d)
     dec_archivo = (d.get("decimales") or {}).get("importe")
     candidatos = [dec_archivo, None] if dec_archivo is not None else [None]
     pruebas: list[tuple[int, int]] = []   # (ítems sin coincidir, posición del candidato)
@@ -243,6 +265,10 @@ def importar_ddp_con_informe(db, contenido: bytes) -> tuple[Proyecto, dict]:
     resumen = (f"Importado de PRESCOM con «{modelo.nombre}». {nota}{redondeo} Precios calculados por RinoCost y comprobados ítem por ítem contra PRESCOM: "
                f"{k} de {n} coinciden. Total del presupuesto: {total:,.2f}"
                + (f" (cada línea redondeada a centavos; sumando las líneas sin redondear sería {total_exacto.quantize(cuenta):,.2f})." if total.quantize(cuenta) != total_exacto.quantize(cuenta) else "."))
+    if tipo in ("estandar", "archivo"):
+        resumen += (" Este cálculo no está entre tus modelos: si lo vas a usar en otros proyectos, guárdalo como perfil desde la "
+                    "pestaña Cálculo y la próxima vez se reconocerá.")
+        informe["nuevo_modelo"] = True
     p.alertas.append(AlertaImportacion(origen="prescom", nivel="info" if (not difieren and tipo != "respaldo") else "advertencia",
                                        codigo="prescom_comprobacion", mensaje=resumen))
     for num, pc, rino in difieren:

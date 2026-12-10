@@ -14,11 +14,16 @@ from decimal import Decimal as D
 from tests.test_proyecto_en_blanco import HAY, Base_
 
 if HAY:
-    from app.costos import calcular, obtener_predefinido
+    from app.costos import calcular, obtener_predefinido, prescom_con_porcentajes
     from app.prescom import ddp
     from app.prescom.ddp import leer_ddp, leer_formula
-    from app.prescom.formula import a_modelo, como_b2, es_estandar
+    from app.prescom.formula import a_modelo, adaptar, emparejar, es_estandar
     from app.services import archivos as arch
+
+def como_b2(modelo):
+    """El modelo B-2 de la biblioteca con los porcentajes de `modelo`, si calculan igual (si no, None)."""
+    return adaptar(modelo, obtener_predefinido("bolivia_b2"))
+
 
 AQUI = os.path.join(os.path.dirname(__file__), "fixtures")
 B2 = "cordones_aceras_b2.DDP"
@@ -92,12 +97,64 @@ class FormulaTipoB2(Base_):
     def test_se_importa_con_el_modelo_b2_y_los_33_precios_coinciden(self):
         with self.S() as db:
             p, inf = arch.importar_ddp_con_informe(db, _leer(B2))
-            self.assertEqual((inf["tipo"], inf["items"], inf["verificados"], inf["coincide"]), ("b2", 33, 33, True))
+            self.assertEqual((inf["tipo"], inf["items"], inf["verificados"], inf["coincide"]), ("biblioteca", 33, 33, True))
             self.assertEqual(p.modelo_costos["codigo"], "bolivia_b2")
             self.assertEqual(inf["decimales_lineas"], 2)
-            self.assertEqual(p.modelo_costos["origen"]["clave"], "archivo:prescom")
+            self.assertEqual(p.modelo_costos["origen"]["clave"], "predefinido:bolivia_b2")     # no se creó un modelo nuevo
             self.assertEqual(p.modelo_costos["origen"]["valores"]["iva_mo"]["porcentaje"], "14.94")
+            self.assertNotIn("nuevo_modelo", inf)
             self.assertEqual([a for a in p.alertas if a.codigo == "prescom_diferencia"], [])
+
+    def test_prescom_estandar_ya_no_es_un_modelo_base(self):
+        from app.costos import MODELOS_PREDEFINIDOS
+        self.assertNotIn("prescom", MODELOS_PREDEFINIDOS)
+
+    def test_los_porcentajes_distintos_no_crean_otro_modelo(self):
+        f = leer_formula(_cfg())
+        g = [dict(l, pct=7.0) if l["letra"] == "M" else dict(l) for l in f]       # utilidad 7 %
+        m = adaptar(a_modelo(g), obtener_predefinido("bolivia_b2"))
+        self.assertEqual({p.codigo: str(p.porcentaje) for s in m.secciones for p in s.pasos}["util"], "7")
+
+    def test_se_prefiere_el_modelo_de_la_biblioteca_con_menos_diferencias(self):
+        from app.services import costos as costos_srv
+        cfg = bytearray(_cfg())
+        cfg[12 * 73 + 50:12 * 73 + 54] = struct.pack("<f", 7.0)             # línea M (utilidad): 7 % en vez de 10 %
+        entrada = zipfile.ZipFile(io.BytesIO(_leer(B2)))
+        salida = io.BytesIO()
+        with zipfile.ZipFile(salida, "w") as z:
+            for info in entrada.infolist():
+                z.writestr(info, bytes(cfg) if info.filename.upper().endswith(".CFG") else entrada.read(info))
+        with self.S() as db:
+            _, inf = arch.importar_ddp_con_informe(db, salida.getvalue())
+            self.assertEqual(inf["modelo"], "Bolivia – Formulario B-2 (obra pública)")      # solo está el base
+            m = obtener_predefinido("bolivia_b2")
+            m.paso("util").porcentaje = D("7")
+            perfil = costos_srv.guardar_perfil(db, "B-2 con utilidad 7", m.a_dict())
+            p, inf = arch.importar_ddp_con_informe(db, salida.getvalue())
+            self.assertEqual((inf["tipo"], inf["modelo"]), ("biblioteca", "B-2 con utilidad 7"))     # el que menos cambia
+            self.assertEqual(p.modelo_costos["origen"]["clave"], f"perfil:{perfil.id}")
+
+    def test_un_calculo_que_no_esta_en_la_biblioteca_se_crea_y_guardado_como_perfil_se_reconoce_la_proxima(self):
+        from app.services import costos as costos_srv
+        with self.S() as db:
+            p, inf = arch.importar_ddp_con_informe(db, _leer("alcantarillado.DDP"))
+            self.assertEqual((inf["tipo"], inf.get("nuevo_modelo")), ("estandar", True))
+            self.assertIn("guárdalo como perfil", inf["mensaje"])
+            perfil = costos_srv.guardar_perfil(db, "PRESCOM de fábrica", {**p.modelo_costos, "origen": None})
+            p2, inf2 = arch.importar_ddp_con_informe(db, _leer("embovedado.DDP"))     # otros porcentajes, misma fórmula
+            self.assertEqual((inf2["tipo"], inf2["verificados"], inf2["items"]), ("biblioteca", 8, 8))
+            self.assertEqual(p2.modelo_costos["origen"]["clave"], f"perfil:{perfil.id}")
+            self.assertNotIn("nuevo_modelo", inf2)
+
+    def test_se_exporta_por_la_estructura_aunque_el_modelo_sea_un_perfil(self):
+        with self.S() as db:
+            p, _ = arch.importar_ddp_con_informe(db, _leer(B2))          # queda con el B-2 de la biblioteca
+            pc = arch.porcentajes_prescom(arch.costos_srv.modelo_del_proyecto(p))
+            self.assertAlmostEqual(pc["mo_indirecta"], 14.94 * 1.55, places=6)      # el IVA de mano de obra, en las bases de PRESCOM
+            self.assertEqual((pc["beneficios"], pc["gastos_generales"], pc["it"]), (55.0, 10.0, 3.09))
+            p, _ = arch.importar_ddp_con_informe(db, _leer("alcantarillado.DDP"))
+            pc = arch.porcentajes_prescom(arch.costos_srv.modelo_del_proyecto(p))
+            self.assertEqual((pc["beneficios"], pc["iva"], pc["it"], pc["herramientas"]), (55.0, 14.94, 3.09, 5.0))
 
     def test_las_otras_importaciones_siguen_igual(self):
         with self.S() as db:

@@ -88,17 +88,13 @@ def _solo_directo() -> ModeloCostos:
         ])
 
 
-PORCENTAJES_PRESCOM = {"mo_indirecta": 0, "beneficios": 55, "herramientas": 5, "imprevistos": 0, "gastos_generales": 10,
-                       "utilidad": 10, "iva": 14.94, "it": 3.09}   # los de fábrica de PRESCOM 2013
-
-
 def pct_decimal(x) -> Decimal:
     """Un porcentaje como lo escribiría una persona: 55.0 → 55, 14.94 → 14.94, 0.0 → 0."""
     return Decimal(format(Decimal(str(x)).normalize(), "f"))
 
 
 def prescom_con_porcentajes(pc: dict) -> ModeloCostos:
-    """La fórmula estándar de PRESCOM (la del CFG de fábrica) con los porcentajes `pc` (las 8 claves de PORCENTAJES_PRESCOM)."""
+    """La fórmula estándar de PRESCOM (la del CFG de fábrica) con los porcentajes `pc` (claves: mo_indirecta, beneficios, herramientas, imprevistos, gastos_generales, utilidad, iva, it)."""
     D = lambda k: pct_decimal(pc[k])
     mo, base = ["mano_obra.directo"], ["materiales", "mano_obra", "equipo"]
     todo = base + ["imprevistos_s", "gastos_generales", "utilidad"]
@@ -121,14 +117,7 @@ def prescom_con_porcentajes(pc: dict) -> ModeloCostos:
     return m
 
 
-def _prescom() -> ModeloCostos:
-    m = prescom_con_porcentajes(PORCENTAJES_PRESCOM)
-    m.descripcion = "La fórmula de PRESCOM 2013 (la que trae de fábrica), para trabajar igual que allá y exportar a PRESCOM."
-    return m
-
-
-MODELOS_PREDEFINIDOS = {"bolivia_b2": _b2, "privado_simple": _privado_simple, "costo_directo": _solo_directo,
-                        "prescom": _prescom}
+MODELOS_PREDEFINIDOS = {"bolivia_b2": _b2, "privado_simple": _privado_simple, "costo_directo": _solo_directo}
 
 
 def obtener_predefinido(codigo: str) -> ModeloCostos:

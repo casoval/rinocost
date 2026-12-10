@@ -7,7 +7,7 @@ from decimal import Decimal as D
 from tests.test_proyecto_en_blanco import HAY, Base_
 
 if HAY:
-    from app.costos import ModeloCostos, calcular, obtener_predefinido
+    from app.costos import ModeloCostos, calcular, obtener_predefinido, prescom_con_porcentajes
     from app.db.models import Proyecto
     from app.prescom.ddp import leer_ddp, precio_unitario
     from app.services import archivos as arch
@@ -48,7 +48,8 @@ class TestOrigenModelo(Base_):
                              (f"perfil:{perfil.id}", "Licitación Potosí", "7"))
             self.assertEqual(srv.resolver_modelo(db, None).origen["clave"], "predefinido:bolivia_b2")
             claves = {x["clave"]: x for x in srv.listar_modelos(db)}
-            self.assertEqual(claves["predefinido:prescom"]["origen"]["clave"], "predefinido:prescom")
+            self.assertEqual(claves["predefinido:bolivia_b2"]["origen"]["clave"], "predefinido:bolivia_b2")
+            self.assertNotIn("predefinido:prescom", claves)       # la fórmula de PRESCOM no es un modelo base: solo se crea si un archivo la trae
             self.assertEqual(claves[f"perfil:{perfil.id}"]["origen"]["valores"]["util"]["porcentaje"], "7")
 
     def test_el_proyecto_nace_con_el_origen_y_lo_conserva_al_guardar_y_duplicar(self):
@@ -170,10 +171,10 @@ class TestOrigenModelo(Base_):
         self.assertEqual(_directos(it, _Factores(), 2)["equipo"], D("0.46"))
 
     # ---- PRESCOM ----
-    def test_el_modelo_base_prescom_da_el_precio_de_fabrica_de_prescom(self):
-        modelo = obtener_predefinido("prescom")
-        for nombre in ("embovedado.DDP", "alcantarillado.DDP"):     # los dos archivos usan los porcentajes de fábrica
+    def test_la_formula_estandar_con_los_porcentajes_de_cada_archivo_da_el_precio_de_prescom(self):
+        for nombre in ("embovedado.DDP", "alcantarillado.DDP"):
             d = leer_ddp(_ddp(nombre))
+            modelo = prescom_con_porcentajes(d["porcentajes"])
             ins = {x["id"]: x for x in d["insumos"]}
             for it in d["items"]:
                 _, a, b, c = precio_unitario(it["apu"], ins, d["porcentajes"])

@@ -17,7 +17,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Optional
 
-from ..costos import ModeloCostos, b2_con_porcentajes, obtener_predefinido, pct_decimal, validar_modelo
+from ..costos import ModeloCostos, pct_decimal, validar_modelo
 from ..costos.modelo import Paso, Seccion
 
 CODIGO_ESTANDAR = "prescom"
@@ -160,27 +160,45 @@ def _pasos_expandidos(m: ModeloCostos) -> list[tuple[str, frozenset]]:
             for s in m.secciones for p in s.pasos]
 
 
-def como_b2(modelo: ModeloCostos) -> Optional[ModeloCostos]:
-    """Si el modelo traducido de un archivo de PRESCOM calcula exactamente como el Formulario B-2 de Bolivia (los mismos seis
-    pasos, cada uno sobre las mismas bases, aunque las letras, el orden o los nombres sean otros), devuelve el modelo B-2 con
-    los porcentajes del archivo; si no, None. Solo se compara la estructura: con la misma estructura y los mismos porcentajes
-    el precio es el mismo, y ese es el que luego se comprueba contra el de PRESCOM."""
-    b2 = obtener_predefinido("bolivia_b2")
-    mios, ref = _pasos_expandidos(modelo), _pasos_expandidos(b2)
-    if len(mios) != len(ref):
+def emparejar(modelo: ModeloCostos, ref: ModeloCostos) -> Optional[dict[str, str]]:
+    """¿Calcula `modelo` con la misma estructura que `ref`? Mismos recursos y mismos pasos, cada uno sobre las mismas bases
+    (aunque cambien los códigos, las letras, el orden o los nombres). Devuelve {código del paso en ref: código en modelo} o None.
+    Solo se compara la estructura: con la misma estructura y los mismos porcentajes el precio es el mismo."""
+    tipos = lambda m: sorted(x.tipo_recurso for x in m.secciones if x.tipo_recurso)
+    if tipos(modelo) != tipos(ref):
         return None
-    porcentaje = {p.codigo: p.porcentaje for s in modelo.secciones for p in s.pasos}
-    mapa: dict[str, str] = {}      # código del paso en B-2 → código del paso en el archivo
+    mios, suyos = _pasos_expandidos(modelo), _pasos_expandidos(ref)
+    if len(mios) != len(suyos):
+        return None
+    directo = lambda m: {x.tipo_recurso: f"{x.codigo}.directo" for x in m.secciones if x.tipo_recurso}
+    d_mio, d_ref = directo(modelo), directo(ref)
+    traduccion = {d_ref[t]: d_mio[t] for t in d_ref}    # lo de ref → lo de modelo (primero los recursos, luego cada paso)
+    mapa: dict[str, str] = {}
     usados: set[str] = set()
-    for cod_b2, atomos_b2 in ref:
-        esperado = frozenset(mapa.get(a, a) for a in atomos_b2)
+    for cod_ref, atomos_ref in suyos:
+        if any(a not in traduccion for a in atomos_ref):
+            return None
+        esperado = frozenset(traduccion[a] for a in atomos_ref)
         hallado = next((c for c, a in mios if c not in usados and a == esperado), None)
         if hallado is None:
             return None
-        mapa[cod_b2] = hallado
+        mapa[cod_ref] = traduccion[cod_ref] = hallado
         usados.add(hallado)
-    v = lambda cod: str(pct_decimal(porcentaje[mapa[cod]]))
-    m = b2_con_porcentajes(pct_cargas=v("cargas_sociales"), pct_iva_mo=v("iva_mo"), pct_herr=v("herramientas"),
-                           pct_gg=v("gg"), pct_util=v("util"), pct_it=v("it"))
+    return mapa
+
+
+def adaptar(modelo: ModeloCostos, ref: ModeloCostos) -> Optional[ModeloCostos]:
+    """Una copia de `ref` con los porcentajes de `modelo`, si tienen la misma estructura; si no, None."""
+    mapa = emparejar(modelo, ref)
+    if mapa is None:
+        return None
+    de_modelo = {p.codigo: p for x in modelo.secciones for p in x.pasos}
+    m = ModeloCostos.desde_dict(ref.a_dict())
+    for x in m.secciones:
+        for p in x.pasos:
+            q = de_modelo[mapa[p.codigo]]
+            p.porcentaje = q.porcentaje
+            p.activo = p.activo or q.porcentaje > 0
+            x.activo = x.activo or p.activo
     m.decimales = modelo.decimales
     return m
