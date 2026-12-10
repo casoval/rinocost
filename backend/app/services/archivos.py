@@ -18,7 +18,8 @@ from .apu import recalcular_item
 
 # ---- .rino -----------------------------------------------------------------
 FUERA = {"id", "proyecto_id", "modulo_id", "item_id", "apu_id", "biblioteca_id", "origen_apu_id",
-         "recurso_id", "grupo_id", "region_id", "creado_en"}
+         "recurso_id", "grupo_id", "region_id", "creado_en",
+         "usuario_id"}  # el dueño es de quien abre el archivo, no de quien lo guardó (y el .rino no debe revelar ids de cuentas)
 
 
 def _fila(o):

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { EVENTO_SESION_VENCIDA } from '../api';
 
 type Props = { proyecto: { id: number; nombre: string } | null; onAbierto: (id: number) => void;
   onMensaje: (texto: string, error: boolean) => void };
@@ -8,6 +9,7 @@ const destinos = new Map<number, any>();
 
 async function pedir(ruta: string, init?: RequestInit) {
   const r = await fetch('/api/archivos' + ruta, init);
+  if (r.status === 401) window.dispatchEvent(new Event(EVENTO_SESION_VENCIDA)); // la sesión venció: vuelve a la pantalla de acceso
   if (!r.ok) throw new Error((await r.json().catch(() => null))?.detail ?? `Error ${r.status}`);
   return r;
 }

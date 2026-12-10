@@ -178,12 +178,14 @@ class TestModoSemi(base.TestBibliotecasYVinculacion):
     def test_api_preguntas_y_confirmaciones(self):
         from fastapi.testclient import TestClient
         from app.db.session import get_db
+        from app.auth.pruebas import usuario_de_prueba
         from app.main import app
         self._con_pliego(n3=[("mano_obra", "Pintor")])
         self._semi()
         def g():
             yield self.db
         app.dependency_overrides[get_db] = g
+        usuario_de_prueba(app)
         try:
             c = TestClient(app)
             j = c.get(f"/proyectos/{self.p.id}/preguntas").json()

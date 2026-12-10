@@ -23,10 +23,10 @@ MAX_TELEFONOS = 8
 # ---- datos de la empresa -------------------------------------------------------------------------------------
 
 def obtener_empresa(db: Session) -> PerfilEmpresa:
-    """La fila única de la empresa; se crea vacía la primera vez."""
-    p = db.get(PerfilEmpresa, 1)
+    """Los datos de la empresa de esta persona (una fila por persona); se crea vacía la primera vez."""
+    p = db.scalar(select(PerfilEmpresa).order_by(PerfilEmpresa.id).limit(1))  # con sesión de una persona, solo ve la suya
     if p is None:
-        p = PerfilEmpresa(id=1, telefonos=[])
+        p = PerfilEmpresa(telefonos=[])
         db.add(p)
         db.commit()
     return p

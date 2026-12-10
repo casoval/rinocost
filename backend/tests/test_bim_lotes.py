@@ -12,6 +12,8 @@ from tests.test_bim_ifc import HAY, construir_ifc
 
 if HAY:
     from fastapi.testclient import TestClient
+
+    from app.auth.pruebas import usuario_de_prueba
     from sqlalchemy import create_engine, event
     from sqlalchemy.orm import sessionmaker
     from sqlalchemy.pool import StaticPool
@@ -48,6 +50,7 @@ class Base_(unittest.TestCase):
             finally:
                 db.close()
         app.dependency_overrides[get_db] = get_db_
+        usuario_de_prueba(app)  # entra como una persona de prueba: el inicio de sesión se prueba en test_auth
         self.c = TestClient(app)
         self.pid = self.c.post("/proyectos", json={"nombre": "Casa"}).json()["id"]
         self.base = f"/proyectos/{self.pid}/bim"

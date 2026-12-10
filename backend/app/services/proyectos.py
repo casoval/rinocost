@@ -288,7 +288,7 @@ def _limpio(texto: Optional[str], maximo: int) -> Optional[str]:
 
 def crear_vacio(
     db: Session, nombre: str, entidad: Optional[str] = None, ubicacion: Optional[str] = None,
-    notas: Optional[str] = None, modelo: Optional[dict] = None,
+    notas: Optional[str] = None, modelo: Optional[dict] = None, es_plantilla: bool = False,
 ) -> Proyecto:
     """Proyecto sin módulos ni ítems, para armarlo desde cero. Lleva el mismo modelo de cálculo que uno importado."""
     titulo = _limpio(nombre, 200)
@@ -297,6 +297,7 @@ def crear_vacio(
     proyecto = Proyecto(
         nombre=titulo, entidad=_limpio(entidad, 200), ubicacion=_limpio(ubicacion, 200),
         notas=(notas or "").strip() or None, modelo_costos=modelo or obtener_predefinido("bolivia_b2").a_dict(),
+        es_plantilla=es_plantilla,  # se fija al crear: así los límites del plan cuentan bien lo que nace como plantilla
     )
     db.add(proyecto)
     db.commit()

@@ -7,6 +7,8 @@ from ..db.models import Proyecto
 from ..db.session import get_db
 from ..services import archivos as srv
 
+from ..planes.limites import ErrorLimite
+
 router = APIRouter(prefix="/archivos", tags=["archivos"])
 
 
@@ -32,6 +34,9 @@ def abrir(archivo: UploadFile = File(...), db: Session = Depends(get_db)):
             p, modelo = srv.abrir_rino_con_informe(db, contenido)
             return {"id": p.id, "informe": {"modelo": modelo, "mensaje": modelo.get("mensaje"), "coincide": True}}
         return {"id": lector(db, contenido).id}
+    except ErrorLimite:
+        db.rollback()
+        raise  # el tope del plan se responde como tal (403), no como «archivo inválido»
     except Exception as e:
         db.rollback()
         raise HTTPException(422, f"No se pudo abrir el archivo: {e}") from e

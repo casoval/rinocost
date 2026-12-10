@@ -19,6 +19,8 @@ if HAY:
     import ifcopenshell.api.material
     import ifcopenshell.api.type
     from fastapi.testclient import TestClient
+
+    from app.auth.pruebas import usuario_de_prueba
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
     from sqlalchemy.pool import StaticPool
@@ -173,6 +175,7 @@ class ApiBim(unittest.TestCase):
             finally:
                 db.close()
         app.dependency_overrides[get_db] = get_db_
+        usuario_de_prueba(app)  # entra como una persona de prueba: el inicio de sesión se prueba en test_auth
         self.c = TestClient(app)
         self.tmp = tempfile.TemporaryDirectory()
         self.ruta = os.path.join(self.tmp.name, "casa.ifc")

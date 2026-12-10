@@ -5,6 +5,7 @@ HAY_DEPS = all(importlib.util.find_spec(m) for m in ("sqlalchemy", "pydantic", "
 if HAY_DEPS:
     from fastapi.testclient import TestClient
 
+    from app.auth.pruebas import usuario_de_prueba
     from app.costos import obtener_predefinido
     from app.main import app
 
@@ -14,7 +15,11 @@ class TestProbarModelo(unittest.TestCase):
     """POST /modelos-costos/probar: calcula un modelo sin guardarlo; lo mal armado vuelve como `problemas`."""
 
     def setUp(self):
+        usuario_de_prueba(app)
         self.c = TestClient(app)
+
+    def tearDown(self):
+        app.dependency_overrides.clear()
 
     def _probar(self, modelo, **costos):
         r = self.c.post("/modelos-costos/probar", json={"modelo": modelo, **costos})

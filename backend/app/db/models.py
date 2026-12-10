@@ -36,6 +36,7 @@ class Region(Base):
 class Proyecto(Base):
     __tablename__ = "proyecto"
     id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"), index=True)  # dueño; None = sin dueño (aún no asignado)
     nombre: Mapped[str] = mapped_column(String(200))
     entidad: Mapped[Optional[str]] = mapped_column(String(200))
     ubicacion: Mapped[Optional[str]] = mapped_column(String(200))
@@ -169,6 +170,7 @@ class AlertaImportacion(Base):
 class Biblioteca(Base):
     __tablename__ = "biblioteca"
     id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"), index=True)  # dueño; None = sin dueño (aún no asignado)
     nombre: Mapped[str] = mapped_column(String(200))
     descripcion: Mapped[Optional[str]] = mapped_column(Text)
     publica: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -201,8 +203,9 @@ class Unidad(Base):
     """Unidades de medida que se ofrecen al elegir (predefinidas + las que agrega la persona), por tipo de recurso."""
 
     __tablename__ = "unidad"
-    __table_args__ = (UniqueConstraint("tipo", "clave", name="uq_unidad_tipo_clave"),)
+    __table_args__ = (UniqueConstraint("usuario_id", "tipo", "clave", name="uq_unidad_usuario_tipo_clave"),)
     id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"), index=True)  # None = predefinida (la ven todos); con valor = la agregó esa persona
     tipo: Mapped[str] = mapped_column(String(20))  # material | mano_obra | equipo | item
     simbolo: Mapped[str] = mapped_column(String(20))
     clave: Mapped[str] = mapped_column(String(20))  # símbolo normalizado (kg == KG == Kg)
@@ -290,8 +293,9 @@ class EquivalenciaRecurso(Base):
     """Dos nombres de recurso que son lo mismo (p. ej. «Plomero» y «Plomero certificado»). Vale en los dos sentidos."""
 
     __tablename__ = "equivalencia_recurso"
-    __table_args__ = (UniqueConstraint("tipo", "clave_a", "clave_b", name="uq_equivalencia_recurso"),)
+    __table_args__ = (UniqueConstraint("usuario_id", "tipo", "clave_a", "clave_b", name="uq_equivalencia_recurso_usuario"),)
     id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"), index=True)  # dueño; None = sin dueño (aún no asignado)
     tipo: Mapped[str] = mapped_column(String(20))  # material | mano_obra | equipo
     nombre_a: Mapped[str] = mapped_column(String(200))
     nombre_b: Mapped[str] = mapped_column(String(200))
@@ -304,8 +308,10 @@ class Equivalencia(Base):
     """Vínculo ítem -> APU que la persona confirmó: la próxima vez se propone con confianza alta."""
 
     __tablename__ = "equivalencia"
+    __table_args__ = (UniqueConstraint("usuario_id", "clave", name="uq_equivalencia_usuario_clave"),)
     id: Mapped[int] = mapped_column(primary_key=True)
-    clave: Mapped[str] = mapped_column(String(400), unique=True, index=True)
+    usuario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"), index=True)  # dueño; None = sin dueño (aún no asignado)
+    clave: Mapped[str] = mapped_column(String(400), index=True)
     apu_id: Mapped[int] = mapped_column(ForeignKey("apu.id", ondelete="CASCADE"))
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
 
@@ -315,8 +321,9 @@ class Confirmacion(Base):
     recurso (y, para cantidades, un ítem igual) se usa como dato confiable (verde) y ya no se pregunta."""
 
     __tablename__ = "confirmacion"
-    __table_args__ = (UniqueConstraint("dato", "clave", "contexto", name="uq_confirmacion"),)
+    __table_args__ = (UniqueConstraint("usuario_id", "dato", "clave", "contexto", name="uq_confirmacion_usuario"),)
     id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"), index=True)  # dueño; None = sin dueño (aún no asignado)
     dato: Mapped[str] = mapped_column(String(10))  # precio | cantidad
     clave: Mapped[str] = mapped_column(String(300), index=True)  # tipo|nombre normalizado del recurso
     contexto: Mapped[str] = mapped_column(String(400), default="")  # cantidad: ítem normalizado; precio: vacío
@@ -340,19 +347,22 @@ class PerfilCostos(Base):
     """Perfil de cálculo creado por la persona (copia de un modelo, con sus porcentajes y bases)."""
 
     __tablename__ = "perfil_costos"
+    __table_args__ = (UniqueConstraint("usuario_id", "nombre", name="uq_perfil_costos_usuario_nombre"),)
     id: Mapped[int] = mapped_column(primary_key=True)
-    nombre: Mapped[str] = mapped_column(String(120), unique=True)
+    usuario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"), index=True)  # dueño; None = sin dueño (aún no asignado)
+    nombre: Mapped[str] = mapped_column(String(120))
     descripcion: Mapped[Optional[str]] = mapped_column(Text)
     definicion: Mapped[dict] = mapped_column(JSON)
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
 
 
 class PerfilEmpresa(Base):
-    """Datos de la empresa y del profesional responsable (una sola fila, id 1). Alimentan los encabezados, pies, marca de agua y
+    """Datos de la empresa y del profesional responsable (una fila por persona). Alimentan los encabezados, pies, marca de agua y
     firma de los formularios B-1 y B-2 (PDF y Excel). El logo se guarda aquí mismo (PNG o JPG, hasta 1 MB)."""
 
     __tablename__ = "perfil_empresa"
     id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"), index=True, unique=True)  # una por persona
     nombre: Mapped[str] = mapped_column(String(200), default="")
     nit: Mapped[str] = mapped_column(String(40), default="")
     direccion: Mapped[str] = mapped_column(String(300), default="")
@@ -373,10 +383,145 @@ class DisenoGuardado(Base):
     """Diseño de formularios creado por la persona (ver exportadores/diseno.py)."""
 
     __tablename__ = "diseno_guardado"
+    __table_args__ = (UniqueConstraint("usuario_id", "nombre", name="uq_diseno_guardado_usuario_nombre"),)
     id: Mapped[int] = mapped_column(primary_key=True)
-    nombre: Mapped[str] = mapped_column(String(120), unique=True)
+    usuario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"), index=True)  # dueño; None = sin dueño (aún no asignado)
+    nombre: Mapped[str] = mapped_column(String(120))
     definicion: Mapped[dict] = mapped_column(JSON)
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+
+
+# ---- Cuentas y sesiones (Etapa 0.1) ----------------------------------------
+
+
+class Usuario(Base):
+    """Cuenta de una persona. `rol` es «usuario» o «admin». El correo se guarda siempre en minúsculas."""
+
+    __tablename__ = "usuario"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    correo: Mapped[str] = mapped_column(String(254), unique=True)
+    nombre: Mapped[str] = mapped_column(String(120))
+    clave_hash: Mapped[str] = mapped_column(String(255))
+    rol: Mapped[str] = mapped_column(String(20), default="usuario", server_default="usuario")  # usuario | admin
+    activo: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")  # False = suspendida por el administrador
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+    ultimo_acceso: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    intentos_fallidos: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    bloqueado_hasta: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+
+    sesiones: Mapped[list["Sesion"]] = relationship(back_populates="usuario", cascade="all, delete-orphan")
+
+
+class Sesion(Base):
+    """Sesión iniciada. Solo se guarda el hash (SHA-256) del token: quien lea la base no puede usarlo. Se revoca al cerrar sesión."""
+
+    __tablename__ = "sesion"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+    expira_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revocada: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    ip: Mapped[Optional[str]] = mapped_column(String(45))
+    agente: Mapped[Optional[str]] = mapped_column(String(255))
+
+    usuario: Mapped["Usuario"] = relationship(back_populates="sesiones")
+
+
+# ---- Planes, suscripciones y auditoría (Etapa 0.3) ---------------------------------------------------------
+# Todo lo que cobra el administrador se guarda como DATOS editables desde la app: precios, límites, descuentos y promociones.
+
+
+class Plan(Base):
+    """Un plan (Gratis, Independiente…). Los límites vacíos (None) significan «sin límite»."""
+
+    __tablename__ = "plan"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    codigo: Mapped[str] = mapped_column(String(30), unique=True)  # gratis | independiente | profesional | empresa (no se edita: lo usa el código)
+    nombre: Mapped[str] = mapped_column(String(60))  # lo que ve la persona; se puede cambiar
+    descripcion: Mapped[Optional[str]] = mapped_column(String(300))
+    precio_mensual: Mapped[float] = mapped_column(Numeric(12, 2), default=0)
+    moneda: Mapped[str] = mapped_column(String(3), default="BOB", server_default="BOB")
+    max_proyectos: Mapped[Optional[int]] = mapped_column(Integer)  # proyectos (sin contar plantillas)
+    max_bibliotecas: Mapped[Optional[int]] = mapped_column(Integer)
+    max_plantillas: Mapped[Optional[int]] = mapped_column(Integer)
+    max_usuarios: Mapped[Optional[int]] = mapped_column(Integer)  # usuarios internos (Empresa); aún sin aplicar: no hay organizaciones
+    funciones: Mapped[dict] = mapped_column(JSON, default=dict)  # banderas: marca_agua, logo_propio… (las usa la interfaz y las exportaciones)
+    activo: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")  # False = ya no se ofrece (quien lo tiene lo conserva)
+    orden: Mapped[int] = mapped_column(Integer, default=100)
+
+
+class PlanDuracion(Base):
+    """Duraciones que se pueden contratar (1, 3, 6, 12 meses) y su descuento sobre el precio mensual."""
+
+    __tablename__ = "plan_duracion"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    meses: Mapped[int] = mapped_column(Integer, unique=True)
+    descuento_pct: Mapped[float] = mapped_column(Numeric(5, 2), default=0)  # 0 a 100
+    activo: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+
+
+class Promocion(Base):
+    """Descuento por tiempo limitado. Alcance: todos los planes o uno; todas las personas o una sola (la individual gana sobre la general)."""
+
+    __tablename__ = "promocion"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nombre: Mapped[str] = mapped_column(String(120))
+    tipo: Mapped[str] = mapped_column(String(12))  # porcentaje | monto
+    valor: Mapped[float] = mapped_column(Numeric(12, 2))  # % (0 a 100) o monto fijo en la moneda del plan
+    plan_id: Mapped[Optional[int]] = mapped_column(ForeignKey("plan.id"), index=True)  # None = todos los planes
+    usuario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"), index=True)  # None = todas las personas
+    inicio: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))  # None = ya empezó
+    fin: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))  # None = sin fecha de fin
+    activa: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")  # el borrado es lógico: queda el historial
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+
+
+class Suscripcion(Base):
+    """Un periodo contratado. Guarda el PRECIO APLICADO (lista, descuentos, final): cambiar precios después no altera lo ya cobrado."""
+
+    __tablename__ = "suscripcion"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id"), index=True)
+    plan_id: Mapped[int] = mapped_column(ForeignKey("plan.id"))
+    meses: Mapped[int] = mapped_column(Integer)
+    inicio: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    fin: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    estado: Mapped[str] = mapped_column(String(15), default="activa", server_default="activa")  # activa | reemplazada | cancelada
+    origen: Mapped[str] = mapped_column(String(10), default="manual", server_default="manual")  # manual | qr
+    referencia: Mapped[Optional[str]] = mapped_column(String(120))  # nota del administrador o comprobante
+    moneda: Mapped[str] = mapped_column(String(3), default="BOB", server_default="BOB")
+    precio_lista: Mapped[float] = mapped_column(Numeric(12, 2))  # precio mensual × meses
+    descuento_duracion: Mapped[float] = mapped_column(Numeric(12, 2), default=0)  # monto descontado por la duración
+    promocion_id: Mapped[Optional[int]] = mapped_column(ForeignKey("promocion.id"))
+    descuento_promocion: Mapped[float] = mapped_column(Numeric(12, 2), default=0)  # monto descontado por la promoción
+    precio_final: Mapped[float] = mapped_column(Numeric(12, 2))
+    creado_por: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"))  # el administrador que la registró, si fue manual
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+
+    plan: Mapped["Plan"] = relationship()
+
+
+class ConfiguracionPlataforma(Base):
+    """Ajustes generales que cambia el administrador. Una sola fila (id 1)."""
+
+    __tablename__ = "configuracion_plataforma"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    combinar_descuentos: Mapped[str] = mapped_column(String(10), default="acumular", server_default="acumular")  # acumular | mayor
+    dias_gracia: Mapped[int] = mapped_column(Integer, default=7, server_default="7")  # días que se conserva el plan tras vencer
+
+
+class Auditoria(Base):
+    """Registro de lo que hace el administrador (y los pagos). Solo se agregan filas; nunca se editan ni se borran."""
+
+    __tablename__ = "auditoria"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    fecha: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora, index=True)
+    actor_id: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"), index=True)  # None = el sistema
+    accion: Mapped[str] = mapped_column(String(60), index=True)  # p. ej. PLAN_EDITADO, PROMOCION_CREADA, SUSCRIPCION_ACREDITADA
+    objeto: Mapped[Optional[str]] = mapped_column(String(60))  # p. ej. «plan:2»
+    detalle: Mapped[Optional[dict]] = mapped_column(JSON)  # antes y después
+    ip: Mapped[Optional[str]] = mapped_column(String(45))
 
 
 # ---- Modelos BIM (IFC) -----------------------------------------------------

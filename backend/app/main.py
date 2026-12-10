@@ -8,15 +8,19 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, File, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Request, UploadFile
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import FileResponse, JSONResponse
 
-from .api import archivos, bibliotecas, bim, bim_vinculos, configuracion, confirmaciones, equivalencias, modelos, plantillas, proyectos, rendimientos, unidades
+from .api import (admin, archivos, auth, bibliotecas, bim, bim_vinculos, configuracion, confirmaciones, equivalencias, modelos,
+                  planes as api_planes, plantillas, proyectos, rendimientos, unidades)
 from .api.subida import leer_b1_subido
+from .auth.dependencias import usuario_actual
+from .db.alcance import ErrorAislamiento
 from .db.init_db import crear, sembrar_regiones
+from .planes.limites import ErrorLimite
 
 PANTALLA = Path(__file__).parent / "static" / "index.html"
 
@@ -32,6 +36,7 @@ async def ciclo_de_vida(_app: FastAPI):
 
 
 app = FastAPI(title="Presupuestos de Construcción", version="0.3.0", lifespan=ciclo_de_vida)
+app.include_router(auth.router)  # la única parte pública (registro, inicio de sesión)
 
 
 @app.exception_handler(RequestValidationError)
@@ -45,18 +50,22 @@ async def _validacion(request: Request, exc: RequestValidationError):
         return JSONResponse(status_code=422, content={"detail": errores})
 
 
-app.include_router(proyectos.router)
-app.include_router(bim.router)
-app.include_router(bim_vinculos.router)
-app.include_router(plantillas.router)
-app.include_router(bibliotecas.router)
-app.include_router(modelos.router)
-app.include_router(archivos.router)
-app.include_router(configuracion.router)
-app.include_router(unidades.router)
-app.include_router(equivalencias.router)
-app.include_router(confirmaciones.router)
-app.include_router(rendimientos.router)
+# Todo lo demás exige haber iniciado sesión; cada petición ve solo los datos de su dueño (db/alcance.py).
+_protegido = [Depends(usuario_actual)]
+for _router in (proyectos.router, bim.router, bim_vinculos.router, plantillas.router, bibliotecas.router, modelos.router, archivos.router,
+                configuracion.router, unidades.router, equivalencias.router, confirmaciones.router, rendimientos.router, api_planes.router):
+    app.include_router(_router, dependencies=_protegido)
+app.include_router(admin.router)  # cada ruta exige rol admin
+
+
+@app.exception_handler(ErrorLimite)
+async def _limite(_r: Request, e: ErrorLimite) -> JSONResponse:
+    return JSONResponse(status_code=403, content={"detail": str(e), "codigo": "LIMITE_PLAN", "recurso": e.recurso, "limite": e.limite})
+
+
+@app.exception_handler(ErrorAislamiento)
+async def _ajeno(_r: Request, _e: ErrorAislamiento) -> JSONResponse:
+    return JSONResponse(status_code=404, content={"detail": "No encontrado."})
 
 
 @app.get("/", include_in_schema=False)
@@ -70,7 +79,7 @@ def salud() -> dict:
     return {"estado": "ok"}
 
 
-@app.post("/importar/b1")
+@app.post("/importar/b1", dependencies=_protegido)
 def vista_previa_b1(archivo: UploadFile = File(...)) -> dict:
     """Lee el B-1 y devuelve el resultado sin guardar nada."""
     return leer_b1_subido(archivo).to_dict()

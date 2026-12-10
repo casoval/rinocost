@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useEstilo, useTema, type Estilo, type Tema } from '../tema';
+import { useSesion } from '../sesion';
 import { BarraCinta, type PestanaCinta } from './BarraCinta';
 import { useBarraInferior } from '../barraInferior';
 import { useDisposicionMenu, type ModoMenu, type PosicionMenu, type TamanoMenu } from '../menuDisposicion';
@@ -217,6 +218,14 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEd
         </button>
   );
 
+  const { usuario, cerrarSesion } = useSesion();
+  const botonSesion = (
+    <button type="button" className="lat-ajustes" title={`Sesión de ${usuario.nombre} (${usuario.correo})`} onClick={() => { void cerrarSesion(); }}>
+      <Icono forma="ocultar" /> <span className="lat-texto-btn">Cerrar sesión · {usuario.nombre}</span>
+    </button>
+  );
+  const botonesInferiores = <>{botonAjustes}{botonSesion}</>;
+
   return (
     <>
       <button type="button" className="boton hamburguesa" aria-expanded={abierto} aria-controls="menu-lateral" onClick={onAlternar}>
@@ -233,7 +242,7 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEd
              onMouseEnter={() => { if (modo === 'auto') mostrar(); }}
              onMouseLeave={() => { if (modo === 'auto') ocultar(); }}>
         {esCinta ? (
-          <BarraCinta pestanas={PESTANAS} activa={pestanaActiva} onPestana={irPestana} logo={logo} ajustes={botonAjustes}
+          <BarraCinta pestanas={PESTANAS} activa={pestanaActiva} onPestana={irPestana} logo={logo} ajustes={botonesInferiores}
                       contexto={enEdicion ? `${enEdicion.plantilla ? 'Plantilla' : 'Proyecto'}: ${enEdicion.nombre}` : null} />
         ) : (
           <>
@@ -280,7 +289,7 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEd
           ))}
         </nav>
 
-        {botonAjustes}
+        {botonesInferiores}
           </>
         )}
       </aside>
