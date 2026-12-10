@@ -283,11 +283,14 @@ def _linea_nueva(l: _Linea, f: _Factores) -> tuple[Decimal, Decimal]:
     return cantidad, precio
 
 
-def _directos(it: _Item, f: _Factores) -> dict[str, Decimal]:
+def _directos(it: _Item, f: _Factores, dec_lineas: Optional[int] = None) -> dict[str, Decimal]:
     d = {t: _CERO for t in TIPOS}
     for l in it.lineas:
         c, p = _linea_nueva(l, f) if it.id not in f.excluidos else (l.cantidad, l.precio)
-        d[l.tipo] += c * p
+        importe = c * p
+        if dec_lineas is not None:   # el modelo del proyecto redondea cada línea del APU (PRESCOM): igual aquí que al aplicar
+            importe = importe.quantize(Decimal(1).scaleb(-dec_lineas), rounding=ROUND_HALF_UP)
+        d[l.tipo] += importe
     return d
 
 
@@ -313,7 +316,7 @@ def _precios_rapidos(items: list[_Item], f: _Factores, base: ModeloCostos, coef_
         if it.id in f.excluidos:
             out[it.id] = it.precio_actual
         elif it.clase == "apu":
-            out[it.id] = coef.precio(_directos(it, f))
+            out[it.id] = coef.precio(_directos(it, f, base.decimales_lineas))
         else:
             out[it.id] = (it.precio_actual * m_directo).quantize(_DOS, rounding=ROUND_HALF_UP) if m_directo != _UNO else it.precio_actual
     return out
@@ -473,7 +476,7 @@ def _evaluar(items: list[_Item], f: _Factores, base: ModeloCostos) -> dict:
     for it in items:
         fuera = it.id in f.excluidos
         if it.clase == "apu":
-            d = _directos(it, f)
+            d = _directos(it, f, base.decimales_lineas)
             res = calcular(base if fuera else modelo, d["material"], d["mano_obra"], d["equipo"])
             precio = res.precio
             for l in res.lineas:

@@ -484,7 +484,9 @@ export interface CronogramaOut {
 export interface PasoModelo { codigo: string; etiqueta: string; porcentaje: string; base: string[]; activo: boolean; minimo?: string; maximo?: string; ayuda?: string }
 export interface SeccionModelo { codigo: string; titulo: string; tipo_recurso: string | null; activo: boolean; etiqueta_total?: string | null; pasos: PasoModelo[] }
 export interface ProbarModeloOut { problemas: string[]; directos?: Record<string, string>; secciones?: Record<string, string>; lineas?: CalculoLinea[]; total?: string; precio?: string }
-export interface ModeloCostos { clave?: string; propio?: boolean; id?: number | null; codigo: string; nombre: string; descripcion: string; nota: string; decimales: number; secciones: SeccionModelo[] }
+/** De qué modelo parte el de un proyecto y con qué valores (para «basado en X · N cambios» y volver a ellos). */
+export interface OrigenModelo { clave: string; nombre: string; valores: Record<string, { porcentaje: string; activo: boolean }> }
+export interface ModeloCostos { clave?: string; propio?: boolean; id?: number | null; codigo: string; nombre: string; descripcion: string; nota: string; decimales: number; secciones: SeccionModelo[]; origen?: OrigenModelo | null }
 
 export type TipoRecurso = 'material' | 'mano_obra' | 'equipo';
 export interface UnidadOut { id: number; tipo: string; simbolo: string; nombre: string | null; predefinida: boolean }
@@ -669,6 +671,27 @@ export interface DatosPliegoOut {
   espesores: { valor: string; metros: string; pagina: number | null }[];
   cemento_minimo: { kg_m3: string; pagina: number | null } | null;
   rendimientos: { valor: string; cantidad: string; unidad: string; por: string; pagina: number | null }[];
+  resistencias: { valor: string; kg_cm2: string; mpa: string; pagina: number | null }[];
+}
+
+// ---- Rango de las bibliotecas, resistencia del hormigón y opciones de las calculadoras ampliadas
+export interface RangoBibliotecaOut {
+  n: number; minimo: string | null; mediana: string | null; maximo: string | null; unidad: string; descartadas: number; nota: string;
+  muestras: { apu: string; biblioteca: string; valor: string }[];
+}
+export interface ResistenciaOut {
+  fck_kgcm2: string; fck_mpa: string; cemento_minimo: string; cemento_maximo: string; aviso: string;
+  puntos: { fck: number; minimo: string; maximo: string; fuente: string; url: string }[];
+  candidatas: { dosificacion: string; cemento_kg_m3: string; dentro: boolean; bajo: boolean }[];
+}
+export interface OpcionesExtraOut {
+  encofrado: { elementos: { clave: string; nombre: string; dims: string[] }[]; materiales: { clave: string; nombre: string }[]; etiquetas_dims: Record<string, string> };
+  tierras: {
+    suelos: { clave: string; nombre: string; abundamiento: string; minimo: string; maximo: string }[]; materiales: { clave: string; nombre: string }[];
+    cargas: { clave: string; nombre: string }[]; estados: { clave: string; nombre: string }[];
+  };
+  perfiles: { tipos: { clave: string; nombre: string; dims: string[]; unidad: string }[]; etiquetas_dims: Record<string, string> };
+  capa: { clave: string; nombre: string }[];
 }
 
 // ---- datos de la empresa y diseño de los formularios
@@ -694,4 +717,60 @@ export interface DisenoOut { clave: string; nombre: string; descripcion: string;
 export interface DisenosOut { disenos: DisenoOut[]; variables: { nombre: string; descripcion: string }[] }
 export interface VistaPreviaIn {
   definicion: DisenoDef; formulario: 'b1' | 'b2' | 'cronograma'; papel: PapelFormulario; orientacion: OrientacionPagina; proyecto_id: number | null;
+}
+
+// --- Modelos BIM (IFC) ---
+export interface AvisoBim { nivel: 'error' | 'advertencia' | 'informacion'; mensaje: string; cantidad: number | null }
+export interface ModeloBimOut {
+  id: number; archivo: string; esquema: string | null; unidad_longitud: string | null; elementos: number;
+  avisos: AvisoBim[]; creado_en: string; estado: 'importando' | 'listo'; origen: 'servidor' | 'navegador';
+  /** SHA-256 del .ifc importado: el visor 3D la usa para comprobar que el archivo elegido es el mismo. */
+  huella: string | null;
+}
+export interface LoteBimOut { recibidos: number; guardados: number; repetidos: number; total: number }
+export interface CantidadBim { conjunto: string; nombre: string; tipo: string; valor: number; unidad: string }
+export interface ElementoBimOut {
+  id: number; global_id: string; clase: string; nombre: string | null; tipo: string | null; nivel: string | null;
+  materiales: string[]; cantidades: CantidadBim[];
+}
+export interface ElementosBimPagina { total: number; elementos: ElementoBimOut[] }
+export interface ResumenBimCantidad { conjunto: string; nombre: string; tipo: string; unidad: string; total: number; en_elementos: number }
+export interface ResumenBimGrupo {
+  clase: string; tipo: string | null; nivel: string | null; elementos: number; sin_cantidades: number; cantidades: ResumenBimCantidad[];
+}
+
+// --- Vínculos entre elementos del modelo y los ítems del presupuesto ---
+export interface FiltroBim { clases: string[]; tipos: string[]; niveles: string[]; materiales: string[]; global_ids: string[] }
+export type EstadoComparacion = 'coincide' | 'difiere_poco' | 'difiere_mucho' | 'revisar' | 'sin_b1' | 'sin_vinculo';
+export interface VinculoBimOut {
+  id: number; modelo_id: number; modelo: string; filtro: FiltroBim; conjunto: string | null; nombre: string; factor: number; nota: string | null;
+  elementos: number; con_cantidad: number; sin_cantidad: number; cantidad: number | null; aviso: string | null;
+}
+export interface ItemComparacionBim {
+  item_id: number; numero: number; modulo: string; descripcion: string; unidad: string; bloqueado: boolean; origen: string;
+  cantidad_b1: number | null; cantidad_modelo: number | null; diferencia: number | null; porcentaje: number | null;
+  estado: EstadoComparacion; vinculos: VinculoBimOut[];
+}
+export interface ComparacionBimOut {
+  umbrales: { coincide: number; poco: number };
+  resumen: Record<'items' | 'vinculados' | EstadoComparacion, number>;
+  items: ItemComparacionBim[];
+}
+export interface VinculoBimIn {
+  item_id: number; modelo_id: number; filtro: FiltroBim; conjunto: string | null; nombre: string; factor: number; nota: string | null;
+}
+export interface CantidadDisponibleBim {
+  conjunto: string | null; nombre: string; tipo: string; unidad: string; total: number; en_elementos: number; compatible: boolean | null;
+}
+export interface PrevisualizacionBim {
+  elementos: number;
+  cantidades: CantidadDisponibleBim[];
+  resultado: { elementos: number; con_cantidad: number; sin_cantidad: number; cantidad: number | null; tipo: string | null; aviso: string | null } | null;
+  comparacion: { unidad: string; cantidad_b1: number | null; bloqueado: boolean; estado: EstadoComparacion; diferencia: number | null; porcentaje: number | null } | null;
+}
+export interface OpcionBim { valor: string; elementos: number }
+export interface OpcionesBim { clases: OpcionBim[]; tipos: OpcionBim[]; niveles: OpcionBim[]; materiales: OpcionBim[] }
+export interface CoberturaBim {
+  total: number; vinculados: number; sin_vincular: number;
+  clases: { clase: string; total: number; vinculados: number; sin_vincular: number }[];
 }

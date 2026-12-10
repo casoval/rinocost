@@ -1,6 +1,6 @@
 """Planes, duraciones, promociones, suscripciones, ajustes de plataforma y auditoría (etapa 0.3).
 
-Revisión: 0005 · Anterior: 0004 · Creada: 2026-12-09
+Revisión: 0008 · Anterior: 0007 · Creada: 2026-12-09
 Solo estructura. Los planes de ejemplo se siembran al arrancar (`planes.servicio.sembrar`) y nunca pisan lo que edite el administrador.
 Idempotente como las anteriores: si la tabla ya existe (base armada con create_all) no se toca.
 """
@@ -8,8 +8,8 @@ from alembic import context, op
 import sqlalchemy as sa
 
 
-revision = '0005'
-down_revision = '0004'
+revision = '0008'
+down_revision = '0007'
 branch_labels = None
 depends_on = None
 

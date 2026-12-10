@@ -1,0 +1,116 @@
+/* =====================================================================================
+   Barra inferior del proyecto (<footer class="barra-inf">): módulos por pestañas + información.
+   Usa los mismos colores que el menú (--lat-*), así sigue a todas las apariencias y estilos.
+   ===================================================================================== */
+:root { --barra-inf-h:38px; }
+
+.barra-inf {
+  position:fixed; z-index:35; left:0; right:0; bottom:0; height:var(--barra-inf-h); display:flex; align-items:stretch;
+  background:var(--lat-fondo); color:var(--lat-tinta); border-top:1px solid var(--lat-linea); font-size:.9rem;
+  --bi-activa:color-mix(in srgb, var(--lat-fondo) 84%, var(--lat-tinta) 16%);
+}
+@media (min-width:801px) {
+  :root[data-menu-pos="izquierda"]:not([data-menu-modo="auto"]) .barra-inf { left:var(--lat-actual); }
+}
+/* El contenido no queda tapado por la barra, ni el aviso de actividad */
+:root[data-barra-inf="si"] .principal { padding-bottom:calc(var(--barra-inf-h) + 28px); }
+:root[data-barra-inf="si"] .act-region { bottom:calc(var(--barra-inf-h) + 14px); }
+tr.modulo { scroll-margin-top:calc(var(--barra-h, 0px) + 8px); }
+
+:where(.barra-inf) button { all:unset; box-sizing:border-box; cursor:pointer; }
+.barra-inf button:focus-visible, .barra-inf input:focus-visible { outline:2px solid var(--lat-acento); outline-offset:-2px; }
+.barra-inf button:disabled { opacity:.4; cursor:default; }
+.barra-inf strong { font-weight:650; font-variant-numeric:tabular-nums; }
+
+.bi-izq { display:flex; align-items:center; gap:2px; flex:none; padding:0 6px 0 8px; border-right:1px solid var(--lat-linea); }
+.bi-vista { display:flex; padding:2px; margin-right:4px; border:1px solid var(--lat-linea); border-radius:7px; background:var(--lat-campo); }
+.bi-vista button { display:flex; align-items:center; gap:5px; padding:3px 9px; border-radius:5px; color:var(--lat-tenue); }
+.bi-vista button:hover { color:var(--lat-tinta); }
+.bi-vista button[aria-pressed="true"] { background:var(--lat-activo); color:var(--lat-tinta); box-shadow:inset 0 -2px 0 var(--obra); }
+.bi-btn { display:flex; align-items:center; gap:5px; padding:5px 8px; border-radius:5px; color:var(--lat-tenue); }
+.bi-btn:hover:not(:disabled), .bi-btn.activo { background:var(--lat-activo); color:var(--lat-tinta); }
+.bi-ir { margin-left:2px; }
+
+/* Pestañas de módulos */
+.bi-tabs { display:flex; align-items:stretch; flex:1; min-width:0; }
+.bi-hueco { align-items:center; padding-left:8px; }
+.bi-tira { flex:1; min-width:0; display:flex; align-items:stretch; overflow-x:auto; scrollbar-width:none; }
+.bi-tira::-webkit-scrollbar { display:none; }
+.bi-tab { display:flex; align-items:center; gap:6px; flex:none; max-width:210px; padding:0 12px; border-top:2px solid transparent; color:var(--lat-tenue); white-space:nowrap; }
+.bi-tab:hover { background:var(--lat-activo); color:var(--lat-tinta); }
+.bi-tab.activa { background:var(--bi-activa); color:var(--lat-tinta); font-weight:600; border-top-color:var(--obra); }
+.bi-tab.sin { opacity:.45; }
+.bi-tab-cod { color:var(--lat-acento); font-variant-numeric:tabular-nums; }
+.bi-tab-nom { overflow:hidden; text-overflow:ellipsis; max-width:150px; }
+.bi-cuenta { min-width:18px; padding:0 5px; border-radius:9px; background:var(--obra); color:#1B1B1B; font-size:.74rem; font-weight:700; text-align:center; }
+.bi-vacio { align-self:center; padding:0 12px; color:var(--lat-tenue); }
+.bi-punto { flex:none; width:8px; height:8px; border-radius:50%; border:1.5px solid var(--lat-tenue); }
+.bi-punto.ok { background:#3FA66A; border-color:#3FA66A; }
+.bi-punto.parcial { background:var(--obra); border-color:var(--obra); }
+.bi-flecha { display:grid; place-items:center; flex:none; width:26px; color:var(--lat-tenue); }
+.bi-flecha:hover:not(:disabled) { background:var(--lat-activo); color:var(--lat-tinta); }
+.bi-mas { width:32px; border-left:1px solid var(--lat-linea); color:var(--lat-acento); }
+.bi-nuevo { display:flex; align-items:center; gap:6px; padding:4px 10px; border-radius:5px; color:var(--lat-tenue); }
+.bi-nuevo:hover { background:var(--lat-activo); color:var(--lat-tinta); }
+
+/* Información del proyecto */
+.bi-der { display:flex; align-items:center; gap:16px; flex:none; padding:0 14px; border-left:1px solid var(--lat-linea); white-space:nowrap; }
+.bi-dato { color:var(--lat-tenue); }
+.bi-dato strong { color:var(--lat-tinta); }
+.bi-sep { display:inline-block; width:1px; height:12px; margin:0 8px; vertical-align:-1px; background:var(--lat-linea); }
+.bi-avance { display:flex; align-items:center; gap:7px; }
+.bi-barra { width:60px; height:6px; border-radius:3px; overflow:hidden; background:color-mix(in srgb, var(--lat-tinta) 18%, transparent); }
+.bi-barra i { display:block; height:100%; background:var(--obra); }
+.bi-barra.completo i { background:#3FA66A; }
+.bi-aviso { display:flex; align-items:center; gap:5px; padding:2px 8px; border-radius:11px; background:color-mix(in srgb, var(--obra) 24%, transparent); color:var(--lat-tinta); }
+.bi-aviso.error { background:color-mix(in srgb, #E5534B 32%, transparent); }
+.bi-aviso:hover { filter:brightness(1.15); }
+.bi-ref strong.sobre { color:#F2918A; }
+:root[data-tema="claro"] .bi-ref strong.sobre { color:#B3261E; }
+.bi-paso { display:flex; align-items:baseline; gap:6px; padding:3px 9px; border-radius:5px; border:1px solid var(--lat-linea); }
+.bi-paso:hover { background:var(--lat-activo); }
+.bi-etq { color:var(--lat-tenue); }
+.bi-total { display:flex; align-items:baseline; gap:8px; padding-left:14px; border-left:1px solid var(--lat-linea); }
+.bi-total strong { font-size:1.12rem; color:var(--lat-acento); }
+
+/* Lista de todos los módulos (se abre hacia arriba) */
+.bi-menu {
+  position:absolute; left:8px; bottom:calc(100% + 6px); display:grid; gap:6px; width:min(440px, calc(92vw / var(--escala))); padding:6px;
+  border:1px solid var(--lat-linea); border-radius:10px; background:var(--lat-fondo); color:var(--lat-tinta); box-shadow:0 -12px 34px -10px rgba(0,0,0,.55);
+}
+.bi-menu input { box-sizing:border-box; width:100%; padding:6px 9px; border:1px solid var(--lat-linea); border-radius:6px; background:var(--lat-campo); color:var(--lat-tinta); font:inherit; }
+.bi-menu ul { list-style:none; margin:0; padding:0; max-height:calc(56vh / var(--escala)); overflow-y:auto; display:grid; gap:1px; scrollbar-width:thin; }
+.bi-menu li button { display:flex; align-items:center; gap:8px; width:100%; padding:6px 8px; border-radius:5px; }
+.bi-menu li button:hover, .bi-menu li button.activa { background:var(--lat-activo); }
+.bi-menu-nom { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.bi-menu-nom b { color:var(--lat-acento); font-weight:600; }
+.bi-menu-det { color:var(--lat-tenue); font-size:.84rem; }
+.bi-menu-tot { min-width:92px; text-align:right; font-variant-numeric:tabular-nums; }
+.bi-menu-vacio { padding:8px; color:var(--lat-tenue); }
+
+/* Estilos con borde propio */
+:root[data-estilo="brutal"] .barra-inf { border-top:3px solid #000; }
+:root[data-estilo="bob"] .barra-inf { border-top:5px solid; border-image:var(--e-franja, linear-gradient(90deg,#FFC400,#1B1B1B)) 1; }
+:root[data-estilo="neon"] .barra-inf { box-shadow:0 -6px 28px -8px #7a1fd666; }
+
+/* Pantallas más angostas: se recorta lo menos importante */
+@media (max-width:1250px) { .bi-ref, .bi-paso, .bi-conteo { display:none; } }
+@media (max-width:1000px) { .bi-modulo, .bi-avance { display:none; } .bi-vista button span, .bi-ir span:not(:first-of-type) { display:none; } }
+@media (max-width:800px) {
+  .bi-der { gap:10px; padding:0 8px; }
+  .bi-aviso strong ~ * { display:none; }
+  .bi-total .bi-etq, .bi-nuevo span, .bi-ir > span { display:none; }
+  .barra-inf { padding-bottom:env(safe-area-inset-bottom, 0px); height:calc(var(--barra-inf-h) + env(safe-area-inset-bottom, 0px)); }
+}
+
+/* Encabezado del módulo cuando se ve con pestañas: ya no se pliega */
+tr.modulo .modulo-toggle.fijo { cursor:default; padding-left:12px; }
+
+/* Con pestañas la barra deja el sitio a los módulos: la información de la derecha se recorta a lo esencial */
+@media (max-width:1000px) { .bi-ref { display:none; } }
+
+/* Casilla «Barra inferior del proyecto» en el recuadro de apariencia y menú */
+.lat-panel .lat-check { display:flex; align-items:flex-start; gap:9px; cursor:pointer; }
+.lat-panel .lat-check input { margin:2px 0 0; accent-color:var(--obra); }
+.lat-panel .lat-check span { display:grid; }
+.lat-panel .lat-check small { color:var(--lat-tenue); font-size:.82rem; }

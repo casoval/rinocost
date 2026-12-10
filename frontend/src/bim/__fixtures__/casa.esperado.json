@@ -1,0 +1,112 @@
+{
+ "avisos": [
+  {
+   "cantidad": 1,
+   "mensaje": "1 de 4 elementos no trae cantidades (IfcColumn: 1). Pide al proyectista que exporte el IFC con «Base Quantities» activado; la app no las inventa.",
+   "nivel": "advertencia"
+  }
+ ],
+ "elementos": [
+  {
+   "cantidades": [],
+   "clase": "IfcColumn",
+   "global_id": "1DzMOBYRrE0Andr068Rxvs",
+   "materiales": [],
+   "nivel": "Planta baja",
+   "nombre": "Columna 1",
+   "tipo": null
+  },
+  {
+   "cantidades": [
+    {
+     "conjunto": "Qto_SlabBaseQuantities",
+     "nombre": "NetArea",
+     "tipo": "area",
+     "unidad": "m2",
+     "valor": 25.5
+    },
+    {
+     "conjunto": "Qto_SlabBaseQuantities",
+     "nombre": "NetVolume",
+     "tipo": "volumen",
+     "unidad": "m3",
+     "valor": 3.825
+    }
+   ],
+   "clase": "IfcSlab",
+   "global_id": "1YMtii3XrCc8XNC2jRR6BV",
+   "materiales": [],
+   "nivel": "Planta baja",
+   "nombre": "Losa 1",
+   "tipo": null
+  },
+  {
+   "cantidades": [
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "Length",
+     "tipo": "longitud",
+     "unidad": "m",
+     "valor": 4.0
+    },
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "NetSideArea",
+     "tipo": "area",
+     "unidad": "m2",
+     "valor": 20.0
+    },
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "NetVolume",
+     "tipo": "volumen",
+     "unidad": "m3",
+     "valor": 2.4
+    }
+   ],
+   "clase": "IfcWall",
+   "global_id": "3gAByrbBj2aOGs0$gRJ_3s",
+   "materiales": [
+    "Ladrillo"
+   ],
+   "nivel": "Planta baja",
+   "nombre": "Muro 2",
+   "tipo": "Muro ladrillo 12 cm"
+  },
+  {
+   "cantidades": [
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "Length",
+     "tipo": "longitud",
+     "unidad": "m",
+     "valor": 4.0
+    },
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "NetSideArea",
+     "tipo": "area",
+     "unidad": "m2",
+     "valor": 10.0
+    },
+    {
+     "conjunto": "Qto_WallBaseQuantities",
+     "nombre": "NetVolume",
+     "tipo": "volumen",
+     "unidad": "m3",
+     "valor": 1.2
+    }
+   ],
+   "clase": "IfcWall",
+   "global_id": "3wsh2YF2D8c8E44fb97PtC",
+   "materiales": [
+    "Ladrillo"
+   ],
+   "nivel": "Planta baja",
+   "nombre": "Muro 1",
+   "tipo": "Muro ladrillo 12 cm"
+  }
+ ],
+ "esquema": "IFC4",
+ "unidad_longitud": "MILLIMETRE"
+}

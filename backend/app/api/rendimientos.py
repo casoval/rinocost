@@ -5,8 +5,11 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from ..db.session import get_db
 
 from ..rendimientos import (
     DIAMETROS_COMERCIALES, ELEMENTOS, FilaPlanilla, avisos_por_cuantia_total, cantidad_por_unidad_item, limites_de_la_norma,
@@ -157,6 +160,7 @@ class MezclaIn(_ConParametros):
     relacion_agua_cemento: Optional[Decimal] = Field(default=None, gt=0, le=3)
     desperdicio_pct: Decimal = Field(default=Decimal(0), ge=0, le=100)
     cemento_minimo_kg_m3: Optional[Decimal] = Field(default=None, gt=0, le=1000)
+    piedra_pct: Optional[Decimal] = Field(default=None, ge=0, lt=100)   # hormigón ciclópeo: % de piedra desplazadora
 
 
 class CoberturaIn(_ConParametros):
@@ -275,7 +279,7 @@ def mezcla(d: MezclaIn):
         vol, _ = volumen_por_unidad_item(d.unidad_item, d.espesor_m, d.seccion_m2)
         return ejecutar(lambda p: _mezclas.calcular(
             tipo=d.tipo, partes=partes, volumen=vol, u_item=d.unidad_item, p=p, kg_bolsa=d.kg_bolsa, relacion_agua_cemento=d.relacion_agua_cemento,
-            desperdicio_pct=d.desperdicio_pct, cemento_minimo_kg_m3=d.cemento_minimo_kg_m3), _mezclas.definiciones(d.tipo), d.params, d.origenes)
+            desperdicio_pct=d.desperdicio_pct, cemento_minimo_kg_m3=d.cemento_minimo_kg_m3, piedra_pct=d.piedra_pct), _mezclas.definiciones(d.tipo), d.params, d.origenes)
     return _convertir(correr)
 
 
@@ -339,3 +343,199 @@ def cuadrilla(d: CuadrillaIn):
         produccion_por_jornada=d.produccion_por_jornada, unidad_item=d.unidad_item, horas_jornada=d.horas_jornada,
         oficios=[(o.descripcion, o.personas) for o in d.oficios], equipos=[(e.descripcion, e.cantidad, e.horas_por_jornada) for e in d.equipos],
         cantidad_item=d.cantidad_item), []))
+
+
+# ======================================================================================================================
+# Más calculadoras: encofrado, tierras y equipos, perfiles metálicos, madera, capas y adhesivos; resistencia del hormigón; rangos de las bibliotecas.
+# ======================================================================================================================
+from ..rendimientos import (  # noqa: E402
+    biblioteca as _biblioteca, capa as _capa, encofrado as _encofrado, madera as _madera, perfiles as _perfiles, resistencia as _resistencia, tierras as _tierras,
+)
+
+
+class EncofradoIn(_ConParametros):
+    elemento: str = "columna"
+    material: str = "madera"
+    unidad_item: str = "m2"
+    dims: dict[str, Decimal] = {}          # a, b, h, d o e (m), según el elemento; solo hacen falta si el ítem está en m³ de hormigón
+    desperdicio_pct: Decimal = Field(default=Decimal(0), ge=0, le=100)
+    descripcion: str = ""
+
+
+class CargaIn(_ConParametros):
+    capacidad_m3: Decimal = Field(gt=0, le=100)
+    ciclo_min: Decimal = Field(gt=0, le=60)
+    material: str = "suelto"
+    carga: str = "media"
+    unidad_item: str = "m3"
+    equipo: str = "Excavadora"
+    operador: bool = True
+    horas_jornada: Decimal = Field(default=Decimal(8), gt=0, le=24)
+
+
+class TransporteIn(_ConParametros):
+    capacidad_m3: Decimal = Field(gt=0, le=100)
+    distancia_km: Decimal = Field(ge=0, le=1000)
+    velocidad_kmh: Decimal = Field(gt=0, le=200)
+    carga_min: Decimal = Field(default=Decimal(0), ge=0, le=600)
+    descarga_min: Decimal = Field(default=Decimal(0), ge=0, le=600)
+    suelo: str = "tierra_comun"
+    unidad_item: str = "m3"
+    equipo: str = "Volquete"
+    operador: bool = True
+    produccion_carga_m3h: Optional[Decimal] = Field(default=None, gt=0, le=Decimal(10) ** 5)
+
+
+class VolumenesIn(_ConParametros):
+    de: str = "banco"
+    a: str = "suelto"
+    suelo: str = "tierra_comun"
+    enjutamiento_pct: Decimal = Field(default=Decimal(0), ge=0, lt=100)
+    capacidad_m3: Optional[Decimal] = Field(default=None, gt=0, le=100)
+
+
+class ComponenteIn(BaseModel):
+    tipo: str
+    dims: dict[str, Decimal] = {}
+    cantidad: Decimal = Field(gt=0, le=Decimal(10) ** 6)
+    descripcion: str = ""
+
+
+class PerfilesIn(BaseModel):
+    componentes: list[ComponenteIn] = Field(min_length=1, max_length=30)
+    unidad_item: str = "kg"
+    desperdicio_pct: Decimal = Field(default=Decimal(0), ge=0, le=100)
+
+
+class MaderaIn(BaseModel):
+    ancho_cm: Decimal = Field(gt=0, le=100)
+    espesor_cm: Decimal = Field(gt=0, le=100)
+    ml_por_unidad: Optional[Decimal] = Field(default=None, gt=0, le=Decimal(10) ** 6)
+    piezas_por_unidad: Optional[Decimal] = Field(default=None, gt=0, le=Decimal(10) ** 6)
+    largo_m: Optional[Decimal] = Field(default=None, gt=0, le=100)
+    unidad_item: str = "unidad"
+    desperdicio_pct: Decimal = Field(default=Decimal(0), ge=0, le=100)
+    descripcion: str = ""
+
+
+class CapaIn(_ConParametros):
+    tipo: str = "adhesivo_llana"
+    unidad_item: str = "m2"
+    llana_mm: Optional[Decimal] = Field(default=None, gt=0, le=50)
+    espesor_mm: Optional[Decimal] = Field(default=None, gt=0, le=500)
+    doble_encolado: bool = False
+    kg_saco: Optional[Decimal] = Field(default=None, gt=0, le=1000)
+    desperdicio_pct: Decimal = Field(default=Decimal(0), ge=0, le=100)
+    consumo_propio: Optional[Decimal] = Field(default=None, gt=0, le=100)
+    descripcion: str = ""
+
+
+class ResistenciaIn(BaseModel):
+    fck_kgcm2: Optional[Decimal] = Field(default=None, gt=0, le=2000)
+    fck_mpa: Optional[Decimal] = Field(default=None, gt=0, le=200)
+    factor_volumen: Decimal = Field(default=Decimal("1.58"), gt=0, le=5)
+    densidad_cemento: Decimal = Field(default=Decimal(1450), gt=0, le=3000)
+
+
+class SimilaresIn(BaseModel):
+    descripcion: str = Field(min_length=1, max_length=300)
+    unidad: str = Field(min_length=1, max_length=30)
+    tipo: str = "mano_obra"
+    unidad_resultado: str = "h"
+
+
+@router.get("/opciones-extra")
+def opciones_extra():
+    """Listas para los selectores de las calculadoras de encofrado, tierras, perfiles y capas."""
+    return {
+        "encofrado": {"elementos": [{"clave": k, "nombre": v[0], "dims": list(v[3])} for k, v in _encofrado.ELEMENTOS.items()],
+                      "materiales": [{"clave": k, "nombre": n} for k, n in _encofrado.MATERIALES.items()], "etiquetas_dims": _encofrado.ETIQUETAS_DIMS},
+        "tierras": {"suelos": [{"clave": k, "nombre": v[0], "abundamiento": str(v[1]), "minimo": str(v[2]), "maximo": str(v[3])} for k, v in _tierras.ABUNDAMIENTO.items()],
+                    "materiales": [{"clave": k, "nombre": v[0]} for k, v in _tierras.MATERIAL_F.items()],
+                    "cargas": [{"clave": k, "nombre": v[0]} for k, v in _tierras.CARGA_K.items()], "estados": [{"clave": k, "nombre": n} for k, n in _tierras.ESTADOS.items()]},
+        "perfiles": {"tipos": [{"clave": k, "nombre": v[0], "dims": list(v[1]), "unidad": v[3]} for k, v in _perfiles.TIPOS.items()], "etiquetas_dims": _perfiles.DIMS},
+        "capa": [{"clave": k, "nombre": n} for k, n in _capa.TIPOS.items()],
+    }
+
+
+@router.post("/encofrado")
+def encofrado(d: EncofradoIn):
+    """Madera (m³ y pies tablares) y puntillas del encofrado por m² de molde o por m³ de hormigón."""
+    return _convertir(lambda: ejecutar(lambda p: _encofrado.calcular(
+        elemento=d.elemento, material=d.material, unidad_item=d.unidad_item, dims=d.dims, p=p, desperdicio_pct=d.desperdicio_pct, descripcion=d.descripcion),
+        _encofrado.definiciones(d.elemento, d.material), d.params, d.origenes))
+
+
+@router.post("/tierras/equipo")
+def tierras_equipo(d: CargaIn):
+    """Horas de excavadora o cargador (y de su operador) por m³."""
+    return _convertir(lambda: ejecutar(lambda p: _tierras.calcular_carga(
+        capacidad_m3=d.capacidad_m3, ciclo_min=d.ciclo_min, p=p, unidad_item=d.unidad_item, equipo=d.equipo, operador=d.operador, horas_jornada=d.horas_jornada),
+        _tierras.definiciones_carga(d.material, d.carga), d.params, d.origenes))
+
+
+@router.post("/tierras/transporte")
+def tierras_transporte(d: TransporteIn):
+    """Horas de volquete (y de su chofer) por m³ en banco, y cuántos volquetes hacen falta para acompañar al equipo de carga."""
+    return _convertir(lambda: ejecutar(lambda p: _tierras.calcular_transporte(
+        capacidad_m3=d.capacidad_m3, distancia_km=d.distancia_km, velocidad_kmh=d.velocidad_kmh, carga_min=d.carga_min, descarga_min=d.descarga_min, p=p,
+        unidad_item=d.unidad_item, equipo=d.equipo, operador=d.operador, produccion_carga_m3h=d.produccion_carga_m3h), _tierras.definiciones_transporte(d.suelo), d.params, d.origenes))
+
+
+@router.post("/tierras/volumenes")
+def tierras_volumenes(d: VolumenesIn):
+    """Material que hay que mover por unidad del ítem al pasar entre banco, suelto y compactado."""
+    return _convertir(lambda: ejecutar(lambda p: _tierras.convertir_estado(
+        de=d.de, a=d.a, abundamiento_pct=p["abundamiento"], enjutamiento_pct=d.enjutamiento_pct, capacidad_m3=d.capacidad_m3), _tierras.definiciones_transporte(d.suelo)[1:], d.params, d.origenes))
+
+
+@router.post("/perfiles")
+def perfiles(d: PerfilesIn):
+    """Kg de acero estructural por unidad del ítem a partir de planchas, barras, tubos, ángulos o perfiles de catálogo."""
+    return _convertir(lambda: ejecutar(lambda p: _perfiles.calcular(
+        componentes=[{"tipo": c.tipo, "dims": c.dims, "cantidad": c.cantidad, "descripcion": c.descripcion} for c in d.componentes], unidad_item=d.unidad_item,
+        desperdicio_pct=d.desperdicio_pct), []))
+
+
+@router.post("/madera")
+def madera(d: MaderaIn):
+    """m³ y pies tablares de una escuadría a partir de sus metros lineales."""
+    return _convertir(lambda: ejecutar(lambda p: _madera.calcular(
+        ancho_cm=d.ancho_cm, espesor_cm=d.espesor_cm, ml_por_unidad=d.ml_por_unidad, piezas_por_unidad=d.piezas_por_unidad, largo_m=d.largo_m,
+        unidad_item=d.unidad_item, desperdicio_pct=d.desperdicio_pct, descripcion=d.descripcion), []))
+
+
+@router.post("/capa")
+def capa(d: CapaIn):
+    """Kg de adhesivo, mortero premezclado u otro producto en polvo por m², según llana o espesor."""
+    return _convertir(lambda: ejecutar(lambda p: _capa.calcular(
+        tipo=d.tipo, unidad_item=d.unidad_item, p=p, llana_mm=d.llana_mm, espesor_mm=d.espesor_mm, doble_encolado=d.doble_encolado, kg_saco=d.kg_saco,
+        desperdicio_pct=d.desperdicio_pct, descripcion=d.descripcion, consumo_propio=d.consumo_propio), _capa.definiciones(d.tipo, d.doble_encolado), d.params, d.origenes))
+
+
+@router.post("/resistencia")
+def resistencia(d: ResistenciaIn):
+    """Cemento por m³ que dan las referencias para una resistencia del hormigón y qué dosificaciones usuales lo alcanzan."""
+    return _convertir(lambda: _resistencia.evaluar(fck_kgcm2=d.fck_kgcm2, fck_mpa=d.fck_mpa, factor_volumen=d.factor_volumen, densidad_cemento=d.densidad_cemento))
+
+
+@router.get("/biblioteca/consultas")
+def consultas_biblioteca():
+    """Consultas predefinidas sobre las bibliotecas del usuario (acero por elemento, cemento por m³, pintura, ladrillos, madera de encofrado)."""
+    return [{"clave": k, "nota": v["nota"], "unidad": v["unidad_resultado"]} for k, v in _biblioteca.CONSULTAS.items()]
+
+
+@router.get("/biblioteca/{consulta}")
+def rango_biblioteca(consulta: str, kg_bolsa: Decimal = Decimal(50), db: Session = Depends(get_db)):
+    """Mínimo, mediana y máximo de lo que dicen los APU de las bibliotecas del usuario, con las muestras."""
+    if kg_bolsa <= 0 or kg_bolsa > 100:
+        raise HTTPException(status_code=422, detail="El peso de la bolsa debe estar entre 0 y 100 kg.")
+    return _convertir(lambda: _biblioteca.consulta_predefinida(db, consulta, kg_bolsa))
+
+
+@router.post("/biblioteca/similares")
+def similares_biblioteca(d: SimilaresIn, db: Session = Depends(get_db)):
+    """Horas (u otra magnitud) por unidad en los APU de las bibliotecas parecidos al ítem y con su misma unidad."""
+    if d.tipo not in ("material", "mano_obra", "equipo"):
+        raise HTTPException(status_code=422, detail="Tipo no válido: usa material, mano_obra o equipo.")
+    return _convertir(lambda: _biblioteca.similares(db, descripcion=d.descripcion, unidad=d.unidad, tipo=d.tipo, unidad_resultado=d.unidad_resultado))

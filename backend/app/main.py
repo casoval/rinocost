@@ -9,9 +9,13 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, Request, UploadFile
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import FileResponse, JSONResponse
 
-from .api import admin, auth, planes as api_planes, bibliotecas, configuracion, confirmaciones, equivalencias, modelos, plantillas, proyectos, rendimientos, unidades
+from .api import (admin, archivos, auth, bibliotecas, bim, bim_vinculos, configuracion, confirmaciones, equivalencias, modelos,
+                  planes as api_planes, plantillas, proyectos, rendimientos, unidades)
 from .api.subida import leer_b1_subido
 from .auth.dependencias import usuario_actual
 from .db.alcance import ErrorAislamiento
@@ -34,12 +38,23 @@ async def ciclo_de_vida(_app: FastAPI):
 app = FastAPI(title="Presupuestos de Construcción", version="0.3.0", lifespan=ciclo_de_vida)
 app.include_router(auth.router)  # la única parte pública (registro, inicio de sesión)
 
+
+@app.exception_handler(RequestValidationError)
+async def _validacion(request: Request, exc: RequestValidationError):
+    """Igual que el 422 de siempre, salvo cuando el valor rechazado es NaN/Infinity: FastAPI repite el valor recibido en el
+    detalle y JSON no puede escribirlo, lo que convertía un dato inválido en un error 500. Se devuelve el 422 sin ese eco."""
+    try:
+        return await request_validation_exception_handler(request, exc)
+    except ValueError:
+        errores = [{k: v for k, v in e.items() if k not in ("input", "ctx")} for e in jsonable_encoder(exc.errors(), custom_encoder={float: lambda f: str(f)})]
+        return JSONResponse(status_code=422, content={"detail": errores})
+
+
 # Todo lo demás exige haber iniciado sesión; cada petición ve solo los datos de su dueño (db/alcance.py).
 _protegido = [Depends(usuario_actual)]
-for _router in (proyectos.router, plantillas.router, bibliotecas.router, modelos.router, configuracion.router,
-                unidades.router, equivalencias.router, confirmaciones.router, rendimientos.router):
+for _router in (proyectos.router, bim.router, bim_vinculos.router, plantillas.router, bibliotecas.router, modelos.router, archivos.router,
+                configuracion.router, unidades.router, equivalencias.router, confirmaciones.router, rendimientos.router, api_planes.router):
     app.include_router(_router, dependencies=_protegido)
-app.include_router(api_planes.router, dependencies=_protegido)
 app.include_router(admin.router)  # cada ruta exige rol admin
 
 

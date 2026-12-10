@@ -1,14 +1,14 @@
 """Cuentas de usuario y sesiones (etapa 0.1).
 
-Revisión: 0003 · Anterior: 0002 · Creada: 2026-12-08
+Revisión: 0006 · Anterior: 0005 · Creada: 2026-12-08
 Es idempotente como la 0001 y la 0002: si una tabla ya existe (base armada con create_all) no la vuelve a crear.
 """
 from alembic import context, op
 import sqlalchemy as sa
 
 
-revision = '0003'
-down_revision = '0002'
+revision = '0006'
+down_revision = '0005'
 branch_labels = None
 depends_on = None
 

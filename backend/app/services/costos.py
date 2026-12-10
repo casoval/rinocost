@@ -22,7 +22,7 @@ def modelo_del_proyecto(proyecto: Optional[Proyecto]) -> ModeloCostos:
 
 def calcular_apu(modelo: ModeloCostos, lineas: Sequence[LineaApuNueva]) -> Optional[ResultadoCostos]:
     """None si el APU está incompleto (nunca se inventa un precio)."""
-    d = costos_directos(lineas)
+    d = costos_directos(lineas, modelo.decimales_lineas)
     if d is None:
         return None
     return calcular(modelo, d["material"], d["mano_obra"], d["equipo"])
@@ -69,32 +69,51 @@ def _validado(definicion: dict) -> ModeloCostos:
     return m
 
 
-def listar_modelos(db: Session) -> list[dict]:
-    """Predefinidos + perfiles propios, cada uno con su `clave` (predefinido:<codigo> | perfil:<id>)."""
+def _candidatos(db: Session) -> list[tuple[str, ModeloCostos, Optional[PerfilCostos]]]:
+    """Todos los modelos de partida: (clave, modelo con su nombre, perfil o None). Un perfil dañado se salta."""
     from ..costos import MODELOS_PREDEFINIDOS
-    out = [{**obtener_predefinido(c).a_dict(), "clave": f"predefinido:{c}", "propio": False, "id": None}
-           for c in MODELOS_PREDEFINIDOS]
+    out: list[tuple[str, ModeloCostos, Optional[PerfilCostos]]] = [
+        (f"predefinido:{c}", obtener_predefinido(c), None) for c in MODELOS_PREDEFINIDOS]
     for p in db.scalars(select(PerfilCostos).order_by(PerfilCostos.nombre)).all():
-        out.append({**p.definicion, "nombre": p.nombre, "descripcion": p.descripcion or p.definicion.get("descripcion", ""),
-                    "clave": f"perfil:{p.id}", "propio": True, "id": p.id})
+        try:
+            m = ModeloCostos.desde_dict({**p.definicion, "origen": None})
+        except (KeyError, TypeError, ValueError, ArithmeticError, AttributeError):
+            continue
+        m.nombre = p.nombre
+        out.append((f"perfil:{p.id}", m, p))
+    return out
+
+
+def listar_modelos(db: Session) -> list[dict]:
+    """Predefinidos + perfiles propios, cada uno con su `clave` (predefinido:<codigo> | perfil:<id>) y su `origen`
+    (para que la copia que se haga de él ya sepa de dónde viene)."""
+    out = []
+    for clave, m, perfil in _candidatos(db):
+        d = m.con_origen(clave).a_dict()
+        if perfil is None:
+            out.append({**d, "clave": clave, "propio": False, "id": None})
+        else:
+            out.append({**d, "descripcion": perfil.descripcion or m.descripcion, "clave": clave, "propio": True, "id": perfil.id})
     return out
 
 
 def resolver_modelo(db: Session, clave: Optional[str]) -> ModeloCostos:
-    """'predefinido:bolivia_b2' | 'perfil:3' | None (= B-2 de Bolivia). Lanza LookupError si no existe."""
-    if not clave:
-        return obtener_predefinido("bolivia_b2")
+    """'predefinido:bolivia_b2' | 'perfil:3' | None (= B-2 de Bolivia). Lanza LookupError si no existe.
+    El modelo devuelto es una copia que ya anota de dónde viene (`origen`)."""
+    clave = clave or "predefinido:bolivia_b2"
     tipo, _, valor = clave.partition(":")
     if tipo == "predefinido":
         try:
-            return obtener_predefinido(valor)
+            return obtener_predefinido(valor).con_origen(clave)
         except KeyError as e:
             raise LookupError(str(e)) from e
     if tipo == "perfil" and valor.isdigit():
         perfil = db.get(PerfilCostos, int(valor))
         if perfil is None:
             raise LookupError("Ese perfil de cálculo ya no existe.")
-        return ModeloCostos.desde_dict(perfil.definicion)
+        m = ModeloCostos.desde_dict({**perfil.definicion, "origen": None})
+        m.nombre = perfil.nombre
+        return m.con_origen(clave)
     raise LookupError(f"Modelo desconocido: '{clave}'.")
 
 
@@ -103,6 +122,7 @@ def guardar_perfil(db: Session, nombre: str, definicion: dict, perfil_id: Option
     if not nombre:
         raise ValueError("El perfil necesita un nombre.")
     m = _validado(definicion)
+    m.origen = None   # un perfil es un punto de partida: no arrastra el origen del proyecto del que salió
     existente = db.scalar(select(PerfilCostos).where(PerfilCostos.nombre == nombre))
     if existente is not None and existente.id != perfil_id:
         raise ValueError(f"Ya tienes un perfil llamado «{nombre}».")
@@ -123,3 +143,33 @@ def borrar_perfil(db: Session, perfil_id: int) -> None:
         raise LookupError("Ese perfil ya no existe.")
     db.delete(perfil)  # los proyectos conservan su copia
     db.commit()
+
+
+# ---- Reconocer un modelo que viene de afuera (.rino, otro equipo) -------------------------------------------------
+
+def _valores(m: ModeloCostos) -> dict:
+    return {p.codigo: (p.porcentaje, p.activo, s.activo) for s in m.secciones for p in s.pasos}
+
+
+def reconocer_modelo(db: Session, definicion: dict) -> tuple[dict, Optional[ModeloCostos]]:
+    """Compara un modelo con los predefinidos y los perfiles de ESTA instalación. Devuelve (info, candidato):
+    exacto = mismos conceptos, bases y valores · parecido = mismos conceptos y bases, valores distintos (se listan los cambios)
+    · nuevo = ningún modelo tiene esa estructura. `candidato` es el modelo reconocido (con su origen) o None."""
+    m = ModeloCostos.desde_dict({**definicion, "origen": None})
+    mios = _valores(m)
+    mejor = None
+    for clave, cand, _ in _candidatos(db):
+        if cand.estructura() != m.estructura():
+            continue
+        suyos = _valores(cand)
+        cambios = [{"codigo": c, "etiqueta": next(p.etiqueta.split(" = ")[0] for s in m.secciones for p in s.pasos if p.codigo == c),
+                    "de": str(suyos[c][0]), "a": str(mios[c][0])} for c in mios if mios[c] != suyos[c]]
+        if mejor is None or len(cambios) < len(mejor[2]):
+            mejor = (clave, cand, cambios)
+        if not cambios:
+            break
+    if mejor is None:
+        return {"tipo": "nuevo", "clave": None, "nombre": None, "cambios": []}, None
+    clave, cand, cambios = mejor
+    return ({"tipo": "parecido" if cambios else "exacto", "clave": clave, "nombre": cand.nombre, "cambios": cambios},
+            cand.con_origen(clave))

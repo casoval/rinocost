@@ -1,6 +1,6 @@
 """Cada dato pasa a tener dueño (etapa 0.2): columna usuario_id en las tablas raíz y restricciones únicas POR dueño.
 
-Revisión: 0004 · Anterior: 0003 · Creada: 2026-12-08
+Revisión: 0007 · Anterior: 0006 · Creada: 2026-12-08
 Las filas que ya existen quedan SIN dueño (usuario_id vacío): nadie las ve hasta asignarlas con `python -m app.auth.adoptar`.
 Es idempotente como las anteriores: si la tabla ya tiene la columna (base armada con create_all) no se toca.
 En `unidad`, usuario_id vacío significa «predefinida» (la ven todos).
@@ -9,8 +9,8 @@ from alembic import context, op
 import sqlalchemy as sa
 
 
-revision = '0004'
-down_revision = '0003'
+revision = '0007'
+down_revision = '0006'
 branch_labels = None
 depends_on = None
 

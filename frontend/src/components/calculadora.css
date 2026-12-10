@@ -43,3 +43,14 @@
 .calc-hint { margin:0; padding:6px 10px; border-left:3px solid var(--plano); background:var(--plano-suave); border-radius:4px; font-size:.9rem; }
 .calc-ref .calc-tabla { margin:6px 0 10px; }
 .calc-ref .calc-tabla td, .calc-ref .calc-tabla th { vertical-align:top; }
+.calc-biblioteca { margin:0; padding:6px 10px; border-left:3px solid var(--ok); background:var(--ok-fondo); border-radius:4px; font-size:.9rem; }
+.calc-biblioteca p { margin:0; }
+.calc-biblioteca.vacio { border-left-color:var(--linea); background:var(--info-fondo); color:var(--tinta-2); }
+.calc-biblioteca ul { margin:4px 0 0; padding-left:18px; }
+.calc-biblioteca summary { cursor:pointer; }
+.calc-candidata { margin:2px 6px 2px 0; padding:2px 10px; border:1px solid var(--linea); border-radius:999px; background:var(--superficie); color:var(--tinta-2); cursor:pointer; font:inherit; font-size:.88rem; }
+.calc-candidata.dentro { border-color:var(--ok); background:var(--ok-fondo); color:var(--ok); font-weight:600; }
+.calc-grupos { display:flex; flex-wrap:wrap; gap:6px 18px; border-bottom:1px solid var(--linea); padding-bottom:0; }
+.calc-grupo { display:grid; gap:2px; }
+.calc-grupo-nombre { font-size:.7rem; letter-spacing:.04em; text-transform:uppercase; color:var(--tinta-2); padding-left:4px; }
+.calc-grupos .calc-tabs { border-bottom:none; }

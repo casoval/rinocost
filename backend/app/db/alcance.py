@@ -57,6 +57,7 @@ def _criterios(uid: int) -> list:
     items = select(_t(m.Item).id).where(_t(m.Item).modulo_id.in_(modulos))
     recursos = select(_t(m.Recurso).id).where(_t(m.Recurso).biblioteca_id.in_(bibliotecas))
     apus = select(_t(m.Apu).id).where(or_(_t(m.Apu).biblioteca_id.in_(bibliotecas), _t(m.Apu).proyecto_id.in_(proyectos)))
+    modelos_bim = select(_t(m.ModeloBim).id).where(_t(m.ModeloBim).proyecto_id.in_(proyectos))
 
     reglas = [(c, c.usuario_id == uid) for c in _RAICES]
     reglas += [
@@ -73,6 +74,9 @@ def _criterios(uid: int) -> list:
         (m.PrecioRecurso, m.PrecioRecurso.recurso_id.in_(recursos)),
         (m.Apu, or_(m.Apu.biblioteca_id.in_(bibliotecas), m.Apu.proyecto_id.in_(proyectos))),
         (m.ApuLinea, m.ApuLinea.apu_id.in_(apus)),
+        (m.ModeloBim, m.ModeloBim.proyecto_id.in_(proyectos)),
+        (m.ElementoBim, m.ElementoBim.modelo_id.in_(modelos_bim)),
+        (m.VinculoBim, m.VinculoBim.proyecto_id.in_(proyectos)),
     ]
     return [with_loader_criteria(clase, expr, include_aliases=True) for clase, expr in reglas]
 
@@ -99,6 +103,8 @@ _ENLACES = (
     (m.PrecioRecurso, "recurso_id", m.Recurso), (m.Apu, "biblioteca_id", m.Biblioteca), (m.Apu, "proyecto_id", m.Proyecto),
     (m.Apu, "origen_apu_id", m.Apu), (m.Apu, "grupo_id", m.GrupoApu), (m.ApuLinea, "apu_id", m.Apu), (m.ApuLinea, "recurso_id", m.Recurso),
     (m.Equivalencia, "apu_id", m.Apu),
+    (m.ModeloBim, "proyecto_id", m.Proyecto), (m.ElementoBim, "modelo_id", m.ModeloBim),
+    (m.VinculoBim, "proyecto_id", m.Proyecto), (m.VinculoBim, "item_id", m.Item), (m.VinculoBim, "modelo_id", m.ModeloBim),
 )
 _POR_CLASE: dict = {}
 for _c, _col, _padre in _ENLACES:

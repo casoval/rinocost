@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { DatosPliegoOut, ItemOut, OpcionesCalculoOut, ProyectoOut } from '../../types';
-import { AplicarLineas, Avisos, Campo, Chip, Resumen, Selector, Supuestos, num, useCalculadora } from './comun';
+import { AplicarLineas, Avisos, Campo, Chip, RangoBiblioteca, Resumen, Selector, Supuestos, num, useCalculadora } from './comun';
 
 type Modo = 'piezas' | 'muro' | 'lineal';
 const ETIQ = { bolsa: 'bolsas', kg: 'kg', m3: 'm³', l: 'l', pza: 'pza', m: 'm' };
@@ -105,6 +105,7 @@ export function Piezas({ item, onActualizar, pliego, opciones }: { item: ItemOut
           </div>
           <label className="calc-check"><input type="checkbox" checked={conMezcla} onChange={(e) => { setConMezcla(e.target.checked); cM.reiniciar(); }} />Calcular también el cemento y la arena del mortero de junta</label>
           {conMezcla && <div className="calc-grid"><Campo etiqueta="Dosificación del mortero" valor={dosifM} onCambio={setDosifM} corto chip={dosifPliego && dosifM === dosifPliego.valor && <Chip origen="pliego" pagina={dosifPliego.pagina} />} /></div>}
+          <RangoBiblioteca consulta="ladrillos_muro" etiqueta="Ladrillos por m² de muro" unidad="pza/m²" dec={1} />
           <button type="button" className="boton primario" disabled={cM.ocupado} onClick={() => void cM.correr(cuerpoM())}>Calcular</button>
           {pie(cM, cuerpoM)}
         </>

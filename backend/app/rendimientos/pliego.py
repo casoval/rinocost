@@ -22,7 +22,7 @@ def _numero(t: str) -> Optional[Decimal]:
 
 def interpretar(datos: list[dict]) -> dict:
     """`datos`: [{tipo, valor, pagina, fragmento}] de un ítem. Devuelve lo que se pudo interpretar; lo demás se ignora."""
-    out: dict = {"dosificaciones": [], "espesores": [], "cemento_minimo": None, "rendimientos": []}
+    out: dict = {"dosificaciones": [], "espesores": [], "cemento_minimo": None, "rendimientos": [], "resistencias": []}
     vistos: set = set()
     for d in datos:
         tipo, valor, pagina = d.get("tipo"), str(d.get("valor") or ""), d.get("pagina")
@@ -44,6 +44,13 @@ def interpretar(datos: list[dict]) -> dict:
             if n is not None:
                 metros = n / (Decimal(100) if m.group(2).lower() == "cm" else Decimal(1000))
                 out["espesores"].append({"valor": valor, "metros": str(metros), "pagina": pagina})
+        elif tipo == "resistencia":
+            m = re.match(r"\s*(\d+(?:[.,]\d+)?)\s*(kg/cm2|mpa)\s*$", valor, re.IGNORECASE)
+            n = _numero(m.group(1)) if m else None
+            if n is not None:
+                mpa = m.group(2).lower() == "mpa"
+                kgcm2 = n * Decimal("10.19716") if mpa else n
+                out["resistencias"].append({"valor": valor, "kg_cm2": str(kgcm2.quantize(Decimal("0.1"))), "mpa": str((n if mpa else n / Decimal("10.19716")).quantize(Decimal("0.1"))), "pagina": pagina})
         elif tipo == "cemento_minimo" and out["cemento_minimo"] is None:
             m = re.match(r"\s*(\d+(?:[.,]\d+)?)\s*kg", valor, re.IGNORECASE)
             n = _numero(m.group(1)) if m else None

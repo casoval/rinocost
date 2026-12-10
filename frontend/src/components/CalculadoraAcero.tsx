@@ -3,7 +3,7 @@ import { api, mensajeDe } from '../api';
 import type {
   CuantiaAceroOut, ItemOut, LineaApuOut, PlanillaAceroOut, ProyectoOut, PropuestaCantidad, ReferenciaAceroOut, VerificacionAceroOut,
 } from '../types';
-import { Avisos, fmt, limpio, num } from './calc/comun';
+import { Avisos, RangoBiblioteca, fmt, limpio, num } from './calc/comun';
 
 type Pestana = 'planilla' | 'cuantia' | 'norma';
 interface FilaForm { elemento: string; diametro: string; barras: string; longitud: string; piezas: string }
@@ -118,7 +118,6 @@ export function CuerpoAcero({ item, onActualizar }: { item: ItemOut; onActualiza
 
   return (
     <div className="calc-cuerpo">
-          <p className="tenue calc-intro">Propone una cantidad y muestra cómo la calculó. Nada cambia en el APU hasta que pulses «Aplicar».</p>
           <div className="calc-tabs" role="tablist">
             {([['planilla', 'Planilla de fierros'], ['cuantia', 'Por kg/m³'], ['norma', 'Verificar con la norma']] as const).map(([k, t]) => (
               <button key={k} type="button" role="tab" aria-selected={pestana === k} className={pestana === k ? 'activa' : ''} onClick={() => setPestana(k)}>{t}</button>
@@ -213,6 +212,7 @@ export function CuerpoAcero({ item, onActualizar }: { item: ItemOut; onActualiza
                   </ul>
                 </details>
               )}
+              <RangoBiblioteca consulta={`acero_${elemento}`} etiqueta={`Acero por m³ de hormigón de ${(ref?.elementos[elemento] ?? elemento).toLowerCase()}`} unidad="kg/m³" dec={1} onUsar={(v) => { setKgm3(v); setDeLaTabla(false); }} />
               <label className="calc-check">
                 <input type="checkbox" checked={deLaTabla} onChange={(e) => setDeLaTabla(e.target.checked)} />
                 El valor lo tomé de esta tabla de referencia (quedará como estimación, en naranja)

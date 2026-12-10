@@ -37,6 +37,12 @@ const TRAZOS = {
   estrella: 'M12 4l2.5 5 5.5.8-4 3.9.9 5.5-4.9-2.6-4.9 2.6.9-5.5-4-3.9 5.5-.8z',
   check: 'M5 12l5 5 9-10',
   carpetaMas: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10v6M9 13h6',
+  plegar: 'M7 4l5 5 5-5M7 20l5-5 5 5M4 12h16',
+  desplegar: 'M7 9l5-5 5 5M7 15l5 5 5-5',
+  pestanas: 'M3 19V9h18v10zM3 9V6a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v3M10 9V6a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v3',
+  izq: 'M15 6l-6 6 6 6',
+  der: 'M9 6l6 6-6 6',
+  arriba: 'M6 15l6-6 6 6',
 } as const;
 
 export type IconoCinta = keyof typeof TRAZOS;

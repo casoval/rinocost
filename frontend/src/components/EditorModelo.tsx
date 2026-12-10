@@ -13,11 +13,14 @@ interface Props {
   onModo: (m: ModoModelo) => void;
   onGuardado: (m: ModeloCostos) => void;
   onCerrar: () => void;
+  /** Si viene, se edita el modelo de UN proyecto (no un perfil): guardar llama a esto y devuelve el modelo guardado. */
+  alGuardar?: (m: ModeloCostos) => Promise<ModeloCostos>;
 }
 
 /** Ventana para armar las fórmulas de un perfil: conceptos con letra, porcentaje y fórmula, y el resultado con costos de ejemplo. */
-export function EditorModelo({ perfil, modo, onModo, onGuardado, onCerrar }: Props) {
+export function EditorModelo({ perfil, modo, onModo, onGuardado, onCerrar, alGuardar }: Props) {
   const simple = modo === 'simple';
+  const enProyecto = alGuardar !== undefined;
   const original = useMemo(() => JSON.stringify(perfil), [perfil]);
   const [modelo, setModelo] = useState<ModeloCostos>(() => copia(perfil));
   const [guardado, setGuardado] = useState(original);        // lo último que está en el servidor
@@ -32,13 +35,14 @@ export function EditorModelo({ perfil, modo, onModo, onGuardado, onCerrar }: Pro
   const cambiar = (m: ModeloCostos) => { setModelo(m); setAviso(''); };
 
   async function guardar() {
-    if (perfil.id == null) return;
+    if (perfil.id == null && !enProyecto) return;
     setOcupado(true); setError('');
     try {
-      const m = await api.actualizarPerfil(perfil.id, modelo.nombre.trim(), modelo);
+      const m = alGuardar ? await alGuardar({ ...modelo, nombre: modelo.nombre.trim() }) : await api.actualizarPerfil(perfil.id as number, modelo.nombre.trim(), modelo);
       const limpio = { ...modelo, nombre: m.nombre };
       setModelo(limpio); setGuardado(JSON.stringify(limpio));
-      setAviso('Guardado. Los proyectos que ya usan este perfil conservan su copia; los nuevos usarán esta versión.');
+      setAviso(enProyecto ? 'Guardado: los precios de los ítems con APU se recalcularon. Solo cambió este proyecto.'
+        : 'Guardado. Los proyectos que ya usan este perfil conservan su copia; los nuevos usarán esta versión.');
       onGuardado(m);
     } catch (e) { setError(mensajeDe(e)); } finally { setOcupado(false); }
   }
@@ -65,7 +69,7 @@ export function EditorModelo({ perfil, modo, onModo, onGuardado, onCerrar }: Pro
   );
 
   return (
-    <Ventana titulo={`Editar perfil · ${perfil.nombre}`} navegar={false} clase="ancha" pie={pie} onCerrar={onCerrar}
+    <Ventana titulo={enProyecto ? `Editar el cálculo de este proyecto · ${perfil.nombre}` : `Editar perfil · ${perfil.nombre}`} navegar={false} clase="ancha" pie={pie} onCerrar={onCerrar}
       confirmarCierre={() => !sucio || window.confirm('Tienes cambios sin guardar. ¿Cerrar sin guardarlos?')}>
       <div className="editor-modelo pantalla-mod">
         <div className="editor-cab">
@@ -84,11 +88,11 @@ export function EditorModelo({ perfil, modo, onModo, onGuardado, onCerrar }: Pro
           <SelectorModo modo={modo} onModo={onModo} />
         </div>
         <div className="datos-modelo">
-          <label className="campo-col">Nombre del perfil
-            <input className="campo" aria-label="Nombre del perfil" value={modelo.nombre} onChange={(e) => cambiar({ ...modelo, nombre: e.target.value })} />
+          <label className="campo-col">{enProyecto ? 'Nombre del modelo' : 'Nombre del perfil'}
+            <input className="campo" aria-label={enProyecto ? 'Nombre del modelo' : 'Nombre del perfil'} value={modelo.nombre} onChange={(e) => cambiar({ ...modelo, nombre: e.target.value })} />
           </label>
           <label className="campo-col crece">Descripción <span className="tenue">(opcional)</span>
-            <input className="campo" aria-label="Descripción del perfil" value={modelo.descripcion} onChange={(e) => cambiar({ ...modelo, descripcion: e.target.value })} />
+            <input className="campo" aria-label="Descripción del modelo" value={modelo.descripcion} onChange={(e) => cambiar({ ...modelo, descripcion: e.target.value })} />
           </label>
           {!simple && <label className="campo-col">Decimales del precio
             <select aria-label="Decimales del precio" value={modelo.decimales} onChange={(e) => cambiar({ ...modelo, decimales: Number(e.target.value) })}>

@@ -90,6 +90,10 @@ export function Modelos({ modelos, onCambio }: Props) {
           Definen cómo se pasa del <strong>costo directo</strong> (materiales, mano de obra y equipo) al <strong>precio unitario</strong>: cargas sociales, impuestos, gastos
           generales, utilidad… Los <em>modelos base</em> no se modifican: crea <strong>tu perfil</strong> a partir de uno y edítalo a tu gusto.
         </p>
+        <p className="tenue">
+          Esta pantalla es tu <strong>biblioteca</strong> de puntos de partida. Para cambiar un dato (la utilidad, las cargas sociales…) solo en un
+          proyecto, hazlo en la pestaña <strong>Cálculo</strong> de ese proyecto: ahí el cambio no afecta a otros proyectos ni a esta biblioteca.
+        </p>
       </header>
       {msg.texto && <p className={msg.error ? 'mensaje error' : 'mensaje'} role={msg.error ? 'alert' : 'status'}>{msg.texto}</p>}
 
