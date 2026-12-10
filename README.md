@@ -687,9 +687,16 @@ PostgreSQL en producción, despliegue, respaldos.
   duración y la promoción se acumulan o vale solo el mayor; tras vencer se conserva el plan `dias_gracia` días; cada suscripción guarda el
   precio que se aplicó, así que cambiar precios no altera lo ya cobrado. Quien baja de plan conserva sus datos y solo se le impide crear más.
   Todo cambio del administrador queda en `auditoria`. Los administradores no tienen tope en sus propios datos.
-  - Hoy las suscripciones se acreditan a mano (`POST /admin/suscripciones`); el pago por QR es la 0.4 y usará la misma función.
-  - Aún sin aplicar: `max_usuarios` (no hay organizaciones), prorrateo al cambiar de plan, avisos de vencimiento y las pantallas del
-    administrador y de «Mi plan» (0.5). Las rutas de usuario son `GET /planes` y `GET /suscripcion`.
+  - Hoy las suscripciones se acreditan a mano (`POST /admin/suscripciones` o desde la pantalla); el pago por QR es la 0.4 y usará la misma función.
+  - Aún sin aplicar: `max_usuarios` (no hay organizaciones), prorrateo al cambiar de plan y avisos de vencimiento.
+- **Pantallas de plan y administración (etapa 0.5).** «Mi plan» (todas las cuentas): plan vigente, vencimiento, uso frente a los topes y precios de cada
+  plan con sus promociones. «Administración» (solo rol admin; el servidor exige el rol en cada ruta `/admin/*`): Resumen (personas, planes, acreditado por
+  mes), Usuarios (búsqueda, plan y uso, acreditar un plan con el precio a la vista, suspender y reactivar), Planes y precios (precios, topes, duraciones con su
+  descuento, cómo se combinan los descuentos, días de gracia), Promociones, Suscripciones (con cancelar) y Auditoría.
+  - La administración ve datos de cuenta y totales, **no** los proyectos de las personas (en la app el administrador solo ve lo suyo).
+  - Suspender cierra las sesiones de la cuenta y no deja entrar; los datos se conservan. Los administradores no se suspenden ni se crean desde la web
+    (solo `python -m app.auth.crear_admin`), y nadie puede suspenderse a sí mismo.
+  - Lo «acreditado» suma lo cobrado en cada suscripción, con sus descuentos; no descuenta reembolsos (no hay pagos reales hasta la 0.4).
 - El precio en letras del Excel no se actualiza si se cambia un precio dentro del archivo.
 - `precio_recurso` y `proyecto.region_id` existen pero no se usan; `static/index.html` es una pantalla antigua.
 - Sin pruebas del frontend ni de la API con servidor real (solo lógica y servicios).

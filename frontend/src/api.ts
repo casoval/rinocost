@@ -8,6 +8,10 @@ import type {
   ComparacionBimOut, VinculoBimIn, VinculoBimOut, FiltroBim, PrevisualizacionBim, OpcionesBim, CoberturaBim,
 } from './types';
 import type { ElementoCrudo } from './bim/extraerIfc';
+import type {
+  ConfiguracionAdmin, CotizacionOut, DuracionAdmin, EstadisticasAdmin, MiSuscripcion, PlanAdmin, PlanEdicion, PlanOferta, PromocionAdmin,
+  PromocionNueva, RegistroAuditoria, SuscripcionAdmin, UsuarioAdmin,
+} from './tiposAdmin';
 
 const BASE = '/api';
 
@@ -109,6 +113,29 @@ export const api = {
   registro: (correo: string, nombre: string, clave: string) => pedir<UsuarioActual>('/auth/registro', J('POST', { correo, nombre, clave })),
   logout: () => pedir<void>('/auth/logout', { method: 'POST' }),
   cambiarClave: (actual: string, nueva: string) => pedir<void>('/auth/cambiar-clave', J('POST', { actual, nueva })),
+  // Mi plan
+  planesOfrecidos: () => pedir<PlanOferta[]>('/planes'),
+  miSuscripcion: () => pedir<MiSuscripcion>('/suscripcion'),
+  // Administración (solo cuentas administradoras; el servidor lo comprueba)
+  adminEstadisticas: () => pedir<EstadisticasAdmin>('/admin/estadisticas'),
+  adminUsuarios: (q = '', activo?: boolean) => pedir<UsuarioAdmin[]>(`/admin/usuarios?${new URLSearchParams({ ...(q ? { q } : {}), ...(activo === undefined ? {} : { activo: String(activo) }) })}`),
+  adminCuentaActiva: (id: number, activo: boolean, motivo?: string) => pedir<{ id: number; activo: boolean }>(`/admin/usuarios/${id}`, J('PATCH', { activo, motivo: motivo || null })),
+  adminPlanes: () => pedir<PlanAdmin[]>('/admin/planes'),
+  adminEditarPlan: (id: number, plan: PlanEdicion) => pedir<PlanAdmin>(`/admin/planes/${id}`, J('PUT', plan)),
+  adminDuraciones: () => pedir<DuracionAdmin[]>('/admin/duraciones'),
+  adminGuardarDuracion: (meses: number, descuento_pct: number, activo: boolean) => pedir<DuracionAdmin>('/admin/duraciones', J('PUT', { meses, descuento_pct, activo })),
+  adminConfiguracion: () => pedir<ConfiguracionAdmin>('/admin/configuracion'),
+  adminGuardarConfiguracion: (c: ConfiguracionAdmin) => pedir<ConfiguracionAdmin>('/admin/configuracion', J('PUT', c)),
+  adminPromociones: () => pedir<PromocionAdmin[]>('/admin/promociones'),
+  adminCrearPromocion: (p: PromocionNueva) => pedir<PromocionAdmin>('/admin/promociones', J('POST', p)),
+  adminDesactivarPromocion: (id: number) => pedir<void>(`/admin/promociones/${id}`, { method: 'DELETE' }),
+  adminCotizar: (plan_id: number, meses: number, usuario_id?: number) =>
+    pedir<CotizacionOut>(`/admin/cotizar?${new URLSearchParams({ plan_id: String(plan_id), meses: String(meses), ...(usuario_id ? { usuario_id: String(usuario_id) } : {}) })}`),
+  adminSuscripciones: (usuario_id?: number) => pedir<SuscripcionAdmin[]>(`/admin/suscripciones${usuario_id ? `?usuario_id=${usuario_id}` : ''}`),
+  adminAcreditar: (usuario_id: number, plan_id: number, meses: number, referencia?: string) =>
+    pedir<SuscripcionAdmin>('/admin/suscripciones', J('POST', { usuario_id, plan_id, meses, referencia: referencia || null })),
+  adminCancelarSuscripcion: (id: number) => pedir<SuscripcionAdmin>(`/admin/suscripciones/${id}/cancelar`, { method: 'POST' }),
+  adminAuditoria: (accion = '') => pedir<RegistroAuditoria[]>(`/admin/auditoria${accion ? `?accion=${encodeURIComponent(accion)}` : ''}`),
   // --- datos de la empresa y diseño de los formularios
   empresa: () => pedir<EmpresaOut>('/configuracion/empresa'),
   guardarEmpresa: (d: Partial<EmpresaIn>) => pedir<EmpresaOut>('/configuracion/empresa', J('PUT', d)),
