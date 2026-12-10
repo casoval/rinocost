@@ -88,3 +88,6 @@
 
 @media (max-width:640px) { .mp-hero { flex-direction:column; align-items:flex-start; padding:18px; } .mp-anillo { align-self:center; } }
 @media (prefers-reduced-motion:reduce) { .mp-plan, .mp-barra > span, .mp-anillo-valor { transition:none; } .mp-plan:hover { transform:none; } }
+
+.mp-hero.admin { border-color:color-mix(in srgb, var(--obra) 60%, var(--linea)); background:linear-gradient(120deg, color-mix(in srgb, var(--obra) 22%, var(--superficie)), var(--superficie) 70%); }
+.mp-hero.admin .mp-etiqueta { background:var(--obra); color:#1B2830; }

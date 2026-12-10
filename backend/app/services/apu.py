@@ -861,6 +861,8 @@ def recursos_del_proyecto(proyecto: Proyecto) -> list[RecursoProyectoOut]:
         for it in m.items:
             if it.apu is None:
                 continue
+            origen_apu = origen_mod.nombre_apu_origen(it.apu)  # una vez por ítem, no por cada línea
+            origen_bib = origen_mod.biblioteca_del_apu(it.apu)
             for l in it.apu.lineas:
                 g = grupos.setdefault(clave_recurso(l.tipo, l.descripcion),
                                       {"tipo": l.tipo, "nombre": l.descripcion, "unidad": "", "items": set(), "precios": [], "usos": [], "bases": []})
@@ -875,8 +877,6 @@ def recursos_del_proyecto(proyecto: Proyecto) -> list[RecursoProyectoOut]:
                 prec = None if l.precio_unitario is None else Decimal(l.precio_unitario)
                 importe = None if cant is None or prec is None else (cant * prec).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
                 color = None if importe is None else (semaforo_mod.de_clase(l.confianza) if l.confianza else semaforo_mod.VERDE)
-                origen_apu = origen_mod.nombre_apu_origen(it.apu)
-                origen_bib = origen_mod.biblioteca_del_apu(it.apu)
                 g["usos"].append(UsoRecursoOut(
                     item_id=it.id, item_numero=it.numero, item_descripcion=it.descripcion, item_unidad=it.unidad or "", linea_id=l.id,
                     unidad=l.unidad or "", cantidad=_txt_dec(cant), precio=_txt_dec(prec), importe=_txt_dec(importe), confianza=color,

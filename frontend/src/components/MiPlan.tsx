@@ -72,13 +72,14 @@ export function MiPlan() {
 
   // Recomendación según lo que usa: si llegó al 80 % de algún tope, el siguiente plan con más capacidad.
   const recomendado = useMemo(() => {
-    if (!sus || !sus.plan) return null;
+    if (!sus || !sus.plan || usuario.rol === 'admin') return null;
     const apretado = (['proyectos', 'plantillas', 'bibliotecas'] as const).some((k) => { const u = sus.uso[k]; return u.limite !== null && u.limite > 0 && u.usados / u.limite >= 0.8; });
     if (!apretado) return null;
     const actual = planes.find((p) => p.es_actual);
     return planes.find((p) => actual && p.precio_mensual > actual.precio_mensual) ?? null;
-  }, [sus, planes]);
+  }, [sus, planes, usuario.rol]);
 
+  const esAdmin = usuario.rol === 'admin';
   const dias = diasHasta(sus?.fin ?? null);
   const fraccion = sus?.inicio && sus.fin ? (Date.now() - new Date(sus.inicio).getTime()) / (new Date(sus.fin).getTime() - new Date(sus.inicio).getTime()) : 0;
   const hayPago = !!sus?.fin;
@@ -96,29 +97,31 @@ export function MiPlan() {
 
       {sus && (
         <>
-          <div className={`mp-hero ${sus.estado}`}>
+          <div className={`mp-hero ${esAdmin ? 'admin' : sus.estado}`}>
             <div className="mp-hero-texto">
-              <span className="mp-etiqueta">{ESTADO[sus.estado]}</span>
-              <h3>{sus.plan?.nombre ?? 'Sin plan'}</h3>
-              {hayPago ? (
+              <span className="mp-etiqueta">{esAdmin ? 'Cuenta administradora' : ESTADO[sus.estado]}</span>
+              <h3>{esAdmin ? 'Administrador' : sus.plan?.nombre ?? 'Sin plan'}</h3>
+              {esAdmin ? <p>Tus proyectos, plantillas y bibliotecas no tienen tope. Abajo ves los planes tal como los ve un cliente.</p> : hayPago ? (
                 <p>{sus.estado === 'en_gracia'
                   ? <>Venció el {fecha(sus.fin)}. Conservas el plan hasta el {fecha(sus.gracia_hasta)}.</>
                   : <>Activo hasta el {fecha(sus.fin)}.</>}</p>
-              ) : <p>Las exportaciones llevan marca de agua. Elige un plan para quitarla y crear más.</p>}
+              ) : <p>{sus.plan?.funciones.marca_agua ? 'Las exportaciones llevan marca de agua. Elige un plan para quitarla y crear más.' : 'Elige un plan para crear más proyectos, plantillas y bibliotecas.'}</p>}
               <a className="boton primario" href="#mp-planes" onClick={(e) => { e.preventDefault(); document.getElementById('mp-planes')?.scrollIntoView({ behavior: 'smooth' }); }}>
-                {hayPago ? 'Renovar o cambiar de plan' : 'Ver los planes'}
+                {esAdmin ? 'Ver los planes de los clientes' : hayPago ? 'Renovar o cambiar de plan' : 'Ver los planes'}
               </a>
             </div>
-            {hayPago && dias !== null && (
+            {!esAdmin && hayPago && dias !== null && (
               <Anillo fraccion={sus.estado === 'en_gracia' ? 1 : fraccion}
                       centro={sus.estado === 'en_gracia' ? '0' : String(Math.max(0, dias))} pie={sus.estado === 'en_gracia' ? 'días' : dias === 1 ? 'día' : 'días'} />
             )}
           </div>
 
           <div className="mp-medidores">
-            {USOS.map(([k, t]) => <Medidor key={k} titulo={t} uso={sus.uso[k]} />)}
+            {USOS.map(([k, t]) => <Medidor key={k} titulo={t} uso={esAdmin ? { ...sus.uso[k], limite: null } : sus.uso[k]} />)}
           </div>
-          <p className="tenue mp-nota">Si llegas al tope, lo que ya tienes se conserva; solo no podrás crear más hasta cambiar de plan.</p>
+          <p className="tenue mp-nota">{esAdmin
+            ? 'Eres administrador: tus propios proyectos, plantillas y bibliotecas no tienen tope, sea cual sea tu plan. Los planes de abajo son los que ve un cliente.'
+            : 'Si llegas al tope, lo que ya tienes se conserva; solo no podrás crear más hasta cambiar de plan.'}</p>
         </>
       )}
 
@@ -142,8 +145,8 @@ export function MiPlan() {
               const o = opcion(p, dur);
               const gratis = p.precio_mensual === 0;
               return (
-                <article key={p.id} className={['mp-plan', p.es_actual && 'actual', recomendado?.id === p.id && 'recomendado'].filter(Boolean).join(' ')} aria-label={`Plan ${p.nombre}`}>
-                  {p.es_actual && <span className="mp-cinta">Tu plan</span>}
+                <article key={p.id} className={['mp-plan', p.es_actual && !esAdmin && 'actual', recomendado?.id === p.id && 'recomendado'].filter(Boolean).join(' ')} aria-label={`Plan ${p.nombre}`}>
+                  {p.es_actual && !esAdmin && <span className="mp-cinta">Tu plan</span>}
                   {!p.es_actual && recomendado?.id === p.id && <span className="mp-cinta rec">Recomendado para ti</span>}
                   <h4>{p.nombre}</h4>
                   {p.descripcion && <p className="tenue mp-desc">{p.descripcion}</p>}
@@ -166,7 +169,7 @@ export function MiPlan() {
                     <li><Marca ok={!p.funciones.marca_agua} />{p.funciones.marca_agua ? 'Exporta con marca de agua' : 'Exporta sin marca de agua'}</li>
                     <li><Marca ok={!!p.funciones.logo_propio} />Logo de tu empresa</li>
                   </ul>
-                  {gratis ? <button type="button" className="boton" disabled>{p.es_actual ? 'Plan actual' : 'Incluido'}</button>
+                  {gratis ? <button type="button" className="boton" disabled>{p.es_actual && !esAdmin ? 'Plan actual' : 'Incluido'}</button>
                     : <button type="button" className={p.es_actual ? 'boton' : 'boton primario'} onClick={() => setElegido(p)}>{p.es_actual ? 'Renovar' : 'Elegir este plan'}</button>}
                 </article>
               );
@@ -178,7 +181,7 @@ export function MiPlan() {
             {comparar && (
               <div className="adm-tabla-caja">
                 <table className="adm-tabla mp-tabla">
-                  <thead><tr><th>Incluye</th>{planes.map((p) => <th key={p.id} className={p.es_actual ? 'actual' : undefined}>{p.nombre}</th>)}</tr></thead>
+                  <thead><tr><th>Incluye</th>{planes.map((p) => <th key={p.id} className={p.es_actual && !esAdmin ? 'actual' : undefined}>{p.nombre}</th>)}</tr></thead>
                   <tbody>
                     <tr><th scope="row">Precio por mes</th>{planes.map((p) => <td key={p.id}>{p.precio_mensual === 0 ? 'Gratis' : bs(p.precio_mensual)}</td>)}</tr>
                     <tr><th scope="row">Proyectos</th>{planes.map((p) => <td key={p.id}>{limite(p.max_proyectos)}</td>)}</tr>

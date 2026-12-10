@@ -15,6 +15,8 @@ Cómo funciona
 Unidad es un caso aparte: las predefinidas (sin dueño y con predefinida=True) las ven todos; las demás son de quien las agregó.
 Las filas sin dueño (datos de antes de las cuentas) no las ve nadie hasta asignarlas: python -m app.auth.adoptar.
 """
+from functools import lru_cache
+
 from sqlalchemy import and_, event, inspect, or_, select
 from sqlalchemy.orm import Session, with_loader_criteria
 
@@ -49,7 +51,8 @@ def _t(modelo):
     return modelo.__table__.c
 
 
-def _criterios(uid: int) -> list:
+@lru_cache(maxsize=512)
+def _criterios(uid: int) -> tuple:
     """Un filtro por cada tabla protegida. Los subselects usan las tablas «a pelo» (Core) para no volver a disparar el filtro."""
     proyectos = select(_t(m.Proyecto).id).where(_t(m.Proyecto).usuario_id == uid)
     bibliotecas = select(_t(m.Biblioteca).id).where(_t(m.Biblioteca).usuario_id == uid)
@@ -78,7 +81,8 @@ def _criterios(uid: int) -> list:
         (m.ElementoBim, m.ElementoBim.modelo_id.in_(modelos_bim)),
         (m.VinculoBim, m.VinculoBim.proyecto_id.in_(proyectos)),
     ]
-    return [with_loader_criteria(clase, expr, include_aliases=True) for clase, expr in reglas]
+    # En caché por persona: armar estas ~25 reglas en CADA consulta costaba ~1 ms y las de una pantalla grande suman segundos.
+    return tuple(with_loader_criteria(clase, expr, include_aliases=True) for clase, expr in reglas)
 
 
 @event.listens_for(Session, "do_orm_execute")

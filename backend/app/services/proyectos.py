@@ -5,7 +5,7 @@ from typing import Optional
 import copy
 
 from sqlalchemy import inspect as sa_inspect, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session, selectinload
 
 from ..costos import obtener_predefinido
 from ..db.models import (
@@ -172,7 +172,33 @@ def a_item_out(it: Item) -> ItemOut:
     )
 
 
+def precargar_arbol(p: Proyecto) -> None:
+    """Trae de una vez (en lotes) todo lo que hace falta para armar el proyecto: módulos, ítems, especificaciones, requisitos,
+    datos técnicos, APU con sus líneas y los APU de origen. Sin esto, cada ítem dispara ~5 consultas sueltas (320 ítems = 1.600
+    consultas) y abrir un proyecto grande tardaba muchos segundos. Con esto son unas pocas consultas, sea cual sea el tamaño."""
+    db = object_session(p)
+    if db is None:
+        return
+    db.execute(select(Proyecto).where(Proyecto.id == p.id).options(
+        selectinload(Proyecto.alertas),
+        selectinload(Proyecto.modulos).selectinload(Modulo.items).options(
+            selectinload(Item.especificacion), selectinload(Item.requisitos), selectinload(Item.datos_tecnicos),
+            selectinload(Item.apu).selectinload(Apu.lineas),
+        ),
+    )).unique().all()
+    # APU y bibliotecas de origen (de donde se copió cada APU): una sola consulta cada uno, así `session.get` los halla ya cargados.
+    origenes = {it.apu.origen_apu_id for m in p.modulos for it in m.items if it.apu is not None and it.apu.origen_apu_id is not None}
+    if origenes:
+        from ..db.models import Biblioteca
+        cargados = list(db.scalars(select(Apu).where(Apu.id.in_(origenes))).all())
+        bibs = {a.biblioteca_id for a in cargados if a.biblioteca_id is not None}
+        cargadas = list(db.scalars(select(Biblioteca).where(Biblioteca.id.in_(bibs))).all()) if bibs else []
+        # El mapa de identidad de SQLAlchemy guarda referencias DÉBILES: sin esto los objetos se descartan y cada `session.get` vuelve a la base.
+        db.info["_origenes_precargados"] = (cargados, cargadas)
+
+
 def a_proyecto_out(p: Proyecto) -> ProyectoOut:
+    precargar_arbol(p)
     modulos, total, n_items, con_precio = [], Decimal("0"), 0, 0
     for m in p.modulos:
         items, total_m, con_m = [], Decimal("0"), 0
@@ -213,14 +239,32 @@ def datos_b2_item(proyecto: Proyecto, item: Item) -> tuple[dict, dict]:
 
 
 def listar_resumenes(db: Session) -> list[ProyectoResumen]:
-    resumenes = []
-    for p in db.scalars(select(Proyecto).where(Proyecto.es_plantilla.isnot(True)).order_by(Proyecto.id.desc())).all():
-        out = a_proyecto_out(p)
-        resumenes.append(
-            ProyectoResumen(id=p.id, nombre=p.nombre, entidad=p.entidad, archivo_b1=p.archivo_b1, creado_en=p.creado_en,
-                            total_modulos=len(out.modulos), total_items=out.total_items, total=out.total)
-        )
-    return resumenes
+    """Lista de proyectos con su total. Solo lee módulos y las cantidades y precios de cada ítem (3 consultas en total), en
+    lugar de armar cada proyecto completo como al abrirlo. El total se redondea por ítem, igual que en `a_proyecto_out`."""
+    proyectos = db.scalars(select(Proyecto).where(Proyecto.es_plantilla.isnot(True)).order_by(Proyecto.id.desc())).all()
+    if not proyectos:
+        return []
+    ids = [p.id for p in proyectos]
+    modulos: dict[int, int] = {}
+    por_proyecto: dict[int, int] = {}
+    for mid, pid in db.execute(select(Modulo.id, Modulo.proyecto_id).where(Modulo.proyecto_id.in_(ids))).all():
+        modulos[mid] = pid
+        por_proyecto[pid] = por_proyecto.get(pid, 0) + 1
+    n_items: dict[int, int] = {}
+    totales: dict[int, Decimal] = {}
+    if modulos:
+        for mod_id, cant, precio in db.execute(
+                select(Item.modulo_id, Item.cantidad, Item.precio_unitario).where(Item.modulo_id.in_(list(modulos)))).all():
+            pid = modulos[mod_id]
+            n_items[pid] = n_items.get(pid, 0) + 1
+            if cant is not None and precio is not None:
+                totales[pid] = totales.get(pid, Decimal("0")) + _redondear(Decimal(cant) * Decimal(precio))
+    return [
+        ProyectoResumen(id=p.id, nombre=p.nombre, entidad=p.entidad, archivo_b1=p.archivo_b1, creado_en=p.creado_en,
+                        total_modulos=por_proyecto.get(p.id, 0), total_items=n_items.get(p.id, 0),
+                        total=_dos(totales.get(p.id, Decimal("0"))) or "0.00")
+        for p in proyectos
+    ]
 
 
 def actualizar_precio(db: Session, item_id: int, texto: Optional[str]) -> Item:

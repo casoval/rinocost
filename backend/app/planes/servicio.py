@@ -22,10 +22,10 @@ from . import precios
 GRATIS = "gratis"
 LIMITES = ("proyectos", "plantillas", "bibliotecas")  # lo que cuenta cada plan (columnas max_<nombre>)
 
-# Valores de ejemplo para arrancar. El administrador los cambia desde la app; esto solo se siembra si faltan, y nunca pisa lo ya editado.
+# Valores de ejemplo para arrancar. «marca_agua» del plan gratis arranca apagada para atraer usuarios; el administrador la activa desde «Planes y precios». El administrador los cambia desde la app; esto solo se siembra si faltan, y nunca pisa lo ya editado.
 PLANES_INICIALES = [
     dict(codigo="gratis", nombre="Estudiante / Gratis", orden=10, precio_mensual="0", max_proyectos=1, max_bibliotecas=1, max_plantillas=1, max_usuarios=1,
-         funciones={"marca_agua": True, "logo_propio": False}, descripcion="Para estudiantes y para probar. Exportaciones con marca de agua."),
+         funciones={"marca_agua": False, "logo_propio": False}, descripcion="Para estudiantes y para probar."),
     dict(codigo="independiente", nombre="Independiente", orden=20, precio_mensual="30", max_proyectos=20, max_bibliotecas=20, max_plantillas=20, max_usuarios=1,
          funciones={"marca_agua": False, "logo_propio": True}, descripcion="Para el profesional que trabaja solo."),
     dict(codigo="profesional", nombre="Profesional", orden=30, precio_mensual="70", max_proyectos=100, max_bibliotecas=100, max_plantillas=100, max_usuarios=1,

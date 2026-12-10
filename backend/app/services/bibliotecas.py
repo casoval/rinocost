@@ -89,7 +89,23 @@ def a_biblioteca_out(b: Biblioteca) -> BibliotecaOut:
 
 
 def listar(db: Session) -> list[BibliotecaOut]:
-    return [a_biblioteca_out(b) for b in db.scalars(select(Biblioteca).order_by(Biblioteca.prioridad, Biblioteca.id)).all()]
+    """Lista de bibliotecas con sus totales. Los conteos se piden a la base (agrupados): antes se cargaban TODOS los APU y todas
+    sus líneas como objetos solo para contarlos (14 s con unos 4.500 APU) y la app esperaba esto antes de mostrar nada."""
+    bibs = db.scalars(select(Biblioteca).order_by(Biblioteca.prioridad, Biblioteca.id)).all()
+    if not bibs:
+        return []
+    ids = [b.id for b in bibs]
+    n_apus = dict(db.execute(select(Apu.biblioteca_id, func.count(Apu.id)).where(Apu.biblioteca_id.in_(ids)).group_by(Apu.biblioteca_id)).all())
+    n_lineas = dict(db.execute(select(Apu.biblioteca_id, func.count(ApuLinea.id)).join(ApuLinea, ApuLinea.apu_id == Apu.id)
+                               .where(Apu.biblioteca_id.in_(ids)).group_by(Apu.biblioteca_id)).all())
+    tipos: dict[int, Counter] = {}
+    for bid, tipo, n in db.execute(select(Recurso.biblioteca_id, Recurso.tipo, func.count(Recurso.id)).where(Recurso.biblioteca_id.in_(ids))
+                                   .group_by(Recurso.biblioteca_id, Recurso.tipo)).all():
+        tipos.setdefault(bid, Counter())[tipo] = n
+    return [BibliotecaOut(id=b.id, nombre=b.nombre, total_apus=n_apus.get(b.id, 0), total_lineas=n_lineas.get(b.id, 0),
+                          prioridad=b.prioridad if b.prioridad is not None else 100,
+                          materiales=tipos.get(b.id, Counter())["material"], mano_obra=tipos.get(b.id, Counter())["mano_obra"],
+                          equipo=tipos.get(b.id, Counter())["equipo"]) for b in bibs]
 
 
 def listar_apus(db: Session, biblioteca: Biblioteca, modelo=None) -> list[ApuResumenOut]:
