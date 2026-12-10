@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, mensajeDe } from '../../api';
 import type { CotizacionOut, PlanAdmin, UsuarioAdmin } from '../../tiposAdmin';
-import { bs, fecha, fechaHora, textoMeses } from './formato';
+import { bs, diasHasta, fecha, fechaHora, textoMeses } from './formato';
+import { IconoAdmin } from './iconos';
 
 const ESTADO_PLAN: Record<UsuarioAdmin['estado_plan'], string> = { gratis: 'Gratis', vigente: 'Vigente', en_gracia: 'En gracia' };
 
@@ -55,23 +56,62 @@ function Acreditar({ usuario, planes, meses, alTerminar }: { usuario: UsuarioAdm
   );
 }
 
-export function Usuarios({ planes, meses }: { planes: PlanAdmin[]; meses: number[] }) {
+export type FiltroUsuarios = 'todas' | 'activas' | 'suspendidas' | 'por_vencer' | 'en_gracia' | 'de_pago';
+const CHIPS: { id: FiltroUsuarios; texto: string }[] = [
+  { id: 'todas', texto: 'Todas' }, { id: 'activas', texto: 'Activas' }, { id: 'de_pago', texto: 'Con plan de pago' },
+  { id: 'por_vencer', texto: 'Por vencer (7 días)' }, { id: 'en_gracia', texto: 'En gracia' }, { id: 'suspendidas', texto: 'Suspendidas' },
+];
+type Orden = 'reciente' | 'nombre' | 'vence' | 'acceso';
+const iniciales = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join('') || '?';
+
+function cumple(u: UsuarioAdmin, f: FiltroUsuarios): boolean {
+  switch (f) {
+    case 'activas': return u.activo;
+    case 'suspendidas': return !u.activo;
+    case 'de_pago': return u.estado_plan !== 'gratis';
+    case 'en_gracia': return u.estado_plan === 'en_gracia';
+    case 'por_vencer': return u.estado_plan === 'vigente' && (diasHasta(u.plan_fin) ?? 99) <= 7;
+    default: return true;
+  }
+}
+
+/** Texto para la celda de Excel: se entrecomilla y se neutraliza una fórmula (=, +, -, @) al inicio. */
+const celda = (v: string | number) => { let t = String(v); if (/^[=+\-@]/.test(t)) t = `'${t}`; return `"${t.replace(/"/g, '""')}"`; };
+
+function exportarCsv(filas: UsuarioAdmin[]) {
+  const cab = ['Nombre', 'Correo', 'Rol', 'Estado', 'Plan', 'Estado del plan', 'Vence', 'Proyectos', 'Plantillas', 'Bibliotecas', 'Registro', 'Último acceso'];
+  const lineas = filas.map((u) => [u.nombre, u.correo, u.rol, u.activo ? 'Activa' : 'Suspendida', u.plan_nombre ?? '', u.estado_plan, fecha(u.plan_fin), u.uso.proyectos, u.uso.plantillas, u.uso.bibliotecas, fecha(u.creado_en), fechaHora(u.ultimo_acceso)].map(celda).join(','));
+  const blob = new Blob(['\ufeff' + [cab.map(celda).join(','), ...lineas].join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `usuarios-rinocost-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+}
+
+export function Usuarios({ planes, meses, filtroInicial = 'todas' }: { planes: PlanAdmin[]; meses: number[]; filtroInicial?: FiltroUsuarios }) {
   const [filas, setFilas] = useState<UsuarioAdmin[]>([]);
   const [q, setQ] = useState('');
-  const [estado, setEstado] = useState<'todos' | 'activos' | 'suspendidos'>('todos');
+  const [filtro, setFiltro] = useState<FiltroUsuarios>(filtroInicial);
+  const [orden, setOrden] = useState<Orden>('reciente');
   const [abierta, setAbierta] = useState<number | null>(null);
   const [aviso, setAviso] = useState('');
   const [error, setError] = useState('');
   const [cargando, setCargando] = useState(true);
 
   const cargar = useCallback(async () => {
-    try {
-      setError('');
-      setFilas(await api.adminUsuarios(q.trim(), estado === 'todos' ? undefined : estado === 'activos'));
-    } catch (x) { setError(mensajeDe(x)); } finally { setCargando(false); }
-  }, [q, estado]);
+    try { setError(''); setFilas(await api.adminUsuarios()); } catch (x) { setError(mensajeDe(x)); } finally { setCargando(false); }
+  }, []);
+  useEffect(() => { void cargar(); }, [cargar]);
 
-  useEffect(() => { const t = window.setTimeout(() => void cargar(), 250); return () => window.clearTimeout(t); }, [cargar]);
+  const visibles = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    const l = filas.filter((u) => cumple(u, filtro) && (!t || u.correo.toLowerCase().includes(t) || u.nombre.toLowerCase().includes(t)));
+    const ts = (v: string | null) => (v ? new Date(v).getTime() : 0);
+    return [...l].sort((a, b) => orden === 'nombre' ? a.nombre.localeCompare(b.nombre, 'es')
+      : orden === 'vence' ? (ts(a.plan_fin) || Infinity) - (ts(b.plan_fin) || Infinity)
+      : orden === 'acceso' ? ts(b.ultimo_acceso) - ts(a.ultimo_acceso) : ts(b.creado_en) - ts(a.creado_en));
+  }, [filas, q, filtro, orden]);
+  const cuenta = (f: FiltroUsuarios) => filas.filter((u) => cumple(u, f)).length;
 
   async function suspender(u: UsuarioAdmin) {
     const motivo = window.prompt(`Suspender a ${u.correo}. Su sesión se cierra y no podrá entrar, pero sus datos se conservan.\n\nMotivo (opcional):`);
@@ -83,25 +123,33 @@ export function Usuarios({ planes, meses }: { planes: PlanAdmin[]; meses: number
   }
 
   return (
-    <div>
+    <div className="adm-usuarios">
+      <div className="adm-chips" role="group" aria-label="Filtrar cuentas">
+        {CHIPS.map((c) => (
+          <button key={c.id} type="button" aria-pressed={filtro === c.id} className={filtro === c.id ? 'activo' : undefined} onClick={() => setFiltro(c.id)}>
+            {c.texto}<span>{cuenta(c.id)}</span>
+          </button>
+        ))}
+      </div>
       <div className="adm-filtros">
         <label>Buscar <input type="search" value={q} placeholder="Correo o nombre" onChange={(e) => setQ(e.target.value)} /></label>
-        <label>Estado
-          <select value={estado} onChange={(e) => setEstado(e.target.value as typeof estado)}>
-            <option value="todos">Todas</option><option value="activos">Activas</option><option value="suspendidos">Suspendidas</option>
+        <label>Ordenar por
+          <select value={orden} onChange={(e) => setOrden(e.target.value as Orden)}>
+            <option value="reciente">Más recientes</option><option value="nombre">Nombre</option><option value="vence">Vencimiento más próximo</option><option value="acceso">Último acceso</option>
           </select>
         </label>
-        <span className="tenue">{filas.length} cuenta{filas.length === 1 ? '' : 's'}{filas.length >= 500 ? ' (se muestran las 500 más nuevas)' : ''}</span>
+        <span className="tenue">{visibles.length} cuenta{visibles.length === 1 ? '' : 's'}{filas.length >= 500 ? ' (se muestran las 500 más nuevas)' : ''}</span>
+        <button type="button" className="boton chico adm-exportar" disabled={visibles.length === 0} onClick={() => exportarCsv(visibles)}><IconoAdmin forma="descargar" tam={15} /> Exportar CSV</button>
       </div>
       {error && <p className="mensaje error" role="alert">{error}</p>}
       {aviso && <p className="mensaje" role="status">{aviso}</p>}
       {cargando ? <p className="tenue" role="status">Cargando…</p> : (
         <div className="adm-tabla-caja">
           <table className="adm-tabla">
-            <thead><tr><th>Persona</th><th>Plan</th><th>Vence</th><th className="num">Proyectos</th><th className="num">Biblioteca</th><th>Último acceso</th><th><span className="solo-lector">Acciones</span></th></tr></thead>
+            <thead><tr><th>Persona</th><th>Plan</th><th>Vence</th><th>Uso</th><th>Último acceso</th><th><span className="solo-lector">Acciones</span></th></tr></thead>
             <tbody>
-              {filas.length === 0 && <tr><td colSpan={7} className="tenue">No hay cuentas con ese filtro.</td></tr>}
-              {filas.map((u) => (
+              {visibles.length === 0 && <tr><td colSpan={6} className="tenue">No hay cuentas con ese filtro.</td></tr>}
+              {visibles.map((u) => (
                 <FilaUsuario key={u.id} u={u} abierta={abierta === u.id} planes={planes} meses={meses}
                   onAbrir={() => setAbierta(abierta === u.id ? null : u.id)} onSuspender={() => void suspender(u)} onReactivar={() => void reactivar(u)}
                   onAcreditado={(m) => { setAviso(m); setAbierta(null); void cargar(); }} />
@@ -114,6 +162,15 @@ export function Usuarios({ planes, meses }: { planes: PlanAdmin[]; meses: number
   );
 }
 
+/** Uso frente al tope: no conocemos el tope de cada plan aquí, así que se muestran los conteos como etiquetas compactas. */
+function Uso({ u }: { u: UsuarioAdmin['uso'] }) {
+  return (
+    <div className="adm-uso-fila" aria-label={`${u.proyectos} proyectos, ${u.plantillas} plantillas, ${u.bibliotecas} bibliotecas`}>
+      <span title="Proyectos"><b>{u.proyectos}</b> proy.</span><span title="Plantillas"><b>{u.plantillas}</b> plant.</span><span title="Bibliotecas"><b>{u.bibliotecas}</b> bibl.</span>
+    </div>
+  );
+}
+
 function FilaUsuario({ u, abierta, planes, meses, onAbrir, onSuspender, onReactivar, onAcreditado }: {
   u: UsuarioAdmin; abierta: boolean; planes: PlanAdmin[]; meses: number[];
   onAbrir: () => void; onSuspender: () => void; onReactivar: () => void; onAcreditado: (m: string) => void;
@@ -122,13 +179,17 @@ function FilaUsuario({ u, abierta, planes, meses, onAbrir, onSuspender, onReacti
     <>
       <tr className={u.activo ? undefined : 'adm-suspendida'}>
         <td>
-          <strong>{u.nombre}</strong>{u.rol === 'admin' && <span className="adm-etiqueta promo">Administrador</span>}{!u.activo && <span className="adm-etiqueta en_gracia">Suspendida</span>}
-          <div className="tenue">{u.correo}</div>
+          <div className="adm-persona">
+            <span className={`adm-avatar${u.rol === 'admin' ? ' admin' : ''}`} aria-hidden="true">{iniciales(u.nombre)}</span>
+            <div>
+              <strong>{u.nombre}</strong>{u.rol === 'admin' && <span className="adm-etiqueta promo">Administrador</span>}{!u.activo && <span className="adm-etiqueta en_gracia">Suspendida</span>}
+              <div className="tenue">{u.correo}</div>
+            </div>
+          </div>
         </td>
         <td>{u.plan_nombre ?? '—'} <span className={`adm-etiqueta ${u.estado_plan}`}>{ESTADO_PLAN[u.estado_plan]}</span></td>
         <td>{fecha(u.plan_fin)}</td>
-        <td className="num">{u.uso.proyectos}{u.uso.plantillas ? ` + ${u.uso.plantillas} pl.` : ''}</td>
-        <td className="num">{u.uso.bibliotecas}</td>
+        <td><Uso u={u.uso} /></td>
         <td>{fechaHora(u.ultimo_acceso)}</td>
         <td className="adm-acciones">
           <button type="button" className="boton chico" aria-expanded={abierta} onClick={onAbrir}>Acreditar plan</button>
@@ -137,7 +198,7 @@ function FilaUsuario({ u, abierta, planes, meses, onAbrir, onSuspender, onReacti
             : <button type="button" className="boton chico" onClick={onReactivar}>Reactivar</button>)}
         </td>
       </tr>
-      {abierta && <tr className="adm-fila-extra"><td colSpan={7}><Acreditar usuario={u} planes={planes} meses={meses} alTerminar={onAcreditado} /></td></tr>}
+      {abierta && <tr className="adm-fila-extra"><td colSpan={6}><Acreditar usuario={u} planes={planes} meses={meses} alTerminar={onAcreditado} /></td></tr>}
     </>
   );
 }

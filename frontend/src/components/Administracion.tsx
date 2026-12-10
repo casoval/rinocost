@@ -6,7 +6,7 @@ import { Planes } from './admin/Planes';
 import { Promociones } from './admin/Promociones';
 import { Resumen } from './admin/Resumen';
 import { Suscripciones } from './admin/Suscripciones';
-import { Usuarios } from './admin/Usuarios';
+import { Usuarios, type FiltroUsuarios } from './admin/Usuarios';
 import './administracion.css';
 
 type Pestana = 'resumen' | 'usuarios' | 'planes' | 'promociones' | 'suscripciones' | 'auditoria';
@@ -24,6 +24,7 @@ export function Administracion() {
   const [promos, setPromos] = useState<PromocionAdmin[]>([]);
   const [subs, setSubs] = useState<SuscripcionAdmin[]>([]);
   const [usuarios, setUsuarios] = useState<UsuarioAdmin[]>([]);
+  const [filtroUsuarios, setFiltroUsuarios] = useState<FiltroUsuarios>('todas');
   const [error, setError] = useState('');
   const [version, setVersion] = useState(0);  // cambia cuando algo se guarda: obliga a las pestañas que dependen de otras a volver a pedir sus datos
 
@@ -48,12 +49,12 @@ export function Administracion() {
       <div className="adm-pestanas" role="tablist" aria-label="Secciones de administración">
         {PESTANAS.map((p) => (
           <button key={p.id} type="button" role="tab" id={`pest-${p.id}`} aria-selected={pestana === p.id} aria-controls="adm-panel"
-                  className={pestana === p.id ? 'activa' : undefined} onClick={() => setPestana(p.id)}>{p.texto}</button>
+                  className={pestana === p.id ? 'activa' : undefined} onClick={() => { if (p.id === 'usuarios') setFiltroUsuarios('todas'); setPestana(p.id); }}>{p.texto}</button>
         ))}
       </div>
       <div id="adm-panel" role="tabpanel" aria-labelledby={`pest-${pestana}`} className="adm-panel">
-        {pestana === 'resumen' && <Resumen key={version} />}
-        {pestana === 'usuarios' && <Usuarios key={version} planes={planes} meses={mesesOfrecidos} />}
+        {pestana === 'resumen' && <Resumen key={version} onIr={(f) => { setFiltroUsuarios(f); setPestana('usuarios'); }} />}
+        {pestana === 'usuarios' && <Usuarios key={`${version}-${filtroUsuarios}`} filtroInicial={filtroUsuarios} planes={planes} meses={mesesOfrecidos} />}
         {pestana === 'planes' && <Planes planes={planes} duraciones={duraciones} config={config} onCambio={() => void cargar()} />}
         {pestana === 'promociones' && <Promociones promos={promos} planes={planes} usuarios={usuarios} onCambio={() => void cargar()} />}
         {pestana === 'suscripciones' && <Suscripciones subs={subs} planes={planes} usuarios={usuarios} onCambio={() => void cargar()} />}

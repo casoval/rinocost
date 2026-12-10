@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useEstilo, useTema, type Estilo, type Tema } from '../tema';
-import { useSesion } from '../sesion';
 import { BarraCinta, type PestanaCinta } from './BarraCinta';
+import { MenuCuenta } from './MenuCuenta';
 import { useBarraInferior } from '../barraInferior';
 import { useDisposicionMenu, type ModoMenu, type PosicionMenu, type TamanoMenu } from '../menuDisposicion';
 import logoClaro from '../assets/logo-claro.png';
@@ -65,16 +65,9 @@ const SECCIONES: Seccion[] = [
     opciones: [
       { id: 'diseno', titulo: 'Diseño de formularios', ayuda: 'Letras, colores y encabezados', icono: 'pincel' },
       { id: 'configuracion', titulo: 'Configuración', ayuda: 'Datos de tu empresa y logo', icono: 'engranaje' },
-      { id: 'plan', titulo: 'Mi plan', ayuda: 'Tu plan, tu uso y los precios', icono: 'plan' },
     ],
   },
 ];
-
-/** Solo las cuentas administradoras ven esta sección (y el servidor la exige en cada ruta de /admin). */
-const SECCION_ADMIN: Seccion = {
-  titulo: 'Administración',
-  opciones: [{ id: 'admin', titulo: 'Administración', ayuda: 'Personas, planes y promociones', icono: 'escudo' }],
-};
 
 const TEMAS: { id: Tema; texto: string; icono: Dibujo; ayuda: string }[] = [
   { id: 'auto', texto: 'Auto', icono: 'auto', ayuda: 'Combinado: menú oscuro y contenido claro' },
@@ -115,10 +108,7 @@ const PESTANAS: (PestanaCinta & { id: Vista })[] = [
   { id: 'modelos', texto: 'Modelos', icono: 'calculo' },
   { id: 'diseno', texto: 'Diseño', icono: 'pincel' },
   { id: 'configuracion', texto: 'Configuración', icono: 'engranaje' },
-  { id: 'plan', texto: 'Mi plan', icono: 'plan' },
 ];
-
-const PESTANA_ADMIN: PestanaCinta & { id: Vista } = { id: 'admin', texto: 'Admin', icono: 'escudo' };
 
 /** ¿Cumple la consulta de pantalla? (se actualiza si cambia el tamaño de la ventana) */
 function useMedia(consulta: string): boolean {
@@ -161,7 +151,8 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEd
   const [visible, setVisible] = useState(false);
   const [foco, setFoco] = useState(false);
   const [ajustes, setAjustes] = useState(false); // recuadro de apariencia y disposición
-  const expandida = visible || foco || ajustes;
+  const [cuenta, setCuenta] = useState(false); // menú de la cuenta (Mi plan, Administración, Cerrar sesión)
+  const expandida = visible || foco || ajustes || cuenta;
   const reloj = useRef<number>();
   const caja = useRef<HTMLElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -230,12 +221,7 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEd
         </button>
   );
 
-  const { usuario, cerrarSesion } = useSesion();
-  const botonSesion = (
-    <button type="button" className="lat-ajustes" title={`Sesión de ${usuario.nombre} (${usuario.correo})`} onClick={() => { void cerrarSesion(); }}>
-      <Icono forma="ocultar" /> <span className="lat-texto-btn">Cerrar sesión · {usuario.nombre.split(' ')[0]}</span>
-    </button>
-  );
+  const botonSesion = <MenuCuenta vista={vista} abierto={cuenta} onAbrir={setCuenta} onIr={cambiar} />;
   const botonesInferiores = <>{botonAjustes}{botonSesion}</>;
 
   return (
@@ -254,7 +240,7 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEd
              onMouseEnter={() => { if (modo === 'auto') mostrar(); }}
              onMouseLeave={() => { if (modo === 'auto') ocultar(); }}>
         {esCinta ? (
-          <BarraCinta pestanas={usuario.rol === 'admin' ? [...PESTANAS, PESTANA_ADMIN] : PESTANAS} activa={pestanaActiva} onPestana={irPestana} logo={logo} ajustes={botonesInferiores}
+          <BarraCinta pestanas={PESTANAS} activa={pestanaActiva} onPestana={irPestana} logo={logo} ajustes={botonesInferiores}
                       contexto={enEdicion ? `${enEdicion.plantilla ? 'Plantilla' : 'Proyecto'}: ${enEdicion.nombre}` : null} />
         ) : (
           <>
@@ -281,7 +267,7 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEd
             </ul>
           </section>
 
-          {(usuario.rol === 'admin' ? [...SECCIONES, SECCION_ADMIN] : SECCIONES).map((s) => (
+          {SECCIONES.map((s) => (
             <section key={s.titulo} className="lat-seccion" aria-label={s.titulo}>
               <div className="lat-cab"><h2>{s.titulo}</h2></div>
               {s.nota && <p className="lat-nota">{s.nota}</p>}
