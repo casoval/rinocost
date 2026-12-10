@@ -92,14 +92,21 @@ class Situacion:
     estado: str  # gratis | vigente | en_gracia
 
 
+def elegir_vigente(candidatas: list[Suscripcion], momento: datetime, gracia: timedelta) -> Optional[Suscripcion]:
+    """De las suscripciones activas de una persona, la más reciente que ya empezó y no terminó (contando los días de gracia)."""
+    for s in sorted(candidatas, key=lambda x: con_zona(x.inicio), reverse=True):
+        if con_zona(s.inicio) <= momento < con_zona(s.fin) + gracia:
+            return s
+    return None
+
+
 def situacion(db: Session, usuario_id: int, momento: Optional[datetime] = None) -> Situacion:
     momento = momento or ahora()
     gracia = timedelta(days=configuracion(db).dias_gracia)
-    candidatas = db.scalars(select(Suscripcion).where(Suscripcion.usuario_id == usuario_id, Suscripcion.estado == "activa")
-                            .order_by(Suscripcion.inicio.desc())).all()
-    for s in candidatas:  # la más reciente que ya empezó y no terminó (con gracia)
-        if con_zona(s.inicio) <= momento < con_zona(s.fin) + gracia:
-            return Situacion(s.plan, s, "vigente" if momento < con_zona(s.fin) else "en_gracia")
+    candidatas = db.scalars(select(Suscripcion).where(Suscripcion.usuario_id == usuario_id, Suscripcion.estado == "activa")).all()
+    s = elegir_vigente(list(candidatas), momento, gracia)
+    if s is not None:
+        return Situacion(s.plan, s, "vigente" if momento < con_zona(s.fin) else "en_gracia")
     return Situacion(db.scalar(select(Plan).where(Plan.codigo == GRATIS)), None, "gratis")
 
 

@@ -9,10 +9,10 @@ from sqlalchemy.orm import Session
 
 from ..auditoria import registrar
 from ..auth.dependencias import admin_actual
-from ..db.models import Auditoria, Plan, PlanDuracion, Promocion, Suscripcion, Usuario
+from ..db.models import Auditoria, Plan, PlanDuracion, Promocion, Sesion, Suscripcion, Usuario
 from ..db.session import get_db
-from ..planes import servicio
-from ..planes.esquemas import (ActivarIn, ConfiguracionIn, CotizacionOut, DuracionIn, DuracionOut, PlanNuevo, PlanIn, PlanOut, PromocionIn,
+from ..planes import panel, servicio
+from ..planes.esquemas import (ActivarIn, CuentaIn, ConfiguracionIn, CotizacionOut, DuracionIn, DuracionOut, PlanNuevo, PlanIn, PlanOut, PromocionIn,
                                PromocionOut, SuscripcionOut)
 from .planes import cotizacion_out
 
@@ -221,3 +221,36 @@ def auditoria(accion: Optional[str] = None, limite: int = 100, db: Session = Dep
         q = q.where(Auditoria.accion == accion)
     return [{"id": f.id, "fecha": f.fecha, "actor_id": f.actor_id, "accion": f.accion, "objeto": f.objeto, "detalle": f.detalle, "ip": f.ip}
             for f in db.scalars(q).all()]
+
+
+# ---- Personas y estadísticas ---------------------------------------------------------------------------------
+
+@router.get("/usuarios")
+def usuarios(q: Optional[str] = None, rol: Optional[str] = None, activo: Optional[bool] = None, db: Session = Depends(get_db),
+             _: Usuario = Depends(admin_actual)):
+    """Cuentas con su plan vigente y cuánto usan (hasta 500, las más nuevas primero). Busca por correo o nombre."""
+    return panel.listar_usuarios(db, q, rol, activo)
+
+
+@router.patch("/usuarios/{usuario_id}")
+def cambiar_cuenta(usuario_id: int, datos: CuentaIn, request: Request, db: Session = Depends(get_db), a: Usuario = Depends(admin_actual)):
+    """Suspende o reactiva una cuenta. No se puede cambiar el rol desde la web (los administradores se crean por línea de comandos).
+    Suspender cierra sus sesiones; sus datos se conservan."""
+    u = _ya(db, Usuario, usuario_id, "esa cuenta")
+    if u.id == a.id:
+        raise HTTPException(422, "No puedes suspender tu propia cuenta.")
+    if u.rol == "admin" and not datos.activo:
+        raise HTTPException(422, "Un administrador no se suspende desde aquí.")
+    if u.activo != datos.activo:
+        u.activo = datos.activo
+        if not datos.activo:
+            for ses in db.scalars(select(Sesion).where(Sesion.usuario_id == u.id, Sesion.revocada.is_(False))).all():
+                ses.revocada = True
+        registrar(db, a.id, "CUENTA_REACTIVADA" if datos.activo else "CUENTA_SUSPENDIDA", f"usuario:{u.id}", {"correo": u.correo, "motivo": datos.motivo}, _ip(request))
+        db.commit()
+    return {"id": u.id, "activo": u.activo}
+
+
+@router.get("/estadisticas")
+def estadisticas(db: Session = Depends(get_db), _: Usuario = Depends(admin_actual)):
+    return panel.estadisticas(db)

@@ -97,3 +97,8 @@ class SuscripcionOut(BaseModel):
     promocion_id: Optional[int]
     creado_por: Optional[int]
     creado_en: datetime
+
+
+class CuentaIn(BaseModel):
+    activo: bool
+    motivo: Optional[str] = Field(None, max_length=200)
