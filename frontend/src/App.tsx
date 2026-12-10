@@ -8,6 +8,9 @@ import { MenuLateral, type Vista } from './components/MenuLateral';
 import { Modelos } from './components/Modelos';
 import { NuevoProyecto } from './components/NuevoProyecto';
 import { ProyectoVista } from './components/ProyectoVista';
+import { Administracion } from './components/Administracion';
+import { MiPlan } from './components/MiPlan';
+import { useSesion } from './sesion';
 import type { BibliotecaOut, ModeloCostos, PlantillaOut, ProyectoNuevo, ProyectoOut, ProyectoResumen } from './types';
 import { Plantillas } from './components/Plantillas';
 import { useCinta, type GrupoCinta } from './cintaContexto';
@@ -16,6 +19,7 @@ import BarraArchivo from './components/BarraArchivo';
 const formato = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export default function App() {
+  const { usuario } = useSesion();
   const [lista, setLista] = useState<ProyectoResumen[]>([]);
   const [bibliotecas, setBibliotecas] = useState<BibliotecaOut[]>([]);
   const [actual, setActual] = useState<ProyectoOut | null>(null);
@@ -250,6 +254,8 @@ export default function App() {
         {vista === 'modelos' && <Modelos modelos={modelos} onCambio={() => void recargarModelos()} />}
         {vista === 'diseno' && <DisenoFormularios proyectos={lista} onIrAConfiguracion={() => cambiarVista('configuracion')} />}
         {vista === 'configuracion' && <Configuracion onIrADiseno={() => cambiarVista('diseno')} />}
+        {vista === 'plan' && <MiPlan />}
+        {vista === 'admin' && usuario.rol === 'admin' && <Administracion />}
         {vista === 'nuevo' && (
           <NuevoProyecto modelos={modelos} ocupado={creando} onCrearBlanco={(d) => void crearEnBlanco(d)}
                          onImportarB1={(f, n, m) => void importar(f, n, m)}

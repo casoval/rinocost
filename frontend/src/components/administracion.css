@@ -1,0 +1,99 @@
+/* Administración y «Mi plan». Solo usa las variables del tema, así que sigue el estilo y el modo claro u oscuro. */
+.adm { display:grid; gap:12px; }
+.adm h3 { margin:0 0 6px; font-size:1.05rem; }
+.adm-subtitulo { margin:18px 0 6px; font-size:1.05rem; }
+.adm-dos { display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:12px; align-items:start; }
+.adm-tarjeta { display:grid; gap:6px; align-content:start; }
+.adm-tarjeta p { margin:0; }
+
+/* pestañas */
+.adm-pestanas { display:flex; gap:4px; flex-wrap:wrap; border-bottom:1px solid var(--linea); }
+.adm-pestanas button {
+  padding:7px 13px; border:1px solid transparent; border-bottom:0; border-radius:6px 6px 0 0; background:none; color:var(--tinta-2); cursor:pointer; font:inherit;
+}
+.adm-pestanas button:hover { color:var(--plano); }
+.adm-pestanas button.activa { background:var(--superficie); border-color:var(--linea); color:var(--tinta); font-weight:600; margin-bottom:-1px; }
+.adm-panel { padding-top:6px; min-width:0; }
+
+/* etiquetas */
+.adm-etiqueta {
+  display:inline-block; margin-left:6px; padding:1px 8px; border-radius:999px; font-size:.78rem; font-weight:600; vertical-align:middle;
+  background:var(--info-fondo); color:var(--tinta-2);
+}
+.adm-etiqueta.vigente { background:var(--ok-fondo); color:var(--ok); }
+.adm-etiqueta.en_gracia { background:var(--aviso-fondo); color:var(--aviso); }
+.adm-etiqueta.gratis, .adm-etiqueta.cancelada { background:var(--info-fondo); color:var(--tinta-2); }
+.adm-etiqueta.promo { background:var(--plano-suave); color:var(--plano); }
+
+/* resumen */
+.adm-resumen { display:grid; gap:12px; }
+.adm-datos { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; }
+.adm-dato { display:grid; gap:2px; align-content:start; }
+.adm-dato strong { font-size:1.55rem; line-height:1.15; }
+.adm-barras { list-style:none; margin:0; padding:0; display:grid; gap:7px; }
+.adm-barras li { display:grid; grid-template-columns:minmax(80px, 28%) 1fr auto; gap:8px; align-items:center; }
+.adm-barra { height:10px; border-radius:6px; background:var(--info-fondo); overflow:hidden; }
+.adm-barra > span { display:block; height:100%; border-radius:6px; background:var(--plano); }
+.adm-barra > span.lleno { background:var(--error); }
+
+/* uso del plan */
+.adm-uso { display:grid; gap:3px; margin-bottom:6px; }
+.adm-uso-cab { display:flex; justify-content:space-between; gap:8px; }
+
+/* planes ofrecidos */
+.adm-planes { display:grid; grid-template-columns:repeat(auto-fit, minmax(250px, 1fr)); gap:12px; align-items:start; }
+.adm-plan { display:grid; gap:6px; align-content:start; }
+.adm-plan.actual { border-color:var(--plano); box-shadow:0 0 0 1px var(--plano); }
+.adm-plan h4 { margin:0; font-size:1.05rem; }
+.adm-precio { margin:0; font-size:1.6rem; font-weight:700; }
+.adm-precio small { font-size:.9rem; font-weight:400; color:var(--tinta-2); }
+.adm-lista { margin:0; padding-left:18px; display:grid; gap:2px; }
+
+/* tablas */
+.adm-tabla-caja { overflow-x:auto; border:1px solid var(--linea); border-radius:6px; background:var(--superficie); }
+.adm-tabla { width:100%; border-collapse:collapse; }
+.adm-tabla th, .adm-tabla td { padding:7px 10px; border-bottom:1px solid var(--linea); text-align:left; vertical-align:top; }
+.adm-tabla thead th { background:var(--info-fondo); font-weight:600; white-space:nowrap; }
+.adm-tabla tbody tr:last-child td { border-bottom:0; }
+.adm-tabla .num { text-align:right; white-space:nowrap; }
+.adm-tabla.chica th, .adm-tabla.chica td { padding:4px 8px; font-size:.93rem; }
+.adm-plan .adm-tabla { border:1px solid var(--linea); border-radius:6px; }
+.adm-suspendida { opacity:.65; }
+.adm-acciones { white-space:nowrap; display:flex; gap:6px; }
+.adm-fila-extra td { background:var(--papel); }
+.solo-lector { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+
+/* filtros y formularios */
+.adm-filtros { display:flex; gap:12px; flex-wrap:wrap; align-items:end; margin-bottom:8px; }
+.adm label { display:grid; gap:3px; font-weight:600; }
+.adm label .tenue { font-weight:400; }
+.adm input:not([type="checkbox"]), .adm select {
+  padding:5px 9px; border:1px solid var(--linea); border-radius:4px; background:var(--superficie); color:var(--tinta); font:inherit; font-weight:400; min-width:0;
+}
+.adm-check { display:flex !important; align-items:center; gap:7px; font-weight:400 !important; }
+.adm-acreditar { display:flex; gap:10px; flex-wrap:wrap; align-items:end; padding:4px 0; }
+.adm-acreditar .ancho { flex:1 1 240px; }
+.adm-acreditar-precio { min-height:2.2em; display:flex; align-items:center; }
+.adm-pie-fila { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:6px; }
+.adm-pie-fila.ancho { grid-column:1 / -1; }
+.adm-error-linea { color:var(--error); }
+
+.adm-planes-edit { display:grid; grid-template-columns:repeat(auto-fit, minmax(330px, 1fr)); gap:12px; align-items:start; margin-top:8px; }
+.adm-plan-edit { display:grid; grid-template-columns:1fr 1fr; gap:9px; margin:0; min-width:0; }
+.adm-plan-edit legend { font-weight:600; padding:0 6px; }
+.adm-plan-edit .ancho, .adm-plan-edit .adm-check, .adm-plan-edit .adm-pie-fila { grid-column:1 / -1; }
+.adm-form-promo { display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:9px; }
+.adm-form-promo h3, .adm-form-promo .ancho { grid-column:1 / -1; }
+.adm-config { display:flex; gap:12px; flex-wrap:wrap; align-items:end; }
+.adm-tabla input { width:6em; }
+.adm-json { margin:4px 0 0; max-width:420px; overflow:auto; font-size:.82rem; white-space:pre-wrap; }
+@media (max-width:700px) { .adm-plan-edit { grid-template-columns:1fr; } .adm-barras li { grid-template-columns:1fr auto; } .adm-barras li .adm-barra { grid-column:1 / -1; order:3; } }
+
+.adm-plan { min-width:0; }
+.adm-promo-aviso { margin:0; font-size:.9rem; }
+.adm-promo-aviso .adm-etiqueta { margin-left:0; }
+.adm-plan .adm-tabla { table-layout:auto; }
+.adm-pie-fila + .adm-subtitulo, .adm-tabla-caja + .adm-pie-fila { margin-top:10px; }
+.adm-config { margin-top:4px; }
+/* styles.css fija min-width:640px a toda tabla: las de las tarjetas de plan son angostas y no deben heredarlo */
+.adm-plan .adm-tabla { min-width:0; }

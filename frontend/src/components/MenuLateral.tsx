@@ -8,10 +8,10 @@ import logoClaro from '../assets/logo-claro.png';
 import logoOscuro from '../assets/logo-oscuro.png';
 import logoModerno from '../assets/logo-alt-oscuro.png';
 
-export type Vista = 'proyectos' | 'nuevo' | 'bibliotecas' | 'modelos' | 'diseno' | 'configuracion';
+export type Vista = 'proyectos' | 'nuevo' | 'bibliotecas' | 'modelos' | 'diseno' | 'configuracion' | 'plan' | 'admin';
 
 type Dibujo = 'carpeta' | 'libro' | 'calculo' | 'pincel' | 'engranaje' | 'mas' | 'sol' | 'luna' | 'auto' | 'pantalla'
-  | 'izquierda' | 'arriba' | 'fijo' | 'iconos' | 'ocultar' | 'ajustes' | 'expandida' | 'simple' | 'cinta';
+  | 'izquierda' | 'arriba' | 'fijo' | 'iconos' | 'ocultar' | 'ajustes' | 'expandida' | 'simple' | 'cinta' | 'plan' | 'escudo';
 const TRAZOS: Record<Dibujo, string> = {
   carpeta: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
   libro: 'M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11',
@@ -19,6 +19,8 @@ const TRAZOS: Record<Dibujo, string> = {
   pincel: 'M5 4h11a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM17 7h2a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-7v3M10 15h4v6h-4z',
   engranaje: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM19 12l2-1-1-3-2 .5-1.5-1.5.5-2-3-1-1 2h-2l-1-2-3 1 .5 2L6.5 8 4.5 7.5l-1 3 2 1v2l-2 1 1 3 2-.5L8 18.5l-.5 2 3 1 1-2h2l1 2 3-1-.5-2 1.5-1.5 2 .5 1-3-2-1z',
   mas: 'M12 5v14M5 12h14',
+  plan: 'M4 6h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM3 10h18M7 15h4',
+  escudo: 'M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z',
   sol: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4',
   luna: 'M20 14.2A8 8 0 1 1 9.8 4a6.3 6.3 0 0 0 10.2 10.2z',
   auto: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 3v18M12 3a9 9 0 0 1 0 18z',
@@ -63,9 +65,16 @@ const SECCIONES: Seccion[] = [
     opciones: [
       { id: 'diseno', titulo: 'Diseño de formularios', ayuda: 'Letras, colores y encabezados', icono: 'pincel' },
       { id: 'configuracion', titulo: 'Configuración', ayuda: 'Datos de tu empresa y logo', icono: 'engranaje' },
+      { id: 'plan', titulo: 'Mi plan', ayuda: 'Tu plan, tu uso y los precios', icono: 'plan' },
     ],
   },
 ];
+
+/** Solo las cuentas administradoras ven esta sección (y el servidor la exige en cada ruta de /admin). */
+const SECCION_ADMIN: Seccion = {
+  titulo: 'Administración',
+  opciones: [{ id: 'admin', titulo: 'Administración', ayuda: 'Personas, planes y promociones', icono: 'escudo' }],
+};
 
 const TEMAS: { id: Tema; texto: string; icono: Dibujo; ayuda: string }[] = [
   { id: 'auto', texto: 'Auto', icono: 'auto', ayuda: 'Combinado: menú oscuro y contenido claro' },
@@ -106,7 +115,10 @@ const PESTANAS: (PestanaCinta & { id: Vista })[] = [
   { id: 'modelos', texto: 'Modelos', icono: 'calculo' },
   { id: 'diseno', texto: 'Diseño', icono: 'pincel' },
   { id: 'configuracion', texto: 'Configuración', icono: 'engranaje' },
+  { id: 'plan', texto: 'Mi plan', icono: 'plan' },
 ];
+
+const PESTANA_ADMIN: PestanaCinta & { id: Vista } = { id: 'admin', texto: 'Admin', icono: 'escudo' };
 
 /** ¿Cumple la consulta de pantalla? (se actualiza si cambia el tamaño de la ventana) */
 function useMedia(consulta: string): boolean {
@@ -221,7 +233,7 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEd
   const { usuario, cerrarSesion } = useSesion();
   const botonSesion = (
     <button type="button" className="lat-ajustes" title={`Sesión de ${usuario.nombre} (${usuario.correo})`} onClick={() => { void cerrarSesion(); }}>
-      <Icono forma="ocultar" /> <span className="lat-texto-btn">Cerrar sesión · {usuario.nombre}</span>
+      <Icono forma="ocultar" /> <span className="lat-texto-btn">Cerrar sesión · {usuario.nombre.split(' ')[0]}</span>
     </button>
   );
   const botonesInferiores = <>{botonAjustes}{botonSesion}</>;
@@ -242,7 +254,7 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEd
              onMouseEnter={() => { if (modo === 'auto') mostrar(); }}
              onMouseLeave={() => { if (modo === 'auto') ocultar(); }}>
         {esCinta ? (
-          <BarraCinta pestanas={PESTANAS} activa={pestanaActiva} onPestana={irPestana} logo={logo} ajustes={botonesInferiores}
+          <BarraCinta pestanas={usuario.rol === 'admin' ? [...PESTANAS, PESTANA_ADMIN] : PESTANAS} activa={pestanaActiva} onPestana={irPestana} logo={logo} ajustes={botonesInferiores}
                       contexto={enEdicion ? `${enEdicion.plantilla ? 'Plantilla' : 'Proyecto'}: ${enEdicion.nombre}` : null} />
         ) : (
           <>
@@ -269,7 +281,7 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEd
             </ul>
           </section>
 
-          {SECCIONES.map((s) => (
+          {(usuario.rol === 'admin' ? [...SECCIONES, SECCION_ADMIN] : SECCIONES).map((s) => (
             <section key={s.titulo} className="lat-seccion" aria-label={s.titulo}>
               <div className="lat-cab"><h2>{s.titulo}</h2></div>
               {s.nota && <p className="lat-nota">{s.nota}</p>}

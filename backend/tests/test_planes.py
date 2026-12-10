@@ -341,5 +341,80 @@ class TestLimites(Base_):
             self.ok(self.admin.post("/proyectos", json={"nombre": f"A{i}"}))
 
 
+@unittest.skipUnless(HAY_DEPS, "Faltan dependencias.")
+class TestPanel(Base_):
+    def fila(self, correo):
+        return next(u for u in self.ok(self.admin.get("/admin/usuarios")) if u["correo"] == correo)
+
+    def test_solo_el_admin_ve_usuarios_y_estadisticas(self):
+        for ruta in ("/admin/usuarios", "/admin/estadisticas"):
+            self.assertEqual(self.ana.get(ruta).status_code, 403, ruta)
+            self.assertEqual(TestClient(app).get(ruta).status_code, 401, ruta)
+        self.assertEqual(self.ana.patch(f"/admin/usuarios/{self.id_ana}", json={"activo": False}).status_code, 403)
+
+    def test_lista_con_plan_y_uso(self):
+        self.ok(self.ana.post("/proyectos", json={"nombre": "P1"}))
+        self.acreditar(self.id_ana, "profesional", 3)
+        f = self.fila("ana@ejemplo.bo")
+        self.assertEqual((f["plan_codigo"], f["estado_plan"], f["uso"]["proyectos"]), ("profesional", "vigente", 1))
+        self.assertIsNotNone(f["plan_fin"])
+        g = self.fila("beto@ejemplo.bo")
+        self.assertEqual((g["plan_codigo"], g["estado_plan"], g["uso"]), ("gratis", "gratis", {"proyectos": 0, "plantillas": 0, "bibliotecas": 0}))
+        self.assertEqual(self.fila("admin@ejemplo.bo")["rol"], "admin")
+
+    def test_busqueda_y_filtros(self):
+        self.assertEqual([u["correo"] for u in self.ok(self.admin.get("/admin/usuarios?q=BET"))], ["beto@ejemplo.bo"])
+        self.assertEqual(len(self.ok(self.admin.get("/admin/usuarios?rol=admin"))), 1)
+        self.assertEqual(len(self.ok(self.admin.get("/admin/usuarios?activo=false"))), 0)
+
+    def test_el_admin_ve_la_lista_completa_aunque_sus_datos_sean_propios(self):
+        self.assertEqual(len(self.ok(self.admin.get("/admin/usuarios"))), 3)  # admin, ana y beto: la lista no se filtra por dueño
+        self.assertEqual(self.ok(self.admin.get("/proyectos")), [])  # y en la app solo ve lo suyo
+
+    def test_suspender_cierra_sesiones_y_no_deja_entrar_y_reactivar_devuelve_el_acceso(self):
+        self.ok(self.ana.post("/proyectos", json={"nombre": "P1"}))
+        self.ok(self.admin.patch(f"/admin/usuarios/{self.id_ana}", json={"activo": False, "motivo": "pago pendiente"}))
+        self.assertEqual(self.ana.get("/proyectos").status_code, 401)  # su sesión se cerró
+        r = TestClient(app).post("/auth/login", json={"correo": "ana@ejemplo.bo", "clave": CLAVE})
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(self.fila("ana@ejemplo.bo")["activo"], False)
+        self.assertEqual(self.ok(self.admin.get("/admin/auditoria?accion=CUENTA_SUSPENDIDA"))[0]["detalle"]["motivo"], "pago pendiente")
+        self.ok(self.admin.patch(f"/admin/usuarios/{self.id_ana}", json={"activo": True}))
+        nueva = TestClient(app)
+        self.ok(nueva.post("/auth/login", json={"correo": "ana@ejemplo.bo", "clave": CLAVE}))
+        self.assertEqual(len(nueva.get("/proyectos").json()), 1)  # sus datos se conservaron
+
+    def test_no_se_suspende_a_si_mismo_ni_a_un_admin_ni_a_quien_no_existe(self):
+        yo = self.ok(self.admin.get("/auth/yo"))["id"]
+        self.assertEqual(self.admin.patch(f"/admin/usuarios/{yo}", json={"activo": False}).status_code, 422)
+        with self.Sesion() as db:
+            otro = cuentas.crear_usuario(db, "otro@ejemplo.bo", "Otro", CLAVE, rol="admin").id
+        self.assertEqual(self.admin.patch(f"/admin/usuarios/{otro}", json={"activo": False}).status_code, 422)
+        self.assertEqual(self.admin.patch("/admin/usuarios/9999", json={"activo": False}).status_code, 404)
+
+    def test_el_rol_no_se_cambia_desde_la_web(self):
+        r = self.admin.patch(f"/admin/usuarios/{self.id_ana}", json={"activo": True, "rol": "admin"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self.fila("ana@ejemplo.bo")["rol"], "usuario")  # el campo «rol» se ignora
+        self.assertEqual(self.ana.get("/admin/usuarios").status_code, 403)
+
+    def test_estadisticas(self):
+        self.acreditar(self.id_ana, "independiente", 1)  # 30 Bs
+        self.acreditar(self.id_ana, "independiente", 12)  # 298,80 Bs (17 %)
+        e = self.ok(self.admin.get("/admin/estadisticas"))
+        self.assertEqual((e["usuarios"]["total"], e["usuarios"]["administradores"], e["usuarios"]["suspendidos"]), (3, 1, 0))
+        self.assertEqual(e["suscripciones_vigentes"], 1)
+        personas = {p["codigo"]: p["personas"] for p in e["planes"]}
+        self.assertEqual((personas["independiente"], personas["gratis"]), (1, 2))
+        self.assertEqual(e["ingresos"]["total"], 328.8)
+        self.assertEqual(sum(m["monto"] for m in e["ingresos"]["por_mes"]), 328.8)
+        self.assertEqual(len(e["ingresos"]["por_mes"]), 6)
+
+    def test_ingresos_con_promocion_cuentan_lo_cobrado(self):
+        self.ok(self.admin.post("/admin/promociones", json={"nombre": "Mitad", "tipo": "porcentaje", "valor": 50}))
+        self.acreditar(self.id_ana, "independiente", 1)
+        self.assertEqual(self.ok(self.admin.get("/admin/estadisticas"))["ingresos"]["total"], 15.0)
+
+
 if __name__ == "__main__":
     unittest.main()
