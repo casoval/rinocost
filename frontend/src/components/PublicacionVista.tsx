@@ -5,10 +5,14 @@ import { useUsuarioOpcional } from '../sesion';
 import { enlaces, recordarDestino } from '../ruta';
 import { usePublicaciones } from '../publicaciones';
 import type { ContenidoBiblioteca, ContenidoProyecto, ItemBibPrevia, LlevarOut, PublicacionDetalle } from '../tiposComunidad';
+import { antiguedadPrecios, fechaCorta } from '../formatoComunidad';
+import { Avatar } from './Avatar';
+import { DialogoReporte, type ObjetivoReporte } from './DialogoReporte';
 import { EntradaEstrellas, Estrellas } from './Estrellas';
 import { FormularioPublicacion } from './FormularioPublicacion';
-import { NOMBRE_TIPO, cifrasTexto } from './TarjetaPublicacion';
+import { IconoPin, IconoTipo, NOMBRE_TIPO, cifrasTexto } from './TarjetaPublicacion';
 import './comunidad.css';
+import './cmx.css';
 
 const fecha = new Intl.DateTimeFormat('es-BO', { dateStyle: 'medium' });
 const fechaHora = new Intl.DateTimeFormat('es-BO', { dateStyle: 'medium', timeStyle: 'short' });
@@ -30,6 +34,7 @@ export function PublicacionVista({ id, onIrA }: Props) {
   const [error, setError] = useState('');
   const [aviso, setAviso] = useState<{ texto: string; error?: boolean } | null>(null);
   const [seleccion, setSeleccion] = useState<Seleccion>(vacia);
+  const [reporte, setReporte] = useState<ObjetivoReporte | null>(null);
 
   const cargar = useCallback(async () => {
     try { setDet(await api.comunidadPublicacion(id)); setError(''); } catch (e) { setDet(null); setError(mensajeDe(e)); }
@@ -58,12 +63,19 @@ export function PublicacionVista({ id, onIrA }: Props) {
 
       <header className="cab-pub">
         <div>
-          <p className="tp-cab"><span className={`tp-tipo ${det.tipo}`}>{NOMBRE_TIPO[det.tipo]}</span>
+          <p className="tp-cab"><span className={`tp-tipo ${det.tipo}`}><IconoTipo tipo={det.tipo} tamano={14} />{NOMBRE_TIPO[det.tipo]}</span>
             {det.visibilidad === 'usuarios' && <span className="tp-marca">{esAutor ? 'Compartida con personas elegidas' : 'Compartida contigo'}</span>}
             {det.visibilidad === 'privada' && <span className="tp-marca">Privada</span>}</p>
           <h2 id="t-pub">{det.titulo}</h2>
-          <p className="tenue">de <a href={enlaces.perfil(det.autor.id)}>{det.autor.nombre}</a> · publicada el {fecha.format(new Date(det.creado_en))} · {cifrasTexto(det)} · {det.llevadas.toLocaleString('es-BO')} {det.llevadas === 1 ? 'copia' : 'copias'}</p>
+          <p className="pub-autor">
+            <Avatar nombre={det.autor.nombre} foto={det.autor.foto} tamano={40} />
+            <span><a href={enlaces.perfil(det.autor.id)}><strong>{det.autor.nombre}</strong></a>
+              <small className="tenue">{det.autor.ciudad ? `${det.autor.ciudad} · ` : ''}publicada el {fecha.format(new Date(det.creado_en))}</small></span>
+          </p>
+          <p className="tenue">{cifrasTexto(det)} · {det.llevadas.toLocaleString('es-BO')} {det.llevadas === 1 ? 'copia' : 'copias'}</p>
           {det.descripcion && <p className="pub-desc">{det.descripcion}</p>}
+          <FichaPrecios det={det} />
+          {det.puede_reportar && <p><button type="button" className="enlace discreto" onClick={() => setReporte({ usuarioId: det.autor.id, nombre: det.autor.nombre, publicacionId: det.id, contexto: `su publicación «${det.titulo}»` })}>Reportar esta publicación</button></p>}
         </div>
         <div className="pub-valoracion">
           <Estrellas promedio={det.calificacion.promedio} total={total} />
@@ -98,8 +110,9 @@ export function PublicacionVista({ id, onIrA }: Props) {
       </section>
 
       <Contenido det={det} seleccion={seleccion} onSeleccion={(fn) => setSeleccion(fn)} />
-      <Comentarios det={det} usuario={usuario !== null} onEntrar={irAEntrar} accion={accion} />
+      <Comentarios det={det} usuario={usuario !== null} onEntrar={irAEntrar} accion={accion} onReportar={setReporte} />
       {esAutor && <Administrar det={det} accion={accion} onAviso={hecho} onRecargarMias={() => recargarMias().catch(() => undefined)} />}
+      {reporte && <DialogoReporte objetivo={reporte} onCerrar={() => setReporte(null)} />}
     </article>
   );
 }
@@ -207,7 +220,7 @@ function Contenido({ det, seleccion, onSeleccion }: { det: PublicacionDetalle; s
     <section className="panel" aria-labelledby="t-inc">
       <h3 id="t-inc">Qué incluye</h3>
       {det.tipo === 'biblioteca'
-        ? <ContenidoBib c={det.contenido as ContenidoBiblioteca} items={items} filtro={filtro} setFiltro={setFiltro} puedeElegir={puedeElegir}
+        ? <ContenidoBib c={det.contenido as ContenidoBiblioteca} moneda={det.precios.moneda} items={items} filtro={filtro} setFiltro={setFiltro} puedeElegir={puedeElegir}
                         marcar={(ids, poner) => setItems((s) => alternar(s, ids, poner))} />
         : <ContenidoProy c={det.contenido as ContenidoProyecto} items={items} modulos={modulos} filtro={filtro} setFiltro={setFiltro} puedeElegir={puedeElegir}
                          marcarItems={(ids, poner) => setItems((s) => alternar(s, ids, poner))} marcarModulo={(id, poner) => setModulos((s) => alternar(s, [id], poner))} />}
@@ -215,8 +228,8 @@ function Contenido({ det, seleccion, onSeleccion }: { det: PublicacionDetalle; s
   );
 }
 
-function ContenidoBib({ c, items, filtro, setFiltro, puedeElegir, marcar }: {
-  c: ContenidoBiblioteca; items: Set<number>; filtro: string; setFiltro: (t: string) => void; puedeElegir: boolean; marcar: (ids: number[], poner: boolean) => void;
+function ContenidoBib({ c, moneda, items, filtro, setFiltro, puedeElegir, marcar }: {
+  c: ContenidoBiblioteca; moneda: string | null; items: Set<number>; filtro: string; setFiltro: (t: string) => void; puedeElegir: boolean; marcar: (ids: number[], poner: boolean) => void;
 }) {
   const visibles = useMemo(() => { const f = norm(filtro.trim()); return f ? c.items.filter((i) => norm(i.nombre).includes(f)) : c.items; }, [c.items, filtro]);
   const porGrupo = useMemo(() => { const m = new Map<number | null, ItemBibPrevia[]>(); for (const i of visibles) { const l = m.get(i.grupo_id) ?? []; l.push(i); m.set(i.grupo_id, l); } return m; }, [visibles]);
@@ -227,7 +240,7 @@ function ContenidoBib({ c, items, filtro, setFiltro, puedeElegir, marcar }: {
     <li key={i.id} className="fila-prev">
       {puedeElegir && <input type="checkbox" aria-label={`Llevar ${i.nombre}`} checked={items.has(i.id)} onChange={(e) => marcar([i.id], e.target.checked)} />}
       <span className="fp-nombre">{i.nombre}</span><span className="tenue">{i.unidad}</span>
-      <span className="tenue" title="Costo directo con los precios de la persona autora">{i.costo_directo ? `Bs ${Number(i.costo_directo).toLocaleString('es-BO', { minimumFractionDigits: 2 })}${i.incompleto ? '*' : ''}` : '—'}</span>
+      <span className="tenue" title="Costo directo con los precios de la persona autora">{i.costo_directo ? `${!moneda || moneda === 'BOB' ? 'Bs' : moneda} ${Number(i.costo_directo).toLocaleString('es-BO', { minimumFractionDigits: 2 })}${i.incompleto ? '*' : ''}` : '—'}</span>
     </li>
   );
   const grupo = (g: { id: number; nombre: string }): ReactElement | null => {
@@ -312,8 +325,8 @@ function ContenidoProy({ c, items, modulos, filtro, setFiltro, puedeElegir, marc
 const MAX_PREVIA = 3000;
 
 // ---------------------------------------------------------------------------------------------- comentarios
-function Comentarios({ det, usuario, onEntrar, accion }: {
-  det: PublicacionDetalle; usuario: boolean; onEntrar: () => void; accion: (fn: () => Promise<unknown>, ok?: string) => Promise<void>;
+function Comentarios({ det, usuario, onEntrar, accion, onReportar }: {
+  det: PublicacionDetalle; usuario: boolean; onEntrar: () => void; accion: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; onReportar: (o: ObjetivoReporte) => void;
 }) {
   const [texto, setTexto] = useState('');
   const [ocupado, setOcupado] = useState(false);
@@ -331,9 +344,13 @@ function Comentarios({ det, usuario, onEntrar, accion }: {
         <ul className="lista-comentarios">
           {det.comentarios.map((c) => (
             <li key={c.id}>
-              <p className="com-cab"><a href={enlaces.perfil(c.autor.id)}><strong>{c.autor.nombre}</strong></a> <span className="tenue">{fechaHora.format(new Date(c.creado_en))}</span>
-                {c.puede_borrar && <button type="button" className="enlace" onClick={() => { if (window.confirm('¿Borrar este comentario?')) void accion(() => api.comunidadBorrarComentario(c.id), 'Comentario borrado.'); }}>Borrar</button>}</p>
-              <p className="com-texto">{c.texto}</p>
+              <Avatar nombre={c.autor.nombre} foto={c.autor.foto} tamano={34} />
+              <div className="com-cuerpo">
+                <p className="com-cab"><a href={enlaces.perfil(c.autor.id)}><strong>{c.autor.nombre}</strong></a> <span className="tenue">{fechaHora.format(new Date(c.creado_en))}</span>
+                  {c.puede_borrar && <button type="button" className="enlace" onClick={() => { if (window.confirm('¿Borrar este comentario?')) void accion(() => api.comunidadBorrarComentario(c.id), 'Comentario borrado.'); }}>Borrar</button>}
+                  {c.puede_reportar && <button type="button" className="enlace discreto" onClick={() => onReportar({ usuarioId: c.autor.id, nombre: c.autor.nombre, publicacionId: det.id, comentarioId: c.id, contexto: 'su comentario' })}>Reportar</button>}</p>
+                <p className="com-texto">{c.texto}</p>
+              </div>
             </li>
           ))}
         </ul>
@@ -352,12 +369,14 @@ function Administrar({ det, accion, onAviso, onRecargarMias }: {
       <h3 id="t-adm">Administrar mi publicación</h3>
       <FormularioPublicacion
         key={`${det.actualizado_en}-${det.con_acceso?.length ?? 0}`}
-        inicial={{ titulo: det.titulo, descripcion: det.descripcion ?? '', visibilidad: det.visibilidad, comentarios_habilitados: det.comentarios_habilitados, correos: (det.con_acceso ?? []).map((p) => p.correo) }}
+        inicial={{ titulo: det.titulo, descripcion: det.descripcion ?? '', visibilidad: det.visibilidad, comentarios_habilitados: det.comentarios_habilitados, correos: (det.con_acceso ?? []).map((p) => p.correo),
+                   precios_ciudad: det.precios.ciudad ?? '', precios_moneda: det.precios.moneda ?? '', precios_fecha: det.precios.fecha ?? '' }}
         textoBoton="Guardar cambios" ocupado={ocupado}
         onGuardar={async (v) => {
           setOcupado(true);
           try {
-            await api.comunidadEditar(det.id, { titulo: v.titulo.trim(), descripcion: v.descripcion.trim(), visibilidad: v.visibilidad, comentarios_habilitados: v.comentarios_habilitados });
+            await api.comunidadEditar(det.id, { titulo: v.titulo.trim(), descripcion: v.descripcion.trim(), visibilidad: v.visibilidad, comentarios_habilitados: v.comentarios_habilitados,
+              precios_ciudad: v.precios_ciudad.trim(), precios_moneda: v.precios_moneda, precios_fecha: v.precios_fecha || null });
             let extra = '';
             if (v.visibilidad === 'usuarios') {
               const r = await api.comunidadAcceso(det.id, v.correos);
@@ -380,3 +399,21 @@ function Administrar({ det, accion, onAviso, onRecargarMias }: {
     </section>
   );
 }
+
+// ---------------------------------------------------------------------------------------------- precios: de dónde y de cuándo
+/** Ciudad, moneda y fecha de los precios, con un aviso si hace mucho que no se actualizan. */
+function FichaPrecios({ det }: { det: PublicacionDetalle }) {
+  const p = det.precios;
+  const a = antiguedadPrecios(p);
+  if (!p.ciudad && !p.moneda && !a) return <p className="ficha-precios vacia tenue">Quien publicó no indicó la ciudad ni la fecha de los precios.</p>;
+  return (
+    <dl className="ficha-precios" aria-label="Sobre los precios">
+      {p.ciudad && <div><dt>Ciudad</dt><dd><IconoPin /> {p.ciudad}</dd></div>}
+      {p.moneda && <div><dt>Moneda</dt><dd>{p.moneda}</dd></div>}
+      {a && p.fecha && <div className={a.viejo ? 'vieja' : undefined}><dt>Precios al día</dt><dd>{fechaCorta(p.fecha)} <small>({a.texto})</small></dd></div>}
+      <div><dt>Ficha editada</dt><dd>{fecha.format(new Date(det.actualizado_en))}</dd></div>
+      {a?.viejo && <p className="aviso-precios" role="note">Estos precios tienen más de seis meses. Revísalos antes de usarlos en un presupuesto.</p>}
+    </dl>
+  );
+}
+

@@ -162,3 +162,13 @@
 .adm-tabla tbody tr:hover td { background:color-mix(in srgb, var(--plano-suave) 55%, transparent); }
 .adm-fila-extra:hover td { background:var(--papel) !important; }
 @media (prefers-reduced-motion:reduce) { .adm-kpi, .adm-col-barra > span { transition:none; } .adm-kpi:hover { transform:none; } }
+
+/* Reportes de la comunidad */
+.adm-reporte { display:grid; gap:6px; margin:0 0 10px; }
+.adm-reporte p { margin:0; }
+.adm-reporte-cab { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.adm-evidencia { margin:2px 0; padding:8px 12px; border-left:3px solid var(--linea); background:var(--info-fondo); border-radius:4px; overflow-wrap:anywhere; }
+.adm-reporte-acciones { display:grid; gap:8px; margin-top:6px; padding-top:10px; border-top:1px dashed var(--linea); max-width:620px; }
+.adm-reporte-acciones .check-linea { display:flex; flex-direction:row; align-items:flex-start; justify-content:flex-start; gap:8px; }
+.adm-reporte-acciones .check-linea input { flex:none; margin:3px 0 0; }
+.adm-reporte-acciones .check-linea span { display:grid; gap:1px; text-align:left; }

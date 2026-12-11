@@ -8,8 +8,8 @@ import type {
   ComparacionBimOut, VinculoBimIn, VinculoBimOut, FiltroBim, PrevisualizacionBim, OpcionesBim, CoberturaBim,
 } from './types';
 import type {
-  AccesoOut, CatalogoOut, EditarPublicacionIn, LlevarIn, LlevarOut, OrdenCatalogo, PerfilPublicoOut, PublicacionDetalle, PublicacionTarjeta, PublicarIn,
-  ResumenComunidad, TipoPublicacion,
+  AccesoOut, CatalogoOut, EditarPublicacionIn, EstadoReporte, LlevarIn, LlevarOut, MiPerfilComunidad, OrdenCatalogo, PerfilEdicion, PerfilPublicoOut,
+  PublicacionDetalle, PublicacionTarjeta, PublicarIn, ReporteIn, ReportesOut, ResolverReporteIn, ResumenComunidad, TipoPublicacion,
 } from './tiposComunidad';
 import type { ElementoCrudo } from './bim/extraerIfc';
 import type {
@@ -18,6 +18,9 @@ import type {
 } from './tiposAdmin';
 
 const BASE = '/api';
+
+/** Las fotos de perfil vienen como «/comunidad/usuarios/3/foto?v=2» (relativas a la API): esto las vuelve una dirección usable en <img>. */
+export const urlFoto = (ruta: string | null | undefined) => (ruta ? `${BASE}${ruta}` : undefined);
 
 /** Se dispara cuando la API responde «sin sesión» a una petición normal (sesión vencida o cerrada en otro lado). */
 export const EVENTO_SESION_VENCIDA = 'rinocost:sesion-vencida';
@@ -113,11 +116,12 @@ export interface UsuarioActual { id: number; correo: string; nombre: string; rol
 export const api = {
   // ---- Comunidad (mirar es público: no pide sesión) ----
   comunidadResumen: () => pedir<ResumenComunidad>('/comunidad/resumen'),
-  comunidadCatalogo: (f: { q?: string; tipo?: TipoPublicacion | ''; orden?: OrdenCatalogo; pagina?: number; por_pagina?: number }) => {
+  comunidadCatalogo: (f: { q?: string; tipo?: TipoPublicacion | ''; orden?: OrdenCatalogo; ciudad?: string; pagina?: number; por_pagina?: number }) => {
     const p = new URLSearchParams();
     if (f.q) p.set('q', f.q);
     if (f.tipo) p.set('tipo', f.tipo);
     if (f.orden) p.set('orden', f.orden);
+    if (f.ciudad) p.set('ciudad', f.ciudad);
     if (f.pagina) p.set('pagina', String(f.pagina));
     if (f.por_pagina) p.set('por_pagina', String(f.por_pagina));
     return pedir<CatalogoOut>(`/comunidad/publicaciones?${p}`);
@@ -126,6 +130,13 @@ export const api = {
   comunidadPerfil: (id: number) => pedir<PerfilPublicoOut>(`/comunidad/usuarios/${id}`),
   // ---- Comunidad (con sesión) ----
   comunidadMias: () => pedir<PublicacionTarjeta[]>('/comunidad/mias'),
+  comunidadMiPerfil: () => pedir<MiPerfilComunidad>('/comunidad/perfil'),
+  comunidadGuardarPerfil: (d: PerfilEdicion) => pedir<MiPerfilComunidad>('/comunidad/perfil', J('PUT', d)),
+  comunidadSubirFoto: (archivo: File) => { const f = new FormData(); f.append('archivo', archivo); return pedir<MiPerfilComunidad>('/comunidad/perfil/foto', { method: 'PUT', body: f }); },
+  comunidadQuitarFoto: () => pedir<MiPerfilComunidad>('/comunidad/perfil/foto', { method: 'DELETE' }),
+  comunidadReportar: (d: ReporteIn) => pedir<{ id: number; mensaje: string }>('/comunidad/reportes', J('POST', d)),
+  comunidadReportes: (estado: EstadoReporte | 'todos' = 'pendiente') => pedir<ReportesOut>(`/comunidad/reportes?estado=${estado}`),
+  comunidadResolverReporte: (id: number, d: ResolverReporteIn) => pedir<{ id: number; estado: EstadoReporte }>(`/comunidad/reportes/${id}/resolver`, J('POST', d)),
   comunidadPublicar: (d: PublicarIn) => pedir<PublicacionDetalle>('/comunidad/publicaciones', J('POST', d)),
   comunidadEditar: (id: number, d: EditarPublicacionIn) => pedir<PublicacionDetalle>(`/comunidad/publicaciones/${id}`, J('PATCH', d)),
   comunidadDespublicar: (id: number) => pedir<void>(`/comunidad/publicaciones/${id}`, { method: 'DELETE' }),

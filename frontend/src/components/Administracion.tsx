@@ -4,15 +4,16 @@ import type { ConfiguracionAdmin, DuracionAdmin, PlanAdmin, PromocionAdmin, Susc
 import { Auditoria } from './admin/Auditoria';
 import { Planes } from './admin/Planes';
 import { Promociones } from './admin/Promociones';
+import { Reportes } from './admin/Reportes';
 import { Resumen } from './admin/Resumen';
 import { Suscripciones } from './admin/Suscripciones';
 import { Usuarios, type FiltroUsuarios } from './admin/Usuarios';
 import './administracion.css';
 
-type Pestana = 'resumen' | 'usuarios' | 'planes' | 'promociones' | 'suscripciones' | 'auditoria';
+type Pestana = 'resumen' | 'usuarios' | 'planes' | 'promociones' | 'suscripciones' | 'reportes' | 'auditoria';
 const PESTANAS: { id: Pestana; texto: string }[] = [
   { id: 'resumen', texto: 'Resumen' }, { id: 'usuarios', texto: 'Usuarios' }, { id: 'planes', texto: 'Planes y precios' },
-  { id: 'promociones', texto: 'Promociones' }, { id: 'suscripciones', texto: 'Suscripciones' }, { id: 'auditoria', texto: 'Auditoría' },
+  { id: 'promociones', texto: 'Promociones' }, { id: 'suscripciones', texto: 'Suscripciones' }, { id: 'reportes', texto: 'Reportes' }, { id: 'auditoria', texto: 'Auditoría' },
 ];
 
 /** Panel de la cuenta administradora: personas, planes, promociones, suscripciones y registro de cambios. El servidor exige el rol en cada ruta. */
@@ -26,6 +27,7 @@ export function Administracion() {
   const [usuarios, setUsuarios] = useState<UsuarioAdmin[]>([]);
   const [filtroUsuarios, setFiltroUsuarios] = useState<FiltroUsuarios>('todas');
   const [error, setError] = useState('');
+  const [reportesPendientes, setReportesPendientes] = useState(0);
   const [version, setVersion] = useState(0);  // cambia cuando algo se guarda: obliga a las pestañas que dependen de otras a volver a pedir sus datos
 
   const cargar = useCallback(async () => {
@@ -35,6 +37,7 @@ export function Administracion() {
     } catch (x) { setError(mensajeDe(x)); }
   }, []);
   useEffect(() => { void cargar(); }, [cargar]);
+  useEffect(() => { api.comunidadReportes('pendiente').then((r) => setReportesPendientes(r.pendientes)).catch(() => undefined); }, []);   // para el número junto a «Reportes»
 
   const mesesOfrecidos = duraciones.filter((d) => d.activo).map((d) => d.meses);
   return (
@@ -49,7 +52,7 @@ export function Administracion() {
       <div className="adm-pestanas" role="tablist" aria-label="Secciones de administración">
         {PESTANAS.map((p) => (
           <button key={p.id} type="button" role="tab" id={`pest-${p.id}`} aria-selected={pestana === p.id} aria-controls="adm-panel"
-                  className={pestana === p.id ? 'activa' : undefined} onClick={() => { if (p.id === 'usuarios') setFiltroUsuarios('todas'); setPestana(p.id); }}>{p.texto}</button>
+                  className={pestana === p.id ? 'activa' : undefined} onClick={() => { if (p.id === 'usuarios') setFiltroUsuarios('todas'); setPestana(p.id); }}>{p.texto}{p.id === 'reportes' && reportesPendientes > 0 ? ` (${reportesPendientes})` : ''}</button>
         ))}
       </div>
       <div id="adm-panel" role="tabpanel" aria-labelledby={`pest-${pestana}`} className="adm-panel">
@@ -58,6 +61,7 @@ export function Administracion() {
         {pestana === 'planes' && <Planes planes={planes} duraciones={duraciones} config={config} onCambio={() => void cargar()} />}
         {pestana === 'promociones' && <Promociones promos={promos} planes={planes} usuarios={usuarios} onCambio={() => void cargar()} />}
         {pestana === 'suscripciones' && <Suscripciones subs={subs} planes={planes} usuarios={usuarios} onCambio={() => void cargar()} />}
+        {pestana === 'reportes' && <Reportes onCambio={setReportesPendientes} />}
         {pestana === 'auditoria' && <Auditoria key={version} usuarios={usuarios} />}
       </div>
     </section>

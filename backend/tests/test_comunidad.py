@@ -98,7 +98,7 @@ class TestVerSinCuenta(Base_):
         self.assertNotIn("correo", str(pf).lower().replace("correo_", ""))   # el perfil no muestra correos
 
     def test_resumen_publico_para_la_portada(self):
-        self.assertEqual(self.ok(self.visita.get("/comunidad/resumen")), {"publicaciones": 0, "autores": 0, "llevadas": 0})
+        self.assertEqual(self.ok(self.visita.get("/comunidad/resumen")), {"publicaciones": 0, "autores": 0, "llevadas": 0, "ciudades": []})
         self.pub_publica()
         self.assertEqual(self.ok(self.visita.get("/comunidad/resumen"))["publicaciones"], 1)
 
@@ -416,3 +416,278 @@ class TestModeracionYBaja(Base_):
 
     def test_perfil_de_una_persona_inexistente_o_suspendida(self):
         self.assertEqual(self.visita.get("/comunidad/usuarios/9999").status_code, 404)
+
+
+# ================================================================================ perfil, precios y reportes
+def _imagen(formato="PNG", ancho=400, alto=200, modo="RGBA"):
+    import io
+
+    from PIL import Image
+    b = io.BytesIO()
+    Image.new(modo, (ancho, alto), (200, 30, 30, 128) if modo == "RGBA" else (200, 30, 30)).save(b, formato)
+    return b.getvalue()
+
+
+def _foto(cliente, datos, nombre="foto.png", tipo="image/png"):
+    return cliente.put("/comunidad/perfil/foto", files={"archivo": (nombre, datos, tipo)})
+
+
+class TestPerfilComunidad(Base_):
+    def test_el_alias_reemplaza_al_nombre_en_todo_lo_publico_y_no_se_filtra_el_nombre_real(self):
+        self.ok(self.ana.put("/comunidad/perfil", json={"alias": "Maestra Ana", "bio": "Obras en altura", "ciudad": "La Paz"}))
+        p, *_ = self.pub_publica()
+        c = self.catalogo(self.visita)[0]
+        self.assertEqual((c["autor"]["nombre"], c["autor"]["ciudad"]), ("Maestra Ana", "La Paz"))
+        self.ok(self.beto.post(f"/comunidad/publicaciones/{p['id']}/comentarios", json={"texto": "ok"}))
+        self.ok(self.ana.post(f"/comunidad/publicaciones/{p['id']}/comentarios", json={"texto": "gracias"}))
+        d = self.ok(self.visita.get(f"/comunidad/publicaciones/{p['id']}"))
+        self.assertEqual(sorted(x["autor"]["nombre"] for x in d["comentarios"]), ["Beto", "Maestra Ana"])
+        pf = self.ok(self.visita.get(f"/comunidad/usuarios/{self.id['Ana']}"))
+        self.assertEqual((pf["nombre"], pf["bio"], pf["ciudad"]), ("Maestra Ana", "Obras en altura", "La Paz"))
+        self.assertNotIn("ana@ejemplo.bo", str(pf))
+        # se busca por el alias; el nombre real de quien puso alias no sirve para encontrarla
+        self.assertEqual(len(self.catalogo(self.visita, q="maestra")), 1)
+        self.assertEqual(len(self.catalogo(self.visita, q="Ana")), 1)   # «Ana» está dentro del alias: la encuentra
+        self.ok(self.ana.put("/comunidad/perfil", json={"alias": "Constructora Sur"}))
+        self.assertEqual(self.catalogo(self.visita, q="Ana"), [])   # ya no hay forma de llegar a su nombre real
+
+    def test_quitar_el_alias_vuelve_al_nombre(self):
+        self.ok(self.ana.put("/comunidad/perfil", json={"alias": "Maestra Ana"}))
+        r = self.ok(self.ana.put("/comunidad/perfil", json={"alias": ""}))
+        self.assertEqual((r["alias"], r["nombre_publico"], r["nombre_real"]), (None, "Ana", "Ana"))
+
+    def test_el_alias_es_unico_aunque_cambien_tildes_mayusculas_o_separadores(self):
+        self.ok(self.ana.put("/comunidad/perfil", json={"alias": "Ana_García"}))
+        for repetido in ("ana garcia", "ANA.GARCÍA", "Ana-Garcia"):
+            self.assertEqual(self.beto.put("/comunidad/perfil", json={"alias": repetido}).status_code, 409, repetido)
+        self.ok(self.ana.put("/comunidad/perfil", json={"alias": "ana garcia"}))   # ella sí puede reescribir el suyo
+
+    def test_alias_invalido_o_reservado(self):
+        for malo in ("ab", "<script>", "x" * 31, "  _  ", "-ana", "ana!"):
+            self.assertEqual(self.beto.put("/comunidad/perfil", json={"alias": malo}).status_code, 422, malo)
+        for suplanta in ("RinoCost", "Soporte RinoCost", "admin_luis", "Equipo", "S.T.A.F.F"):
+            self.assertEqual(self.beto.put("/comunidad/perfil", json={"alias": suplanta}).status_code, 409, suplanta)
+        self.ok(self.beto.put("/comunidad/perfil", json={"alias": "Equipo Rojas Construcciones"}))   # un nombre normal que contiene «equipo» sí vale
+        self.ok(self.admin.put("/comunidad/perfil", json={"alias": "RinoCost"}))   # el equipo sí puede usarlos
+
+    def test_los_cambios_parciales_no_borran_lo_que_no_se_envio(self):
+        self.ok(self.ana.put("/comunidad/perfil", json={"alias": "Maestra Ana", "ciudad": "Sucre"}))
+        r = self.ok(self.ana.put("/comunidad/perfil", json={"bio": "Hola"}))
+        self.assertEqual((r["alias"], r["ciudad"], r["bio"]), ("Maestra Ana", "Sucre", "Hola"))
+        self.assertEqual(self.ana.put("/comunidad/perfil", json={"bio": "x" * 301}).status_code, 422)
+
+    def test_sin_sesion_no_se_toca_el_perfil(self):
+        self.assertEqual(self.visita.put("/comunidad/perfil", json={"alias": "Intruso"}).status_code, 401)
+        self.assertEqual(self.visita.get("/comunidad/perfil").status_code, 401)
+        self.assertEqual(_foto(self.visita, _imagen()).status_code, 401)
+
+
+class TestFotoDePerfil(Base_):
+    def test_subir_la_foto_la_reduce_a_un_cuadrado_webp_publico(self):
+        import io
+
+        from PIL import Image
+        r = self.ok(_foto(self.ana, _imagen(ancho=900, alto=300)))
+        self.assertTrue(r["foto"].startswith(f"/comunidad/usuarios/{self.id['Ana']}/foto?v="))
+        g = self.visita.get(r["foto"])   # pública: una visita la ve
+        self.assertEqual((g.status_code, g.headers["content-type"], g.headers["x-content-type-options"]), (200, "image/webp", "nosniff"))
+        img = Image.open(io.BytesIO(g.content))
+        self.assertEqual((img.format, img.size), ("WEBP", (256, 256)))
+        self.assertLess(len(g.content), 40_000)
+        # y aparece en las tarjetas y en el perfil
+        self.pub_publica()
+        self.assertEqual(self.catalogo(self.visita)[0]["autor"]["foto"], r["foto"])
+        self.assertEqual(self.ok(self.visita.get(f"/comunidad/usuarios/{self.id['Ana']}"))["foto"], r["foto"])
+
+    def test_cada_cambio_de_foto_cambia_la_version_para_que_no_se_vea_la_vieja(self):
+        v1 = self.ok(_foto(self.ana, _imagen()))["foto"]
+        v2 = self.ok(_foto(self.ana, _imagen("JPEG", modo="RGB")))["foto"]
+        self.assertNotEqual(v1, v2)
+
+    def test_formatos_no_permitidos_archivos_falsos_y_demasiado_grandes(self):
+        self.assertEqual(_foto(self.ana, _imagen("GIF", modo="RGB"), "a.gif", "image/gif").status_code, 422)
+        self.assertEqual(_foto(self.ana, b"<svg onload=alert(1)></svg>", "a.svg", "image/svg+xml").status_code, 422)
+        self.assertEqual(_foto(self.ana, b"esto no es una imagen", "a.png").status_code, 422)
+        self.assertEqual(_foto(self.ana, b"").status_code, 422)
+        self.assertEqual(_foto(self.ana, b"x" * (3 * 1024 * 1024 + 10)).status_code, 413)
+        self.assertEqual(self.ok(self.ana.get("/comunidad/perfil"))["foto"], None)   # nada de eso dejó una foto a medias
+
+    def test_quitar_la_foto(self):
+        url = self.ok(_foto(self.ana, _imagen()))["foto"]
+        self.assertIsNone(self.ok(self.ana.delete("/comunidad/perfil/foto"))["foto"])
+        self.assertEqual(self.visita.get(url).status_code, 404)
+
+    def test_persona_sin_foto_o_inexistente_o_suspendida_da_404(self):
+        self.assertEqual(self.visita.get(f"/comunidad/usuarios/{self.id['Beto']}/foto").status_code, 404)
+        self.assertEqual(self.visita.get("/comunidad/usuarios/99999/foto").status_code, 404)
+        url = self.ok(_foto(self.beto, _imagen()))["foto"]
+        self.ok(self.admin.patch(f"/admin/usuarios/{self.id['Beto']}", json={"activo": False, "motivo": "prueba"}))
+        self.assertEqual(self.visita.get(url).status_code, 404)
+
+    def test_cada_quien_solo_cambia_su_propia_foto(self):
+        self.ok(_foto(self.ana, _imagen()))
+        self.assertIsNone(self.ok(self.beto.get("/comunidad/perfil"))["foto"])
+
+
+class TestPreciosDeLaPublicacion(Base_):
+    def test_ciudad_moneda_y_fecha_se_publican_y_se_ven_sin_cuenta(self):
+        p, *_ = self.pub_publica(precios_ciudad="Cochabamba", precios_moneda="bob", precios_fecha="2026-11-20")
+        self.assertEqual(p["precios"], {"ciudad": "Cochabamba", "moneda": "BOB", "fecha": "2026-11-20"})
+        self.assertEqual(self.catalogo(self.visita)[0]["precios"]["ciudad"], "Cochabamba")
+
+    def test_sin_datos_la_fecha_es_hoy_y_la_ciudad_sale_del_perfil_o_de_la_region(self):
+        from datetime import date
+
+        from app.db.models import Biblioteca, Region
+        self.ok(self.ana.put("/comunidad/perfil", json={"ciudad": "Tarija"}))
+        p, bid, *_ = self.pub_publica()
+        self.assertEqual((p["precios"]["ciudad"], p["precios"]["fecha"]), ("Tarija", date.today().isoformat()))
+        with self.S() as db:
+            r = Region(nombre="Santa Cruz", tipo="ciudad")
+            db.add(r)
+            db.flush()
+            bid2 = self.ok(self.beto.post("/bibliotecas", json={"nombre": "B"}))["id"]
+            db.get(Biblioteca, bid2).region_id = r.id
+            db.commit()
+        p2 = self.publicar(self.beto, "biblioteca", bid2)
+        self.assertEqual(p2["precios"]["ciudad"], "Santa Cruz")   # la región gana sobre el perfil
+
+    def test_moneda_y_fecha_invalidas(self):
+        bid, *_ = self.biblioteca_de_ana()
+        for extra in ({"precios_moneda": "BOLIVIANOS"}, {"precios_moneda": "B0B"}, {"precios_fecha": "2099-01-01"}, {"precios_fecha": "ayer"}):
+            r = self.ana.post("/comunidad/publicaciones", json={"tipo": "biblioteca", "objeto_id": bid, "titulo": "x", **extra})
+            self.assertEqual(r.status_code, 422, extra)
+
+    def test_editar_y_marcar_los_precios_como_actualizados(self):
+        p, *_ = self.pub_publica(precios_ciudad="Oruro", precios_fecha="2026-01-05")
+        d = self.ok(self.ana.patch(f"/comunidad/publicaciones/{p['id']}", json={"precios_fecha": "2026-12-01", "precios_moneda": "usd"}))
+        self.assertEqual(d["precios"], {"ciudad": "Oruro", "moneda": "USD", "fecha": "2026-12-01"})   # lo que no se envió se conserva
+        d = self.ok(self.ana.patch(f"/comunidad/publicaciones/{p['id']}", json={"precios_ciudad": ""}))
+        self.assertIsNone(d["precios"]["ciudad"])
+        self.assertEqual(self.beto.patch(f"/comunidad/publicaciones/{p['id']}", json={"precios_ciudad": "Hackeada"}).status_code, 404)
+
+    def test_filtrar_por_ciudad_y_la_lista_de_ciudades_de_la_portada(self):
+        self.pub_publica(titulo="Una", precios_ciudad="La Paz")
+        bid2 = self.ok(self.beto.post("/bibliotecas", json={"nombre": "B"}))["id"]
+        self.publicar(self.beto, "biblioteca", bid2, titulo="Dos", precios_ciudad="Sucre")
+        self.assertEqual([x["titulo"] for x in self.catalogo(self.visita, ciudad="sucre")], ["Dos"])
+        self.assertEqual([x["titulo"] for x in self.catalogo(self.visita, q="paz")], ["Una"])   # la ciudad también se encuentra al buscar
+        self.assertEqual(sorted(self.ok(self.visita.get("/comunidad/resumen"))["ciudades"]), ["La Paz", "Sucre"])
+
+    def test_una_publicacion_privada_no_suma_su_ciudad_al_resumen(self):
+        self.pub_publica(precios_ciudad="Potosí", visibilidad="privada")
+        self.assertEqual(self.ok(self.visita.get("/comunidad/resumen"))["ciudades"], [])
+
+
+class TestReportes(Base_):
+    def reporte(self, cliente, quien, motivo="spam", **kw):
+        return cliente.post("/comunidad/reportes", json={"usuario_id": self.id[quien], "motivo": motivo, **kw})
+
+    def test_una_persona_reporta_a_otra_y_solo_el_administrador_lo_ve(self):
+        r = self.ok(self.reporte(self.beto, "Ana", "ofensivo", detalle="Me insultó en un comentario"))
+        self.assertIn("no sabrá", r["mensaje"])
+        self.assertEqual(self.ok(self.admin.get("/comunidad/reportes"))["pendientes"], 1)
+        for c in (self.visita, self.ana, self.beto):   # ni la reportada, ni quien reportó, ni una visita
+            self.assertIn(c.get("/comunidad/reportes").status_code, (401, 403))
+        self.assertIn(self.ana.post(f"/comunidad/reportes/{r['id']}/resolver", json={"decision": "descartado"}).status_code, (401, 403))
+
+    def test_el_administrador_ve_quien_reporto_a_quien_con_nombres_reales_y_cuantos_acumula(self):
+        self.ok(self.ana.put("/comunidad/perfil", json={"alias": "Maestra Ana"}))
+        self.ok(self.beto.post("/comunidad/reportes", json={"usuario_id": self.id["Ana"], "motivo": "spam"}))
+        self.ok(self.carla.post("/comunidad/reportes", json={"usuario_id": self.id["Ana"], "motivo": "suplantacion"}))
+        lista = self.ok(self.admin.get("/comunidad/reportes"))
+        self.assertEqual(lista["total"], 2)
+        primero = lista["reportes"][0]
+        self.assertEqual((primero["reportante"]["nombre"], primero["reportante"]["correo"]), ("Beto", "beto@ejemplo.bo"))
+        self.assertEqual((primero["reportado"]["nombre"], primero["reportado"]["alias"], primero["reportado"]["pendientes"]), ("Ana", "Maestra Ana", 2))
+        self.assertEqual(primero["motivo_texto"], "Publicidad o spam")
+
+    def test_validaciones(self):
+        self.assertEqual(self.visita.post("/comunidad/reportes", json={"usuario_id": 1, "motivo": "spam"}).status_code, 401)
+        self.assertEqual(self.reporte(self.ana, "Ana").status_code, 422)                       # a sí misma
+        self.assertEqual(self.reporte(self.ana, "Beto", "inventado").status_code, 422)         # motivo desconocido
+        self.assertEqual(self.reporte(self.ana, "Beto", "otro").status_code, 422)              # «otro» exige contar qué pasó
+        self.assertEqual(self.reporte(self.ana, "Beto", "otro", detalle="corto").status_code, 422)
+        self.assertEqual(self.ana.post("/comunidad/reportes", json={"usuario_id": 99999, "motivo": "spam"}).status_code, 404)
+        self.assertEqual(self.reporte(self.ana, "Beto", "spam", detalle="x" * 1001).status_code, 422)
+        self.ok(self.reporte(self.ana, "Beto", "otro", detalle="Publica enlaces raros en sus descripciones"))
+
+    def test_no_se_repite_un_reporte_pendiente_pero_si_se_puede_sobre_otra_cosa(self):
+        self.ok(self.reporte(self.beto, "Ana"))
+        self.assertEqual(self.reporte(self.beto, "Ana").status_code, 409)
+        p, *_ = self.pub_publica()
+        self.ok(self.reporte(self.beto, "Ana", publicacion_id=p["id"]))          # otra cosa: la publicación
+        self.assertEqual(self.reporte(self.beto, "Ana", publicacion_id=p["id"]).status_code, 409)
+
+    def test_reportar_una_publicacion_o_un_comentario_exige_poder_verlos_y_que_sean_de_esa_persona(self):
+        p, *_ = self.pub_publica()
+        self.assertEqual(self.reporte(self.beto, "Carla", publicacion_id=p["id"]).status_code, 404)   # no es de Carla
+        self.ok(self.ana.patch(f"/comunidad/publicaciones/{p['id']}", json={"visibilidad": "privada"}))
+        self.assertEqual(self.reporte(self.beto, "Ana", publicacion_id=p["id"]).status_code, 404)     # Beto ya no la ve: no se revela
+        self.ok(self.ana.patch(f"/comunidad/publicaciones/{p['id']}", json={"visibilidad": "publica"}))
+        c = self.ok(self.carla.post(f"/comunidad/publicaciones/{p['id']}/comentarios", json={"texto": "Compren en mi tienda"}))["comentarios"][0]
+        self.assertEqual(self.reporte(self.beto, "Ana", comentario_id=c["id"]).status_code, 404)      # el comentario es de Carla, no de Ana
+        self.ok(self.reporte(self.beto, "Carla", comentario_id=c["id"]))
+        self.assertEqual(self.reporte(self.beto, "Carla", comentario_id=99999).status_code, 404)
+
+    def test_queda_copia_de_la_prueba_aunque_borren_el_comentario(self):
+        p, *_ = self.pub_publica()
+        d = self.ok(self.carla.post(f"/comunidad/publicaciones/{p['id']}/comentarios", json={"texto": "Compren en mi tienda"}))
+        self.ok(self.reporte(self.beto, "Carla", comentario_id=d["comentarios"][0]["id"]))
+        self.ok(self.carla.delete(f"/comunidad/comentarios/{d['comentarios'][0]['id']}"))
+        r = self.ok(self.admin.get("/comunidad/reportes"))["reportes"][0]
+        self.assertEqual(r["evidencia"], "Comentario: «Compren en mi tienda»")
+
+    def test_las_pistas_del_comentario_dicen_quien_puede_reportar(self):
+        p, *_ = self.pub_publica()
+        self.ok(self.carla.post(f"/comunidad/publicaciones/{p['id']}/comentarios", json={"texto": "hola"}))
+        self.assertTrue(self.ok(self.beto.get(f"/comunidad/publicaciones/{p['id']}"))["comentarios"][0]["puede_reportar"])
+        self.assertFalse(self.ok(self.carla.get(f"/comunidad/publicaciones/{p['id']}"))["comentarios"][0]["puede_reportar"])
+        self.assertFalse(self.ok(self.visita.get(f"/comunidad/publicaciones/{p['id']}"))["comentarios"][0]["puede_reportar"])
+        self.assertFalse(self.ok(self.ana.get(f"/comunidad/publicaciones/{p['id']}"))["puede_reportar"])      # la autora no se reporta a sí misma
+        self.assertTrue(self.ok(self.beto.get(f"/comunidad/publicaciones/{p['id']}"))["puede_reportar"])
+        self.assertFalse(self.ok(self.visita.get(f"/comunidad/usuarios/{self.id['Ana']}"))["puede_reportar"])
+        self.assertTrue(self.ok(self.beto.get(f"/comunidad/usuarios/{self.id['Ana']}"))["puede_reportar"])
+
+    def test_limite_de_reportes_por_dia(self):
+        from app.db.models import Reporte
+        with self.S() as db:
+            for _ in range(10):
+                db.add(Reporte(reportante_id=self.id["Ana"], reportado_id=self.id["Beto"], motivo="spam"))
+            db.commit()
+        self.assertEqual(self.reporte(self.ana, "Carla").status_code, 429)
+        self.ok(self.reporte(self.beto, "Carla"))   # el límite es por persona
+
+    def test_atender_con_acciones_retira_la_publicacion_y_suspende_la_cuenta(self):
+        p, *_ = self.pub_publica()
+        r = self.ok(self.reporte(self.beto, "Ana", "datos_falsos", publicacion_id=p["id"]))
+        self.ok(self.admin.post(f"/comunidad/reportes/{r['id']}/resolver", json={"decision": "atendido", "nota": "Precios inventados", "retirar_publicacion": True, "suspender_cuenta": True}))
+        self.assertEqual(self.visita.get(f"/comunidad/publicaciones/{p['id']}").status_code, 404)   # ya no se ve
+        self.assertIn(self.ana.get("/auth/yo").status_code, (401, 403))                              # sesiones cerradas
+        self.assertNotEqual(self.ana.post("/auth/login", json={"correo": "ana@ejemplo.bo", "clave": CLAVE}).status_code, 200)
+        hecho = self.ok(self.admin.get("/comunidad/reportes", params={"estado": "atendido"}))["reportes"][0]
+        self.assertEqual((hecho["nota_admin"], hecho["resuelto_por"]), ("Precios inventados", "Admin"))
+        self.assertEqual(self.ok(self.admin.get("/comunidad/reportes"))["pendientes"], 0)
+
+    def test_descartar_no_lleva_acciones_y_no_se_resuelve_dos_veces(self):
+        p, *_ = self.pub_publica()
+        r = self.ok(self.reporte(self.beto, "Ana", publicacion_id=p["id"]))
+        url = f"/comunidad/reportes/{r['id']}/resolver"
+        self.assertEqual(self.admin.post(url, json={"decision": "descartado", "retirar_publicacion": True}).status_code, 422)
+        self.assertEqual(self.admin.post(url, json={"decision": "quizás"}).status_code, 422)
+        self.ok(self.admin.post(url, json={"decision": "descartado", "nota": "No hay nada"}))
+        self.assertEqual(self.admin.post(url, json={"decision": "atendido"}).status_code, 409)
+        self.assertEqual(self.visita.get(f"/comunidad/publicaciones/{p['id']}").status_code, 200)   # no se tocó
+        self.assertEqual(self.admin.post("/comunidad/reportes/99999/resolver", json={"decision": "descartado"}).status_code, 404)
+
+    def test_no_se_suspende_a_un_administrador_ni_se_retira_lo_que_no_hay(self):
+        r = self.ok(self.beto.post("/comunidad/reportes", json={"usuario_id": 1, "motivo": "spam"}))   # el id 1 es el administrador
+        url = f"/comunidad/reportes/{r['id']}/resolver"
+        self.assertEqual(self.admin.post(url, json={"decision": "atendido", "suspender_cuenta": True}).status_code, 422)
+        self.assertEqual(self.admin.post(url, json={"decision": "atendido", "retirar_publicacion": True}).status_code, 422)   # el reporte no tiene publicación
+        self.ok(self.admin.post(url, json={"decision": "atendido", "nota": "Ya hablamos"}))
+
+    def test_el_perfil_publico_de_quien_reporta_no_cambia_nada_para_la_reportada(self):
+        self.ok(self.reporte(self.beto, "Ana"))
+        self.assertEqual(self.ok(self.ana.get("/comunidad/mias")), [])
+        self.assertNotIn("reporte", str(self.ok(self.ana.get(f"/comunidad/usuarios/{self.id['Ana']}"))).lower())

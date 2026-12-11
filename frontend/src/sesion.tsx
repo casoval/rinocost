@@ -11,6 +11,11 @@ export function useUsuarioOpcional(): UsuarioActual | null {
   return useContext(CtxOpcional);
 }
 
+/** Igual que useSesion, pero devuelve null en vez de fallar cuando no hay sesión (la comunidad también la ven las visitas). */
+export function useSesionOpcional(): ContextoSesion | null {
+  return useContext(Ctx);
+}
+
 /** Quién ha iniciado sesión. Solo se usa dentro de <ProveedorSesion>, que ya garantiza que hay un usuario. */
 export function useSesion(): ContextoSesion {
   const c = useContext(Ctx);

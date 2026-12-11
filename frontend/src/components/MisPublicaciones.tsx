@@ -4,6 +4,7 @@ import { enlaces } from '../ruta';
 import type { PublicacionTarjeta } from '../tiposComunidad';
 import { TarjetaPublicacion } from './TarjetaPublicacion';
 import './comunidad.css';
+import './cmx.css';
 
 /** Todo lo que la persona publicó, en cualquier visibilidad. Desde cada una se administra quién la ve, los comentarios y se quita. */
 export function MisPublicaciones() {
@@ -16,8 +17,9 @@ export function MisPublicaciones() {
       <header className="cab-com">
         <div>
           <h2 id="t-mias">Mis publicaciones</h2>
-          <p className="tenue">Para publicar algo nuevo, ve a <strong>Bibliotecas</strong> (o a Plantillas) y usa «Publicar en la comunidad». Abre una publicación para cambiar quién la ve, activar o desactivar los comentarios o quitarla.</p>
+          <p className="tenue">Para publicar algo nuevo, vuelve a RinoCost, ve a <strong>Bibliotecas</strong> (o a Plantillas) y usa «Publicar en la comunidad». Abre una publicación para cambiar quién la ve, sus precios, activar o desactivar los comentarios o quitarla.</p>
         </div>
+        <a className="boton" href={enlaces.miperfil}>Editar mi perfil</a>
       </header>
       {error && <p className="mensaje error" role="alert">{error}</p>}
       {!lista && !error && <p className="tenue" role="status">Cargando…</p>}

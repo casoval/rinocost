@@ -10,7 +10,7 @@ import { NuevoProyecto } from './components/NuevoProyecto';
 import { ProyectoVista } from './components/ProyectoVista';
 import { Administracion } from './components/Administracion';
 import { MiPlan } from './components/MiPlan';
-import { ComunidadRutas } from './components/ComunidadRutas';
+import { ComunidadShell } from './components/ComunidadShell';
 import { BotonPublicar } from './components/BotonPublicar';
 import { ProveedorPublicaciones } from './publicaciones';
 import { enlaces, esRutaComunidad, leerRuta, tomarDestino, useRuta } from './ruta';
@@ -59,14 +59,13 @@ export default function App() {
     const destino = tomarDestino();
     if (destino) window.location.hash = destino;
   }, []);
-  useEffect(() => {
-    if (esRutaComunidad(ruta)) { setVista('comunidad'); setMenuAbierto(false); }
-  }, [ruta]);
+  useEffect(() => { if (esRutaComunidad(ruta)) setMenuAbierto(false); }, [ruta]);
 
   function cambiarVista(v: Vista) {
-    setVista(v);
     setMenuAbierto(false);
-    if (v === 'comunidad' && !esRutaComunidad(leerRuta())) window.location.hash = enlaces.comunidad;
+    // La comunidad es una ventana aparte (con su propia cabecera): no es una vista más de la app. Se abre por su dirección «#/comunidad».
+    if (v === 'comunidad') { if (!esRutaComunidad(leerRuta())) window.location.hash = enlaces.comunidad; return; }
+    setVista(v);
   }
 
   /** Desde una publicación recién llevada: abre la biblioteca o muestra las plantillas. */
@@ -77,6 +76,7 @@ export default function App() {
       setActual(null);
       if (tipo === 'biblioteca') { setBibTab('bibliotecas'); setBibAbierta(bibs.find((b) => b.id === id) ?? null); } else { setBibAbierta(null); setBibTab('plantillas'); }
       setVista('bibliotecas');
+      window.location.hash = enlaces.inicio;   // sale de la comunidad y vuelve a la app, ya en lo recién llevado
     } catch (e) {
       setMensaje({ texto: mensajeDe(e), error: true });
     }
@@ -240,6 +240,14 @@ export default function App() {
   }
   useCinta('app', 0, gruposApp);
 
+  if (esRutaComunidad(ruta)) {
+    return (
+      <ProveedorPublicaciones>
+        <ComunidadShell onIrA={(t, id) => void abrirLlevado(t, id)} onVolver={() => { window.location.hash = enlaces.inicio; }} />
+      </ProveedorPublicaciones>
+    );
+  }
+
   return (
     <ProveedorPublicaciones>
     <div className="app">
@@ -283,7 +291,6 @@ export default function App() {
         {vista === 'modelos' && <Modelos modelos={modelos} onCambio={() => void recargarModelos()} />}
         {vista === 'diseno' && <DisenoFormularios proyectos={lista} onIrAConfiguracion={() => cambiarVista('configuracion')} />}
         {vista === 'configuracion' && <Configuracion onIrADiseno={() => cambiarVista('diseno')} />}
-        {vista === 'comunidad' && <ComunidadRutas onIrA={(t, id) => void abrirLlevado(t, id)} />}
         {vista === 'plan' && <MiPlan />}
         {vista === 'admin' && usuario.rol === 'admin' && <Administracion />}
         {vista === 'nuevo' && (

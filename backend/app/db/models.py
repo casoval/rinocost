@@ -609,6 +609,10 @@ class Publicacion(Base):
     comentarios_habilitados: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
     estado: Mapped[str] = mapped_column(String(10), default="activa", server_default="activa")  # activa | retirada (por el administrador)
     motivo_retiro: Mapped[Optional[str]] = mapped_column(String(300))
+    # De dónde son los precios y a qué fecha están al día: lo declara el autor (la biblioteca no guarda cuándo se tocó por última vez).
+    precios_ciudad: Mapped[Optional[str]] = mapped_column(String(120))
+    precios_moneda: Mapped[Optional[str]] = mapped_column(String(3))   # código de 3 letras: BOB, USD…
+    precios_fecha: Mapped[Optional[date]] = mapped_column(Date)
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
     actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
 
@@ -652,4 +656,42 @@ class Comentario(Base):
     publicacion_id: Mapped[int] = mapped_column(ForeignKey("publicacion.id", ondelete="CASCADE"), index=True)
     usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), index=True)
     texto: Mapped[str] = mapped_column(Text)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+
+
+class PerfilComunidad(Base):
+    """Cómo se presenta la persona en la comunidad: alias, foto, ciudad y una línea sobre ella. Es opcional: sin alias se muestra su nombre.
+
+    `alias_norm` (minúsculas, sin tildes ni separadores) es único, para que nadie se haga pasar por otra persona con «Ana_G» y «ana.g».
+    La foto se guarda ya reducida (cuadrada, WebP): ocupa pocos KB y se sirve con caché.
+    """
+
+    __tablename__ = "perfil_comunidad"
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), primary_key=True)
+    alias: Mapped[Optional[str]] = mapped_column(String(30))
+    alias_norm: Mapped[Optional[str]] = mapped_column(String(30), unique=True)
+    bio: Mapped[Optional[str]] = mapped_column(String(300))
+    ciudad: Mapped[Optional[str]] = mapped_column(String(120))
+    foto: Mapped[Optional[bytes]] = mapped_column(LargeBinary)
+    foto_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+
+
+class Reporte(Base):
+    """Queja de una persona sobre otra (opcionalmente con la publicación o el comentario que la motivó). Solo la ve el administrador:
+    ni la persona reportada ni nadie más sabe quién reportó."""
+
+    __tablename__ = "reporte"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    reportante_id: Mapped[int] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), index=True)
+    reportado_id: Mapped[int] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), index=True)
+    publicacion_id: Mapped[Optional[int]] = mapped_column(ForeignKey("publicacion.id", ondelete="SET NULL"))
+    comentario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("comentario.id", ondelete="SET NULL"))
+    motivo: Mapped[str] = mapped_column(String(20))  # spam | ofensivo | suplantacion | datos_falsos | derechos | otro
+    detalle: Mapped[Optional[str]] = mapped_column(Text)
+    evidencia: Mapped[Optional[str]] = mapped_column(Text)   # copia del comentario o del título de la publicación al momento del reporte (si la borran, queda la prueba)
+    estado: Mapped[str] = mapped_column(String(12), default="pendiente", server_default="pendiente", index=True)  # pendiente | atendido | descartado
+    nota_admin: Mapped[Optional[str]] = mapped_column(String(500))
+    resuelto_por: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id", ondelete="SET NULL"))
+    resuelto_en: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)

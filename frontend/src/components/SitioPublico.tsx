@@ -3,7 +3,7 @@ import { enlaces, useRuta } from '../ruta';
 import logoClaro from '../assets/logo-claro.png';
 import logoOscuro from '../assets/logo-oscuro.png';
 import { Acceso } from './Acceso';
-import { ComunidadRutas } from './ComunidadRutas';
+import { ComunidadShell } from './ComunidadShell';
 import { Portada } from './Portada';
 import './portada.css';
 
@@ -13,7 +13,7 @@ interface Props { onEntra: (u: UsuarioActual) => void; aviso?: string }
 export function SitioPublico({ onEntra, aviso }: Props) {
   const ruta = useRuta();
 
-  if (ruta.pantalla === 'entrar' || ruta.pantalla === 'registro' || ruta.pantalla === 'mias') {   // «mias» pide cuenta: tras entrar, la app abre esa misma dirección
+  if (ruta.pantalla === 'entrar' || ruta.pantalla === 'registro' || ruta.pantalla === 'mias' || ruta.pantalla === 'miperfil') {   // «mias» y «miperfil» piden cuenta: tras entrar, la app abre esa misma dirección
     return (
       <>
         <a className="sp-volver" href={enlaces.inicio}>← Volver al inicio</a>
@@ -21,7 +21,7 @@ export function SitioPublico({ onEntra, aviso }: Props) {
       </>
     );
   }
-  const enComunidad = ruta.pantalla !== 'inicio';
+  if (ruta.pantalla !== 'inicio') return <ComunidadShell />;   // la comunidad es un sitio aparte, con su propia cabecera
   return (
     <div className="sitio-publico">
       <a className="sp-saltar" href="#contenido-publico" onClick={(e) => { e.preventDefault(); document.getElementById('contenido-publico')?.focus(); }}>Saltar al contenido</a>
@@ -32,8 +32,8 @@ export function SitioPublico({ onEntra, aviso }: Props) {
             <img className="sp-logo-oscuro" src={logoOscuro} width={180} height={42} alt="" />
           </a>
           <nav className="sp-nav" aria-label="Principal">
-            <a href={enlaces.inicio} aria-current={!enComunidad ? 'page' : undefined}>Inicio</a>
-            <a href={enlaces.comunidad} aria-current={enComunidad ? 'page' : undefined}>Comunidad</a>
+            <a href={enlaces.inicio} aria-current="page">Inicio</a>
+            <a href={enlaces.comunidad}>Comunidad</a>
           </nav>
           <div className="sp-acceso">
             <a className="boton" href={enlaces.entrar}>Entrar</a>
@@ -41,7 +41,7 @@ export function SitioPublico({ onEntra, aviso }: Props) {
           </div>
         </div>
       </header>
-      <main id="contenido-publico" tabIndex={-1}>{enComunidad ? <div className="pt-contenedor"><ComunidadRutas /></div> : <Portada />}</main>
+      <main id="contenido-publico" tabIndex={-1}><Portada /></main>
       <footer className="sp-pie"><div className="pt-contenedor">© {new Date().getFullYear()} RinoCost · Presupuesta, planifica, ahorra.</div></footer>
     </div>
   );

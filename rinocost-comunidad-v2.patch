@@ -1,0 +1,2887 @@
+diff --git a/README.md b/README.md
+index 0f2adcf..3b3d56b 100644
+--- a/README.md
++++ b/README.md
+@@ -207,7 +207,8 @@ usuario lo pruebe en su computador · **[PENDIENTE]** no existe.
+ 
+ | Módulo | Estado |
+ |---|---|
+-| Página principal y comunidad (publicar, ver sin cuenta, llevar a mi cuenta todo o una parte, calificar, comentar) | [HECHO] con pruebas automáticas del servidor y una prueba de humo en jsdom; [POR PROBAR] en un navegador real |
++| Página principal y comunidad (publicar, ver sin cuenta, llevar a mi cuenta todo o una parte, calificar, comentar) | [HECHO] con pruebas automáticas del servidor y una prueba de humo en jsdom; visto en un navegador real (Chromium) |
++| Comunidad: perfil (alias, foto, ciudad), datos de precios por publicación, reportes de usuarios y ventana propia | [HECHO] con pruebas automáticas y recorrido en Chromium; [POR PROBAR] por ti con datos reales |
+ | Lector del Formulario B-1 (PDF) con doble lectura y alertas | [HECHO] y visto por el usuario en pantalla |
+ | Lector de especificaciones técnicas (recursos, datos técnicos, cruce con el B-1) | [HECHO] y visto por el usuario en pantalla |
+ | Base de datos (proyectos, módulos, ítems, alertas, especificaciones, bibliotecas, APU, equivalencias) | [HECHO]; el usuario corrió pruebas con SQLAlchemy 2.1 |
+@@ -1015,6 +1016,14 @@ que puedan **bajarla completa**; el sistema debe poder retirar una biblioteca. N
+ - **Límites conocidos:** compartir «con personas elegidas» es por correo y, como todavía no se verifica que el correo sea de quien se registra, no es un candado fuerte (se apoya en el 2.º factor de la sección 16.7 cuando exista). No hay límite de velocidad para comentarios. La vista previa muestra hasta 3 000 ítems (llevar todo trae todos). La búsqueda sin tildes depende de SQLite/PostgreSQL.
+ - **Pruebas:** `tests/test_comunidad.py` (31 pruebas, con sesiones y cookies reales). Suite completa: 1139 pruebas OK (15 omitidas, como antes). Frontend: `tsc` sin errores y `npm run build` correcto; además una prueba de humo con el servidor real y el build cargado en jsdom (visita, persona con sesión y autora). No se ha visto en un navegador real: falta que lo pruebes.
+ 
++
++**11-dic-2026 — Comunidad: perfil, precios, reportes y ventana propia (etapa E, segunda versión)**
++- **Ventana aparte:** la comunidad ya no es una vista más de la app. `ComunidadShell.tsx` es un sitio con su propia cabecera, navegación y estilo (`cmx.css`, todo bajo `.cmx`; redefine las variables de la app solo ahí). Lo ven igual las visitas y quien tiene sesión; esta persona tiene «← Volver a RinoCost» y un menú con su perfil. «Comunidad» del menú de la app abre `#/comunidad`. Se muestra a tamaño real (anula el 85 % de la app con `html:has(.cmx-pagina)`).
++- **Perfil en la comunidad** (`PerfilComunidad`, `#/mi-perfil`): alias, foto, ciudad y una línea sobre la persona. Todo opcional: sin alias se muestra su nombre. El alias es único aunque cambien mayúsculas, tildes o separadores («Ana_G» = «ana.g») y no se admiten los que suplantan al equipo («RinoCost», «Soporte…», «admin…»; el administrador sí puede). Quien puso alias solo se encuentra por el alias, no por su nombre real. La foto se endereza, se recorta en cuadrado de 256 px y se guarda como WebP (sin datos EXIF); se acepta JPG, PNG o WebP de hasta 3 MB y se sirve pública con caché versionada. Requiere `pillow` (agregado a `requirements.txt`).
++- **Datos de precios por publicación:** ciudad (si no se escribe, la de la región de la biblioteca o la del perfil), moneda (3 letras) y fecha a la que están al día (por defecto hoy; no puede ser futura). Se ven en las tarjetas y en la ficha; con más de 6 meses se marcan como viejos. El catálogo filtra por ciudad y la busca en el texto. La biblioteca no guarda cuándo se tocó por última vez, por eso la fecha la declara el autor (con «Marcar como actualizados hoy»).
++- **Reportes de usuarios** (`Reporte`): cualquier persona con cuenta puede reportar a otra desde su perfil, una publicación o un comentario, con motivo (spam, ofensivo, suplantación, datos engañosos, derechos de autor, otro) y detalle. Reglas: no a sí misma; no uno repetido mientras el anterior está pendiente; máximo 10 por día; solo se puede reportar lo que la persona puede ver. Se guarda una **copia del comentario o título** al reportar, para que borrarlo no destruya la prueba. La persona reportada nunca sabe quién fue. El administrador los ve en Administración → Reportes (con nombres reales, correos y cuántos reportes pendientes acumula cada persona) y los marca «atendido» (con opción de retirar la publicación y/o suspender la cuenta, cerrando sus sesiones; no a administradores) o «descartado». Todo queda en la auditoría. No hay revisión previa del administrador antes de publicar.
++- **Migración 0010** (idempotente): columnas de precios en `publicacion` y tablas `perfil_comunidad` y `reporte`.
++- **Pruebas:** `test_comunidad.py` ahora tiene 61 pruebas. Frontend: `tsc` y `vite build` sin errores, 34 pruebas de vitest, y un recorrido en Chromium real (visita, perfil, reporte, resolución por el administrador). Nota: `test_aislamiento::test_acceso_directo_por_id_da_404` falla cuando se corre toda la carpeta `tests` junta, **también sin estos cambios** (contaminación entre archivos de prueba; aislado pasa).
+ **5-dic-2026 (6) — IFC: vínculos con ítems, comparación con el B-1 y visor 3D**
+ - **Vínculo** (`vinculo_bim`, migración `0005`): regla «los elementos que cumplan este filtro aportan esta cantidad a este ítem». Filtro = clases, tipos, niveles, materiales y/o elementos sueltos (GlobalId); dentro de un grupo vale cualquiera, entre grupos deben cumplirse todos; un filtro vacío se rechaza (vincularía todo el modelo). Cantidad = una del IFC (conjunto + nombre) o «contar elementos»; con factor (p. ej. 2 para revoque por ambas caras). Se guarda la regla, no el número: reimportar el modelo recalcula. Un elemento puede estar en varios ítems (muro y revoque).
+ - **El B-1 manda:** un vínculo nunca modifica `Item.cantidad`; se compara. Unidades comparables: longitud↔m, área↔m2, volumen↔m3, peso↔kg/tn, conteo↔u/pza; si no coinciden NO se calcula diferencia (estado «Por revisar», con el motivo): un ítem en m3 con un área no se compara. Si algunos elementos no traen la cantidad, se dice cuántos («1 de 3 no suman»); si ninguno la trae es «no se sabe», no «0». Semáforo respecto al B-1: coincide ≤ 2 %, difiere poco ≤ 10 %, difiere mucho > 10 % (constantes `UMBRAL_COINCIDE`/`UMBRAL_POCO`, se muestran en pantalla).
+diff --git a/backend/alembic/versions/0010_comunidad_perfil_reportes.py b/backend/alembic/versions/0010_comunidad_perfil_reportes.py
+new file mode 100644
+index 0000000..85a79e1
+--- /dev/null
++++ b/backend/alembic/versions/0010_comunidad_perfil_reportes.py
+@@ -0,0 +1,84 @@
++"""Comunidad: perfil público (alias, foto, ciudad), datos de precios en cada publicación y reportes de usuarios.
++
++Revisión: 0010 · Anterior: 0009 · Creada: 2026-12-10
++Idempotente como las anteriores: lo que ya exista (base armada con create_all) no se toca.
++"""
++from alembic import context, op
++import sqlalchemy as sa
++
++
++revision = '0010'
++down_revision = '0009'
++branch_labels = None
++depends_on = None
++
++
++def _tablas() -> set[str]:
++    return set() if context.is_offline_mode() else set(sa.inspect(op.get_bind()).get_table_names())
++
++
++def _columnas(tabla: str) -> set[str]:
++    return set() if context.is_offline_mode() else {c['name'] for c in sa.inspect(op.get_bind()).get_columns(tabla)}
++
++
++def upgrade() -> None:
++    existentes = _tablas()
++
++    if 'publicacion' in existentes or context.is_offline_mode():
++        nuevas = {'precios_ciudad': sa.String(length=120), 'precios_moneda': sa.String(length=3), 'precios_fecha': sa.Date()}
++        ya = _columnas('publicacion')
++        with op.batch_alter_table('publicacion', schema=None) as batch_op:
++            for nombre, tipo in nuevas.items():
++                if nombre not in ya:
++                    batch_op.add_column(sa.Column(nombre, tipo, nullable=True))
++
++    if 'perfil_comunidad' not in existentes:
++        op.create_table('perfil_comunidad',
++        sa.Column('usuario_id', sa.Integer(), nullable=False),
++        sa.Column('alias', sa.String(length=30), nullable=True),
++        sa.Column('alias_norm', sa.String(length=30), nullable=True),
++        sa.Column('bio', sa.String(length=300), nullable=True),
++        sa.Column('ciudad', sa.String(length=120), nullable=True),
++        sa.Column('foto', sa.LargeBinary(), nullable=True),
++        sa.Column('foto_version', sa.Integer(), server_default='0', nullable=False),
++        sa.Column('actualizado_en', sa.DateTime(timezone=True), nullable=False),
++        sa.ForeignKeyConstraint(['usuario_id'], ['usuario.id'], name=op.f('fk_perfil_comunidad_usuario_id_usuario'), ondelete='CASCADE'),
++        sa.PrimaryKeyConstraint('usuario_id', name=op.f('pk_perfil_comunidad')),
++        sa.UniqueConstraint('alias_norm', name=op.f('uq_perfil_comunidad_alias_norm'))
++        )
++
++    if 'reporte' not in existentes:
++        op.create_table('reporte',
++        sa.Column('id', sa.Integer(), nullable=False),
++        sa.Column('reportante_id', sa.Integer(), nullable=False),
++        sa.Column('reportado_id', sa.Integer(), nullable=False),
++        sa.Column('publicacion_id', sa.Integer(), nullable=True),
++        sa.Column('comentario_id', sa.Integer(), nullable=True),
++        sa.Column('motivo', sa.String(length=20), nullable=False),
++        sa.Column('detalle', sa.Text(), nullable=True),
++        sa.Column('evidencia', sa.Text(), nullable=True),
++        sa.Column('estado', sa.String(length=12), server_default='pendiente', nullable=False),
++        sa.Column('nota_admin', sa.String(length=500), nullable=True),
++        sa.Column('resuelto_por', sa.Integer(), nullable=True),
++        sa.Column('resuelto_en', sa.DateTime(timezone=True), nullable=True),
++        sa.Column('creado_en', sa.DateTime(timezone=True), nullable=False),
++        sa.ForeignKeyConstraint(['comentario_id'], ['comentario.id'], name=op.f('fk_reporte_comentario_id_comentario'), ondelete='SET NULL'),
++        sa.ForeignKeyConstraint(['publicacion_id'], ['publicacion.id'], name=op.f('fk_reporte_publicacion_id_publicacion'), ondelete='SET NULL'),
++        sa.ForeignKeyConstraint(['reportado_id'], ['usuario.id'], name=op.f('fk_reporte_reportado_id_usuario'), ondelete='CASCADE'),
++        sa.ForeignKeyConstraint(['reportante_id'], ['usuario.id'], name=op.f('fk_reporte_reportante_id_usuario'), ondelete='CASCADE'),
++        sa.ForeignKeyConstraint(['resuelto_por'], ['usuario.id'], name=op.f('fk_reporte_resuelto_por_usuario'), ondelete='SET NULL'),
++        sa.PrimaryKeyConstraint('id', name=op.f('pk_reporte'))
++        )
++        with op.batch_alter_table('reporte', schema=None) as batch_op:
++            batch_op.create_index(batch_op.f('ix_reporte_reportante_id'), ['reportante_id'], unique=False)
++            batch_op.create_index(batch_op.f('ix_reporte_reportado_id'), ['reportado_id'], unique=False)
++            batch_op.create_index(batch_op.f('ix_reporte_estado'), ['estado'], unique=False)
++
++
++def downgrade() -> None:
++    op.drop_table('reporte')
++    op.drop_table('perfil_comunidad')
++    with op.batch_alter_table('publicacion', schema=None) as batch_op:
++        batch_op.drop_column('precios_fecha')
++        batch_op.drop_column('precios_moneda')
++        batch_op.drop_column('precios_ciudad')
+diff --git a/backend/app/api/comunidad.py b/backend/app/api/comunidad.py
+index 13dbcb8..c1d3e47 100644
+--- a/backend/app/api/comunidad.py
++++ b/backend/app/api/comunidad.py
+@@ -2,9 +2,10 @@
+ 
+ Con o sin sesión, la regla de quién ve qué vive en services/comunidad.py (`puede_ver`); aquí solo se arma la petición.
+ """
++from datetime import date
+ from typing import Literal, Optional
+ 
+-from fastapi import APIRouter, Depends, HTTPException, Request
++from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
+ from pydantic import BaseModel, Field
+ from sqlalchemy.orm import Session
+ 
+@@ -42,6 +43,9 @@ class PublicarIn(BaseModel):
+     visibilidad: Literal["publica", "usuarios", "privada"] = "publica"
+     comentarios_habilitados: bool = True
+     correos: list[str] = Field(default_factory=list, max_length=100)
++    precios_ciudad: Optional[str] = Field(default=None, max_length=120)   # de qué ciudad son los precios (si no, la de la región o la del perfil)
++    precios_moneda: Optional[str] = Field(default=None, max_length=3)
++    precios_fecha: Optional[date] = None                                   # a qué fecha están al día (si no, hoy)
+ 
+ 
+ class EditarPublicacionIn(BaseModel):
+@@ -49,6 +53,30 @@ class EditarPublicacionIn(BaseModel):
+     descripcion: Optional[str] = Field(default=None, max_length=2000)
+     visibilidad: Optional[Literal["publica", "usuarios", "privada"]] = None
+     comentarios_habilitados: Optional[bool] = None
++    precios_ciudad: Optional[str] = Field(default=None, max_length=120)
++    precios_moneda: Optional[str] = Field(default=None, max_length=3)
++    precios_fecha: Optional[date] = None
++
++
++class PerfilIn(BaseModel):
++    alias: Optional[str] = Field(default=None, max_length=40)
++    bio: Optional[str] = Field(default=None, max_length=300)
++    ciudad: Optional[str] = Field(default=None, max_length=120)
++
++
++class ReporteIn(BaseModel):
++    usuario_id: int
++    motivo: Literal["spam", "ofensivo", "suplantacion", "datos_falsos", "derechos", "otro"]
++    detalle: Optional[str] = Field(default=None, max_length=1000)
++    publicacion_id: Optional[int] = None
++    comentario_id: Optional[int] = None
++
++
++class ResolverReporteIn(BaseModel):
++    decision: Literal["atendido", "descartado"]
++    nota: str = Field(default="", max_length=500)
++    retirar_publicacion: bool = False
++    suspender_cuenta: bool = False
+ 
+ 
+ class AccesoIn(BaseModel):
+@@ -83,9 +111,9 @@ def resumen(db: Session = Depends(get_db)):
+ 
+ 
+ @router.get("/publicaciones")
+-def catalogo(q: str = "", tipo: str = "", orden: str = "recientes", pagina: int = 1, por_pagina: int = 24,
++def catalogo(q: str = "", tipo: str = "", orden: str = "recientes", pagina: int = 1, por_pagina: int = 24, ciudad: str = "",
+              db: Session = Depends(get_db), u: Optional[Usuario] = Depends(usuario_opcional)):
+-    return _ok(lambda: srv.catalogo(db, _uid(u), q, tipo, orden, None, pagina, por_pagina))
++    return _ok(lambda: srv.catalogo(db, _uid(u), q, tipo, orden, None, pagina, por_pagina, ciudad))
+ 
+ 
+ @router.get("/publicaciones/{pub_id}")
+@@ -98,7 +126,42 @@ def ver_perfil(usuario_id: int, db: Session = Depends(get_db), u: Optional[Usuar
+     return _ok(lambda: srv.perfil(db, usuario_id, _uid(u)))
+ 
+ 
++@router.get("/usuarios/{usuario_id}/foto")
++def foto(usuario_id: int, db: Session = Depends(get_db)):
++    """Foto de perfil (pública, como el perfil). La dirección lleva `?v=` con la versión, así el navegador la guarda sin riesgo de verla vieja."""
++    datos = srv.foto_de(db, usuario_id)
++    if datos is None:
++        raise HTTPException(404, "Esa persona no tiene foto.")
++    return Response(content=datos, media_type="image/webp", headers={"Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff"})
++
++
+ # ---- con sesión -------------------------------------------------------------------------------------------------
++@router.get("/perfil")
++def mi_perfil(db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
++    return srv.mi_perfil(db, u.id)
++
++
++@router.put("/perfil")
++def guardar_perfil(d: PerfilIn, db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
++    return _ok(lambda: srv.guardar_perfil(db, u.id, u.rol == "admin", d.model_dump(exclude_unset=True)))
++
++
++@router.put("/perfil/foto")
++def subir_foto(archivo: UploadFile = File(...), db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
++    datos = archivo.file.read(srv.MAX_FOTO_BYTES + 1)   # nunca se lee más del máximo
++    return _ok(lambda: srv.guardar_foto(db, u.id, datos))
++
++
++@router.delete("/perfil/foto")
++def quitar_foto(db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
++    return srv.quitar_foto(db, u.id)
++
++
++@router.post("/reportes", status_code=201)
++def reportar(d: ReporteIn, db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
++    return _ok(lambda: srv.reportar(db, u.id, d.usuario_id, d.motivo, d.detalle, d.publicacion_id, d.comentario_id))
++
++
+ @router.get("/mias")
+ def mias(db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
+     return srv.mias(db, u.id)
+@@ -106,7 +169,8 @@ def mias(db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
+ 
+ @router.post("/publicaciones", status_code=201)
+ def publicar(d: PublicarIn, db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
+-    pub = _ok(lambda: srv.publicar(db, u.id, d.tipo, d.objeto_id, d.titulo, d.descripcion, d.visibilidad, d.comentarios_habilitados, d.correos))
++    pub = _ok(lambda: srv.publicar(db, u.id, d.tipo, d.objeto_id, d.titulo, d.descripcion, d.visibilidad, d.comentarios_habilitados, d.correos,
++                                   d.precios_ciudad, d.precios_moneda, d.precios_fecha))
+     return srv.detalle(db, pub.id, u.id)
+ 
+ 
+@@ -161,3 +225,14 @@ def retirar(pub_id: int, d: RetirarIn, db: Session = Depends(get_db), _a: Usuari
+ @router.post("/publicaciones/{pub_id}/restaurar", status_code=204)
+ def restaurar(pub_id: int, db: Session = Depends(get_db), _a: Usuario = Depends(admin_actual)):
+     _ok(lambda: srv.retirar(db, pub_id, "", restaurar=True))
++
++
++@router.get("/reportes")
++def ver_reportes(estado: str = "pendiente", pagina: int = 1, por_pagina: int = 30, db: Session = Depends(get_db), _a: Usuario = Depends(admin_actual)):
++    return _ok(lambda: srv.listar_reportes(db, estado, pagina, por_pagina))
++
++
++@router.post("/reportes/{reporte_id}/resolver")
++def resolver_reporte(reporte_id: int, d: ResolverReporteIn, request: Request, db: Session = Depends(get_db), a: Usuario = Depends(admin_actual)):
++    ip = request.client.host if request.client else None
++    return _ok(lambda: srv.resolver_reporte(db, a.id, reporte_id, d.decision, d.nota, d.retirar_publicacion, d.suspender_cuenta, ip))
+diff --git a/backend/app/db/models.py b/backend/app/db/models.py
+index 32dd3e7..cd5bc3b 100644
+--- a/backend/app/db/models.py
++++ b/backend/app/db/models.py
+@@ -609,6 +609,10 @@ class Publicacion(Base):
+     comentarios_habilitados: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+     estado: Mapped[str] = mapped_column(String(10), default="activa", server_default="activa")  # activa | retirada (por el administrador)
+     motivo_retiro: Mapped[Optional[str]] = mapped_column(String(300))
++    # De dónde son los precios y a qué fecha están al día: lo declara el autor (la biblioteca no guarda cuándo se tocó por última vez).
++    precios_ciudad: Mapped[Optional[str]] = mapped_column(String(120))
++    precios_moneda: Mapped[Optional[str]] = mapped_column(String(3))   # código de 3 letras: BOB, USD…
++    precios_fecha: Mapped[Optional[date]] = mapped_column(Date)
+     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+     actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+ 
+@@ -653,3 +657,41 @@ class Comentario(Base):
+     usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), index=True)
+     texto: Mapped[str] = mapped_column(Text)
+     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
++
++
++class PerfilComunidad(Base):
++    """Cómo se presenta la persona en la comunidad: alias, foto, ciudad y una línea sobre ella. Es opcional: sin alias se muestra su nombre.
++
++    `alias_norm` (minúsculas, sin tildes ni separadores) es único, para que nadie se haga pasar por otra persona con «Ana_G» y «ana.g».
++    La foto se guarda ya reducida (cuadrada, WebP): ocupa pocos KB y se sirve con caché.
++    """
++
++    __tablename__ = "perfil_comunidad"
++    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), primary_key=True)
++    alias: Mapped[Optional[str]] = mapped_column(String(30))
++    alias_norm: Mapped[Optional[str]] = mapped_column(String(30), unique=True)
++    bio: Mapped[Optional[str]] = mapped_column(String(300))
++    ciudad: Mapped[Optional[str]] = mapped_column(String(120))
++    foto: Mapped[Optional[bytes]] = mapped_column(LargeBinary)
++    foto_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
++    actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
++
++
++class Reporte(Base):
++    """Queja de una persona sobre otra (opcionalmente con la publicación o el comentario que la motivó). Solo la ve el administrador:
++    ni la persona reportada ni nadie más sabe quién reportó."""
++
++    __tablename__ = "reporte"
++    id: Mapped[int] = mapped_column(primary_key=True)
++    reportante_id: Mapped[int] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), index=True)
++    reportado_id: Mapped[int] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), index=True)
++    publicacion_id: Mapped[Optional[int]] = mapped_column(ForeignKey("publicacion.id", ondelete="SET NULL"))
++    comentario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("comentario.id", ondelete="SET NULL"))
++    motivo: Mapped[str] = mapped_column(String(20))  # spam | ofensivo | suplantacion | datos_falsos | derechos | otro
++    detalle: Mapped[Optional[str]] = mapped_column(Text)
++    evidencia: Mapped[Optional[str]] = mapped_column(Text)   # copia del comentario o del título de la publicación al momento del reporte (si la borran, queda la prueba)
++    estado: Mapped[str] = mapped_column(String(12), default="pendiente", server_default="pendiente", index=True)  # pendiente | atendido | descartado
++    nota_admin: Mapped[Optional[str]] = mapped_column(String(500))
++    resuelto_por: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id", ondelete="SET NULL"))
++    resuelto_en: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
++    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+diff --git a/backend/app/services/comunidad.py b/backend/app/services/comunidad.py
+index 3f6d5e7..a5400ba 100644
+--- a/backend/app/services/comunidad.py
++++ b/backend/app/services/comunidad.py
+@@ -12,16 +12,22 @@ Cómo se cuida lo ajeno (leer junto con db/alcance.py)
+   * Calificar: 1 a 5 estrellas, una por persona (volver a calificar reemplaza), nunca la propia. Comentar: el autor puede
+     deshabilitar los comentarios; mientras estén deshabilitados no se muestran ni se aceptan nuevos (los ya escritos se conservan).
+ """
++import io
++import re
++import unicodedata
++from datetime import date, timedelta
+ from decimal import ROUND_HALF_UP, Decimal
+ from typing import Optional, Sequence
+ 
+ from sqlalchemy import and_, case, func, or_, select
++from sqlalchemy.exc import IntegrityError
+ from sqlalchemy.orm import Session, selectinload
+ 
++from ..auditoria import registrar
+ from ..auth import servicio as cuentas
+ from ..db.models import (
+-    Apu, ApuLinea, Biblioteca, Calificacion, Comentario, GrupoApu, Item, Modulo, Proyecto, Publicacion, PublicacionAcceso,
+-    PublicacionLlevada, Recurso, Usuario, _ahora,
++    Apu, ApuLinea, Biblioteca, Calificacion, Comentario, GrupoApu, Item, Modulo, PerfilComunidad, Proyecto, Publicacion,
++    PublicacionAcceso, PublicacionLlevada, Recurso, Region, Reporte, Sesion, Usuario, _ahora,
+ )
+ from ..importers.b1_parser import normalizar_unidad
+ from . import intercambio, unidades
+@@ -131,20 +137,47 @@ def _cifras(db: Session, pubs: Sequence[Publicacion]) -> dict[int, dict]:
+     return out
+ 
+ 
++def _url_foto(uid: int, version: int) -> str:
++    return f"/comunidad/usuarios/{uid}/foto?v={version}"
++
++
++def identidades(db: Session, ids) -> dict[int, dict]:
++    """Cómo se presenta cada persona en la comunidad: su alias (o su nombre si no puso uno), su foto y su ciudad. NUNCA el correo."""
++    ids = set(ids)
++    if not ids:
++        return {}
++    out = {i: {"id": i, "nombre": n, "foto": None, "ciudad": None, "bio": None, "tiene_alias": False}
++           for i, n in db.execute(select(Usuario.id, Usuario.nombre).where(Usuario.id.in_(ids))).all()}
++    for i, alias, ciudad, bio, ver, hay in db.execute(
++            select(PerfilComunidad.usuario_id, PerfilComunidad.alias, PerfilComunidad.ciudad, PerfilComunidad.bio, PerfilComunidad.foto_version,
++                   PerfilComunidad.foto.is_not(None)).where(PerfilComunidad.usuario_id.in_(ids))).all():
++        if i not in out:
++            continue
++        if alias:
++            out[i].update(nombre=alias, tiene_alias=True)
++        out[i].update(ciudad=ciudad, bio=bio, foto=_url_foto(i, ver or 0) if hay else None)
++    return out
++
++
++def _autor(ident: dict, uid: int) -> dict:
++    a = ident.get(uid)
++    return {"id": uid, "nombre": a["nombre"] if a else "Cuenta eliminada", "foto": a["foto"] if a else None, "ciudad": a["ciudad"] if a else None}
++
++
+ def _tarjetas(db: Session, pubs: Sequence[Publicacion], uid: Optional[int]) -> list[dict]:
+     ids = [p.id for p in pubs]
+     cal, llev = _estrellas_y_llevadas(db, ids)
+     cifras = _cifras(db, pubs)
+-    autores = {u.id: u for u in db.scalars(select(Usuario).where(Usuario.id.in_({p.usuario_id for p in pubs}))).all()} if pubs else {}
++    autores = identidades(db, {p.usuario_id for p in pubs})
+     mias = set(db.scalars(select(PublicacionLlevada.publicacion_id).where(PublicacionLlevada.usuario_id == uid, PublicacionLlevada.publicacion_id.in_(ids))).all()) \
+         if uid is not None and ids else set()
+     out = []
+     for p in pubs:
+         prom, n = cal.get(p.id, (None, 0))
+-        a = autores.get(p.usuario_id)
+         out.append({
+             "id": p.id, "tipo": p.tipo, "titulo": p.titulo, "descripcion": p.descripcion, "visibilidad": p.visibilidad, "estado": p.estado,
+-            "autor": {"id": p.usuario_id, "nombre": a.nombre if a else "Cuenta eliminada"}, "es_mia": uid is not None and p.usuario_id == uid,
++            "autor": _autor(autores, p.usuario_id), "es_mia": uid is not None and p.usuario_id == uid,
++            "precios": {"ciudad": p.precios_ciudad, "moneda": p.precios_moneda, "fecha": p.precios_fecha},
+             "calificacion": {"promedio": None if prom is None else round(prom, 1), "total": n},
+             "llevadas": int(llev.get(p.id, 0)), "ya_llevada": p.id in mias, "cifras": cifras[p.id],
+             "comentarios_habilitados": p.comentarios_habilitados, "creado_en": p.creado_en, "actualizado_en": p.actualizado_en,
+@@ -155,7 +188,7 @@ def _tarjetas(db: Session, pubs: Sequence[Publicacion], uid: Optional[int]) -> l
+ 
+ # ---------------------------------------------------------------------------------------------------- catálogo y perfil
+ def catalogo(db: Session, uid: Optional[int], q: str = "", tipo: str = "", orden: str = "recientes", autor_id: Optional[int] = None,
+-             pagina: int = 1, por_pagina: int = 24) -> dict:
++             pagina: int = 1, por_pagina: int = 24, ciudad: str = "") -> dict:
+     if tipo and tipo not in TIPOS:
+         raise ErrorComunidad("Tipo desconocido: usa «biblioteca», «plantilla» o «proyecto».")
+     if orden not in ORDENES:
+@@ -167,8 +200,16 @@ def catalogo(db: Session, uid: Optional[int], q: str = "", tipo: str = "", orden
+         cond.append(Publicacion.tipo == tipo)
+     texto = _limpio(q, 80)
+     if texto:
++        # Se busca por lo que la persona muestra: su alias; solo si no puso alias, su nombre (así no se «descubre» el nombre real de un alias).
++        con_alias = select(PerfilComunidad.usuario_id).where(PerfilComunidad.alias.is_not(None))
++        autores = select(Usuario.id).where(or_(
++            Usuario.id.in_(select(PerfilComunidad.usuario_id).where(PerfilComunidad.alias.icontains(texto, autoescape=True))),
++            and_(Usuario.id.not_in(con_alias), Usuario.nombre.icontains(texto, autoescape=True))))
+         cond.append(or_(Publicacion.titulo.icontains(texto, autoescape=True), Publicacion.descripcion.icontains(texto, autoescape=True),
+-                        Publicacion.usuario_id.in_(select(Usuario.id).where(Usuario.nombre.icontains(texto, autoescape=True)))))
++                        Publicacion.precios_ciudad.icontains(texto, autoescape=True), Publicacion.usuario_id.in_(autores)))
++    lugar = _limpio(ciudad, 120)
++    if lugar:
++        cond.append(Publicacion.precios_ciudad.icontains(lugar, autoescape=True))
+     cal = (select(Calificacion.publicacion_id.label("pid"), func.avg(Calificacion.estrellas).label("prom"), func.count().label("n"))
+            .group_by(Calificacion.publicacion_id).subquery())
+     llev = select(PublicacionLlevada.publicacion_id.label("pid"), func.count().label("n")).group_by(PublicacionLlevada.publicacion_id).subquery()
+@@ -194,20 +235,24 @@ def resumen(db: Session) -> dict:
+     pubs = db.scalar(select(func.count()).select_from(Publicacion).where(vis)) or 0
+     autores = db.scalar(select(func.count(func.distinct(Publicacion.usuario_id))).where(vis)) or 0
+     llevadas = db.scalar(select(func.count()).select_from(PublicacionLlevada).where(PublicacionLlevada.publicacion_id.in_(select(Publicacion.id).where(vis)))) or 0
+-    return {"publicaciones": pubs, "autores": autores, "llevadas": llevadas}
++    ciudades = [c for c, _ in db.execute(select(Publicacion.precios_ciudad, func.count().label("n")).where(vis, Publicacion.precios_ciudad.is_not(None))
++                                         .group_by(Publicacion.precios_ciudad).order_by(func.count().desc(), Publicacion.precios_ciudad).limit(40)).all()]
++    return {"publicaciones": pubs, "autores": autores, "llevadas": llevadas, "ciudades": ciudades}
+ 
+ 
+ def perfil(db: Session, usuario_id: int, uid: Optional[int]) -> dict:
+     u = db.get(Usuario, usuario_id)
+     if u is None or not u.activo:
+         raise ErrorComunidad("Esa persona no existe.", 404)
++    ident = identidades(db, [u.id])[u.id]
+     vis = and_(Publicacion.usuario_id == usuario_id, _filtro_catalogo(uid))
+     pubs = db.scalars(select(Publicacion).where(vis).order_by(Publicacion.creado_en.desc(), Publicacion.id.desc())).all()
+     tarjetas = _tarjetas(db, pubs, uid)
+     votos = sum(t["calificacion"]["total"] for t in tarjetas)
+     suma = sum((t["calificacion"]["promedio"] or 0) * t["calificacion"]["total"] for t in tarjetas)
+     return {
+-        "id": u.id, "nombre": u.nombre, "miembro_desde": u.creado_en, "es_yo": uid is not None and uid == u.id,
++        "id": u.id, "nombre": ident["nombre"], "foto": ident["foto"], "ciudad": ident["ciudad"], "bio": ident["bio"],
++        "miembro_desde": u.creado_en, "es_yo": uid is not None and uid == u.id, "puede_reportar": uid is not None and uid != u.id,
+         "estadisticas": {"publicaciones": len(tarjetas), "llevadas": sum(t["llevadas"] for t in tarjetas),
+                          "calificaciones": votos, "promedio": round(suma / votos, 1) if votos else None},
+         "publicaciones": tarjetas,
+@@ -271,14 +316,17 @@ def detalle(db: Session, pub_id: int, uid: Optional[int], es_admin: bool = False
+     mi = db.scalar(select(Calificacion.estrellas).where(Calificacion.publicacion_id == pub.id, Calificacion.usuario_id == uid)) if uid is not None else None
+     comentarios = []
+     if pub.comentarios_habilitados:
+-        for c, nombre in db.execute(select(Comentario, Usuario.nombre).join(Usuario, Usuario.id == Comentario.usuario_id)
+-                                    .where(Comentario.publicacion_id == pub.id).order_by(Comentario.creado_en.desc(), Comentario.id.desc()).limit(200)).all():
+-            comentarios.append({"id": c.id, "texto": c.texto, "creado_en": c.creado_en, "autor": {"id": c.usuario_id, "nombre": nombre},
+-                                "puede_borrar": uid is not None and (c.usuario_id == uid or es_autor or es_admin)})
++        filas = db.scalars(select(Comentario).where(Comentario.publicacion_id == pub.id).order_by(Comentario.creado_en.desc(), Comentario.id.desc()).limit(200)).all()
++        quienes = identidades(db, {c.usuario_id for c in filas})
++        for c in filas:
++            comentarios.append({"id": c.id, "texto": c.texto, "creado_en": c.creado_en, "autor": _autor(quienes, c.usuario_id),
++                                "puede_borrar": uid is not None and (c.usuario_id == uid or es_autor or es_admin),
++                                "puede_reportar": uid is not None and c.usuario_id != uid})
+     return {
+         **tarjeta, "contenido": contenido, "distribucion": distribucion, "mi_calificacion": mi,
+         "puede_calificar": uid is not None and not es_autor and pub.estado == "activa",
+         "puede_comentar": uid is not None and pub.comentarios_habilitados and pub.estado == "activa",
++        "puede_reportar": uid is not None and not es_autor,
+         "comentarios": comentarios, "motivo_retiro": pub.motivo_retiro if (es_autor or es_admin) else None,
+         "con_acceso": con_acceso(db, pub) if es_autor else None,
+     }
+@@ -301,8 +349,30 @@ def _datos(titulo, descripcion, visibilidad) -> tuple[str, Optional[str], str]:
+     return t, d, visibilidad
+ 
+ 
++_MONEDA = re.compile(r"^[A-Z]{3}$")
++
++
++def _precios(ciudad: Optional[str], moneda: Optional[str], fecha: Optional[date]) -> tuple[Optional[str], Optional[str], Optional[date]]:
++    """Valida los datos de precios que declara el autor: ciudad (texto), moneda (3 letras) y fecha a la que están al día."""
++    c = _limpio(ciudad, 120) or None
++    m = (moneda or "").strip().upper() or None
++    if m is not None and not _MONEDA.match(m):
++        raise ErrorComunidad("La moneda es un código de tres letras, por ejemplo BOB o USD.")
++    if fecha is not None and fecha > _ahora().date() + timedelta(days=1):
++        raise ErrorComunidad("La fecha de actualización de los precios no puede estar en el futuro.")
++    return c, m, fecha
++
++
++def _region_de(db: Session, pub: Publicacion) -> Optional[str]:
++    """Nombre de la región (ciudad) con que el autor armó la biblioteca o el proyecto, si la tiene."""
++    modelo, oid = (Biblioteca, pub.biblioteca_id) if pub.tipo == "biblioteca" else (Proyecto, pub.proyecto_id)
++    rid = db.scalar(select(modelo.region_id).where(modelo.id == oid))
++    return db.scalar(select(Region.nombre).where(Region.id == rid)) if rid else None
++
++
+ def publicar(db: Session, uid: int, tipo: str, objeto_id: int, titulo: str, descripcion: Optional[str], visibilidad: str,
+-             comentarios: bool = True, correos: Sequence[str] = ()) -> Publicacion:
++             comentarios: bool = True, correos: Sequence[str] = (), precios_ciudad: Optional[str] = None, precios_moneda: Optional[str] = None,
++             precios_fecha: Optional[date] = None) -> Publicacion:
+     """Publica algo PROPIO (la sesión de `db` tiene dueño: lo ajeno no existe para ella)."""
+     if tipo not in TIPOS:
+         raise ErrorComunidad("Tipo desconocido: usa «biblioteca», «plantilla» o «proyecto».")
+@@ -319,6 +389,10 @@ def publicar(db: Session, uid: int, tipo: str, objeto_id: int, titulo: str, desc
+     if db.scalar(select(Publicacion.id).where(Publicacion.biblioteca_id == pub.biblioteca_id if tipo == "biblioteca" else Publicacion.proyecto_id == pub.proyecto_id)):
+         raise ErrorComunidad("Eso ya está publicado: edita su publicación en lugar de crear otra.", 409)
+     pub.titulo, pub.descripcion, pub.visibilidad, pub.comentarios_habilitados = t, d, v, bool(comentarios)
++    ciudad, moneda, fecha = _precios(precios_ciudad, precios_moneda, precios_fecha)
++    # Si no dice de qué ciudad son los precios se propone la de la región del objeto, y si no, la de su perfil de comunidad.
++    pub.precios_ciudad = ciudad or _region_de(db, pub) or db.scalar(select(PerfilComunidad.ciudad).where(PerfilComunidad.usuario_id == uid))
++    pub.precios_moneda, pub.precios_fecha = moneda, fecha or _ahora().date()
+     db.add(pub)
+     db.flush()
+     if v == "usuarios" and correos:
+@@ -339,6 +413,11 @@ def editar(db: Session, uid: int, pub_id: int, cambios: dict) -> Publicacion:
+     t, d, v = _datos(cambios.get("titulo", pub.titulo), cambios["descripcion"] if "descripcion" in cambios else pub.descripcion,
+                      cambios.get("visibilidad") or pub.visibilidad)
+     pub.titulo, pub.descripcion, pub.visibilidad = t, d, v
++    if {"precios_ciudad", "precios_moneda", "precios_fecha"} & set(cambios):
++        pub.precios_ciudad, pub.precios_moneda, pub.precios_fecha = _precios(
++            cambios["precios_ciudad"] if "precios_ciudad" in cambios else pub.precios_ciudad,
++            cambios["precios_moneda"] if "precios_moneda" in cambios else pub.precios_moneda,
++            cambios["precios_fecha"] if "precios_fecha" in cambios else pub.precios_fecha)
+     if cambios.get("comentarios_habilitados") is not None:
+         pub.comentarios_habilitados = bool(cambios["comentarios_habilitados"])
+     pub.actualizado_en = _ahora()
+@@ -623,3 +702,249 @@ def llevar(db: Session, uid: int, es_admin: bool, pub_id: int, destino: str = "n
+         db.add(PublicacionLlevada(publicacion_id=pub.id, usuario_id=uid))
+     db.commit()   # aquí se aplican los límites del plan: si no puede crear otra biblioteca o plantilla, no se guarda nada
+     return resultado
++
++
++# ---------------------------------------------------------------------------------------------------- perfil en la comunidad
++MAX_FOTO_BYTES = 3 * 1024 * 1024
++LADO_FOTO = 256
++# Reservados: no se pueden usar enteros (equipo, ayuda…) y, los que suplantan al equipo, ni siquiera dentro de otro alias («Soporte RinoCost»).
++ALIAS_RESERVADOS = {"equipo", "ayuda", "oficial", "sistema"}
++ALIAS_CON_MARCA = ("rinocost", "admin", "soporte", "moderador", "moderacion", "staff")
++_ALIAS = re.compile(r"^[0-9A-Za-zÁÉÍÓÚÜÑáéíóúüñ][0-9A-Za-zÁÉÍÓÚÜÑáéíóúüñ _.\-]{1,28}[0-9A-Za-zÁÉÍÓÚÜÑáéíóúüñ]$")
++
++
++def _alias_norm(alias: str) -> str:
++    """Forma comparable del alias: sin tildes, en minúsculas y sin espacios ni separadores («Ana_G» y «ana.g» son el mismo alias)."""
++    sin = "".join(c for c in unicodedata.normalize("NFKD", alias) if not unicodedata.combining(c))
++    return re.sub(r"[ _.\-]", "", sin.lower())
++
++
++def _perfil_de(db: Session, uid: int) -> PerfilComunidad:
++    p = db.get(PerfilComunidad, uid)
++    if p is None:
++        p = PerfilComunidad(usuario_id=uid, foto_version=0)
++        db.add(p)
++    return p
++
++
++def mi_perfil(db: Session, uid: int) -> dict:
++    u = db.get(Usuario, uid)
++    ident = identidades(db, [uid]).get(uid, {})
++    p = db.get(PerfilComunidad, uid)
++    return {"id": uid, "alias": p.alias if p else None, "bio": p.bio if p else None, "ciudad": p.ciudad if p else None, "foto": ident.get("foto"),
++            "nombre_real": u.nombre if u else "", "nombre_publico": ident.get("nombre", ""), "tiene_alias": bool(p and p.alias)}
++
++
++def guardar_perfil(db: Session, uid: int, es_admin: bool, cambios: dict) -> dict:
++    """Cambia alias, bio y/o ciudad (lo que no viene no se toca; vacío = quitarlo). El alias es único y no puede imitar a otro."""
++    p = _perfil_de(db, uid)
++    if "alias" in cambios:
++        alias = _limpio(cambios["alias"], 40)
++        if not alias:
++            p.alias = p.alias_norm = None
++        else:
++            if not _ALIAS.match(alias):
++                raise ErrorComunidad("El alias tiene de 3 a 30 caracteres: letras, números, espacios, punto, guion o guion bajo, y empieza y termina con letra o número.")
++            norma = _alias_norm(alias)
++            if len(norma) < 3:
++                raise ErrorComunidad("El alias es demasiado corto: usa al menos tres letras o números.")
++            if (norma in ALIAS_RESERVADOS or any(m in norma for m in ALIAS_CON_MARCA)) and not es_admin:
++                raise ErrorComunidad("Ese alias está reservado. Elige otro.", 409)
++            if db.scalar(select(PerfilComunidad.usuario_id).where(PerfilComunidad.alias_norm == norma, PerfilComunidad.usuario_id != uid)) is not None:
++                raise ErrorComunidad("Ese alias ya lo usa otra persona. Prueba con otro.", 409)
++            p.alias, p.alias_norm = alias, norma
++    if "bio" in cambios:
++        p.bio = _limpio(cambios["bio"], 300) or None
++    if "ciudad" in cambios:
++        p.ciudad = _limpio(cambios["ciudad"], 120) or None
++    p.actualizado_en = _ahora()
++    try:
++        db.commit()
++    except IntegrityError as e:   # dos personas eligieron el mismo alias a la vez
++        db.rollback()
++        raise ErrorComunidad("Ese alias ya lo usa otra persona. Prueba con otro.", 409) from e
++    return mi_perfil(db, uid)
++
++
++def procesar_foto(datos: bytes) -> bytes:
++    """Foto de perfil: acepta JPG, PNG o WebP, la endereza, la recorta al centro en un cuadrado y la guarda como WebP de 256 px.
++    Así pesa pocos KB, no conserva datos ocultos (EXIF, ubicación) y no se sirve nunca el archivo original."""
++    if not datos:
++        raise ErrorComunidad("Elige una imagen.")
++    if len(datos) > MAX_FOTO_BYTES:
++        raise ErrorComunidad("La foto pesa demasiado: el máximo es 3 MB.", 413)
++    try:
++        from PIL import Image, ImageOps, UnidentifiedImageError
++    except ImportError as e:   # pragma: no cover
++        raise ErrorComunidad("Las fotos de perfil no están disponibles en este servidor.", 503) from e
++    try:
++        img = Image.open(io.BytesIO(datos))
++        if img.format not in ("JPEG", "PNG", "WEBP"):
++            raise ErrorComunidad("Usa una imagen JPG, PNG o WebP.")
++        if img.width * img.height > 25_000_000:
++            raise ErrorComunidad("La imagen es demasiado grande (más de 25 megapíxeles). Reduce su tamaño y vuelve a intentar.")
++        img = ImageOps.exif_transpose(img)
++        if img.mode in ("RGBA", "LA", "P"):
++            img = img.convert("RGBA")
++            fondo = Image.new("RGBA", img.size, (255, 255, 255, 255))
++            img = Image.alpha_composite(fondo, img)
++        img = ImageOps.fit(img.convert("RGB"), (LADO_FOTO, LADO_FOTO), method=Image.Resampling.LANCZOS)
++        sal = io.BytesIO()
++        img.save(sal, format="WEBP", quality=85, method=4)
++        return sal.getvalue()
++    except ErrorComunidad:
++        raise
++    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as e:
++        raise ErrorComunidad("No pude leer esa imagen. Prueba con otra JPG, PNG o WebP.") from e
++
++
++def guardar_foto(db: Session, uid: int, datos: bytes) -> dict:
++    listo = procesar_foto(datos)
++    p = _perfil_de(db, uid)
++    p.foto, p.foto_version, p.actualizado_en = listo, (p.foto_version or 0) + 1, _ahora()
++    db.commit()
++    return mi_perfil(db, uid)
++
++
++def quitar_foto(db: Session, uid: int) -> dict:
++    p = db.get(PerfilComunidad, uid)
++    if p is not None and p.foto is not None:
++        p.foto, p.foto_version, p.actualizado_en = None, (p.foto_version or 0) + 1, _ahora()
++        db.commit()
++    return mi_perfil(db, uid)
++
++
++def foto_de(db: Session, usuario_id: int) -> Optional[bytes]:
++    """La foto (WebP) de una persona activa, o None. Es pública, igual que su perfil."""
++    u = db.get(Usuario, usuario_id)
++    if u is None or not u.activo:
++        return None
++    return db.scalar(select(PerfilComunidad.foto).where(PerfilComunidad.usuario_id == usuario_id))
++
++
++# ---------------------------------------------------------------------------------------------------- reportes
++MOTIVOS = {
++    "spam": "Publicidad o spam", "ofensivo": "Contenido ofensivo o acoso", "suplantacion": "Se hace pasar por otra persona",
++    "datos_falsos": "Precios o datos engañosos", "derechos": "Material con derechos de autor", "otro": "Otro motivo",
++}
++MAX_REPORTES_POR_DIA = 10
++DECISIONES = ("atendido", "descartado")
++
++
++def _igual(columna, valor):
++    return columna.is_(None) if valor is None else columna == valor
++
++
++def reportar(db: Session, uid: int, reportado_id: int, motivo: str, detalle: Optional[str] = None, publicacion_id: Optional[int] = None,
++             comentario_id: Optional[int] = None) -> dict:
++    """Una persona se queja de otra. Solo lo ve el administrador; la persona reportada no se entera de quién fue.
++    Se puede indicar la publicación o el comentario que motivó la queja (solo uno que esa persona pueda ver)."""
++    if motivo not in MOTIVOS:
++        raise ErrorComunidad("Elige el motivo del reporte.")
++    texto = " ".join((detalle or "").split())[:1000] or None
++    if motivo == "otro" and (texto is None or len(texto) < 10):
++        raise ErrorComunidad("Cuéntanos qué pasó (al menos unas pocas palabras) para poder revisarlo.")
++    if reportado_id == uid:
++        raise ErrorComunidad("No puedes reportar tu propia cuenta.", 422)
++    reportado = db.get(Usuario, reportado_id)
++    if reportado is None:
++        raise ErrorComunidad("Esa persona no existe.", 404)
++    pub = None
++    if comentario_id is not None:
++        c = db.get(Comentario, comentario_id)
++        pub = db.get(Publicacion, c.publicacion_id) if c else None
++        if c is None or c.usuario_id != reportado_id or pub is None or not pub.comentarios_habilitados or not puede_ver(db, pub, uid):
++            raise ErrorComunidad("Ese comentario no existe.", 404)
++        publicacion_id = pub.id
++    elif publicacion_id is not None:
++        pub = db.get(Publicacion, publicacion_id)
++        if pub is None or pub.usuario_id != reportado_id or not puede_ver(db, pub, uid):
++            raise ErrorComunidad("Esa publicación no existe o no está disponible.", 404)
++    if db.scalar(select(Reporte.id).where(Reporte.reportante_id == uid, Reporte.reportado_id == reportado_id, Reporte.estado == "pendiente",
++                                          _igual(Reporte.publicacion_id, publicacion_id), _igual(Reporte.comentario_id, comentario_id))) is not None:
++        raise ErrorComunidad("Ya enviaste este reporte y está en revisión. Gracias.", 409)
++    hoy = db.scalar(select(func.count()).select_from(Reporte).where(Reporte.reportante_id == uid, Reporte.creado_en >= _ahora() - timedelta(days=1))) or 0
++    if hoy >= MAX_REPORTES_POR_DIA:
++        raise ErrorComunidad("Enviaste muchos reportes hoy. Prueba de nuevo mañana.", 429)
++    evidencia = f"Comentario: «{c.texto[:500]}»" if comentario_id is not None else (f"Publicación: «{pub.titulo}»" if pub is not None else None)
++    r = Reporte(reportante_id=uid, reportado_id=reportado_id, publicacion_id=publicacion_id, comentario_id=comentario_id, motivo=motivo, detalle=texto,
++                evidencia=evidencia)
++    db.add(r)
++    db.commit()
++    return {"id": r.id, "mensaje": "Gracias. Recibimos tu reporte y lo va a revisar el equipo. La otra persona no sabrá que fuiste tú."}
++
++
++def _nombre_real(u: Optional[Usuario]) -> Optional[dict]:
++    return None if u is None else {"id": u.id, "nombre": u.nombre, "correo": u.correo, "activo": u.activo, "rol": u.rol}
++
++
++def listar_reportes(db: Session, estado: str = "pendiente", pagina: int = 1, por_pagina: int = 30) -> dict:
++    """Para el administrador: aquí sí se ven los nombres reales y los correos, y cuántos reportes pendientes acumula cada persona."""
++    if estado not in ("pendiente", "atendido", "descartado", "todos"):
++        raise ErrorComunidad("Estado desconocido.")
++    cond = [] if estado == "todos" else [Reporte.estado == estado]
++    cons = select(Reporte).where(*cond).order_by(Reporte.creado_en.asc() if estado == "pendiente" else Reporte.creado_en.desc(), Reporte.id.desc())
++    total = db.scalar(select(func.count()).select_from(Reporte).where(*cond)) or 0
++    por_pagina, pagina = max(1, min(por_pagina, 100)), max(1, pagina)
++    filas = db.scalars(cons.limit(por_pagina).offset((pagina - 1) * por_pagina)).all()
++    gente = {u.id: u for u in db.scalars(select(Usuario).where(Usuario.id.in_({i for r in filas for i in (r.reportante_id, r.reportado_id, r.resuelto_por) if i}))).all()} if filas else {}
++    pubs = {x.id: x for x in db.scalars(select(Publicacion).where(Publicacion.id.in_({r.publicacion_id for r in filas if r.publicacion_id}))).all()} if filas else {}
++    coms = {x.id: x for x in db.scalars(select(Comentario).where(Comentario.id.in_({r.comentario_id for r in filas if r.comentario_id}))).all()} if filas else {}
++    ident = identidades(db, {r.reportado_id for r in filas})
++    pendientes = dict(db.execute(select(Reporte.reportado_id, func.count()).where(Reporte.estado == "pendiente", Reporte.reportado_id.in_({r.reportado_id for r in filas}))
++                                 .group_by(Reporte.reportado_id)).all()) if filas else {}
++    out = []
++    for r in filas:
++        pub, com = pubs.get(r.publicacion_id), coms.get(r.comentario_id)
++        reportado = _nombre_real(gente.get(r.reportado_id))
++        if reportado:
++            reportado.update(alias=ident.get(r.reportado_id, {}).get("nombre") if ident.get(r.reportado_id, {}).get("tiene_alias") else None,
++                             pendientes=int(pendientes.get(r.reportado_id, 0)))
++        out.append({
++            "id": r.id, "estado": r.estado, "motivo": r.motivo, "motivo_texto": MOTIVOS.get(r.motivo, r.motivo), "detalle": r.detalle, "evidencia": r.evidencia, "creado_en": r.creado_en,
++            "reportante": _nombre_real(gente.get(r.reportante_id)), "reportado": reportado,
++            "publicacion": None if pub is None else {"id": pub.id, "titulo": pub.titulo, "estado": pub.estado},
++            "comentario": None if com is None else {"id": com.id, "texto": com.texto},
++            "nota_admin": r.nota_admin, "resuelto_en": r.resuelto_en, "resuelto_por": (gente.get(r.resuelto_por).nombre if gente.get(r.resuelto_por) else None),
++        })
++    return {"total": total, "pagina": pagina, "por_pagina": por_pagina, "reportes": out,
++            "pendientes": db.scalar(select(func.count()).select_from(Reporte).where(Reporte.estado == "pendiente")) or 0}
++
++
++def resolver_reporte(db: Session, admin_id: int, reporte_id: int, decision: str, nota: str = "", retirar_publicacion: bool = False,
++                     suspender_cuenta: bool = False, ip: Optional[str] = None) -> dict:
++    """«descartado»: no había nada que hacer. «atendido»: se hizo algo; opcionalmente se retira la publicación y/o se suspende la cuenta
++    (suspender cierra sus sesiones y conserva sus datos, igual que desde Personas)."""
++    r = db.get(Reporte, reporte_id)
++    if r is None:
++        raise ErrorComunidad("Ese reporte no existe.", 404)
++    if r.estado != "pendiente":
++        raise ErrorComunidad("Ese reporte ya fue resuelto.", 409)
++    if decision not in DECISIONES:
++        raise ErrorComunidad("La decisión es «atendido» o «descartado».")
++    if decision == "descartado" and (retirar_publicacion or suspender_cuenta):
++        raise ErrorComunidad("Un reporte descartado no lleva acciones.")
++    nota = _limpio(nota, 500)
++    hecho: dict = {}
++    if retirar_publicacion:
++        pub = db.get(Publicacion, r.publicacion_id) if r.publicacion_id else None
++        if pub is None:
++            raise ErrorComunidad("Este reporte no tiene una publicación que retirar.")
++        pub.estado, pub.motivo_retiro = "retirada", nota or "Retirada por el administrador tras un reporte."
++        hecho["publicacion_retirada"] = pub.id
++    if suspender_cuenta:
++        u = db.get(Usuario, r.reportado_id)
++        if u is None:
++            raise ErrorComunidad("Esa cuenta ya no existe.", 404)
++        if u.rol == "admin" or u.id == admin_id:
++            raise ErrorComunidad("Un administrador no se suspende desde aquí.")
++        if u.activo:
++            u.activo = False
++            for ses in db.scalars(select(Sesion).where(Sesion.usuario_id == u.id, Sesion.revocada.is_(False))).all():
++                ses.revocada = True
++            registrar(db, admin_id, "CUENTA_SUSPENDIDA", f"usuario:{u.id}", {"correo": u.correo, "motivo": f"reporte {r.id}: {nota}"}, ip)
++        hecho["cuenta_suspendida"] = u.id
++    r.estado, r.nota_admin, r.resuelto_por, r.resuelto_en = decision, nota or None, admin_id, _ahora()
++    registrar(db, admin_id, "REPORTE_ATENDIDO" if decision == "atendido" else "REPORTE_DESCARTADO", f"reporte:{r.id}", {"reportado": r.reportado_id, **hecho}, ip)
++    db.commit()
++    return {"id": r.id, "estado": r.estado, **hecho}
+diff --git a/backend/requirements.txt b/backend/requirements.txt
+index 232aaf3..0637f0c 100644
+--- a/backend/requirements.txt
++++ b/backend/requirements.txt
+@@ -1,6 +1,8 @@
+ fastapi>=0.110
+ uvicorn[standard]>=0.29
+ python-multipart>=0.0.9
++# Fotos de perfil de la comunidad (se reducen y recortan al subirlas):
++pillow>=10.0
+ pdfplumber>=0.11
+ sqlalchemy>=2.0
+ openpyxl>=3.1
+diff --git a/backend/tests/test_comunidad.py b/backend/tests/test_comunidad.py
+index 5a72f1e..3005ec5 100644
+--- a/backend/tests/test_comunidad.py
++++ b/backend/tests/test_comunidad.py
+@@ -98,7 +98,7 @@ class TestVerSinCuenta(Base_):
+         self.assertNotIn("correo", str(pf).lower().replace("correo_", ""))   # el perfil no muestra correos
+ 
+     def test_resumen_publico_para_la_portada(self):
+-        self.assertEqual(self.ok(self.visita.get("/comunidad/resumen")), {"publicaciones": 0, "autores": 0, "llevadas": 0})
++        self.assertEqual(self.ok(self.visita.get("/comunidad/resumen")), {"publicaciones": 0, "autores": 0, "llevadas": 0, "ciudades": []})
+         self.pub_publica()
+         self.assertEqual(self.ok(self.visita.get("/comunidad/resumen"))["publicaciones"], 1)
+ 
+@@ -416,3 +416,278 @@ class TestModeracionYBaja(Base_):
+ 
+     def test_perfil_de_una_persona_inexistente_o_suspendida(self):
+         self.assertEqual(self.visita.get("/comunidad/usuarios/9999").status_code, 404)
++
++
++# ================================================================================ perfil, precios y reportes
++def _imagen(formato="PNG", ancho=400, alto=200, modo="RGBA"):
++    import io
++
++    from PIL import Image
++    b = io.BytesIO()
++    Image.new(modo, (ancho, alto), (200, 30, 30, 128) if modo == "RGBA" else (200, 30, 30)).save(b, formato)
++    return b.getvalue()
++
++
++def _foto(cliente, datos, nombre="foto.png", tipo="image/png"):
++    return cliente.put("/comunidad/perfil/foto", files={"archivo": (nombre, datos, tipo)})
++
++
++class TestPerfilComunidad(Base_):
++    def test_el_alias_reemplaza_al_nombre_en_todo_lo_publico_y_no_se_filtra_el_nombre_real(self):
++        self.ok(self.ana.put("/comunidad/perfil", json={"alias": "Maestra Ana", "bio": "Obras en altura", "ciudad": "La Paz"}))
++        p, *_ = self.pub_publica()
++        c = self.catalogo(self.visita)[0]
++        self.assertEqual((c["autor"]["nombre"], c["autor"]["ciudad"]), ("Maestra Ana", "La Paz"))
++        self.ok(self.beto.post(f"/comunidad/publicaciones/{p['id']}/comentarios", json={"texto": "ok"}))
++        self.ok(self.ana.post(f"/comunidad/publicaciones/{p['id']}/comentarios", json={"texto": "gracias"}))
++        d = self.ok(self.visita.get(f"/comunidad/publicaciones/{p['id']}"))
++        self.assertEqual(sorted(x["autor"]["nombre"] for x in d["comentarios"]), ["Beto", "Maestra Ana"])
++        pf = self.ok(self.visita.get(f"/comunidad/usuarios/{self.id['Ana']}"))
++        self.assertEqual((pf["nombre"], pf["bio"], pf["ciudad"]), ("Maestra Ana", "Obras en altura", "La Paz"))
++        self.assertNotIn("ana@ejemplo.bo", str(pf))
++        # se busca por el alias; el nombre real de quien puso alias no sirve para encontrarla
++        self.assertEqual(len(self.catalogo(self.visita, q="maestra")), 1)
++        self.assertEqual(len(self.catalogo(self.visita, q="Ana")), 1)   # «Ana» está dentro del alias: la encuentra
++        self.ok(self.ana.put("/comunidad/perfil", json={"alias": "Constructora Sur"}))
++        self.assertEqual(self.catalogo(self.visita, q="Ana"), [])   # ya no hay forma de llegar a su nombre real
++
++    def test_quitar_el_alias_vuelve_al_nombre(self):
++        self.ok(self.ana.put("/comunidad/perfil", json={"alias": "Maestra Ana"}))
++        r = self.ok(self.ana.put("/comunidad/perfil", json={"alias": ""}))
++        self.assertEqual((r["alias"], r["nombre_publico"], r["nombre_real"]), (None, "Ana", "Ana"))
++
++    def test_el_alias_es_unico_aunque_cambien_tildes_mayusculas_o_separadores(self):
++        self.ok(self.ana.put("/comunidad/perfil", json={"alias": "Ana_García"}))
++        for repetido in ("ana garcia", "ANA.GARCÍA", "Ana-Garcia"):
++            self.assertEqual(self.beto.put("/comunidad/perfil", json={"alias": repetido}).status_code, 409, repetido)
++        self.ok(self.ana.put("/comunidad/perfil", json={"alias": "ana garcia"}))   # ella sí puede reescribir el suyo
++
++    def test_alias_invalido_o_reservado(self):
++        for malo in ("ab", "<script>", "x" * 31, "  _  ", "-ana", "ana!"):
++            self.assertEqual(self.beto.put("/comunidad/perfil", json={"alias": malo}).status_code, 422, malo)
++        for suplanta in ("RinoCost", "Soporte RinoCost", "admin_luis", "Equipo", "S.T.A.F.F"):
++            self.assertEqual(self.beto.put("/comunidad/perfil", json={"alias": suplanta}).status_code, 409, suplanta)
++        self.ok(self.beto.put("/comunidad/perfil", json={"alias": "Equipo Rojas Construcciones"}))   # un nombre normal que contiene «equipo» sí vale
++        self.ok(self.admin.put("/comunidad/perfil", json={"alias": "RinoCost"}))   # el equipo sí puede usarlos
++
++    def test_los_cambios_parciales_no_borran_lo_que_no_se_envio(self):
++        self.ok(self.ana.put("/comunidad/perfil", json={"alias": "Maestra Ana", "ciudad": "Sucre"}))
++        r = self.ok(self.ana.put("/comunidad/perfil", json={"bio": "Hola"}))
++        self.assertEqual((r["alias"], r["ciudad"], r["bio"]), ("Maestra Ana", "Sucre", "Hola"))
++        self.assertEqual(self.ana.put("/comunidad/perfil", json={"bio": "x" * 301}).status_code, 422)
++
++    def test_sin_sesion_no_se_toca_el_perfil(self):
++        self.assertEqual(self.visita.put("/comunidad/perfil", json={"alias": "Intruso"}).status_code, 401)
++        self.assertEqual(self.visita.get("/comunidad/perfil").status_code, 401)
++        self.assertEqual(_foto(self.visita, _imagen()).status_code, 401)
++
++
++class TestFotoDePerfil(Base_):
++    def test_subir_la_foto_la_reduce_a_un_cuadrado_webp_publico(self):
++        import io
++
++        from PIL import Image
++        r = self.ok(_foto(self.ana, _imagen(ancho=900, alto=300)))
++        self.assertTrue(r["foto"].startswith(f"/comunidad/usuarios/{self.id['Ana']}/foto?v="))
++        g = self.visita.get(r["foto"])   # pública: una visita la ve
++        self.assertEqual((g.status_code, g.headers["content-type"], g.headers["x-content-type-options"]), (200, "image/webp", "nosniff"))
++        img = Image.open(io.BytesIO(g.content))
++        self.assertEqual((img.format, img.size), ("WEBP", (256, 256)))
++        self.assertLess(len(g.content), 40_000)
++        # y aparece en las tarjetas y en el perfil
++        self.pub_publica()
++        self.assertEqual(self.catalogo(self.visita)[0]["autor"]["foto"], r["foto"])
++        self.assertEqual(self.ok(self.visita.get(f"/comunidad/usuarios/{self.id['Ana']}"))["foto"], r["foto"])
++
++    def test_cada_cambio_de_foto_cambia_la_version_para_que_no_se_vea_la_vieja(self):
++        v1 = self.ok(_foto(self.ana, _imagen()))["foto"]
++        v2 = self.ok(_foto(self.ana, _imagen("JPEG", modo="RGB")))["foto"]
++        self.assertNotEqual(v1, v2)
++
++    def test_formatos_no_permitidos_archivos_falsos_y_demasiado_grandes(self):
++        self.assertEqual(_foto(self.ana, _imagen("GIF", modo="RGB"), "a.gif", "image/gif").status_code, 422)
++        self.assertEqual(_foto(self.ana, b"<svg onload=alert(1)></svg>", "a.svg", "image/svg+xml").status_code, 422)
++        self.assertEqual(_foto(self.ana, b"esto no es una imagen", "a.png").status_code, 422)
++        self.assertEqual(_foto(self.ana, b"").status_code, 422)
++        self.assertEqual(_foto(self.ana, b"x" * (3 * 1024 * 1024 + 10)).status_code, 413)
++        self.assertEqual(self.ok(self.ana.get("/comunidad/perfil"))["foto"], None)   # nada de eso dejó una foto a medias
++
++    def test_quitar_la_foto(self):
++        url = self.ok(_foto(self.ana, _imagen()))["foto"]
++        self.assertIsNone(self.ok(self.ana.delete("/comunidad/perfil/foto"))["foto"])
++        self.assertEqual(self.visita.get(url).status_code, 404)
++
++    def test_persona_sin_foto_o_inexistente_o_suspendida_da_404(self):
++        self.assertEqual(self.visita.get(f"/comunidad/usuarios/{self.id['Beto']}/foto").status_code, 404)
++        self.assertEqual(self.visita.get("/comunidad/usuarios/99999/foto").status_code, 404)
++        url = self.ok(_foto(self.beto, _imagen()))["foto"]
++        self.ok(self.admin.patch(f"/admin/usuarios/{self.id['Beto']}", json={"activo": False, "motivo": "prueba"}))
++        self.assertEqual(self.visita.get(url).status_code, 404)
++
++    def test_cada_quien_solo_cambia_su_propia_foto(self):
++        self.ok(_foto(self.ana, _imagen()))
++        self.assertIsNone(self.ok(self.beto.get("/comunidad/perfil"))["foto"])
++
++
++class TestPreciosDeLaPublicacion(Base_):
++    def test_ciudad_moneda_y_fecha_se_publican_y_se_ven_sin_cuenta(self):
++        p, *_ = self.pub_publica(precios_ciudad="Cochabamba", precios_moneda="bob", precios_fecha="2026-11-20")
++        self.assertEqual(p["precios"], {"ciudad": "Cochabamba", "moneda": "BOB", "fecha": "2026-11-20"})
++        self.assertEqual(self.catalogo(self.visita)[0]["precios"]["ciudad"], "Cochabamba")
++
++    def test_sin_datos_la_fecha_es_hoy_y_la_ciudad_sale_del_perfil_o_de_la_region(self):
++        from datetime import date
++
++        from app.db.models import Biblioteca, Region
++        self.ok(self.ana.put("/comunidad/perfil", json={"ciudad": "Tarija"}))
++        p, bid, *_ = self.pub_publica()
++        self.assertEqual((p["precios"]["ciudad"], p["precios"]["fecha"]), ("Tarija", date.today().isoformat()))
++        with self.S() as db:
++            r = Region(nombre="Santa Cruz", tipo="ciudad")
++            db.add(r)
++            db.flush()
++            bid2 = self.ok(self.beto.post("/bibliotecas", json={"nombre": "B"}))["id"]
++            db.get(Biblioteca, bid2).region_id = r.id
++            db.commit()
++        p2 = self.publicar(self.beto, "biblioteca", bid2)
++        self.assertEqual(p2["precios"]["ciudad"], "Santa Cruz")   # la región gana sobre el perfil
++
++    def test_moneda_y_fecha_invalidas(self):
++        bid, *_ = self.biblioteca_de_ana()
++        for extra in ({"precios_moneda": "BOLIVIANOS"}, {"precios_moneda": "B0B"}, {"precios_fecha": "2099-01-01"}, {"precios_fecha": "ayer"}):
++            r = self.ana.post("/comunidad/publicaciones", json={"tipo": "biblioteca", "objeto_id": bid, "titulo": "x", **extra})
++            self.assertEqual(r.status_code, 422, extra)
++
++    def test_editar_y_marcar_los_precios_como_actualizados(self):
++        p, *_ = self.pub_publica(precios_ciudad="Oruro", precios_fecha="2026-01-05")
++        d = self.ok(self.ana.patch(f"/comunidad/publicaciones/{p['id']}", json={"precios_fecha": "2026-12-01", "precios_moneda": "usd"}))
++        self.assertEqual(d["precios"], {"ciudad": "Oruro", "moneda": "USD", "fecha": "2026-12-01"})   # lo que no se envió se conserva
++        d = self.ok(self.ana.patch(f"/comunidad/publicaciones/{p['id']}", json={"precios_ciudad": ""}))
++        self.assertIsNone(d["precios"]["ciudad"])
++        self.assertEqual(self.beto.patch(f"/comunidad/publicaciones/{p['id']}", json={"precios_ciudad": "Hackeada"}).status_code, 404)
++
++    def test_filtrar_por_ciudad_y_la_lista_de_ciudades_de_la_portada(self):
++        self.pub_publica(titulo="Una", precios_ciudad="La Paz")
++        bid2 = self.ok(self.beto.post("/bibliotecas", json={"nombre": "B"}))["id"]
++        self.publicar(self.beto, "biblioteca", bid2, titulo="Dos", precios_ciudad="Sucre")
++        self.assertEqual([x["titulo"] for x in self.catalogo(self.visita, ciudad="sucre")], ["Dos"])
++        self.assertEqual([x["titulo"] for x in self.catalogo(self.visita, q="paz")], ["Una"])   # la ciudad también se encuentra al buscar
++        self.assertEqual(sorted(self.ok(self.visita.get("/comunidad/resumen"))["ciudades"]), ["La Paz", "Sucre"])
++
++    def test_una_publicacion_privada_no_suma_su_ciudad_al_resumen(self):
++        self.pub_publica(precios_ciudad="Potosí", visibilidad="privada")
++        self.assertEqual(self.ok(self.visita.get("/comunidad/resumen"))["ciudades"], [])
++
++
++class TestReportes(Base_):
++    def reporte(self, cliente, quien, motivo="spam", **kw):
++        return cliente.post("/comunidad/reportes", json={"usuario_id": self.id[quien], "motivo": motivo, **kw})
++
++    def test_una_persona_reporta_a_otra_y_solo_el_administrador_lo_ve(self):
++        r = self.ok(self.reporte(self.beto, "Ana", "ofensivo", detalle="Me insultó en un comentario"))
++        self.assertIn("no sabrá", r["mensaje"])
++        self.assertEqual(self.ok(self.admin.get("/comunidad/reportes"))["pendientes"], 1)
++        for c in (self.visita, self.ana, self.beto):   # ni la reportada, ni quien reportó, ni una visita
++            self.assertIn(c.get("/comunidad/reportes").status_code, (401, 403))
++        self.assertIn(self.ana.post(f"/comunidad/reportes/{r['id']}/resolver", json={"decision": "descartado"}).status_code, (401, 403))
++
++    def test_el_administrador_ve_quien_reporto_a_quien_con_nombres_reales_y_cuantos_acumula(self):
++        self.ok(self.ana.put("/comunidad/perfil", json={"alias": "Maestra Ana"}))
++        self.ok(self.beto.post("/comunidad/reportes", json={"usuario_id": self.id["Ana"], "motivo": "spam"}))
++        self.ok(self.carla.post("/comunidad/reportes", json={"usuario_id": self.id["Ana"], "motivo": "suplantacion"}))
++        lista = self.ok(self.admin.get("/comunidad/reportes"))
++        self.assertEqual(lista["total"], 2)
++        primero = lista["reportes"][0]
++        self.assertEqual((primero["reportante"]["nombre"], primero["reportante"]["correo"]), ("Beto", "beto@ejemplo.bo"))
++        self.assertEqual((primero["reportado"]["nombre"], primero["reportado"]["alias"], primero["reportado"]["pendientes"]), ("Ana", "Maestra Ana", 2))
++        self.assertEqual(primero["motivo_texto"], "Publicidad o spam")
++
++    def test_validaciones(self):
++        self.assertEqual(self.visita.post("/comunidad/reportes", json={"usuario_id": 1, "motivo": "spam"}).status_code, 401)
++        self.assertEqual(self.reporte(self.ana, "Ana").status_code, 422)                       # a sí misma
++        self.assertEqual(self.reporte(self.ana, "Beto", "inventado").status_code, 422)         # motivo desconocido
++        self.assertEqual(self.reporte(self.ana, "Beto", "otro").status_code, 422)              # «otro» exige contar qué pasó
++        self.assertEqual(self.reporte(self.ana, "Beto", "otro", detalle="corto").status_code, 422)
++        self.assertEqual(self.ana.post("/comunidad/reportes", json={"usuario_id": 99999, "motivo": "spam"}).status_code, 404)
++        self.assertEqual(self.reporte(self.ana, "Beto", "spam", detalle="x" * 1001).status_code, 422)
++        self.ok(self.reporte(self.ana, "Beto", "otro", detalle="Publica enlaces raros en sus descripciones"))
++
++    def test_no_se_repite_un_reporte_pendiente_pero_si_se_puede_sobre_otra_cosa(self):
++        self.ok(self.reporte(self.beto, "Ana"))
++        self.assertEqual(self.reporte(self.beto, "Ana").status_code, 409)
++        p, *_ = self.pub_publica()
++        self.ok(self.reporte(self.beto, "Ana", publicacion_id=p["id"]))          # otra cosa: la publicación
++        self.assertEqual(self.reporte(self.beto, "Ana", publicacion_id=p["id"]).status_code, 409)
++
++    def test_reportar_una_publicacion_o_un_comentario_exige_poder_verlos_y_que_sean_de_esa_persona(self):
++        p, *_ = self.pub_publica()
++        self.assertEqual(self.reporte(self.beto, "Carla", publicacion_id=p["id"]).status_code, 404)   # no es de Carla
++        self.ok(self.ana.patch(f"/comunidad/publicaciones/{p['id']}", json={"visibilidad": "privada"}))
++        self.assertEqual(self.reporte(self.beto, "Ana", publicacion_id=p["id"]).status_code, 404)     # Beto ya no la ve: no se revela
++        self.ok(self.ana.patch(f"/comunidad/publicaciones/{p['id']}", json={"visibilidad": "publica"}))
++        c = self.ok(self.carla.post(f"/comunidad/publicaciones/{p['id']}/comentarios", json={"texto": "Compren en mi tienda"}))["comentarios"][0]
++        self.assertEqual(self.reporte(self.beto, "Ana", comentario_id=c["id"]).status_code, 404)      # el comentario es de Carla, no de Ana
++        self.ok(self.reporte(self.beto, "Carla", comentario_id=c["id"]))
++        self.assertEqual(self.reporte(self.beto, "Carla", comentario_id=99999).status_code, 404)
++
++    def test_queda_copia_de_la_prueba_aunque_borren_el_comentario(self):
++        p, *_ = self.pub_publica()
++        d = self.ok(self.carla.post(f"/comunidad/publicaciones/{p['id']}/comentarios", json={"texto": "Compren en mi tienda"}))
++        self.ok(self.reporte(self.beto, "Carla", comentario_id=d["comentarios"][0]["id"]))
++        self.ok(self.carla.delete(f"/comunidad/comentarios/{d['comentarios'][0]['id']}"))
++        r = self.ok(self.admin.get("/comunidad/reportes"))["reportes"][0]
++        self.assertEqual(r["evidencia"], "Comentario: «Compren en mi tienda»")
++
++    def test_las_pistas_del_comentario_dicen_quien_puede_reportar(self):
++        p, *_ = self.pub_publica()
++        self.ok(self.carla.post(f"/comunidad/publicaciones/{p['id']}/comentarios", json={"texto": "hola"}))
++        self.assertTrue(self.ok(self.beto.get(f"/comunidad/publicaciones/{p['id']}"))["comentarios"][0]["puede_reportar"])
++        self.assertFalse(self.ok(self.carla.get(f"/comunidad/publicaciones/{p['id']}"))["comentarios"][0]["puede_reportar"])
++        self.assertFalse(self.ok(self.visita.get(f"/comunidad/publicaciones/{p['id']}"))["comentarios"][0]["puede_reportar"])
++        self.assertFalse(self.ok(self.ana.get(f"/comunidad/publicaciones/{p['id']}"))["puede_reportar"])      # la autora no se reporta a sí misma
++        self.assertTrue(self.ok(self.beto.get(f"/comunidad/publicaciones/{p['id']}"))["puede_reportar"])
++        self.assertFalse(self.ok(self.visita.get(f"/comunidad/usuarios/{self.id['Ana']}"))["puede_reportar"])
++        self.assertTrue(self.ok(self.beto.get(f"/comunidad/usuarios/{self.id['Ana']}"))["puede_reportar"])
++
++    def test_limite_de_reportes_por_dia(self):
++        from app.db.models import Reporte
++        with self.S() as db:
++            for _ in range(10):
++                db.add(Reporte(reportante_id=self.id["Ana"], reportado_id=self.id["Beto"], motivo="spam"))
++            db.commit()
++        self.assertEqual(self.reporte(self.ana, "Carla").status_code, 429)
++        self.ok(self.reporte(self.beto, "Carla"))   # el límite es por persona
++
++    def test_atender_con_acciones_retira_la_publicacion_y_suspende_la_cuenta(self):
++        p, *_ = self.pub_publica()
++        r = self.ok(self.reporte(self.beto, "Ana", "datos_falsos", publicacion_id=p["id"]))
++        self.ok(self.admin.post(f"/comunidad/reportes/{r['id']}/resolver", json={"decision": "atendido", "nota": "Precios inventados", "retirar_publicacion": True, "suspender_cuenta": True}))
++        self.assertEqual(self.visita.get(f"/comunidad/publicaciones/{p['id']}").status_code, 404)   # ya no se ve
++        self.assertIn(self.ana.get("/auth/yo").status_code, (401, 403))                              # sesiones cerradas
++        self.assertNotEqual(self.ana.post("/auth/login", json={"correo": "ana@ejemplo.bo", "clave": CLAVE}).status_code, 200)
++        hecho = self.ok(self.admin.get("/comunidad/reportes", params={"estado": "atendido"}))["reportes"][0]
++        self.assertEqual((hecho["nota_admin"], hecho["resuelto_por"]), ("Precios inventados", "Admin"))
++        self.assertEqual(self.ok(self.admin.get("/comunidad/reportes"))["pendientes"], 0)
++
++    def test_descartar_no_lleva_acciones_y_no_se_resuelve_dos_veces(self):
++        p, *_ = self.pub_publica()
++        r = self.ok(self.reporte(self.beto, "Ana", publicacion_id=p["id"]))
++        url = f"/comunidad/reportes/{r['id']}/resolver"
++        self.assertEqual(self.admin.post(url, json={"decision": "descartado", "retirar_publicacion": True}).status_code, 422)
++        self.assertEqual(self.admin.post(url, json={"decision": "quizás"}).status_code, 422)
++        self.ok(self.admin.post(url, json={"decision": "descartado", "nota": "No hay nada"}))
++        self.assertEqual(self.admin.post(url, json={"decision": "atendido"}).status_code, 409)
++        self.assertEqual(self.visita.get(f"/comunidad/publicaciones/{p['id']}").status_code, 200)   # no se tocó
++        self.assertEqual(self.admin.post("/comunidad/reportes/99999/resolver", json={"decision": "descartado"}).status_code, 404)
++
++    def test_no_se_suspende_a_un_administrador_ni_se_retira_lo_que_no_hay(self):
++        r = self.ok(self.beto.post("/comunidad/reportes", json={"usuario_id": 1, "motivo": "spam"}))   # el id 1 es el administrador
++        url = f"/comunidad/reportes/{r['id']}/resolver"
++        self.assertEqual(self.admin.post(url, json={"decision": "atendido", "suspender_cuenta": True}).status_code, 422)
++        self.assertEqual(self.admin.post(url, json={"decision": "atendido", "retirar_publicacion": True}).status_code, 422)   # el reporte no tiene publicación
++        self.ok(self.admin.post(url, json={"decision": "atendido", "nota": "Ya hablamos"}))
++
++    def test_el_perfil_publico_de_quien_reporta_no_cambia_nada_para_la_reportada(self):
++        self.ok(self.reporte(self.beto, "Ana"))
++        self.assertEqual(self.ok(self.ana.get("/comunidad/mias")), [])
++        self.assertNotIn("reporte", str(self.ok(self.ana.get(f"/comunidad/usuarios/{self.id['Ana']}"))).lower())
+diff --git a/frontend/src/App.tsx b/frontend/src/App.tsx
+index b1edc4f..af2b3d0 100644
+--- a/frontend/src/App.tsx
++++ b/frontend/src/App.tsx
+@@ -10,7 +10,7 @@ import { NuevoProyecto } from './components/NuevoProyecto';
+ import { ProyectoVista } from './components/ProyectoVista';
+ import { Administracion } from './components/Administracion';
+ import { MiPlan } from './components/MiPlan';
+-import { ComunidadRutas } from './components/ComunidadRutas';
++import { ComunidadShell } from './components/ComunidadShell';
+ import { BotonPublicar } from './components/BotonPublicar';
+ import { ProveedorPublicaciones } from './publicaciones';
+ import { enlaces, esRutaComunidad, leerRuta, tomarDestino, useRuta } from './ruta';
+@@ -59,14 +59,13 @@ export default function App() {
+     const destino = tomarDestino();
+     if (destino) window.location.hash = destino;
+   }, []);
+-  useEffect(() => {
+-    if (esRutaComunidad(ruta)) { setVista('comunidad'); setMenuAbierto(false); }
+-  }, [ruta]);
++  useEffect(() => { if (esRutaComunidad(ruta)) setMenuAbierto(false); }, [ruta]);
+ 
+   function cambiarVista(v: Vista) {
+-    setVista(v);
+     setMenuAbierto(false);
+-    if (v === 'comunidad' && !esRutaComunidad(leerRuta())) window.location.hash = enlaces.comunidad;
++    // La comunidad es una ventana aparte (con su propia cabecera): no es una vista más de la app. Se abre por su dirección «#/comunidad».
++    if (v === 'comunidad') { if (!esRutaComunidad(leerRuta())) window.location.hash = enlaces.comunidad; return; }
++    setVista(v);
+   }
+ 
+   /** Desde una publicación recién llevada: abre la biblioteca o muestra las plantillas. */
+@@ -77,6 +76,7 @@ export default function App() {
+       setActual(null);
+       if (tipo === 'biblioteca') { setBibTab('bibliotecas'); setBibAbierta(bibs.find((b) => b.id === id) ?? null); } else { setBibAbierta(null); setBibTab('plantillas'); }
+       setVista('bibliotecas');
++      window.location.hash = enlaces.inicio;   // sale de la comunidad y vuelve a la app, ya en lo recién llevado
+     } catch (e) {
+       setMensaje({ texto: mensajeDe(e), error: true });
+     }
+@@ -240,6 +240,14 @@ export default function App() {
+   }
+   useCinta('app', 0, gruposApp);
+ 
++  if (esRutaComunidad(ruta)) {
++    return (
++      <ProveedorPublicaciones>
++        <ComunidadShell onIrA={(t, id) => void abrirLlevado(t, id)} onVolver={() => { window.location.hash = enlaces.inicio; }} />
++      </ProveedorPublicaciones>
++    );
++  }
++
+   return (
+     <ProveedorPublicaciones>
+     <div className="app">
+@@ -283,7 +291,6 @@ export default function App() {
+         {vista === 'modelos' && <Modelos modelos={modelos} onCambio={() => void recargarModelos()} />}
+         {vista === 'diseno' && <DisenoFormularios proyectos={lista} onIrAConfiguracion={() => cambiarVista('configuracion')} />}
+         {vista === 'configuracion' && <Configuracion onIrADiseno={() => cambiarVista('diseno')} />}
+-        {vista === 'comunidad' && <ComunidadRutas onIrA={(t, id) => void abrirLlevado(t, id)} />}
+         {vista === 'plan' && <MiPlan />}
+         {vista === 'admin' && usuario.rol === 'admin' && <Administracion />}
+         {vista === 'nuevo' && (
+diff --git a/frontend/src/api.ts b/frontend/src/api.ts
+index e087169..056a8c9 100644
+--- a/frontend/src/api.ts
++++ b/frontend/src/api.ts
+@@ -8,8 +8,8 @@ import type {
+   ComparacionBimOut, VinculoBimIn, VinculoBimOut, FiltroBim, PrevisualizacionBim, OpcionesBim, CoberturaBim,
+ } from './types';
+ import type {
+-  AccesoOut, CatalogoOut, EditarPublicacionIn, LlevarIn, LlevarOut, OrdenCatalogo, PerfilPublicoOut, PublicacionDetalle, PublicacionTarjeta, PublicarIn,
+-  ResumenComunidad, TipoPublicacion,
++  AccesoOut, CatalogoOut, EditarPublicacionIn, EstadoReporte, LlevarIn, LlevarOut, MiPerfilComunidad, OrdenCatalogo, PerfilEdicion, PerfilPublicoOut,
++  PublicacionDetalle, PublicacionTarjeta, PublicarIn, ReporteIn, ReportesOut, ResolverReporteIn, ResumenComunidad, TipoPublicacion,
+ } from './tiposComunidad';
+ import type { ElementoCrudo } from './bim/extraerIfc';
+ import type {
+@@ -19,6 +19,9 @@ import type {
+ 
+ const BASE = '/api';
+ 
++/** Las fotos de perfil vienen como «/comunidad/usuarios/3/foto?v=2» (relativas a la API): esto las vuelve una dirección usable en <img>. */
++export const urlFoto = (ruta: string | null | undefined) => (ruta ? `${BASE}${ruta}` : undefined);
++
+ /** Se dispara cuando la API responde «sin sesión» a una petición normal (sesión vencida o cerrada en otro lado). */
+ export const EVENTO_SESION_VENCIDA = 'rinocost:sesion-vencida';
+ 
+@@ -113,11 +116,12 @@ export interface UsuarioActual { id: number; correo: string; nombre: string; rol
+ export const api = {
+   // ---- Comunidad (mirar es público: no pide sesión) ----
+   comunidadResumen: () => pedir<ResumenComunidad>('/comunidad/resumen'),
+-  comunidadCatalogo: (f: { q?: string; tipo?: TipoPublicacion | ''; orden?: OrdenCatalogo; pagina?: number; por_pagina?: number }) => {
++  comunidadCatalogo: (f: { q?: string; tipo?: TipoPublicacion | ''; orden?: OrdenCatalogo; ciudad?: string; pagina?: number; por_pagina?: number }) => {
+     const p = new URLSearchParams();
+     if (f.q) p.set('q', f.q);
+     if (f.tipo) p.set('tipo', f.tipo);
+     if (f.orden) p.set('orden', f.orden);
++    if (f.ciudad) p.set('ciudad', f.ciudad);
+     if (f.pagina) p.set('pagina', String(f.pagina));
+     if (f.por_pagina) p.set('por_pagina', String(f.por_pagina));
+     return pedir<CatalogoOut>(`/comunidad/publicaciones?${p}`);
+@@ -126,6 +130,13 @@ export const api = {
+   comunidadPerfil: (id: number) => pedir<PerfilPublicoOut>(`/comunidad/usuarios/${id}`),
+   // ---- Comunidad (con sesión) ----
+   comunidadMias: () => pedir<PublicacionTarjeta[]>('/comunidad/mias'),
++  comunidadMiPerfil: () => pedir<MiPerfilComunidad>('/comunidad/perfil'),
++  comunidadGuardarPerfil: (d: PerfilEdicion) => pedir<MiPerfilComunidad>('/comunidad/perfil', J('PUT', d)),
++  comunidadSubirFoto: (archivo: File) => { const f = new FormData(); f.append('archivo', archivo); return pedir<MiPerfilComunidad>('/comunidad/perfil/foto', { method: 'PUT', body: f }); },
++  comunidadQuitarFoto: () => pedir<MiPerfilComunidad>('/comunidad/perfil/foto', { method: 'DELETE' }),
++  comunidadReportar: (d: ReporteIn) => pedir<{ id: number; mensaje: string }>('/comunidad/reportes', J('POST', d)),
++  comunidadReportes: (estado: EstadoReporte | 'todos' = 'pendiente') => pedir<ReportesOut>(`/comunidad/reportes?estado=${estado}`),
++  comunidadResolverReporte: (id: number, d: ResolverReporteIn) => pedir<{ id: number; estado: EstadoReporte }>(`/comunidad/reportes/${id}/resolver`, J('POST', d)),
+   comunidadPublicar: (d: PublicarIn) => pedir<PublicacionDetalle>('/comunidad/publicaciones', J('POST', d)),
+   comunidadEditar: (id: number, d: EditarPublicacionIn) => pedir<PublicacionDetalle>(`/comunidad/publicaciones/${id}`, J('PATCH', d)),
+   comunidadDespublicar: (id: number) => pedir<void>(`/comunidad/publicaciones/${id}`, { method: 'DELETE' }),
+diff --git a/frontend/src/components/Administracion.tsx b/frontend/src/components/Administracion.tsx
+index 74f0146..df0b92c 100644
+--- a/frontend/src/components/Administracion.tsx
++++ b/frontend/src/components/Administracion.tsx
+@@ -4,15 +4,16 @@ import type { ConfiguracionAdmin, DuracionAdmin, PlanAdmin, PromocionAdmin, Susc
+ import { Auditoria } from './admin/Auditoria';
+ import { Planes } from './admin/Planes';
+ import { Promociones } from './admin/Promociones';
++import { Reportes } from './admin/Reportes';
+ import { Resumen } from './admin/Resumen';
+ import { Suscripciones } from './admin/Suscripciones';
+ import { Usuarios, type FiltroUsuarios } from './admin/Usuarios';
+ import './administracion.css';
+ 
+-type Pestana = 'resumen' | 'usuarios' | 'planes' | 'promociones' | 'suscripciones' | 'auditoria';
++type Pestana = 'resumen' | 'usuarios' | 'planes' | 'promociones' | 'suscripciones' | 'reportes' | 'auditoria';
+ const PESTANAS: { id: Pestana; texto: string }[] = [
+   { id: 'resumen', texto: 'Resumen' }, { id: 'usuarios', texto: 'Usuarios' }, { id: 'planes', texto: 'Planes y precios' },
+-  { id: 'promociones', texto: 'Promociones' }, { id: 'suscripciones', texto: 'Suscripciones' }, { id: 'auditoria', texto: 'Auditoría' },
++  { id: 'promociones', texto: 'Promociones' }, { id: 'suscripciones', texto: 'Suscripciones' }, { id: 'reportes', texto: 'Reportes' }, { id: 'auditoria', texto: 'Auditoría' },
+ ];
+ 
+ /** Panel de la cuenta administradora: personas, planes, promociones, suscripciones y registro de cambios. El servidor exige el rol en cada ruta. */
+@@ -26,6 +27,7 @@ export function Administracion() {
+   const [usuarios, setUsuarios] = useState<UsuarioAdmin[]>([]);
+   const [filtroUsuarios, setFiltroUsuarios] = useState<FiltroUsuarios>('todas');
+   const [error, setError] = useState('');
++  const [reportesPendientes, setReportesPendientes] = useState(0);
+   const [version, setVersion] = useState(0);  // cambia cuando algo se guarda: obliga a las pestañas que dependen de otras a volver a pedir sus datos
+ 
+   const cargar = useCallback(async () => {
+@@ -35,6 +37,7 @@ export function Administracion() {
+     } catch (x) { setError(mensajeDe(x)); }
+   }, []);
+   useEffect(() => { void cargar(); }, [cargar]);
++  useEffect(() => { api.comunidadReportes('pendiente').then((r) => setReportesPendientes(r.pendientes)).catch(() => undefined); }, []);   // para el número junto a «Reportes»
+ 
+   const mesesOfrecidos = duraciones.filter((d) => d.activo).map((d) => d.meses);
+   return (
+@@ -49,7 +52,7 @@ export function Administracion() {
+       <div className="adm-pestanas" role="tablist" aria-label="Secciones de administración">
+         {PESTANAS.map((p) => (
+           <button key={p.id} type="button" role="tab" id={`pest-${p.id}`} aria-selected={pestana === p.id} aria-controls="adm-panel"
+-                  className={pestana === p.id ? 'activa' : undefined} onClick={() => { if (p.id === 'usuarios') setFiltroUsuarios('todas'); setPestana(p.id); }}>{p.texto}</button>
++                  className={pestana === p.id ? 'activa' : undefined} onClick={() => { if (p.id === 'usuarios') setFiltroUsuarios('todas'); setPestana(p.id); }}>{p.texto}{p.id === 'reportes' && reportesPendientes > 0 ? ` (${reportesPendientes})` : ''}</button>
+         ))}
+       </div>
+       <div id="adm-panel" role="tabpanel" aria-labelledby={`pest-${pestana}`} className="adm-panel">
+@@ -58,6 +61,7 @@ export function Administracion() {
+         {pestana === 'planes' && <Planes planes={planes} duraciones={duraciones} config={config} onCambio={() => void cargar()} />}
+         {pestana === 'promociones' && <Promociones promos={promos} planes={planes} usuarios={usuarios} onCambio={() => void cargar()} />}
+         {pestana === 'suscripciones' && <Suscripciones subs={subs} planes={planes} usuarios={usuarios} onCambio={() => void cargar()} />}
++        {pestana === 'reportes' && <Reportes onCambio={setReportesPendientes} />}
+         {pestana === 'auditoria' && <Auditoria key={version} usuarios={usuarios} />}
+       </div>
+     </section>
+diff --git a/frontend/src/components/Avatar.tsx b/frontend/src/components/Avatar.tsx
+new file mode 100644
+index 0000000..f73ccdb
+--- /dev/null
++++ b/frontend/src/components/Avatar.tsx
+@@ -0,0 +1,16 @@
++import { urlFoto } from '../api';
++
++const iniciales = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join('') || '?';
++
++/** Un tono estable por persona (mismo nombre, mismo color), para que las iniciales no se vean todas iguales. */
++const tono = (n: string) => { let h = 0; for (const c of n) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
++
++interface Props { nombre: string; foto?: string | null; tamano?: number; className?: string }
++
++/** Foto de perfil o, si no tiene, sus iniciales sobre un color. Decorativo: el nombre ya se lee al lado. */
++export function Avatar({ nombre, foto, tamano = 36, className }: Props) {
++  const estilo = { width: tamano, height: tamano, fontSize: Math.round(tamano * 0.38) };
++  if (foto) return <img className={`avatar ${className ?? ''}`} style={estilo} src={urlFoto(foto)} alt="" width={tamano} height={tamano} loading="lazy" />;
++  const h = tono(nombre);
++  return <span className={`avatar ${className ?? ''}`} aria-hidden="true" style={{ ...estilo, background: `linear-gradient(135deg, hsl(${h} 70% 52%), hsl(${(h + 40) % 360} 75% 42%))` }}>{iniciales(nombre)}</span>;
++}
+diff --git a/frontend/src/components/BotonPublicar.tsx b/frontend/src/components/BotonPublicar.tsx
+index 7895068..c9aba81 100644
+--- a/frontend/src/components/BotonPublicar.tsx
++++ b/frontend/src/components/BotonPublicar.tsx
+@@ -3,7 +3,7 @@ import { api, mensajeDe } from '../api';
+ import { enlaces } from '../ruta';
+ import { publicacionDe, usePublicaciones } from '../publicaciones';
+ import type { TipoPublicacion } from '../tiposComunidad';
+-import { FormularioPublicacion } from './FormularioPublicacion';
++import { FormularioPublicacion, hoyISO } from './FormularioPublicacion';
+ import './comunidad.css';
+ 
+ interface Props {
+@@ -49,13 +49,14 @@ export function BotonPublicar({ tipo, objetoId, tituloInicial, descripcionInicia
+           <h4>Publicar «{tituloInicial}»</h4>
+           <p className="tenue">Se publica una ficha con lo que tienes ahora. Quien la lleve a su cuenta recibe una <strong>copia</strong>: no podrá cambiar la tuya.</p>
+           <FormularioPublicacion
+-            inicial={{ titulo: tituloInicial, descripcion: descripcionInicial ?? '', visibilidad: 'publica', comentarios_habilitados: true, correos: [] }}
++            inicial={{ titulo: tituloInicial, descripcion: descripcionInicial ?? '', visibilidad: 'publica', comentarios_habilitados: true, correos: [], precios_ciudad: '', precios_moneda: 'BOB', precios_fecha: hoyISO() }}
+             textoBoton="Publicar" ocupado={ocupado} onCancelar={() => setAbierto(false)}
+             onGuardar={async (v) => {
+               setOcupado(true);
+               try {
+                 const p = await api.comunidadPublicar({ tipo, objeto_id: objetoId, titulo: v.titulo.trim(), descripcion: v.descripcion.trim() || undefined,
+-                  visibilidad: v.visibilidad, comentarios_habilitados: v.comentarios_habilitados, correos: v.correos });
++                  visibilidad: v.visibilidad, comentarios_habilitados: v.comentarios_habilitados, correos: v.correos,
++                  precios_ciudad: v.precios_ciudad.trim() || undefined, precios_moneda: v.precios_moneda || undefined, precios_fecha: v.precios_fecha || undefined });
+                 await recargar();
+                 setAbierto(false);
+                 onMensaje(`«${p.titulo}» ya está publicada. Puedes verla y administrarla en Comunidad → Mis publicaciones.`);
+diff --git a/frontend/src/components/Comunidad.tsx b/frontend/src/components/Comunidad.tsx
+index cce0f9a..0263a66 100644
+--- a/frontend/src/components/Comunidad.tsx
++++ b/frontend/src/components/Comunidad.tsx
+@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react';
+ import { api, mensajeDe } from '../api';
+ import { useUsuarioOpcional } from '../sesion';
+ import { enlaces } from '../ruta';
+-import type { CatalogoOut, OrdenCatalogo, TipoPublicacion } from '../tiposComunidad';
+-import { TarjetaPublicacion } from './TarjetaPublicacion';
++import type { CatalogoOut, OrdenCatalogo, ResumenComunidad, TipoPublicacion } from '../tiposComunidad';
++import { IconoTipo, TarjetaPublicacion } from './TarjetaPublicacion';
+ import './comunidad.css';
++import './cmx.css';
+ 
+ const TIPOS: { id: TipoPublicacion | ''; texto: string }[] = [
+   { id: '', texto: 'Todo' }, { id: 'biblioteca', texto: 'Bibliotecas' }, { id: 'plantilla', texto: 'Plantillas' }, { id: 'proyecto', texto: 'Proyectos' },
+@@ -12,19 +13,23 @@ const TIPOS: { id: TipoPublicacion | ''; texto: string }[] = [
+ const ORDENES: { id: OrdenCatalogo; texto: string }[] = [
+   { id: 'recientes', texto: 'Más recientes' }, { id: 'mejor_calificadas', texto: 'Mejor calificadas' }, { id: 'mas_llevadas', texto: 'Más llevadas' },
+ ];
++const cifra = (v: number) => v.toLocaleString('es-BO');
+ 
+-/** Catálogo de la comunidad: buscar, filtrar por tipo y ordenar. Se puede mirar sin cuenta. */
++/** Catálogo de la comunidad: buscar, filtrar por tipo y ciudad, y ordenar. Se puede mirar sin cuenta. */
+ export function Comunidad() {
+   const usuario = useUsuarioOpcional();
+   const [q, setQ] = useState('');
+   const [busqueda, setBusqueda] = useState('');
+   const [tipo, setTipo] = useState<TipoPublicacion | ''>('');
++  const [ciudad, setCiudad] = useState('');
+   const [orden, setOrden] = useState<OrdenCatalogo>('recientes');
+   const [pagina, setPagina] = useState(1);
+   const [datos, setDatos] = useState<CatalogoOut | null>(null);
++  const [resumen, setResumen] = useState<ResumenComunidad | null>(null);
+   const [error, setError] = useState('');
+   const pedido = useRef(0);
+ 
++  useEffect(() => { api.comunidadResumen().then(setResumen).catch(() => undefined); }, []);
+   useEffect(() => {   // espera a que la persona deje de escribir
+     const t = window.setTimeout(() => { setBusqueda(q.trim()); setPagina(1); }, 300);
+     return () => window.clearTimeout(t);
+@@ -33,56 +38,86 @@ export function Comunidad() {
+   useEffect(() => {
+     const mio = ++pedido.current;
+     setError('');
+-    api.comunidadCatalogo({ q: busqueda, tipo, orden, pagina, por_pagina: 12 })
++    api.comunidadCatalogo({ q: busqueda, tipo, orden, ciudad, pagina, por_pagina: 12 })
+       .then((d) => { if (mio === pedido.current) setDatos(d); })
+       .catch((e) => { if (mio === pedido.current) setError(mensajeDe(e)); });
+-  }, [busqueda, tipo, orden, pagina]);
++  }, [busqueda, tipo, orden, ciudad, pagina]);
+ 
+   const paginas = datos ? Math.max(1, Math.ceil(datos.total / datos.por_pagina)) : 1;
++  const hayFiltros = Boolean(busqueda || tipo || ciudad);
++  const limpiar = () => { setQ(''); setBusqueda(''); setTipo(''); setCiudad(''); setPagina(1); };
+   return (
+-    <section className="pantalla-com" aria-labelledby="t-com">
+-      <header className="cab-com">
+-        <div>
+-          <h2 id="t-com">Comunidad</h2>
+-          <p className="tenue">Bibliotecas, plantillas y proyectos que comparten otras personas. Mira lo que hay, llévalo a tu cuenta (todo o solo una parte) y califícalo para ayudar a los demás.</p>
++    <>
++      <section className="cx-hero" aria-labelledby="t-com">
++        <div className="cx-hero-in cx-contenedor">
++          <p className="cx-etiqueta">Comunidad RinoCost</p>
++          <h1 id="t-com">Lo que ya funcionó en otras obras, listo para llevar a la tuya.</h1>
++          <p className="cx-sub">Bibliotecas de precios, plantillas y proyectos que comparten colegas. Llévalos a tu cuenta enteros o solo la parte que necesitas, y ayuda a otros calificando.</p>
++          <div className="cx-busca">
++            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
++            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar en la comunidad" placeholder="Busca por título, ciudad, descripción o autor…" />
++          </div>
++          {resumen && resumen.publicaciones > 0 && (
++            <ul className="cx-cifras" aria-label="La comunidad en cifras">
++              <li><strong>{cifra(resumen.publicaciones)}</strong> {resumen.publicaciones === 1 ? 'publicación' : 'publicaciones'}</li>
++              <li><strong>{cifra(resumen.autores)}</strong> {resumen.autores === 1 ? 'autor' : 'autores'}</li>
++              <li><strong>{cifra(resumen.llevadas)}</strong> {resumen.llevadas === 1 ? 'copia' : 'copias'} en cuentas</li>
++            </ul>
++          )}
+         </div>
+-        {usuario && <a className="boton" href={enlaces.mias}>Mis publicaciones</a>}
+-      </header>
++      </section>
+ 
+-      <div className="filtros-com">
+-        <input type="search" className="campo" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar en la comunidad" placeholder="Buscar por título, descripción o autor" />
+-        <div className="pestanas-com" role="tablist" aria-label="Tipo">
+-          {TIPOS.map((t) => (
+-            <button key={t.id || 'todo'} type="button" role="tab" aria-selected={tipo === t.id} className="pestana-com" onClick={() => { setTipo(t.id); setPagina(1); }}>{t.texto}</button>
+-          ))}
+-        </div>
+-        <label className="orden-com">Ordenar
+-          <select value={orden} onChange={(e) => { setOrden(e.target.value as OrdenCatalogo); setPagina(1); }}>
+-            {ORDENES.map((o) => <option key={o.id} value={o.id}>{o.texto}</option>)}
+-          </select>
+-        </label>
+-      </div>
++      <div className="cx-contenedor">
++        <section className="pantalla-com cx-catalogo" aria-label="Catálogo">
++          <div className="cx-filtros">
++            <div className="pestanas-com" role="tablist" aria-label="Tipo">
++              {TIPOS.map((t) => (
++                <button key={t.id || 'todo'} type="button" role="tab" aria-selected={tipo === t.id} className="pestana-com" onClick={() => { setTipo(t.id); setPagina(1); }}>
++                  {t.id && <IconoTipo tipo={t.id} tamano={16} />}{t.texto}
++                </button>
++              ))}
++            </div>
++            <div className="cx-selectores">
++              {resumen && resumen.ciudades.length > 0 && (
++                <label className="orden-com">Ciudad de los precios
++                  <select value={ciudad} onChange={(e) => { setCiudad(e.target.value); setPagina(1); }}>
++                    <option value="">Todas</option>
++                    {resumen.ciudades.map((c) => <option key={c} value={c}>{c}</option>)}
++                  </select>
++                </label>
++              )}
++              <label className="orden-com">Ordenar
++                <select value={orden} onChange={(e) => { setOrden(e.target.value as OrdenCatalogo); setPagina(1); }}>
++                  {ORDENES.map((o) => <option key={o.id} value={o.id}>{o.texto}</option>)}
++                </select>
++              </label>
++            </div>
++          </div>
+ 
+-      {error && <p className="mensaje error" role="alert">{error}</p>}
+-      {!datos && !error && <p className="tenue" role="status">Cargando…</p>}
+-      {datos && datos.publicaciones.length === 0 && (
+-        <p className="panel vacio-com">
+-          {busqueda || tipo ? 'No hay publicaciones con esos filtros.' : 'Todavía no hay nada publicado. ¡Sé la primera persona en compartir una biblioteca o una plantilla!'}
+-        </p>
+-      )}
+-      {datos && datos.publicaciones.length > 0 && (
+-        <>
+-          <p className="tenue" role="status">{datos.total.toLocaleString('es-BO')} {datos.total === 1 ? 'resultado' : 'resultados'}</p>
+-          <ul className="rejilla-pub">{datos.publicaciones.map((p) => <TarjetaPublicacion key={p.id} p={p} />)}</ul>
+-          {paginas > 1 && (
+-            <nav className="paginacion" aria-label="Páginas">
+-              <button type="button" className="boton" disabled={pagina <= 1} onClick={() => setPagina(pagina - 1)}>← Anterior</button>
+-              <span className="tenue">Página {pagina} de {paginas}</span>
+-              <button type="button" className="boton" disabled={pagina >= paginas} onClick={() => setPagina(pagina + 1)}>Siguiente →</button>
+-            </nav>
++          {error && <p className="mensaje error" role="alert">{error}</p>}
++          {!datos && !error && <p className="tenue" role="status">Cargando…</p>}
++          {datos && datos.publicaciones.length === 0 && (
++            <div className="panel vacio-com">
++              <p>{hayFiltros ? 'No hay publicaciones con esos filtros.' : 'Todavía no hay nada publicado. ¡Sé la primera persona en compartir una biblioteca o una plantilla!'}</p>
++              {hayFiltros && <button type="button" className="boton" onClick={limpiar}>Quitar filtros</button>}
++              {!hayFiltros && !usuario && <a className="boton primario" href={enlaces.registro}>Crear cuenta gratis</a>}
++            </div>
+           )}
+-        </>
+-      )}
+-    </section>
++          {datos && datos.publicaciones.length > 0 && (
++            <>
++              <p className="tenue" role="status">{cifra(datos.total)} {datos.total === 1 ? 'resultado' : 'resultados'}</p>
++              <ul className="rejilla-pub">{datos.publicaciones.map((p) => <TarjetaPublicacion key={p.id} p={p} />)}</ul>
++              {paginas > 1 && (
++                <nav className="paginacion" aria-label="Páginas">
++                  <button type="button" className="boton" disabled={pagina <= 1} onClick={() => setPagina(pagina - 1)}>← Anterior</button>
++                  <span className="tenue">Página {pagina} de {paginas}</span>
++                  <button type="button" className="boton" disabled={pagina >= paginas} onClick={() => setPagina(pagina + 1)}>Siguiente →</button>
++                </nav>
++              )}
++            </>
++          )}
++        </section>
++      </div>
++    </>
+   );
+ }
+diff --git a/frontend/src/components/ComunidadRutas.tsx b/frontend/src/components/ComunidadRutas.tsx
+index 3d781eb..7e2b791 100644
+--- a/frontend/src/components/ComunidadRutas.tsx
++++ b/frontend/src/components/ComunidadRutas.tsx
+@@ -1,18 +1,20 @@
+ import { useEffect } from 'react';
+ import { useRuta } from '../ruta';
+ import { Comunidad } from './Comunidad';
++import { EditarPerfilComunidad } from './EditarPerfilComunidad';
+ import { MisPublicaciones } from './MisPublicaciones';
+ import { PerfilPublico } from './PerfilPublico';
+ import { PublicacionVista } from './PublicacionVista';
+ 
+-/** Las pantallas de la comunidad según el «#» de la dirección. Se usa igual en el sitio público y dentro de la app. */
++/** Las pantallas de la comunidad según el «#» de la dirección. Las muestra <ComunidadShell>, igual para visitas y para quien tiene sesión. */
+ export function ComunidadRutas({ onIrA }: { onIrA?: (tipo: 'biblioteca' | 'plantilla', id: number) => void }) {
+   const ruta = useRuta();
+   useEffect(() => { window.scrollTo(0, 0); }, [ruta.pantalla, 'id' in ruta ? ruta.id : 0]);
+   switch (ruta.pantalla) {
+-    case 'publicacion': return <PublicacionVista id={ruta.id} onIrA={onIrA} />;
++    case 'publicacion': return <div className="cx-contenedor"><PublicacionVista id={ruta.id} onIrA={onIrA} /></div>;
+     case 'perfil': return <PerfilPublico id={ruta.id} />;
+-    case 'mias': return <MisPublicaciones />;
++    case 'mias': return <div className="cx-contenedor"><MisPublicaciones /></div>;
++    case 'miperfil': return <div className="cx-contenedor"><EditarPerfilComunidad /></div>;
+     default: return <Comunidad />;
+   }
+ }
+diff --git a/frontend/src/components/ComunidadShell.tsx b/frontend/src/components/ComunidadShell.tsx
+new file mode 100644
+index 0000000..76c2209
+--- /dev/null
++++ b/frontend/src/components/ComunidadShell.tsx
+@@ -0,0 +1,99 @@
++import { useCallback, useEffect, useRef, useState } from 'react';
++import { api } from '../api';
++import { enlaces, recordarDestino, useRuta } from '../ruta';
++import { useUsuarioOpcional, useSesionOpcional } from '../sesion';
++import type { MiPerfilComunidad } from '../tiposComunidad';
++import logoOscuro from '../assets/logo-oscuro.png';
++import { Avatar } from './Avatar';
++import { ComunidadRutas } from './ComunidadRutas';
++import { EVENTO_PERFIL } from './EditarPerfilComunidad';
++import './comunidad.css';
++import './cmx.css';
++
++interface Props {
++  /** Dentro de la app: abre lo recién llevado (la biblioteca o la plantilla nueva). */
++  onIrA?: (tipo: 'biblioteca' | 'plantilla', id: number) => void;
++  /** Dentro de la app: vuelve a RinoCost. */
++  onVolver?: () => void;
++}
++
++/**
++ * La comunidad como un sitio aparte: su propia cabecera, su propio estilo y su propia navegación, sin el menú de la aplicación.
++ * La ven igual las visitas (sin cuenta) y quienes tienen sesión; estos últimos además tienen su perfil y un camino de vuelta a la app.
++ */
++export function ComunidadShell({ onIrA, onVolver }: Props) {
++  const usuario = useUsuarioOpcional();
++  const sesion = useSesionOpcional();
++  const ruta = useRuta();
++  const [perfil, setPerfil] = useState<MiPerfilComunidad | null>(null);
++  const [menu, setMenu] = useState(false);
++  const caja = useRef<HTMLDivElement>(null);
++
++  const cargarPerfil = useCallback(() => { if (usuario) api.comunidadMiPerfil().then(setPerfil).catch(() => setPerfil(null)); else setPerfil(null); }, [usuario]);
++  useEffect(() => { cargarPerfil(); }, [cargarPerfil]);
++  useEffect(() => { window.addEventListener(EVENTO_PERFIL, cargarPerfil); return () => window.removeEventListener(EVENTO_PERFIL, cargarPerfil); }, [cargarPerfil]);
++
++  useEffect(() => {   // el menú se cierra con Escape o al hacer clic fuera
++    if (!menu) return;
++    const fuera = (e: MouseEvent) => { if (caja.current && !caja.current.contains(e.target as Node)) setMenu(false); };
++    const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(false); };
++    document.addEventListener('mousedown', fuera); document.addEventListener('keydown', tecla);
++    return () => { document.removeEventListener('mousedown', fuera); document.removeEventListener('keydown', tecla); };
++  }, [menu]);
++  useEffect(() => { setMenu(false); }, [ruta]);
++
++  const nombre = perfil?.nombre_publico ?? usuario?.nombre ?? '';
++  const irAEntrar = () => { recordarDestino(); window.location.hash = enlaces.entrar; };
++  const volver = onVolver ?? (() => { window.location.hash = enlaces.inicio; });
++  const enExplorar = ruta.pantalla === 'comunidad' || ruta.pantalla === 'publicacion' || ruta.pantalla === 'perfil';
++
++  return (
++    <div className="cmx cmx-pagina">
++      <a className="cx-saltar" href="#contenido-comunidad" onClick={(e) => { e.preventDefault(); document.getElementById('contenido-comunidad')?.focus(); }}>Saltar al contenido</a>
++      <header className="cx-cab">
++        <div className="cx-cab-in">
++          <a className="cx-marca" href={enlaces.comunidad} aria-label="Comunidad RinoCost, inicio">
++            <img src={logoOscuro} height={34} alt="RinoCost" />
++            <span className="cx-marca-texto">Comunidad</span>
++          </a>
++          <nav className="cx-nav" aria-label="Comunidad">
++            <a href={enlaces.comunidad} aria-current={enExplorar ? 'page' : undefined}>Explorar</a>
++            {usuario && <a href={enlaces.mias} aria-current={ruta.pantalla === 'mias' ? 'page' : undefined}>Mis publicaciones</a>}
++          </nav>
++          <div className="cx-lado">
++            {usuario ? (
++              <>
++                <button type="button" className="cx-volver" onClick={volver}>← Volver a RinoCost</button>
++                <div className="cx-cuenta" ref={caja}>
++                  <button type="button" className="cx-avatar-boton" aria-haspopup="menu" aria-expanded={menu} aria-label={`Menú de ${nombre}`} onClick={() => setMenu((m) => !m)}>
++                    <Avatar nombre={nombre} foto={perfil?.foto} tamano={36} />
++                  </button>
++                  {menu && (
++                    <div className="cx-menu" role="menu">
++                      <p className="cx-menu-nombre"><strong>{nombre}</strong><small>{perfil?.tiene_alias ? 'Con tu alias' : 'Con tu nombre'}</small></p>
++                      <a role="menuitem" href={enlaces.perfil(usuario.id)}>Mi perfil público</a>
++                      <a role="menuitem" href={enlaces.miperfil}>Editar mi perfil</a>
++                      <a role="menuitem" href={enlaces.mias}>Mis publicaciones</a>
++                      <hr />
++                      <button type="button" role="menuitem" onClick={volver}>Volver a RinoCost</button>
++                      {sesion && <button type="button" role="menuitem" onClick={() => void sesion.cerrarSesion()}>Cerrar sesión</button>}
++                    </div>
++                  )}
++                </div>
++              </>
++            ) : (
++              <>
++                <a className="cx-enlace" href={enlaces.inicio}>Acerca de RinoCost</a>
++                <button type="button" className="cx-btn" onClick={irAEntrar}>Entrar</button>
++                <a className="cx-btn primario" href={enlaces.registro} onClick={() => recordarDestino()}>Crear cuenta</a>
++              </>
++            )}
++          </div>
++        </div>
++      </header>
++      <main id="contenido-comunidad" tabIndex={-1} className="cx-main"><ComunidadRutas onIrA={onIrA} /></main>
++      <footer className="cx-pie"><div className="cx-contenedor"><span>© {new Date().getFullYear()} RinoCost · Comunidad</span><span>Lo que se comparte aquí lo publican personas, no RinoCost. Si ves algo indebido, repórtalo desde el perfil o el comentario.</span></div></footer>
++    </div>
++  );
++}
++
+diff --git a/frontend/src/components/DialogoReporte.tsx b/frontend/src/components/DialogoReporte.tsx
+new file mode 100644
+index 0000000..f7f7e76
+--- /dev/null
++++ b/frontend/src/components/DialogoReporte.tsx
+@@ -0,0 +1,89 @@
++import { useEffect, useRef, useState } from 'react';
++import { api, mensajeDe } from '../api';
++import type { MotivoReporte } from '../tiposComunidad';
++import './comunidad.css';
++import './cmx.css';
++
++const MOTIVOS: { id: MotivoReporte; texto: string; ayuda: string }[] = [
++  { id: 'spam', texto: 'Publicidad o spam', ayuda: 'Promociona algo ajeno a la obra o repite enlaces.' },
++  { id: 'ofensivo', texto: 'Contenido ofensivo o acoso', ayuda: 'Insultos, amenazas o trato abusivo.' },
++  { id: 'suplantacion', texto: 'Se hace pasar por otra persona', ayuda: 'Usa un alias o foto para engañar.' },
++  { id: 'datos_falsos', texto: 'Precios o datos engañosos', ayuda: 'Información inventada o claramente falsa.' },
++  { id: 'derechos', texto: 'Material con derechos de autor', ayuda: 'Copió contenido que no es suyo.' },
++  { id: 'otro', texto: 'Otro motivo', ayuda: 'Cuéntanos qué pasó.' },
++];
++
++export interface ObjetivoReporte {
++  usuarioId: number;
++  /** Cómo se la nombra en el diálogo (su alias o nombre público). */
++  nombre: string;
++  publicacionId?: number;
++  comentarioId?: number;
++  /** Qué se está reportando, para que quede claro: «su comentario», «su publicación “X”». */
++  contexto?: string;
++}
++
++/** Ventana para quejarse de una persona (opcionalmente por una publicación o un comentario). La persona reportada nunca sabe quién fue. */
++export function DialogoReporte({ objetivo, onCerrar }: { objetivo: ObjetivoReporte; onCerrar: () => void }) {
++  const [motivo, setMotivo] = useState<MotivoReporte | ''>('');
++  const [detalle, setDetalle] = useState('');
++  const [ocupado, setOcupado] = useState(false);
++  const [error, setError] = useState('');
++  const [listo, setListo] = useState('');
++  const primero = useRef<HTMLInputElement>(null);
++
++  useEffect(() => {
++    primero.current?.focus();
++    const alTeclear = (e: KeyboardEvent) => { if (e.key === 'Escape') onCerrar(); };
++    window.addEventListener('keydown', alTeclear);
++    return () => window.removeEventListener('keydown', alTeclear);
++  }, [onCerrar]);
++
++  const necesitaDetalle = motivo === 'otro';
++  const valido = motivo !== '' && (!necesitaDetalle || detalle.trim().length >= 10);
++
++  async function enviar() {
++    if (!motivo) return;
++    setOcupado(true); setError('');
++    try {
++      const r = await api.comunidadReportar({ usuario_id: objetivo.usuarioId, motivo, detalle: detalle.trim() || undefined, publicacion_id: objetivo.publicacionId, comentario_id: objetivo.comentarioId });
++      setListo(r.mensaje);
++    } catch (e) { setError(mensajeDe(e)); } finally { setOcupado(false); }
++  }
++
++  return (
++    <div className="pub-fondo" onMouseDown={(e) => { if (e.target === e.currentTarget) onCerrar(); }}>
++      <div className="panel pub-panel dlg-reporte" role="dialog" aria-modal="true" aria-labelledby="t-rep">
++        {listo ? (
++          <>
++            <h4 id="t-rep">Reporte enviado</h4>
++            <p role="status">{listo}</p>
++            <div className="acciones"><button type="button" className="boton primario" onClick={onCerrar} autoFocus>Cerrar</button></div>
++          </>
++        ) : (
++          <form onSubmit={(e) => { e.preventDefault(); if (valido) void enviar(); }}>
++            <h4 id="t-rep">Reportar a {objetivo.nombre}</h4>
++            <p className="tenue">{objetivo.contexto ? `Sobre ${objetivo.contexto}. ` : ''}Lo revisa el equipo de RinoCost. {objetivo.nombre} no sabrá que fuiste tú.</p>
++            <fieldset className="form-pub-vis">
++              <legend>¿Qué pasó?</legend>
++              {MOTIVOS.map((m, i) => (
++                <label key={m.id} className={motivo === m.id ? 'opcion-vis activa' : 'opcion-vis'}>
++                  <input ref={i === 0 ? primero : undefined} type="radio" name="motivo" checked={motivo === m.id} onChange={() => setMotivo(m.id)} />
++                  <span><strong>{m.texto}</strong><small>{m.ayuda}</small></span>
++                </label>
++              ))}
++            </fieldset>
++            <label className="campo-bloque">Detalles {necesitaDetalle ? <span className="tenue">(obligatorio, mínimo 10 letras)</span> : <span className="tenue">(opcional)</span>}
++              <textarea className="campo" rows={3} maxLength={1000} value={detalle} onChange={(e) => setDetalle(e.target.value)} placeholder="Ayúdanos a entender: ¿qué viste y dónde?" />
++            </label>
++            {error && <p className="mensaje error" role="alert">{error}</p>}
++            <div className="acciones">
++              <button type="submit" className="boton primario" disabled={ocupado || !valido}>{ocupado ? 'Enviando…' : 'Enviar reporte'}</button>
++              <button type="button" className="boton" onClick={onCerrar}>Cancelar</button>
++            </div>
++          </form>
++        )}
++      </div>
++    </div>
++  );
++}
+diff --git a/frontend/src/components/EditarPerfilComunidad.tsx b/frontend/src/components/EditarPerfilComunidad.tsx
+new file mode 100644
+index 0000000..fa38e88
+--- /dev/null
++++ b/frontend/src/components/EditarPerfilComunidad.tsx
+@@ -0,0 +1,108 @@
++import { useEffect, useRef, useState } from 'react';
++import { api, mensajeDe } from '../api';
++import { enlaces } from '../ruta';
++import type { MiPerfilComunidad } from '../tiposComunidad';
++import { Avatar } from './Avatar';
++import { IconoPin } from './TarjetaPublicacion';
++import './comunidad.css';
++import './cmx.css';
++
++/** Se dispara al guardar el perfil para que la cabecera de la comunidad actualice la foto y el nombre sin recargar. */
++export const EVENTO_PERFIL = 'rinocost:perfil-comunidad';
++
++const FORMATOS = ['image/jpeg', 'image/png', 'image/webp'];
++const MAX_MB = 3;
++
++/** Cómo me ven en la comunidad: alias, foto, ciudad y una línea sobre mí. Con vista previa de la tarjeta tal como la verán. */
++export function EditarPerfilComunidad() {
++  const [perfil, setPerfil] = useState<MiPerfilComunidad | null>(null);
++  const [alias, setAlias] = useState('');
++  const [bio, setBio] = useState('');
++  const [ciudad, setCiudad] = useState('');
++  const [ocupado, setOcupado] = useState(false);
++  const [aviso, setAviso] = useState<{ texto: string; error?: boolean } | null>(null);
++  const archivo = useRef<HTMLInputElement>(null);
++
++  const aplicar = (p: MiPerfilComunidad) => { setPerfil(p); setAlias(p.alias ?? ''); setBio(p.bio ?? ''); setCiudad(p.ciudad ?? ''); };
++  useEffect(() => { api.comunidadMiPerfil().then(aplicar).catch((e) => setAviso({ texto: mensajeDe(e), error: true })); }, []);
++  const avisar = () => window.dispatchEvent(new Event(EVENTO_PERFIL));
++
++  if (!perfil) return <section className="pantalla-com">{aviso ? <p className="mensaje error" role="alert">{aviso.texto}</p> : <p className="tenue" role="status">Cargando…</p>}</section>;
++
++  const nombreVisible = alias.trim() || perfil.nombre_real;
++  const cambios = alias.trim() !== (perfil.alias ?? '') || bio.trim() !== (perfil.bio ?? '') || ciudad.trim() !== (perfil.ciudad ?? '');
++
++  async function guardar() {
++    setOcupado(true); setAviso(null);
++    try { aplicar(await api.comunidadGuardarPerfil({ alias: alias.trim(), bio: bio.trim(), ciudad: ciudad.trim() })); avisar(); setAviso({ texto: 'Perfil guardado.' }); }
++    catch (e) { setAviso({ texto: mensajeDe(e), error: true }); } finally { setOcupado(false); }
++  }
++
++  async function elegirFoto(f: File | undefined) {
++    if (!f) return;
++    if (!FORMATOS.includes(f.type)) { setAviso({ texto: 'Usa una imagen JPG, PNG o WebP.', error: true }); return; }
++    if (f.size > MAX_MB * 1024 * 1024) { setAviso({ texto: `La foto pesa demasiado: el máximo es ${MAX_MB} MB.`, error: true }); return; }
++    setOcupado(true); setAviso(null);
++    try { setPerfil(await api.comunidadSubirFoto(f)); avisar(); setAviso({ texto: 'Foto actualizada.' }); }
++    catch (e) { setAviso({ texto: mensajeDe(e), error: true }); } finally { setOcupado(false); if (archivo.current) archivo.current.value = ''; }
++  }
++
++  async function quitarFoto() {
++    setOcupado(true); setAviso(null);
++    try { setPerfil(await api.comunidadQuitarFoto()); avisar(); setAviso({ texto: 'Foto quitada.' }); }
++    catch (e) { setAviso({ texto: mensajeDe(e), error: true }); } finally { setOcupado(false); }
++  }
++
++  return (
++    <section className="pantalla-com" aria-labelledby="t-miperfil">
++      <p><a className="enlace-simple" href={enlaces.comunidad}>← Comunidad</a></p>
++      <header className="cab-com"><div>
++        <h2 id="t-miperfil">Mi perfil en la comunidad</h2>
++        <p className="tenue">Así te presentas cuando publicas, comentas o calificas. Todo es opcional: si no eliges alias, se muestra tu nombre. Tu correo nunca se muestra.</p>
++      </div></header>
++      {aviso && <p className={aviso.error ? 'mensaje error' : 'mensaje'} role={aviso.error ? 'alert' : 'status'}>{aviso.texto}</p>}
++
++      <div className="editar-perfil">
++        <form className="panel form-perfil" onSubmit={(e) => { e.preventDefault(); void guardar(); }}>
++          <div className="foto-fila">
++            <Avatar nombre={nombreVisible} foto={perfil.foto} tamano={88} />
++            <div className="foto-acciones">
++              <input ref={archivo} type="file" accept={FORMATOS.join(',')} className="solo-lectores" id="in-foto" onChange={(e) => void elegirFoto(e.target.files?.[0])} />
++              <label htmlFor="in-foto" className={ocupado ? 'boton deshabilitado' : 'boton'} role="button" tabIndex={0}
++                     onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); archivo.current?.click(); } }}>{perfil.foto ? 'Cambiar foto' : 'Subir foto'}</label>
++              {perfil.foto && <button type="button" className="boton" disabled={ocupado} onClick={() => void quitarFoto()}>Quitar foto</button>}
++              <small className="tenue">JPG, PNG o WebP de hasta {MAX_MB} MB. Se recorta en cuadrado.</small>
++            </div>
++          </div>
++          <label className="campo-bloque">Alias <span className="tenue">(cómo quieres aparecer)</span>
++            <input className="campo" value={alias} maxLength={30} onChange={(e) => setAlias(e.target.value)} placeholder={perfil.nombre_real} autoComplete="off" />
++            <small className="tenue">De 3 a 30 caracteres: letras, números, espacios, punto, guion o guion bajo. Es único: nadie más puede usar uno igual. Déjalo vacío para usar tu nombre.</small>
++          </label>
++          <label className="campo-bloque">Ciudad <span className="tenue">(dónde trabajas o de dónde son tus precios)</span>
++            <input className="campo" value={ciudad} maxLength={120} onChange={(e) => setCiudad(e.target.value)} placeholder="Ej.: La Paz" />
++            <small className="tenue">También se propone como ciudad de los precios cuando publicas algo nuevo.</small>
++          </label>
++          <label className="campo-bloque">Sobre mí <span className="tenue">(opcional)</span>
++            <textarea className="campo" rows={3} maxLength={300} value={bio} onChange={(e) => setBio(e.target.value)} placeholder="Ej.: Ingeniera civil. Obras de vivienda y vías en el altiplano." />
++            <small className="tenue">{bio.length}/300</small>
++          </label>
++          <div className="acciones">
++            <button type="submit" className="boton primario" disabled={ocupado || !cambios}>{ocupado ? 'Guardando…' : 'Guardar cambios'}</button>
++            {cambios && <button type="button" className="boton" disabled={ocupado} onClick={() => aplicar(perfil)}>Descartar</button>}
++          </div>
++        </form>
++
++        <aside className="vista-previa" aria-label="Vista previa de tu perfil">
++          <p className="tenue">Así te verán</p>
++          <div className="panel previa-tarjeta">
++            <Avatar nombre={nombreVisible} foto={perfil.foto} tamano={64} />
++            <h3>{nombreVisible}</h3>
++            {ciudad.trim() && <p className="chip-lugar"><IconoPin />{ciudad.trim()}</p>}
++            <p className="previa-bio">{bio.trim() || 'Aquí va tu presentación.'}</p>
++          </div>
++          {!alias.trim() && <p className="tenue">Sin alias se muestra tu nombre real. Si prefieres mantenerlo privado, elige un alias.</p>}
++        </aside>
++      </div>
++    </section>
++  );
++}
+diff --git a/frontend/src/components/FormularioPublicacion.tsx b/frontend/src/components/FormularioPublicacion.tsx
+index 634bab4..ceb2feb 100644
+--- a/frontend/src/components/FormularioPublicacion.tsx
++++ b/frontend/src/components/FormularioPublicacion.tsx
+@@ -8,8 +8,14 @@ export interface ValoresPublicacion {
+   comentarios_habilitados: boolean;
+   /** Correos de las personas con acceso (solo cuando la visibilidad es «usuarios»). */
+   correos: string[];
++  /** De qué ciudad son los precios (vacío: se propone la de la región o la del perfil), su moneda (3 letras) y a qué fecha están al día («AAAA-MM-DD»). */
++  precios_ciudad: string;
++  precios_moneda: string;
++  precios_fecha: string;
+ }
+ 
++export const hoyISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
++
+ interface Props {
+   inicial: ValoresPublicacion;
+   textoBoton: string;
+@@ -30,7 +36,7 @@ export const separarCorreos = (texto: string) => [...new Set(texto.split(/[\s,;]
+ export function FormularioPublicacion({ inicial, textoBoton, ocupado, onGuardar, onCancelar }: Props) {
+   const [v, setV] = useState({ ...inicial, correosTexto: inicial.correos.join('\n') });
+   const cambiar = <K extends keyof typeof v>(k: K, valor: (typeof v)[K]) => setV((x) => ({ ...x, [k]: valor }));
+-  const valido = v.titulo.trim().length > 0;
++  const valido = v.titulo.trim().length > 0 && (v.precios_moneda === '' || /^[A-Z]{3}$/.test(v.precios_moneda));
+ 
+   return (
+     <form className="form-pub" onSubmit={(e) => { e.preventDefault(); if (valido) onGuardar({ ...v, correos: v.visibilidad === 'usuarios' ? separarCorreos(v.correosTexto) : [] }); }}>
+@@ -40,6 +46,23 @@ export function FormularioPublicacion({ inicial, textoBoton, ocupado, onGuardar,
+       <label className="campo-bloque">Descripción <span className="tenue">(opcional: qué incluye, de dónde salen los datos, para qué sirve)</span>
+         <textarea className="campo" rows={3} value={v.descripcion} maxLength={2000} onChange={(e) => cambiar('descripcion', e.target.value)} />
+       </label>
++      <fieldset className="form-pub-precios">
++        <legend>Sobre los precios</legend>
++        <p className="tenue">Ayuda a quien la lleve a saber si le sirve: los precios cambian según la ciudad y el momento.</p>
++        <div className="fila-precios">
++          <label className="campo-bloque">Ciudad de los precios
++            <input className="campo" value={v.precios_ciudad} maxLength={120} onChange={(e) => cambiar('precios_ciudad', e.target.value)} placeholder="Ej.: La Paz" />
++          </label>
++          <label className="campo-bloque">Moneda
++            <input className="campo" list="monedas-com" value={v.precios_moneda} maxLength={3} onChange={(e) => cambiar('precios_moneda', e.target.value.toUpperCase())} placeholder="BOB" />
++            <datalist id="monedas-com"><option value="BOB" /><option value="USD" /><option value="EUR" /></datalist>
++          </label>
++          <label className="campo-bloque">Precios al día
++            <input className="campo" type="date" value={v.precios_fecha} max={hoyISO()} onChange={(e) => cambiar('precios_fecha', e.target.value)} />
++          </label>
++        </div>
++        <button type="button" className="enlace" onClick={() => cambiar('precios_fecha', hoyISO())}>Marcar como actualizados hoy</button>
++      </fieldset>
+       <fieldset className="form-pub-vis">
+         <legend>¿Quién puede verla?</legend>
+         {OPCIONES.map((o) => (
+diff --git a/frontend/src/components/MisPublicaciones.tsx b/frontend/src/components/MisPublicaciones.tsx
+index 5bf5eca..0d93953 100644
+--- a/frontend/src/components/MisPublicaciones.tsx
++++ b/frontend/src/components/MisPublicaciones.tsx
+@@ -4,6 +4,7 @@ import { enlaces } from '../ruta';
+ import type { PublicacionTarjeta } from '../tiposComunidad';
+ import { TarjetaPublicacion } from './TarjetaPublicacion';
+ import './comunidad.css';
++import './cmx.css';
+ 
+ /** Todo lo que la persona publicó, en cualquier visibilidad. Desde cada una se administra quién la ve, los comentarios y se quita. */
+ export function MisPublicaciones() {
+@@ -16,8 +17,9 @@ export function MisPublicaciones() {
+       <header className="cab-com">
+         <div>
+           <h2 id="t-mias">Mis publicaciones</h2>
+-          <p className="tenue">Para publicar algo nuevo, ve a <strong>Bibliotecas</strong> (o a Plantillas) y usa «Publicar en la comunidad». Abre una publicación para cambiar quién la ve, activar o desactivar los comentarios o quitarla.</p>
++          <p className="tenue">Para publicar algo nuevo, vuelve a RinoCost, ve a <strong>Bibliotecas</strong> (o a Plantillas) y usa «Publicar en la comunidad». Abre una publicación para cambiar quién la ve, sus precios, activar o desactivar los comentarios o quitarla.</p>
+         </div>
++        <a className="boton" href={enlaces.miperfil}>Editar mi perfil</a>
+       </header>
+       {error && <p className="mensaje error" role="alert">{error}</p>}
+       {!lista && !error && <p className="tenue" role="status">Cargando…</p>}
+diff --git a/frontend/src/components/PerfilPublico.tsx b/frontend/src/components/PerfilPublico.tsx
+index e40698a..6403059 100644
+--- a/frontend/src/components/PerfilPublico.tsx
++++ b/frontend/src/components/PerfilPublico.tsx
+@@ -1,44 +1,65 @@
+ import { useEffect, useState } from 'react';
+ import { api, mensajeDe } from '../api';
+ import { enlaces } from '../ruta';
++import { recordarDestino } from '../ruta';
++import { useUsuarioOpcional } from '../sesion';
+ import type { PerfilPublicoOut } from '../tiposComunidad';
++import { Avatar } from './Avatar';
++import { DialogoReporte } from './DialogoReporte';
+ import { Estrellas } from './Estrellas';
+-import { TarjetaPublicacion } from './TarjetaPublicacion';
++import { IconoPin, TarjetaPublicacion } from './TarjetaPublicacion';
+ import './comunidad.css';
++import './cmx.css';
+ 
+ const fecha = new Intl.DateTimeFormat('es-BO', { month: 'long', year: 'numeric' });
+-const iniciales = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join('') || '?';
+ 
+ /** Perfil público: quién es y lo que compartió (solo lo que esta visita puede ver). No muestra correos ni datos privados. */
+ export function PerfilPublico({ id }: { id: number }) {
++  const usuario = useUsuarioOpcional();
+   const [perfil, setPerfil] = useState<PerfilPublicoOut | null>(null);
+   const [error, setError] = useState('');
++  const [reportando, setReportando] = useState(false);
+   useEffect(() => {
+     setPerfil(null); setError('');
+     api.comunidadPerfil(id).then(setPerfil).catch((e) => setError(mensajeDe(e)));
+   }, [id]);
+ 
+-  if (error) return <section className="pantalla-com"><p className="mensaje error" role="alert">{error}</p><a className="boton" href={enlaces.comunidad}>← Volver a la comunidad</a></section>;
+-  if (!perfil) return <section className="pantalla-com"><p className="tenue" role="status">Cargando…</p></section>;
++  if (error) return <div className="cx-contenedor"><section className="pantalla-com"><p className="mensaje error" role="alert">{error}</p><a className="boton" href={enlaces.comunidad}>← Volver a la comunidad</a></section></div>;
++  if (!perfil) return <div className="cx-contenedor"><section className="pantalla-com"><p className="tenue" role="status">Cargando…</p></section></div>;
+   const e = perfil.estadisticas;
++  const irAEntrar = () => { recordarDestino(); window.location.hash = enlaces.entrar; };
+   return (
+-    <section className="pantalla-com" aria-labelledby="t-perfil">
+-      <p><a className="enlace-simple" href={enlaces.comunidad}>← Comunidad</a></p>
+-      <header className="cab-perfil">
+-        <span className="avatar-perfil" aria-hidden="true">{iniciales(perfil.nombre)}</span>
+-        <div>
+-          <h2 id="t-perfil">{perfil.nombre}{perfil.es_yo && <span className="tp-marca"> Eres tú</span>}</h2>
+-          <p className="tenue">En RinoCost desde {fecha.format(new Date(perfil.miembro_desde))}</p>
+-        </div>
++    <section aria-labelledby="t-perfil">
++      <div className="cx-portada-perfil" aria-hidden="true" />
++      <div className="cx-contenedor">
++        <header className="cab-perfil">
++          <Avatar nombre={perfil.nombre} foto={perfil.foto} tamano={112} className="avatar-grande" />
++          <div className="cab-perfil-datos">
++            <h1 id="t-perfil">{perfil.nombre}{perfil.es_yo && <span className="tp-marca"> Eres tú</span>}</h1>
++            <p className="tenue cab-perfil-meta">
++              {perfil.ciudad && <span className="chip-lugar"><IconoPin />{perfil.ciudad}</span>}
++              <span>En RinoCost desde {fecha.format(new Date(perfil.miembro_desde))}</span>
++            </p>
++            {perfil.bio && <p className="perfil-bio">{perfil.bio}</p>}
++          </div>
++          <div className="cab-perfil-acciones">
++            {perfil.es_yo && <a className="boton" href={enlaces.miperfil}>Editar mi perfil</a>}
++            {perfil.puede_reportar && <button type="button" className="boton discreto" onClick={() => setReportando(true)}>Reportar</button>}
++            {!usuario && <button type="button" className="boton discreto" onClick={irAEntrar} title="Para reportar a alguien necesitas una cuenta">Reportar</button>}
++          </div>
++        </header>
+         <ul className="cifras-perfil" aria-label="Resumen">
+           <li><strong>{e.publicaciones}</strong><span>{e.publicaciones === 1 ? 'publicación' : 'publicaciones'}</span></li>
+           <li><strong>{e.llevadas}</strong><span>{e.llevadas === 1 ? 'copia' : 'copias'}</span></li>
+           <li><Estrellas promedio={e.promedio} total={e.calificaciones} /></li>
+         </ul>
+-      </header>
+-      {perfil.publicaciones.length === 0
+-        ? <p className="panel vacio-com">{perfil.nombre} todavía no tiene publicaciones que puedas ver.</p>
+-        : <ul className="rejilla-pub">{perfil.publicaciones.map((p) => <TarjetaPublicacion key={p.id} p={p} />)}</ul>}
++        <div className="pantalla-com">
++          {perfil.publicaciones.length === 0
++            ? <p className="panel vacio-com">{perfil.nombre} todavía no tiene publicaciones que puedas ver.</p>
++            : <ul className="rejilla-pub">{perfil.publicaciones.map((p) => <TarjetaPublicacion key={p.id} p={p} />)}</ul>}
++        </div>
++      </div>
++      {reportando && <DialogoReporte objetivo={{ usuarioId: perfil.id, nombre: perfil.nombre }} onCerrar={() => setReportando(false)} />}
+     </section>
+   );
+ }
+diff --git a/frontend/src/components/Portada.tsx b/frontend/src/components/Portada.tsx
+index b62118f..bf58169 100644
+--- a/frontend/src/components/Portada.tsx
++++ b/frontend/src/components/Portada.tsx
+@@ -85,7 +85,7 @@ export function Portada() {
+           )}
+           {destacadas === null && <p className="tenue" role="status">Cargando…</p>}
+           {destacadas && destacadas.length === 0 && <p className="panel">Todavía no hay publicaciones. <a href={enlaces.registro}>Crea tu cuenta</a> y sé la primera persona en compartir.</p>}
+-          {destacadas && destacadas.length > 0 && <ul className="rejilla-pub">{destacadas.map((p) => <TarjetaPublicacion key={p.id} p={p} />)}</ul>}
++          {destacadas && destacadas.length > 0 && <div className="cmx cmx-inline"><ul className="rejilla-pub">{destacadas.map((p) => <TarjetaPublicacion key={p.id} p={p} />)}</ul></div>}
+         </div>
+       </section>
+ 
+diff --git a/frontend/src/components/PublicacionVista.tsx b/frontend/src/components/PublicacionVista.tsx
+index 32840c7..9a624a3 100644
+--- a/frontend/src/components/PublicacionVista.tsx
++++ b/frontend/src/components/PublicacionVista.tsx
+@@ -5,10 +5,14 @@ import { useUsuarioOpcional } from '../sesion';
+ import { enlaces, recordarDestino } from '../ruta';
+ import { usePublicaciones } from '../publicaciones';
+ import type { ContenidoBiblioteca, ContenidoProyecto, ItemBibPrevia, LlevarOut, PublicacionDetalle } from '../tiposComunidad';
++import { antiguedadPrecios, fechaCorta } from '../formatoComunidad';
++import { Avatar } from './Avatar';
++import { DialogoReporte, type ObjetivoReporte } from './DialogoReporte';
+ import { EntradaEstrellas, Estrellas } from './Estrellas';
+ import { FormularioPublicacion } from './FormularioPublicacion';
+-import { NOMBRE_TIPO, cifrasTexto } from './TarjetaPublicacion';
++import { IconoPin, IconoTipo, NOMBRE_TIPO, cifrasTexto } from './TarjetaPublicacion';
+ import './comunidad.css';
++import './cmx.css';
+ 
+ const fecha = new Intl.DateTimeFormat('es-BO', { dateStyle: 'medium' });
+ const fechaHora = new Intl.DateTimeFormat('es-BO', { dateStyle: 'medium', timeStyle: 'short' });
+@@ -30,6 +34,7 @@ export function PublicacionVista({ id, onIrA }: Props) {
+   const [error, setError] = useState('');
+   const [aviso, setAviso] = useState<{ texto: string; error?: boolean } | null>(null);
+   const [seleccion, setSeleccion] = useState<Seleccion>(vacia);
++  const [reporte, setReporte] = useState<ObjetivoReporte | null>(null);
+ 
+   const cargar = useCallback(async () => {
+     try { setDet(await api.comunidadPublicacion(id)); setError(''); } catch (e) { setDet(null); setError(mensajeDe(e)); }
+@@ -58,12 +63,19 @@ export function PublicacionVista({ id, onIrA }: Props) {
+ 
+       <header className="cab-pub">
+         <div>
+-          <p className="tp-cab"><span className={`tp-tipo ${det.tipo}`}>{NOMBRE_TIPO[det.tipo]}</span>
++          <p className="tp-cab"><span className={`tp-tipo ${det.tipo}`}><IconoTipo tipo={det.tipo} tamano={14} />{NOMBRE_TIPO[det.tipo]}</span>
+             {det.visibilidad === 'usuarios' && <span className="tp-marca">{esAutor ? 'Compartida con personas elegidas' : 'Compartida contigo'}</span>}
+             {det.visibilidad === 'privada' && <span className="tp-marca">Privada</span>}</p>
+           <h2 id="t-pub">{det.titulo}</h2>
+-          <p className="tenue">de <a href={enlaces.perfil(det.autor.id)}>{det.autor.nombre}</a> · publicada el {fecha.format(new Date(det.creado_en))} · {cifrasTexto(det)} · {det.llevadas.toLocaleString('es-BO')} {det.llevadas === 1 ? 'copia' : 'copias'}</p>
++          <p className="pub-autor">
++            <Avatar nombre={det.autor.nombre} foto={det.autor.foto} tamano={40} />
++            <span><a href={enlaces.perfil(det.autor.id)}><strong>{det.autor.nombre}</strong></a>
++              <small className="tenue">{det.autor.ciudad ? `${det.autor.ciudad} · ` : ''}publicada el {fecha.format(new Date(det.creado_en))}</small></span>
++          </p>
++          <p className="tenue">{cifrasTexto(det)} · {det.llevadas.toLocaleString('es-BO')} {det.llevadas === 1 ? 'copia' : 'copias'}</p>
+           {det.descripcion && <p className="pub-desc">{det.descripcion}</p>}
++          <FichaPrecios det={det} />
++          {det.puede_reportar && <p><button type="button" className="enlace discreto" onClick={() => setReporte({ usuarioId: det.autor.id, nombre: det.autor.nombre, publicacionId: det.id, contexto: `su publicación «${det.titulo}»` })}>Reportar esta publicación</button></p>}
+         </div>
+         <div className="pub-valoracion">
+           <Estrellas promedio={det.calificacion.promedio} total={total} />
+@@ -98,8 +110,9 @@ export function PublicacionVista({ id, onIrA }: Props) {
+       </section>
+ 
+       <Contenido det={det} seleccion={seleccion} onSeleccion={(fn) => setSeleccion(fn)} />
+-      <Comentarios det={det} usuario={usuario !== null} onEntrar={irAEntrar} accion={accion} />
++      <Comentarios det={det} usuario={usuario !== null} onEntrar={irAEntrar} accion={accion} onReportar={setReporte} />
+       {esAutor && <Administrar det={det} accion={accion} onAviso={hecho} onRecargarMias={() => recargarMias().catch(() => undefined)} />}
++      {reporte && <DialogoReporte objetivo={reporte} onCerrar={() => setReporte(null)} />}
+     </article>
+   );
+ }
+@@ -207,7 +220,7 @@ function Contenido({ det, seleccion, onSeleccion }: { det: PublicacionDetalle; s
+     <section className="panel" aria-labelledby="t-inc">
+       <h3 id="t-inc">Qué incluye</h3>
+       {det.tipo === 'biblioteca'
+-        ? <ContenidoBib c={det.contenido as ContenidoBiblioteca} items={items} filtro={filtro} setFiltro={setFiltro} puedeElegir={puedeElegir}
++        ? <ContenidoBib c={det.contenido as ContenidoBiblioteca} moneda={det.precios.moneda} items={items} filtro={filtro} setFiltro={setFiltro} puedeElegir={puedeElegir}
+                         marcar={(ids, poner) => setItems((s) => alternar(s, ids, poner))} />
+         : <ContenidoProy c={det.contenido as ContenidoProyecto} items={items} modulos={modulos} filtro={filtro} setFiltro={setFiltro} puedeElegir={puedeElegir}
+                          marcarItems={(ids, poner) => setItems((s) => alternar(s, ids, poner))} marcarModulo={(id, poner) => setModulos((s) => alternar(s, [id], poner))} />}
+@@ -215,8 +228,8 @@ function Contenido({ det, seleccion, onSeleccion }: { det: PublicacionDetalle; s
+   );
+ }
+ 
+-function ContenidoBib({ c, items, filtro, setFiltro, puedeElegir, marcar }: {
+-  c: ContenidoBiblioteca; items: Set<number>; filtro: string; setFiltro: (t: string) => void; puedeElegir: boolean; marcar: (ids: number[], poner: boolean) => void;
++function ContenidoBib({ c, moneda, items, filtro, setFiltro, puedeElegir, marcar }: {
++  c: ContenidoBiblioteca; moneda: string | null; items: Set<number>; filtro: string; setFiltro: (t: string) => void; puedeElegir: boolean; marcar: (ids: number[], poner: boolean) => void;
+ }) {
+   const visibles = useMemo(() => { const f = norm(filtro.trim()); return f ? c.items.filter((i) => norm(i.nombre).includes(f)) : c.items; }, [c.items, filtro]);
+   const porGrupo = useMemo(() => { const m = new Map<number | null, ItemBibPrevia[]>(); for (const i of visibles) { const l = m.get(i.grupo_id) ?? []; l.push(i); m.set(i.grupo_id, l); } return m; }, [visibles]);
+@@ -227,7 +240,7 @@ function ContenidoBib({ c, items, filtro, setFiltro, puedeElegir, marcar }: {
+     <li key={i.id} className="fila-prev">
+       {puedeElegir && <input type="checkbox" aria-label={`Llevar ${i.nombre}`} checked={items.has(i.id)} onChange={(e) => marcar([i.id], e.target.checked)} />}
+       <span className="fp-nombre">{i.nombre}</span><span className="tenue">{i.unidad}</span>
+-      <span className="tenue" title="Costo directo con los precios de la persona autora">{i.costo_directo ? `Bs ${Number(i.costo_directo).toLocaleString('es-BO', { minimumFractionDigits: 2 })}${i.incompleto ? '*' : ''}` : '—'}</span>
++      <span className="tenue" title="Costo directo con los precios de la persona autora">{i.costo_directo ? `${!moneda || moneda === 'BOB' ? 'Bs' : moneda} ${Number(i.costo_directo).toLocaleString('es-BO', { minimumFractionDigits: 2 })}${i.incompleto ? '*' : ''}` : '—'}</span>
+     </li>
+   );
+   const grupo = (g: { id: number; nombre: string }): ReactElement | null => {
+@@ -312,8 +325,8 @@ function ContenidoProy({ c, items, modulos, filtro, setFiltro, puedeElegir, marc
+ const MAX_PREVIA = 3000;
+ 
+ // ---------------------------------------------------------------------------------------------- comentarios
+-function Comentarios({ det, usuario, onEntrar, accion }: {
+-  det: PublicacionDetalle; usuario: boolean; onEntrar: () => void; accion: (fn: () => Promise<unknown>, ok?: string) => Promise<void>;
++function Comentarios({ det, usuario, onEntrar, accion, onReportar }: {
++  det: PublicacionDetalle; usuario: boolean; onEntrar: () => void; accion: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; onReportar: (o: ObjetivoReporte) => void;
+ }) {
+   const [texto, setTexto] = useState('');
+   const [ocupado, setOcupado] = useState(false);
+@@ -331,9 +344,13 @@ function Comentarios({ det, usuario, onEntrar, accion }: {
+         <ul className="lista-comentarios">
+           {det.comentarios.map((c) => (
+             <li key={c.id}>
+-              <p className="com-cab"><a href={enlaces.perfil(c.autor.id)}><strong>{c.autor.nombre}</strong></a> <span className="tenue">{fechaHora.format(new Date(c.creado_en))}</span>
+-                {c.puede_borrar && <button type="button" className="enlace" onClick={() => { if (window.confirm('¿Borrar este comentario?')) void accion(() => api.comunidadBorrarComentario(c.id), 'Comentario borrado.'); }}>Borrar</button>}</p>
+-              <p className="com-texto">{c.texto}</p>
++              <Avatar nombre={c.autor.nombre} foto={c.autor.foto} tamano={34} />
++              <div className="com-cuerpo">
++                <p className="com-cab"><a href={enlaces.perfil(c.autor.id)}><strong>{c.autor.nombre}</strong></a> <span className="tenue">{fechaHora.format(new Date(c.creado_en))}</span>
++                  {c.puede_borrar && <button type="button" className="enlace" onClick={() => { if (window.confirm('¿Borrar este comentario?')) void accion(() => api.comunidadBorrarComentario(c.id), 'Comentario borrado.'); }}>Borrar</button>}
++                  {c.puede_reportar && <button type="button" className="enlace discreto" onClick={() => onReportar({ usuarioId: c.autor.id, nombre: c.autor.nombre, publicacionId: det.id, comentarioId: c.id, contexto: 'su comentario' })}>Reportar</button>}</p>
++                <p className="com-texto">{c.texto}</p>
++              </div>
+             </li>
+           ))}
+         </ul>
+@@ -352,12 +369,14 @@ function Administrar({ det, accion, onAviso, onRecargarMias }: {
+       <h3 id="t-adm">Administrar mi publicación</h3>
+       <FormularioPublicacion
+         key={`${det.actualizado_en}-${det.con_acceso?.length ?? 0}`}
+-        inicial={{ titulo: det.titulo, descripcion: det.descripcion ?? '', visibilidad: det.visibilidad, comentarios_habilitados: det.comentarios_habilitados, correos: (det.con_acceso ?? []).map((p) => p.correo) }}
++        inicial={{ titulo: det.titulo, descripcion: det.descripcion ?? '', visibilidad: det.visibilidad, comentarios_habilitados: det.comentarios_habilitados, correos: (det.con_acceso ?? []).map((p) => p.correo),
++                   precios_ciudad: det.precios.ciudad ?? '', precios_moneda: det.precios.moneda ?? '', precios_fecha: det.precios.fecha ?? '' }}
+         textoBoton="Guardar cambios" ocupado={ocupado}
+         onGuardar={async (v) => {
+           setOcupado(true);
+           try {
+-            await api.comunidadEditar(det.id, { titulo: v.titulo.trim(), descripcion: v.descripcion.trim(), visibilidad: v.visibilidad, comentarios_habilitados: v.comentarios_habilitados });
++            await api.comunidadEditar(det.id, { titulo: v.titulo.trim(), descripcion: v.descripcion.trim(), visibilidad: v.visibilidad, comentarios_habilitados: v.comentarios_habilitados,
++              precios_ciudad: v.precios_ciudad.trim(), precios_moneda: v.precios_moneda, precios_fecha: v.precios_fecha || null });
+             let extra = '';
+             if (v.visibilidad === 'usuarios') {
+               const r = await api.comunidadAcceso(det.id, v.correos);
+@@ -380,3 +399,21 @@ function Administrar({ det, accion, onAviso, onRecargarMias }: {
+     </section>
+   );
+ }
++
++// ---------------------------------------------------------------------------------------------- precios: de dónde y de cuándo
++/** Ciudad, moneda y fecha de los precios, con un aviso si hace mucho que no se actualizan. */
++function FichaPrecios({ det }: { det: PublicacionDetalle }) {
++  const p = det.precios;
++  const a = antiguedadPrecios(p);
++  if (!p.ciudad && !p.moneda && !a) return <p className="ficha-precios vacia tenue">Quien publicó no indicó la ciudad ni la fecha de los precios.</p>;
++  return (
++    <dl className="ficha-precios" aria-label="Sobre los precios">
++      {p.ciudad && <div><dt>Ciudad</dt><dd><IconoPin /> {p.ciudad}</dd></div>}
++      {p.moneda && <div><dt>Moneda</dt><dd>{p.moneda}</dd></div>}
++      {a && p.fecha && <div className={a.viejo ? 'vieja' : undefined}><dt>Precios al día</dt><dd>{fechaCorta(p.fecha)} <small>({a.texto})</small></dd></div>}
++      <div><dt>Ficha editada</dt><dd>{fecha.format(new Date(det.actualizado_en))}</dd></div>
++      {a?.viejo && <p className="aviso-precios" role="note">Estos precios tienen más de seis meses. Revísalos antes de usarlos en un presupuesto.</p>}
++    </dl>
++  );
++}
++
+diff --git a/frontend/src/components/SitioPublico.tsx b/frontend/src/components/SitioPublico.tsx
+index 41d53df..a42a997 100644
+--- a/frontend/src/components/SitioPublico.tsx
++++ b/frontend/src/components/SitioPublico.tsx
+@@ -3,7 +3,7 @@ import { enlaces, useRuta } from '../ruta';
+ import logoClaro from '../assets/logo-claro.png';
+ import logoOscuro from '../assets/logo-oscuro.png';
+ import { Acceso } from './Acceso';
+-import { ComunidadRutas } from './ComunidadRutas';
++import { ComunidadShell } from './ComunidadShell';
+ import { Portada } from './Portada';
+ import './portada.css';
+ 
+@@ -13,7 +13,7 @@ interface Props { onEntra: (u: UsuarioActual) => void; aviso?: string }
+ export function SitioPublico({ onEntra, aviso }: Props) {
+   const ruta = useRuta();
+ 
+-  if (ruta.pantalla === 'entrar' || ruta.pantalla === 'registro' || ruta.pantalla === 'mias') {   // «mias» pide cuenta: tras entrar, la app abre esa misma dirección
++  if (ruta.pantalla === 'entrar' || ruta.pantalla === 'registro' || ruta.pantalla === 'mias' || ruta.pantalla === 'miperfil') {   // «mias» y «miperfil» piden cuenta: tras entrar, la app abre esa misma dirección
+     return (
+       <>
+         <a className="sp-volver" href={enlaces.inicio}>← Volver al inicio</a>
+@@ -21,7 +21,7 @@ export function SitioPublico({ onEntra, aviso }: Props) {
+       </>
+     );
+   }
+-  const enComunidad = ruta.pantalla !== 'inicio';
++  if (ruta.pantalla !== 'inicio') return <ComunidadShell />;   // la comunidad es un sitio aparte, con su propia cabecera
+   return (
+     <div className="sitio-publico">
+       <a className="sp-saltar" href="#contenido-publico" onClick={(e) => { e.preventDefault(); document.getElementById('contenido-publico')?.focus(); }}>Saltar al contenido</a>
+@@ -32,8 +32,8 @@ export function SitioPublico({ onEntra, aviso }: Props) {
+             <img className="sp-logo-oscuro" src={logoOscuro} width={180} height={42} alt="" />
+           </a>
+           <nav className="sp-nav" aria-label="Principal">
+-            <a href={enlaces.inicio} aria-current={!enComunidad ? 'page' : undefined}>Inicio</a>
+-            <a href={enlaces.comunidad} aria-current={enComunidad ? 'page' : undefined}>Comunidad</a>
++            <a href={enlaces.inicio} aria-current="page">Inicio</a>
++            <a href={enlaces.comunidad}>Comunidad</a>
+           </nav>
+           <div className="sp-acceso">
+             <a className="boton" href={enlaces.entrar}>Entrar</a>
+@@ -41,7 +41,7 @@ export function SitioPublico({ onEntra, aviso }: Props) {
+           </div>
+         </div>
+       </header>
+-      <main id="contenido-publico" tabIndex={-1}>{enComunidad ? <div className="pt-contenedor"><ComunidadRutas /></div> : <Portada />}</main>
++      <main id="contenido-publico" tabIndex={-1}><Portada /></main>
+       <footer className="sp-pie"><div className="pt-contenedor">© {new Date().getFullYear()} RinoCost · Presupuesta, planifica, ahorra.</div></footer>
+     </div>
+   );
+diff --git a/frontend/src/components/TarjetaPublicacion.tsx b/frontend/src/components/TarjetaPublicacion.tsx
+index 41bc2e2..86b4f56 100644
+--- a/frontend/src/components/TarjetaPublicacion.tsx
++++ b/frontend/src/components/TarjetaPublicacion.tsx
+@@ -1,10 +1,27 @@
+ import { enlaces } from '../ruta';
++import { antiguedadPrecios, fechaCorta } from '../formatoComunidad';
+ import type { PublicacionTarjeta, TipoPublicacion } from '../tiposComunidad';
++import { Avatar } from './Avatar';
+ import { Estrellas } from './Estrellas';
+ import './comunidad.css';
++import './cmx.css';
+ 
+ export const NOMBRE_TIPO: Record<TipoPublicacion, string> = { biblioteca: 'Biblioteca', plantilla: 'Plantilla', proyecto: 'Proyecto' };
+ 
++const ICONO_TIPO: Record<TipoPublicacion, string> = {
++  biblioteca: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5zM20 17v4H6.5A2.5 2.5 0 0 1 4 18.5',
++  plantilla: 'M12 3 3 8l9 5 9-5zM3 13l9 5 9-5M3 17.5l9 5 9-5',
++  proyecto: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
++};
++
++export const IconoTipo = ({ tipo, tamano = 22 }: { tipo: TipoPublicacion; tamano?: number }) => (
++  <svg viewBox="0 0 24 24" width={tamano} height={tamano} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICONO_TIPO[tipo]} /></svg>
++);
++
++export const IconoPin = () => (
++  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z" /><circle cx="12" cy="10" r="2.5" /></svg>
++);
++
+ const n = (v: number) => v.toLocaleString('es-BO');
+ const plural = (v: number, uno: string, varios: string) => `${n(v)} ${v === 1 ? uno : varios}`;
+ 
+@@ -15,24 +32,42 @@ export function cifrasTexto(p: PublicacionTarjeta): string {
+     : `${plural(c.modulos ?? 0, 'módulo', 'módulos')} · ${plural(c.items, 'ítem', 'ítems')}`;
+ }
+ 
++/** Ciudad de los precios y cuánto hace que están al día; si hace mucho, se marca para que nadie los use sin saberlo. */
++export function DatosPrecios({ p }: { p: PublicacionTarjeta }) {
++  const a = antiguedadPrecios(p.precios);
++  if (!p.precios.ciudad && !a) return null;
++  return (
++    <p className="tp-precios">
++      {p.precios.ciudad && <span className="chip-lugar"><IconoPin />{p.precios.ciudad}{p.precios.moneda ? ` · ${p.precios.moneda}` : ''}</span>}
++      {a && p.precios.fecha && <span className={a.viejo ? 'chip-fecha vieja' : 'chip-fecha'} title={`Precios al día el ${fechaCorta(p.precios.fecha)}`}>Precios {a.texto}</span>}
++    </p>
++  );
++}
++
+ /** Una publicación en el catálogo o en un perfil. Todo el recuadro lleva a su página. */
+ export function TarjetaPublicacion({ p }: { p: PublicacionTarjeta }) {
+   return (
+-    <li className="tarjeta-pub">
+-      <div className="tp-cab">
+-        <span className={`tp-tipo ${p.tipo}`}>{NOMBRE_TIPO[p.tipo]}</span>
+-        {p.visibilidad === 'usuarios' && !p.es_mia && <span className="tp-marca">Compartida contigo</span>}
+-        {p.es_mia && <span className="tp-marca">Tuya</span>}
+-        {p.estado === 'retirada' && <span className="tp-marca aviso">Retirada</span>}
++    <li className={`tarjeta-pub tipo-${p.tipo}`}>
++      <div className="tp-portada" aria-hidden="true">
++        <span className="tp-icono"><IconoTipo tipo={p.tipo} /></span>
+       </div>
+-      <h3><a className="tp-enlace" href={enlaces.publicacion(p.id)}>{p.titulo}</a></h3>
+-      <p className="tp-desc">{p.descripcion || 'Sin descripción.'}</p>
+-      <p className="tp-cifras">{cifrasTexto(p)}</p>
+-      <div className="tp-pie">
+-        <Estrellas promedio={p.calificacion.promedio} total={p.calificacion.total} />
+-        <span className="tenue" title="Personas que la llevaron a su cuenta">{plural(p.llevadas, 'copia', 'copias')}</span>
++      <div className="tp-cuerpo">
++        <div className="tp-cab">
++          <span className={`tp-tipo ${p.tipo}`}>{NOMBRE_TIPO[p.tipo]}</span>
++          {p.visibilidad === 'usuarios' && !p.es_mia && <span className="tp-marca">Compartida contigo</span>}
++          {p.es_mia && <span className="tp-marca">Tuya</span>}
++          {p.estado === 'retirada' && <span className="tp-marca aviso">Retirada</span>}
++        </div>
++        <h3><a className="tp-enlace" href={enlaces.publicacion(p.id)}>{p.titulo}</a></h3>
++        <p className="tp-desc">{p.descripcion || 'Sin descripción.'}</p>
++        <DatosPrecios p={p} />
++        <p className="tp-cifras">{cifrasTexto(p)}</p>
++        <div className="tp-pie">
++          <Estrellas promedio={p.calificacion.promedio} total={p.calificacion.total} />
++          <span className="tenue" title="Personas que la llevaron a su cuenta">{plural(p.llevadas, 'copia', 'copias')}</span>
++        </div>
++        <p className="tp-autor"><Avatar nombre={p.autor.nombre} foto={p.autor.foto} tamano={24} /><a href={enlaces.perfil(p.autor.id)}>{p.autor.nombre}</a></p>
+       </div>
+-      <p className="tp-autor tenue">de <a href={enlaces.perfil(p.autor.id)}>{p.autor.nombre}</a></p>
+     </li>
+   );
+ }
+diff --git a/frontend/src/components/admin/Reportes.tsx b/frontend/src/components/admin/Reportes.tsx
+new file mode 100644
+index 0000000..565649e
+--- /dev/null
++++ b/frontend/src/components/admin/Reportes.tsx
+@@ -0,0 +1,90 @@
++import { useCallback, useEffect, useState } from 'react';
++import { api, mensajeDe } from '../../api';
++import { enlaces } from '../../ruta';
++import type { EstadoReporte, ReporteAdmin, ReportesOut } from '../../tiposComunidad';
++
++const fechaHora = new Intl.DateTimeFormat('es-BO', { dateStyle: 'medium', timeStyle: 'short' });
++const FILTROS: { id: EstadoReporte | 'todos'; texto: string }[] = [
++  { id: 'pendiente', texto: 'Pendientes' }, { id: 'atendido', texto: 'Atendidos' }, { id: 'descartado', texto: 'Descartados' }, { id: 'todos', texto: 'Todos' },
++];
++
++interface Decision { nota: string; retirar: boolean; suspender: boolean }
++const vacia: Decision = { nota: '', retirar: false, suspender: false };
++
++/** Quejas de la comunidad. Aquí sí se ven los nombres reales y los correos; la persona reportada nunca sabe quién reportó. */
++export function Reportes({ onCambio }: { onCambio?: (pendientes: number) => void }) {
++  const [estado, setEstado] = useState<EstadoReporte | 'todos'>('pendiente');
++  const [datos, setDatos] = useState<ReportesOut | null>(null);
++  const [error, setError] = useState('');
++  const [aviso, setAviso] = useState('');
++  const [ocupado, setOcupado] = useState<number | null>(null);
++  const [decisiones, setDecisiones] = useState<Record<number, Decision>>({});
++
++  const cargar = useCallback(async () => {
++    try { const d = await api.comunidadReportes(estado); setDatos(d); setError(''); onCambio?.(d.pendientes); } catch (e) { setError(mensajeDe(e)); }
++  }, [estado, onCambio]);
++  useEffect(() => { setDatos(null); void cargar(); }, [cargar]);
++
++  const de = (id: number) => decisiones[id] ?? vacia;
++  const poner = (id: number, c: Partial<Decision>) => setDecisiones((d) => ({ ...d, [id]: { ...(d[id] ?? vacia), ...c } }));
++
++  async function resolver(r: ReporteAdmin, decision: 'atendido' | 'descartado') {
++    const d = de(r.id);
++    if (decision === 'atendido' && d.suspender && !window.confirm(`¿Suspender la cuenta de ${r.reportado?.nombre}? Se cierran sus sesiones; sus datos se conservan.`)) return;
++    setOcupado(r.id); setAviso(''); setError('');
++    try {
++      await api.comunidadResolverReporte(r.id, { decision, nota: d.nota.trim(), retirar_publicacion: decision === 'atendido' && d.retirar, suspender_cuenta: decision === 'atendido' && d.suspender });
++      setAviso(decision === 'atendido' ? 'Reporte marcado como atendido.' : 'Reporte descartado.');
++      await cargar();
++    } catch (e) { setError(mensajeDe(e)); } finally { setOcupado(null); }
++  }
++
++  return (
++    <section className="adm-resumen" aria-labelledby="t-rep-adm">
++      <h3 id="t-rep-adm" className="adm-subtitulo">Reportes de la comunidad</h3>
++      <p className="tenue">Quejas de una persona sobre otra. Revisa lo ocurrido y decide: no hacer nada (descartar) o actuar (retirar la publicación y/o suspender la cuenta).</p>
++      <div className="adm-pestanas" role="tablist" aria-label="Estado del reporte">
++        {FILTROS.map((f) => <button key={f.id} type="button" role="tab" aria-selected={estado === f.id} className={estado === f.id ? 'activa' : undefined} onClick={() => setEstado(f.id)}>{f.texto}{f.id === 'pendiente' && datos ? ` (${datos.pendientes})` : ''}</button>)}
++      </div>
++      {aviso && <p className="mensaje" role="status">{aviso}</p>}
++      {error && <p className="mensaje error" role="alert">{error}</p>}
++      {!datos && !error && <p className="tenue" role="status">Cargando…</p>}
++      {datos && datos.reportes.length === 0 && <p className="panel">{estado === 'pendiente' ? 'No hay reportes pendientes. 🎉' : 'No hay reportes en esta lista.'}</p>}
++      {datos?.reportes.map((r) => {
++        const d = de(r.id);
++        const pendiente = r.estado === 'pendiente';
++        const puedeSuspender = !!r.reportado && r.reportado.activo && r.reportado.rol !== 'admin';
++        return (
++          <article key={r.id} className="panel adm-reporte" aria-label={`Reporte ${r.id}`}>
++            <header className="adm-reporte-cab">
++              <span className="adm-etiqueta promo">{r.motivo_texto}</span>
++              <span className={`adm-etiqueta ${r.estado === 'pendiente' ? 'en_gracia' : r.estado === 'atendido' ? 'vigente' : 'gratis'}`}>{r.estado}</span>
++              <span className="tenue">{fechaHora.format(new Date(r.creado_en))}</span>
++            </header>
++            <p><strong>Reportada:</strong> {r.reportado ? <>
++              {r.reportado.nombre}{r.reportado.alias ? ` (alias «${r.reportado.alias}»)` : ''} · {r.reportado.correo}{!r.reportado.activo && ' · cuenta suspendida'}{' '}
++              <a href={enlaces.perfil(r.reportado.id)} target="_blank" rel="noopener noreferrer">ver perfil</a>
++              {r.reportado.pendientes > 1 && <span className="adm-etiqueta en_gracia"> {r.reportado.pendientes} reportes pendientes</span>}</> : 'cuenta eliminada'}</p>
++            <p><strong>Reporta:</strong> {r.reportante ? `${r.reportante.nombre} · ${r.reportante.correo}` : 'cuenta eliminada'}</p>
++            {r.publicacion && <p><strong>Publicación:</strong> <a href={enlaces.publicacion(r.publicacion.id)} target="_blank" rel="noopener noreferrer">{r.publicacion.titulo}</a>{r.publicacion.estado === 'retirada' && ' (retirada)'}</p>}
++            {r.evidencia && <blockquote className="adm-evidencia"><small className="tenue">Copia al momento del reporte</small><br />{r.evidencia}</blockquote>}
++            {r.detalle && <p><strong>Lo que cuenta:</strong> {r.detalle}</p>}
++            {pendiente ? (
++              <div className="adm-reporte-acciones">
++                <label className="campo-bloque">Nota para el registro <span className="tenue">(opcional; si retiras la publicación la verá su autor)</span>
++                  <textarea className="campo" rows={2} maxLength={500} value={d.nota} onChange={(e) => poner(r.id, { nota: e.target.value })} />
++                </label>
++                {r.publicacion && r.publicacion.estado === 'activa' && <label className="check-linea"><input type="checkbox" checked={d.retirar} onChange={(e) => poner(r.id, { retirar: e.target.checked })} /><span>Retirar la publicación de la comunidad</span></label>}
++                {puedeSuspender && <label className="check-linea"><input type="checkbox" checked={d.suspender} onChange={(e) => poner(r.id, { suspender: e.target.checked })} /><span>Suspender la cuenta de {r.reportado!.nombre}<small>Cierra sus sesiones; sus datos se conservan.</small></span></label>}
++                <div className="acciones">
++                  <button type="button" className="boton primario" disabled={ocupado === r.id} onClick={() => void resolver(r, 'atendido')}>Marcar atendido</button>
++                  <button type="button" className="boton" disabled={ocupado === r.id || d.retirar || d.suspender} title={d.retirar || d.suspender ? 'Quita las acciones para descartar' : undefined} onClick={() => void resolver(r, 'descartado')}>Descartar</button>
++                </div>
++              </div>
++            ) : <p className="tenue">Resuelto {r.resuelto_en ? fechaHora.format(new Date(r.resuelto_en)) : ''}{r.resuelto_por ? ` por ${r.resuelto_por}` : ''}{r.nota_admin ? ` · «${r.nota_admin}»` : ''}</p>}
++          </article>
++        );
++      })}
++    </section>
++  );
++}
+diff --git a/frontend/src/components/administracion.css b/frontend/src/components/administracion.css
+index 624948c..e2049a6 100644
+--- a/frontend/src/components/administracion.css
++++ b/frontend/src/components/administracion.css
+@@ -162,3 +162,13 @@
+ .adm-tabla tbody tr:hover td { background:color-mix(in srgb, var(--plano-suave) 55%, transparent); }
+ .adm-fila-extra:hover td { background:var(--papel) !important; }
+ @media (prefers-reduced-motion:reduce) { .adm-kpi, .adm-col-barra > span { transition:none; } .adm-kpi:hover { transform:none; } }
++
++/* Reportes de la comunidad */
++.adm-reporte { display:grid; gap:6px; margin:0 0 10px; }
++.adm-reporte p { margin:0; }
++.adm-reporte-cab { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
++.adm-evidencia { margin:2px 0; padding:8px 12px; border-left:3px solid var(--linea); background:var(--info-fondo); border-radius:4px; overflow-wrap:anywhere; }
++.adm-reporte-acciones { display:grid; gap:8px; margin-top:6px; padding-top:10px; border-top:1px dashed var(--linea); max-width:620px; }
++.adm-reporte-acciones .check-linea { display:flex; flex-direction:row; align-items:flex-start; justify-content:flex-start; gap:8px; }
++.adm-reporte-acciones .check-linea input { flex:none; margin:3px 0 0; }
++.adm-reporte-acciones .check-linea span { display:grid; gap:1px; text-align:left; }
+diff --git a/frontend/src/components/cmx.css b/frontend/src/components/cmx.css
+new file mode 100644
+index 0000000..9431093
+--- /dev/null
++++ b/frontend/src/components/cmx.css
+@@ -0,0 +1,246 @@
++/* Comunidad RinoCost: un sitio aparte, con su propia identidad (violeta y turquesa), distinta de la aplicación.
++   Todo cuelga de `.cmx`: aquí se redefinen las variables de la app, así los botones, campos y paneles que ya existen se ven con este estilo
++   solo dentro de la comunidad. Con `.cmx-pagina` ocupa toda la pantalla; con `.cmx-inline` solo da el estilo a un bloque (la portada). */
++.cmx {
++  --papel:#F6F5FB; --superficie:#FFFFFF; --tinta:#17142F; --tinta-2:#5E5B7B; --linea:#E4E1F1;
++  --plano:#5B3FE0; --plano-suave:#EEEAFE; --ok:#0B8A69; --ok-fondo:#DCF5EC; --naranja:#D98200; --naranja-fondo:#FFF0D6;
++  --amarillo:#7A5B00; --amarillo-fondo:#FFF3C9; --aviso:#935500; --aviso-fondo:#FFF1D6; --error:#BE2530; --error-fondo:#FDE7E8; --info-fondo:#F0EEFA;
++  --btn-prim:#5B3FE0; --btn-prim-borde:#5B3FE0;
++  --cx-grad:linear-gradient(135deg,#6D4AFF 0%,#4F46E5 48%,#0EA5A4 100%);
++  --cx-sombra:0 1px 2px rgba(23,20,47,.05), 0 10px 28px -14px rgba(40,24,120,.28);
++  --cx-sombra-alta:0 2px 4px rgba(23,20,47,.06), 0 18px 38px -14px rgba(40,24,120,.4);
++  color-scheme:light;
++  font-family:Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
++  font-size:15px; line-height:1.55; color:var(--tinta);
++}
++:root[data-tema="oscuro"] .cmx {
++  --papel:#0E0B1F; --superficie:#171330; --tinta:#F0EEFF; --tinta-2:#A8A5C8; --linea:#2B2650;
++  --plano:#A592FF; --plano-suave:#251F4D; --ok:#5FD3AE; --ok-fondo:#10332B; --naranja:#FFB547; --naranja-fondo:#3A2B10;
++  --amarillo:#F0D86A; --amarillo-fondo:#352E10; --aviso:#F2B65A; --aviso-fondo:#33270F; --error:#FF8A92; --error-fondo:#3C1A22; --info-fondo:#1F1A3F;
++  --btn-prim:#6D4AFF; --btn-prim-borde:#8C70FF;
++  --cx-sombra:0 1px 2px rgba(0,0,0,.4), 0 10px 28px -14px rgba(0,0,0,.7); --cx-sombra-alta:0 2px 4px rgba(0,0,0,.5), 0 18px 38px -14px rgba(0,0,0,.85);
++  color-scheme:dark;
++}
++.cmx *, .cmx *::before, .cmx *::after { box-sizing:border-box; }
++.cmx a { color:var(--plano); }
++.cmx h1, .cmx h2, .cmx h3, .cmx h4 { letter-spacing:-.02em; line-height:1.2; }
++.cmx .tenue { color:var(--tinta-2); font-size:.93em; }
++.cmx :focus-visible { outline:3px solid color-mix(in srgb, var(--plano) 70%, transparent); outline-offset:2px; border-radius:8px; }
++.cmx .solo-lectores { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
++
++/* ---- botones, campos y paneles (los de la app, con otra forma) ---- */
++.cmx .boton { padding:8px 16px; border:1px solid var(--linea); border-radius:999px; background:var(--superficie); color:var(--tinta); font-weight:600; cursor:pointer; text-decoration:none; display:inline-flex; align-items:center; gap:6px; transition:border-color .15s, box-shadow .15s, transform .15s; }
++.cmx .boton:hover { border-color:var(--plano); color:var(--plano); box-shadow:0 4px 14px -6px rgba(91,63,224,.45); }
++.cmx .boton.primario { background:var(--cx-grad); border-color:transparent; color:#fff; box-shadow:0 8px 20px -10px rgba(91,63,224,.8); }
++.cmx .boton.primario:hover { color:#fff; filter:brightness(1.07); transform:translateY(-1px); }
++.cmx .boton.peligro:hover { border-color:var(--error); color:var(--error); box-shadow:none; }
++.cmx .boton.chico { padding:3px 11px; font-size:.9em; }
++.cmx .boton.discreto { border-color:transparent; background:transparent; color:var(--tinta-2); font-weight:500; }
++.cmx .boton.discreto:hover { color:var(--error); border-color:var(--linea); box-shadow:none; }
++.cmx .boton:disabled, .cmx .boton.deshabilitado { opacity:.55; cursor:not-allowed; transform:none; box-shadow:none; }
++.cmx .enlace { color:var(--plano); font-size:.93em; }
++.cmx .enlace.discreto { color:var(--tinta-2); }
++.cmx .enlace.discreto:hover { color:var(--error); }
++.cmx .campo, .cmx select, .cmx input[type="date"] { padding:9px 12px; border:1px solid var(--linea); border-radius:12px; background:var(--superficie); color:var(--tinta); }
++.cmx .campo:focus, .cmx select:focus { border-color:var(--plano); }
++.cmx textarea.campo { display:block; width:100%; resize:vertical; font:inherit; }
++.cmx .panel { border:1px solid var(--linea); border-radius:18px; background:var(--superficie); padding:18px 20px; margin:0; box-shadow:var(--cx-sombra); }
++.cmx .panel h3 { font-size:1.12rem; }
++.cmx .mensaje { padding:10px 14px; border-radius:12px; }
++.cmx .pantalla-com { display:grid; gap:18px; padding:22px 0 44px; }
++.cmx .pantalla-com h2 { font-size:1.7rem; }
++.cmx .vacio-com { text-align:center; padding:40px 16px; display:grid; gap:12px; justify-items:center; }
++
++/* ---- contenedor y página ---- */
++.cmx-pagina { min-height:100vh; display:flex; flex-direction:column; background:var(--papel); }
++/* La app se muestra al 85 % (html{zoom}); la comunidad es un sitio aparte y se ve a tamaño real. */
++html:has(.cmx-pagina) { zoom:1; font-size:15px; }
++html:has(.cmx-pagina) body { background:var(--papel, #F6F5FB); }
++.cmx-inline { font-size:inherit; background:transparent; }
++.cx-contenedor { width:100%; max-width:1180px; margin:0 auto; padding:0 24px; }
++.cx-main { flex:1; outline:none; }
++.cx-saltar { position:absolute; left:-9999px; top:0; background:var(--superficie); padding:8px 12px; z-index:60; border-radius:8px; }
++.cx-saltar:focus { left:8px; top:8px; }
++
++/* ---- cabecera ---- */
++.cx-cab { position:sticky; top:0; z-index:30; background:rgba(16,10,52,.9); backdrop-filter:saturate(1.4) blur(12px); border-bottom:1px solid rgba(255,255,255,.08); }
++.cx-cab-in { max-width:1180px; margin:0 auto; padding:10px 24px; display:flex; align-items:center; gap:22px; }
++.cx-marca { display:flex; align-items:center; gap:12px; text-decoration:none; }
++.cx-marca img { display:block; height:34px; width:auto; }
++.cx-marca-texto { padding:3px 11px; border-radius:999px; background:rgba(255,255,255,.12); color:#E9E4FF; font-size:.8rem; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }
++.cx-nav { display:flex; gap:4px; margin-right:auto; }
++.cx-nav a { padding:7px 14px; border-radius:999px; color:#CFC8F5; text-decoration:none; font-weight:600; }
++.cx-nav a:hover { background:rgba(255,255,255,.1); color:#fff; }
++.cx-nav a[aria-current="page"] { background:rgba(255,255,255,.16); color:#fff; }
++.cx-lado { display:flex; align-items:center; gap:10px; }
++.cx-enlace { color:#CFC8F5 !important; text-decoration:none; font-size:.92rem; margin-right:6px; }
++.cx-enlace:hover { color:#fff !important; }
++.cx-btn { padding:8px 18px; border-radius:999px; border:1px solid rgba(255,255,255,.28); background:transparent; color:#fff !important; font:inherit; font-weight:600; cursor:pointer; text-decoration:none; }
++.cx-btn:hover { background:rgba(255,255,255,.12); }
++.cx-btn.primario { background:var(--cx-grad); border-color:transparent; box-shadow:0 8px 22px -10px rgba(109,74,255,.9); }
++.cx-btn.primario:hover { filter:brightness(1.1); }
++.cx-volver { padding:7px 14px; border-radius:999px; border:1px solid rgba(255,255,255,.22); background:transparent; color:#E9E4FF; font:inherit; font-weight:600; cursor:pointer; }
++.cx-volver:hover { background:rgba(255,255,255,.12); color:#fff; }
++.cx-cuenta { position:relative; }
++.cx-avatar-boton { all:unset; cursor:pointer; border-radius:50%; line-height:0; box-shadow:0 0 0 2px rgba(255,255,255,.35); }
++.cx-avatar-boton:hover { box-shadow:0 0 0 3px rgba(255,255,255,.7); }
++.cx-avatar-boton:focus-visible { outline:3px solid #fff; outline-offset:2px; }
++.cx-menu { position:absolute; right:0; top:calc(100% + 10px); min-width:230px; padding:8px; border-radius:16px; background:var(--superficie); border:1px solid var(--linea); box-shadow:var(--cx-sombra-alta); display:grid; gap:2px; z-index:40; }
++.cx-menu a, .cx-menu button { all:unset; box-sizing:border-box; display:block; padding:9px 12px; border-radius:10px; color:var(--tinta) !important; cursor:pointer; text-decoration:none; }
++.cx-menu a:hover, .cx-menu button:hover, .cx-menu a:focus-visible, .cx-menu button:focus-visible { background:var(--plano-suave); }
++.cx-menu hr { border:none; border-top:1px solid var(--linea); margin:4px 0; width:100%; }
++.cx-menu-nombre { margin:0; padding:8px 12px 10px; display:grid; gap:1px; }
++.cx-menu-nombre small { color:var(--tinta-2); }
++.cx-pie { margin-top:auto; border-top:1px solid var(--linea); background:var(--superficie); padding:22px 0; color:var(--tinta-2); font-size:.88rem; }
++.cx-pie .cx-contenedor { display:flex; justify-content:space-between; gap:12px 28px; flex-wrap:wrap; }
++
++/* ---- portada del catálogo ---- */
++.cx-hero { color:#fff; background:radial-gradient(900px 420px at 88% -20%, rgba(14,165,164,.55), transparent 62%), radial-gradient(760px 420px at 0% 0%, rgba(124,92,255,.6), transparent 58%), linear-gradient(160deg,#120B3A,#1E1065 58%,#0B1B3A); }
++.cx-hero-in { padding-top:56px; padding-bottom:52px; display:grid; gap:18px; }
++.cx-etiqueta { margin:0; color:#B9F3EE; font-weight:700; font-size:.82rem; letter-spacing:.14em; text-transform:uppercase; }
++.cx-hero h1 { margin:0; font-size:clamp(1.9rem, 4.6vw, 3.1rem); max-width:21ch; text-wrap:balance; }
++.cx-sub { margin:0; font-size:1.1rem; color:#D6D0FA; max-width:62ch; }
++.cx-busca { display:flex; align-items:center; gap:10px; max-width:640px; padding:6px 8px 6px 18px; border-radius:999px; background:rgba(255,255,255,.96); color:#17142F; box-shadow:0 18px 40px -18px rgba(0,0,0,.6); }
++.cx-busca svg { color:#6D4AFF; flex:none; }
++.cx-busca input { flex:1; min-width:0; border:none; outline:none; background:transparent; font:inherit; font-size:1.05rem; color:#17142F; padding:10px 6px; }
++.cx-busca:focus-within { box-shadow:0 0 0 4px rgba(165,146,255,.55), 0 18px 40px -18px rgba(0,0,0,.6); }
++.cx-cifras { list-style:none; margin:0; padding:0; display:flex; gap:10px; flex-wrap:wrap; }
++.cx-cifras li { padding:6px 14px; border-radius:999px; background:rgba(255,255,255,.12); color:#E4DFFF; font-size:.92rem; }
++.cx-cifras strong { color:#fff; font-size:1.05rem; }
++
++/* ---- filtros ---- */
++.cmx .cx-catalogo { padding-top:26px; }
++.cx-filtros { display:flex; gap:12px 20px; flex-wrap:wrap; justify-content:space-between; align-items:center; }
++.cx-selectores { display:flex; gap:14px; flex-wrap:wrap; }
++.cmx .pestanas-com { display:flex; gap:6px; flex-wrap:wrap; }
++.cmx .pestana-com { display:inline-flex; align-items:center; gap:6px; padding:8px 16px; border:1px solid var(--linea); border-radius:999px; background:var(--superficie); color:var(--tinta); font-weight:600; cursor:pointer; }
++.cmx .pestana-com:hover { border-color:var(--plano); color:var(--plano); }
++.cmx .pestana-com[aria-selected="true"] { background:var(--cx-grad); border-color:transparent; color:#fff; box-shadow:0 8px 18px -10px rgba(91,63,224,.9); }
++.cmx .orden-com { display:flex; align-items:center; gap:8px; color:var(--tinta-2); font-size:.92rem; }
++.cmx .paginacion { display:flex; gap:14px; justify-content:center; align-items:center; margin-top:10px; }
++
++/* ---- tarjetas ---- */
++.cmx .rejilla-pub { list-style:none; margin:0; padding:0; display:grid; gap:20px; grid-template-columns:repeat(auto-fill, minmax(290px, 1fr)); }
++.cmx .tarjeta-pub { position:relative; display:flex; flex-direction:column; padding:0; border:1px solid var(--linea); border-radius:20px; background:var(--superficie); overflow:hidden; box-shadow:var(--cx-sombra); }
++.cmx .tarjeta-pub:hover { border-color:color-mix(in srgb, var(--plano) 45%, var(--linea)); box-shadow:var(--cx-sombra-alta); }
++.cmx .tarjeta-pub:focus-within { outline:3px solid color-mix(in srgb, var(--plano) 70%, transparent); outline-offset:2px; }
++@media (prefers-reduced-motion:no-preference) {
++  .cmx .tarjeta-pub { transition:transform .18s ease, box-shadow .18s ease, border-color .18s; }
++  .cmx .tarjeta-pub:hover { transform:translateY(-4px); }
++}
++.tp-portada { height:78px; background:linear-gradient(135deg,#6D4AFF,#8B5CF6); display:flex; align-items:flex-end; padding:0 18px; position:relative; }
++.tp-portada::after { content:""; position:absolute; inset:0; background:radial-gradient(220px 90px at 100% 0%, rgba(255,255,255,.28), transparent 70%); }
++.tipo-plantilla .tp-portada { background:linear-gradient(135deg,#0EA5A4,#22C6A8); }
++.tipo-proyecto .tp-portada { background:linear-gradient(135deg,#F59E0B,#F97316); }
++.tp-icono { position:relative; z-index:1; transform:translateY(50%); display:grid; place-items:center; width:48px; height:48px; border-radius:14px; background:var(--superficie); color:var(--plano); box-shadow:0 8px 18px -8px rgba(23,20,47,.5); }
++.tipo-plantilla .tp-icono { color:#0B8A69; }
++.tipo-proyecto .tp-icono { color:#C46A00; }
++.tp-cuerpo { display:flex; flex-direction:column; gap:8px; padding:32px 18px 16px; flex:1; }
++.cmx .tp-cab { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:0; min-height:22px; }
++.cmx .tp-tipo { display:inline-flex; align-items:center; gap:5px; padding:2px 10px; border-radius:999px; font-size:.72rem; font-weight:800; text-transform:uppercase; letter-spacing:.06em; background:var(--plano-suave); color:var(--plano); }
++.cmx .tp-tipo.plantilla { background:var(--ok-fondo); color:var(--ok); }
++.cmx .tp-tipo.proyecto { background:var(--naranja-fondo); color:var(--aviso); }
++.cmx .tp-marca { padding:2px 10px; border-radius:999px; font-size:.74rem; background:var(--info-fondo); color:var(--tinta-2); }
++.cmx .tp-marca.aviso { background:var(--error-fondo); color:var(--error); }
++.cmx .tarjeta-pub h3 { margin:0; font-size:1.12rem; line-height:1.25; }
++.cmx .tp-enlace { color:var(--tinta); text-decoration:none; }
++.cmx .tp-enlace::after { content:""; position:absolute; inset:0; border-radius:20px; }
++.cmx .tp-desc { margin:0; color:var(--tinta-2); display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; min-height:4.2em; font-size:.93rem; }
++.cmx .tp-precios { margin:0; display:flex; gap:6px; flex-wrap:wrap; }
++.chip-lugar, .chip-fecha { display:inline-flex; align-items:center; gap:4px; padding:2px 10px; border-radius:999px; font-size:.78rem; font-weight:600; background:var(--info-fondo); color:var(--tinta-2); }
++.chip-lugar { background:var(--plano-suave); color:var(--plano); }
++.chip-fecha.vieja { background:var(--aviso-fondo); color:var(--aviso); }
++.cmx .tp-cifras { margin:0; font-size:.86rem; color:var(--tinta-2); }
++.cmx .tp-pie { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:auto; padding-top:10px; border-top:1px dashed var(--linea); font-size:.88rem; }
++.cmx .tp-autor { margin:2px 0 0; display:flex; align-items:center; gap:8px; font-size:.9rem; }
++.cmx .tp-autor a { position:relative; z-index:1; color:var(--tinta); font-weight:600; text-decoration:none; }
++.cmx .tp-autor a:hover { color:var(--plano); text-decoration:underline; }
++
++/* ---- estrellas ---- */
++.cmx .estrellas { color:#F5A524; }
++.cmx .estrellas.vacio { color:var(--tinta-2); }
++.cmx .estrella-boton { color:#F5A524; }
++.cmx .estrella-boton:not(.llena) { color:var(--linea); }
++.cmx .distribucion .barra { background:var(--linea); }
++.cmx .distribucion .barra span { background:#F5A524; }
++
++/* ---- avatar ---- */
++.avatar { display:inline-grid; place-items:center; flex:none; border-radius:50%; object-fit:cover; color:#fff; font-weight:700; letter-spacing:.02em; user-select:none; background:var(--plano-suave); }
++.avatar-grande { border:5px solid var(--papel); box-shadow:0 12px 28px -12px rgba(23,20,47,.55); }
++
++/* ---- perfil ---- */
++.cx-portada-perfil { height:176px; background:radial-gradient(600px 240px at 90% 0%, rgba(14,165,164,.6), transparent 62%), radial-gradient(520px 260px at 5% 100%, rgba(124,92,255,.7), transparent 60%), linear-gradient(160deg,#120B3A,#2A1A7A 60%,#0B1B3A); }
++.cmx .cab-perfil { display:flex; gap:22px; align-items:flex-start; flex-wrap:wrap; margin-top:-56px; }
++.cab-perfil-datos { flex:1 1 320px; min-width:0; padding-top:64px; }
++.cmx .cab-perfil h1 { margin:0; font-size:1.8rem; }
++.cab-perfil-meta { display:flex; gap:10px 16px; align-items:center; flex-wrap:wrap; margin:6px 0 0; }
++.perfil-bio { margin:10px 0 0; max-width:62ch; white-space:pre-wrap; overflow-wrap:anywhere; }
++.cab-perfil-acciones { display:flex; gap:8px; padding-top:64px; flex-wrap:wrap; }
++.cmx .cifras-perfil { list-style:none; margin:22px 0 0; padding:14px 6px; display:flex; gap:12px 36px; flex-wrap:wrap; align-items:center; border-top:1px solid var(--linea); border-bottom:1px solid var(--linea); }
++.cmx .cifras-perfil li { display:grid; text-align:left; align-items:center; }
++.cmx .cifras-perfil strong { font-size:1.45rem; }
++.cmx .cifras-perfil li > span { font-size:.82rem; color:var(--tinta-2); }
++.cmx .cifras-perfil li:last-child { margin-left:auto; }
++
++/* ---- publicación ---- */
++.cmx .pub-detalle { padding-top:26px; }
++.cmx .cab-pub { padding:24px; border-radius:22px; background:var(--superficie); border:1px solid var(--linea); box-shadow:var(--cx-sombra); }
++.cmx .cab-pub h2 { font-size:2rem; margin:8px 0 12px; text-wrap:balance; }
++.pub-autor { display:flex; align-items:center; gap:12px; margin:0 0 10px; }
++.pub-autor span { display:grid; line-height:1.3; }
++.pub-autor a { color:var(--tinta); text-decoration:none; }
++.pub-autor a:hover { color:var(--plano); text-decoration:underline; }
++.ficha-precios { margin:14px 0 0; padding:12px 16px; display:flex; flex-wrap:wrap; gap:10px 28px; border-radius:14px; background:var(--info-fondo); }
++.ficha-precios.vacia { display:block; }
++.ficha-precios > div { display:grid; gap:1px; }
++.ficha-precios dt { font-size:.74rem; font-weight:700; text-transform:uppercase; letter-spacing:.06em; color:var(--tinta-2); }
++.ficha-precios dd { margin:0; display:flex; align-items:center; gap:5px; font-weight:600; }
++.ficha-precios dd small { font-weight:400; color:var(--tinta-2); }
++.ficha-precios .vieja dd { color:var(--aviso); }
++.aviso-precios { flex-basis:100%; margin:0; padding:8px 12px; border-radius:10px; background:var(--aviso-fondo); color:var(--aviso); font-size:.9rem; }
++.cmx .lista-comentarios li { display:grid; grid-template-columns:auto 1fr; gap:12px; border-top:1px solid var(--linea); padding-top:12px; }
++.com-cuerpo { min-width:0; }
++.cmx .com-cab a { color:var(--tinta); text-decoration:none; }
++.cmx .lista-prev.raiz { border-radius:14px; }
++.cmx .fila-prev:hover { background:var(--plano-suave); }
++.cmx .opcion-vis { border-radius:12px; }
++.cmx .opcion-vis.activa { border-color:var(--plano); background:var(--plano-suave); }
++.cmx .form-pub-vis, .cmx .form-pub-precios { border:1px solid var(--linea); border-radius:14px; padding:10px 14px; display:grid; gap:8px; margin:0; }
++.cmx .form-pub-precios legend { padding:0 6px; font-size:.92rem; color:var(--tinta-2); }
++.form-pub-precios p { margin:0; }
++.fila-precios { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1.4fr); gap:10px; }
++.cmx .pub-panel { border-radius:22px; }
++
++/* ---- editar mi perfil ---- */
++.editar-perfil { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(240px,1fr); gap:20px; align-items:start; }
++.form-perfil { display:grid; gap:18px; }
++.foto-fila { display:flex; gap:18px; align-items:center; flex-wrap:wrap; }
++.foto-acciones { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
++.foto-acciones small { flex-basis:100%; }
++.vista-previa { position:sticky; top:84px; display:grid; gap:8px; }
++.previa-tarjeta { display:grid; justify-items:center; text-align:center; gap:8px; padding:26px 20px; }
++.previa-tarjeta h3 { margin:0; }
++.previa-bio { margin:0; color:var(--tinta-2); white-space:pre-wrap; overflow-wrap:anywhere; }
++.dlg-reporte form { display:grid; gap:12px; }
++.dlg-reporte h4 { font-size:1.2rem; }
++
++/* ---- portada de RinoCost: las tarjetas de la comunidad dentro de ella ---- */
++.cmx-inline .rejilla-pub { padding-bottom:4px; }
++
++@media (max-width:760px) {
++  .cx-cab-in { flex-wrap:wrap; gap:10px 14px; padding:10px 16px; }
++  .cx-nav { order:3; width:100%; overflow-x:auto; }
++  .cx-lado { margin-left:auto; }
++  .cx-volver, .cx-enlace { display:none; }
++  .cx-btn { white-space:nowrap; padding:7px 14px; }
++  .cx-contenedor { padding:0 16px; }
++  .cx-hero-in { padding-top:36px; padding-bottom:34px; }
++  .cmx .rejilla-pub { grid-template-columns:1fr; }
++  .editar-perfil { grid-template-columns:1fr; }
++  .vista-previa { position:static; }
++  .fila-precios { grid-template-columns:1fr; }
++  .cab-perfil-datos, .cab-perfil-acciones { padding-top:0; }
++  .cmx .cab-perfil { margin-top:-56px; }
++  .cmx .cab-pub { padding:18px; }
++  .cmx .cab-pub h2 { font-size:1.6rem; }
++}
+diff --git a/frontend/src/components/comunidad.css b/frontend/src/components/comunidad.css
+index d149b61..77d0330 100644
+--- a/frontend/src/components/comunidad.css
++++ b/frontend/src/components/comunidad.css
+@@ -52,7 +52,6 @@
+ .cab-perfil { display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
+ .cab-perfil h2 { margin:0; }
+ .cab-perfil p { margin:2px 0 0; }
+-.avatar-perfil { display:grid; place-items:center; width:56px; height:56px; border-radius:50%; background:var(--plano); color:var(--superficie); font-weight:700; font-size:1.2rem; }
+ .cifras-perfil { list-style:none; margin:0 0 0 auto; padding:0; display:flex; gap:20px; align-items:center; flex-wrap:wrap; }
+ .cifras-perfil li { display:grid; text-align:center; }
+ .cifras-perfil strong { font-size:1.3rem; }
+diff --git a/frontend/src/formatoComunidad.test.ts b/frontend/src/formatoComunidad.test.ts
+new file mode 100644
+index 0000000..06ec9db
+--- /dev/null
++++ b/frontend/src/formatoComunidad.test.ts
+@@ -0,0 +1,26 @@
++import { describe, expect, it } from 'vitest';
++import { antiguedadPrecios, fechaLocal, mesesDesde } from './formatoComunidad';
++
++const hoy = new Date(2026, 11, 11); // 11 dic 2026
++
++describe('formatoComunidad', () => {
++  it('lee la fecha sin corrimiento de zona horaria', () => {
++    const f = fechaLocal('2026-11-20');
++    expect([f.getFullYear(), f.getMonth(), f.getDate()]).toEqual([2026, 10, 20]);
++  });
++  it('cuenta meses completos', () => {
++    expect(mesesDesde('2026-12-01', hoy)).toBe(0);
++    expect(mesesDesde('2026-11-12', hoy)).toBe(0);   // aún no cumple el mes
++    expect(mesesDesde('2026-11-11', hoy)).toBe(1);
++    expect(mesesDesde('2025-12-11', hoy)).toBe(12);
++    expect(mesesDesde('2027-05-01', hoy)).toBe(0);   // futura
++  });
++  it('avisa que los precios son viejos desde los seis meses', () => {
++    const p = (fecha: string | null) => ({ ciudad: null, moneda: null, fecha });
++    expect(antiguedadPrecios(p(null), hoy)).toBeNull();
++    expect(antiguedadPrecios(p('2026-12-05'), hoy)).toEqual({ texto: 'este mes', viejo: false });
++    expect(antiguedadPrecios(p('2026-07-11'), hoy)).toEqual({ texto: 'hace 5 meses', viejo: false });
++    expect(antiguedadPrecios(p('2026-06-11'), hoy)).toEqual({ texto: 'hace 6 meses', viejo: true });
++    expect(antiguedadPrecios(p('2024-12-01'), hoy)).toEqual({ texto: 'hace 2 años', viejo: true });
++  });
++});
+diff --git a/frontend/src/formatoComunidad.ts b/frontend/src/formatoComunidad.ts
+new file mode 100644
+index 0000000..4c5f93b
+--- /dev/null
++++ b/frontend/src/formatoComunidad.ts
+@@ -0,0 +1,30 @@
++import type { PreciosPublicacion } from './tiposComunidad';
++
++/** «AAAA-MM-DD» como fecha local (sin el corrimiento de zona horaria que causa `new Date('2026-11-20')`). */
++export function fechaLocal(iso: string): Date {
++  const [a, m, d] = iso.split('-').map(Number);
++  return new Date(a!, (m ?? 1) - 1, d ?? 1);
++}
++
++const corta = new Intl.DateTimeFormat('es-BO', { day: 'numeric', month: 'short', year: 'numeric' });
++export const fechaCorta = (iso: string) => corta.format(fechaLocal(iso));
++
++/** Meses completos entre una fecha y hoy (0 si es de este mes o futura). */
++export function mesesDesde(iso: string, hoy: Date = new Date()): number {
++  const f = fechaLocal(iso);
++  const m = (hoy.getFullYear() - f.getFullYear()) * 12 + (hoy.getMonth() - f.getMonth()) - (hoy.getDate() < f.getDate() ? 1 : 0);
++  return Math.max(0, m);
++}
++
++export const MESES_PRECIOS_VIEJOS = 6;
++
++/** Cuánto hace que están al día los precios, en palabras, y si ya es mucho (para avisar a quien los va a usar). */
++export function antiguedadPrecios(p: PreciosPublicacion, hoy: Date = new Date()): { texto: string; viejo: boolean } | null {
++  if (!p.fecha) return null;
++  const m = mesesDesde(p.fecha, hoy);
++  const texto = m === 0 ? 'este mes' : m === 1 ? 'hace 1 mes' : m < 12 ? `hace ${m} meses` : `hace ${Math.floor(m / 12)} ${Math.floor(m / 12) === 1 ? 'año' : 'años'}`;
++  return { texto, viejo: m >= MESES_PRECIOS_VIEJOS };
++}
++
++/** Ej.: «La Paz · BOB». */
++export const lugarMoneda = (p: PreciosPublicacion) => [p.ciudad, p.moneda].filter(Boolean).join(' · ');
+diff --git a/frontend/src/ruta.ts b/frontend/src/ruta.ts
+index 7842fe6..27f8a37 100644
+--- a/frontend/src/ruta.ts
++++ b/frontend/src/ruta.ts
+@@ -7,6 +7,7 @@ export type Ruta =
+   | { pantalla: 'publicacion'; id: number }
+   | { pantalla: 'perfil'; id: number }
+   | { pantalla: 'mias' }
++  | { pantalla: 'miperfil' }
+   | { pantalla: 'entrar' }
+   | { pantalla: 'registro' };
+ 
+@@ -14,6 +15,7 @@ export const enlaces = {
+   inicio: '#/',
+   comunidad: '#/comunidad',
+   mias: '#/mias',
++  miperfil: '#/mi-perfil',
+   entrar: '#/entrar',
+   registro: '#/registro',
+   publicacion: (id: number) => `#/p/${id}`,
+@@ -27,6 +29,7 @@ export function leerRuta(hash: string = window.location.hash): Ruta {
+   const idOk = Number.isInteger(id) && id > 0;
+   if (a === 'comunidad') return { pantalla: 'comunidad' };
+   if (a === 'mias') return { pantalla: 'mias' };
++  if (a === 'mi-perfil') return { pantalla: 'miperfil' };
+   if (a === 'p' && idOk) return { pantalla: 'publicacion', id };
+   if (a === 'u' && idOk) return { pantalla: 'perfil', id };
+   if (a === 'entrar') return { pantalla: 'entrar' };
+@@ -35,7 +38,7 @@ export function leerRuta(hash: string = window.location.hash): Ruta {
+ }
+ 
+ /** ¿Es una ruta de la comunidad (la que, con sesión, se muestra dentro de la app)? */
+-export const esRutaComunidad = (r: Ruta) => r.pantalla === 'comunidad' || r.pantalla === 'publicacion' || r.pantalla === 'perfil' || r.pantalla === 'mias';
++export const esRutaComunidad = (r: Ruta) => r.pantalla === 'comunidad' || r.pantalla === 'publicacion' || r.pantalla === 'perfil' || r.pantalla === 'mias' || r.pantalla === 'miperfil';
+ 
+ export function useRuta(): Ruta {
+   const [ruta, setRuta] = useState<Ruta>(() => leerRuta());
+diff --git a/frontend/src/sesion.tsx b/frontend/src/sesion.tsx
+index 32e7edd..b709a50 100644
+--- a/frontend/src/sesion.tsx
++++ b/frontend/src/sesion.tsx
+@@ -11,6 +11,11 @@ export function useUsuarioOpcional(): UsuarioActual | null {
+   return useContext(CtxOpcional);
+ }
+ 
++/** Igual que useSesion, pero devuelve null en vez de fallar cuando no hay sesión (la comunidad también la ven las visitas). */
++export function useSesionOpcional(): ContextoSesion | null {
++  return useContext(Ctx);
++}
++
+ /** Quién ha iniciado sesión. Solo se usa dentro de <ProveedorSesion>, que ya garantiza que hay un usuario. */
+ export function useSesion(): ContextoSesion {
+   const c = useContext(Ctx);
+diff --git a/frontend/src/tiposComunidad.ts b/frontend/src/tiposComunidad.ts
+index 599e476..f030e89 100644
+--- a/frontend/src/tiposComunidad.ts
++++ b/frontend/src/tiposComunidad.ts
+@@ -3,6 +3,11 @@ export type TipoPublicacion = 'biblioteca' | 'plantilla' | 'proyecto';
+ export type Visibilidad = 'publica' | 'usuarios' | 'privada';
+ export type OrdenCatalogo = 'recientes' | 'mejor_calificadas' | 'mas_llevadas';
+ 
++/** Cómo se presenta una persona: alias (o su nombre), foto y ciudad. Nunca el correo. */
++export interface AutorComunidad { id: number; nombre: string; foto: string | null; ciudad: string | null }
++/** De dónde son los precios y a qué fecha están al día (lo declara quien publica). `fecha` viene como «AAAA-MM-DD». */
++export interface PreciosPublicacion { ciudad: string | null; moneda: string | null; fecha: string | null }
++
+ export interface PublicacionTarjeta {
+   id: number;
+   tipo: TipoPublicacion;
+@@ -10,7 +15,8 @@ export interface PublicacionTarjeta {
+   descripcion: string | null;
+   visibilidad: Visibilidad;
+   estado: 'activa' | 'retirada';
+-  autor: { id: number; nombre: string };
++  autor: AutorComunidad;
++  precios: PreciosPublicacion;
+   es_mia: boolean;
+   calificacion: { promedio: number | null; total: number };
+   llevadas: number;
+@@ -26,13 +32,17 @@ export interface PublicacionTarjeta {
+ 
+ export interface CatalogoOut { total: number; pagina: number; por_pagina: number; publicaciones: PublicacionTarjeta[] }
+ 
+-export interface ResumenComunidad { publicaciones: number; autores: number; llevadas: number }
++export interface ResumenComunidad { publicaciones: number; autores: number; llevadas: number; ciudades: string[] }
+ 
+ export interface PerfilPublicoOut {
+   id: number;
+   nombre: string;
++  foto: string | null;
++  ciudad: string | null;
++  bio: string | null;
+   miembro_desde: string;
+   es_yo: boolean;
++  puede_reportar: boolean;
+   estadisticas: { publicaciones: number; llevadas: number; calificaciones: number; promedio: number | null };
+   publicaciones: PublicacionTarjeta[];
+ }
+@@ -44,7 +54,7 @@ export interface ItemPlantillaPrevia { id: number; descripcion: string; unidad:
+ export interface ModuloPrevia { id: number; codigo: string; nombre: string; items: ItemPlantillaPrevia[] }
+ export interface ContenidoProyecto { modulos: ModuloPrevia[]; total_items: number; truncado: boolean }
+ 
+-export interface ComentarioOut { id: number; texto: string; creado_en: string; autor: { id: number; nombre: string }; puede_borrar: boolean }
++export interface ComentarioOut { id: number; texto: string; creado_en: string; autor: AutorComunidad; puede_borrar: boolean; puede_reportar: boolean }
+ export interface PersonaConAcceso { id: number; nombre: string; correo: string }
+ 
+ export interface PublicacionDetalle extends PublicacionTarjeta {
+@@ -53,6 +63,7 @@ export interface PublicacionDetalle extends PublicacionTarjeta {
+   mi_calificacion: number | null;
+   puede_calificar: boolean;
+   puede_comentar: boolean;
++  puede_reportar: boolean;
+   comentarios: ComentarioOut[];
+   motivo_retiro: string | null;
+   /** Solo la autora ve con quién compartió. */
+@@ -67,9 +78,38 @@ export interface PublicarIn {
+   visibilidad: Visibilidad;
+   comentarios_habilitados: boolean;
+   correos: string[];
++  precios_ciudad?: string;
++  precios_moneda?: string;
++  precios_fecha?: string;
++}
++
++export interface EditarPublicacionIn {
++  titulo?: string; descripcion?: string; visibilidad?: Visibilidad; comentarios_habilitados?: boolean;
++  /** Vacío = quitarlo. */
++  precios_ciudad?: string; precios_moneda?: string; precios_fecha?: string | null;
+ }
+ 
+-export interface EditarPublicacionIn { titulo?: string; descripcion?: string; visibilidad?: Visibilidad; comentarios_habilitados?: boolean }
++/** Mi perfil en la comunidad (lo que yo edito). `nombre_real` solo lo veo yo. */
++export interface MiPerfilComunidad {
++  id: number; alias: string | null; bio: string | null; ciudad: string | null; foto: string | null;
++  nombre_real: string; nombre_publico: string; tiene_alias: boolean;
++}
++export interface PerfilEdicion { alias?: string; bio?: string; ciudad?: string }
++
++export type MotivoReporte = 'spam' | 'ofensivo' | 'suplantacion' | 'datos_falsos' | 'derechos' | 'otro';
++export interface ReporteIn { usuario_id: number; motivo: MotivoReporte; detalle?: string; publicacion_id?: number; comentario_id?: number }
++export type EstadoReporte = 'pendiente' | 'atendido' | 'descartado';
++export interface PersonaAdmin { id: number; nombre: string; correo: string; activo: boolean; rol: string }
++export interface ReporteAdmin {
++  id: number; estado: EstadoReporte; motivo: MotivoReporte; motivo_texto: string; detalle: string | null; evidencia: string | null; creado_en: string;
++  reportante: PersonaAdmin | null;
++  reportado: (PersonaAdmin & { alias: string | null; pendientes: number }) | null;
++  publicacion: { id: number; titulo: string; estado: 'activa' | 'retirada' } | null;
++  comentario: { id: number; texto: string } | null;
++  nota_admin: string | null; resuelto_en: string | null; resuelto_por: string | null;
++}
++export interface ReportesOut { total: number; pagina: number; por_pagina: number; pendientes: number; reportes: ReporteAdmin[] }
++export interface ResolverReporteIn { decision: 'atendido' | 'descartado'; nota?: string; retirar_publicacion?: boolean; suspender_cuenta?: boolean }
+ 
+ export interface LlevarIn {
+   destino: 'nueva' | 'existente';

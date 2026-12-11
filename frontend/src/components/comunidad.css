@@ -52,7 +52,6 @@
 .cab-perfil { display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
 .cab-perfil h2 { margin:0; }
 .cab-perfil p { margin:2px 0 0; }
-.avatar-perfil { display:grid; place-items:center; width:56px; height:56px; border-radius:50%; background:var(--plano); color:var(--superficie); font-weight:700; font-size:1.2rem; }
 .cifras-perfil { list-style:none; margin:0 0 0 auto; padding:0; display:flex; gap:20px; align-items:center; flex-wrap:wrap; }
 .cifras-perfil li { display:grid; text-align:center; }
 .cifras-perfil strong { font-size:1.3rem; }

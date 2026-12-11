@@ -85,7 +85,7 @@ export function Portada() {
           )}
           {destacadas === null && <p className="tenue" role="status">Cargando…</p>}
           {destacadas && destacadas.length === 0 && <p className="panel">Todavía no hay publicaciones. <a href={enlaces.registro}>Crea tu cuenta</a> y sé la primera persona en compartir.</p>}
-          {destacadas && destacadas.length > 0 && <ul className="rejilla-pub">{destacadas.map((p) => <TarjetaPublicacion key={p.id} p={p} />)}</ul>}
+          {destacadas && destacadas.length > 0 && <div className="cmx cmx-inline"><ul className="rejilla-pub">{destacadas.map((p) => <TarjetaPublicacion key={p.id} p={p} />)}</ul></div>}
         </div>
       </section>
 

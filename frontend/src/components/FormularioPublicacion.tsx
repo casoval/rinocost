@@ -8,7 +8,13 @@ export interface ValoresPublicacion {
   comentarios_habilitados: boolean;
   /** Correos de las personas con acceso (solo cuando la visibilidad es «usuarios»). */
   correos: string[];
+  /** De qué ciudad son los precios (vacío: se propone la de la región o la del perfil), su moneda (3 letras) y a qué fecha están al día («AAAA-MM-DD»). */
+  precios_ciudad: string;
+  precios_moneda: string;
+  precios_fecha: string;
 }
+
+export const hoyISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 interface Props {
   inicial: ValoresPublicacion;
@@ -30,7 +36,7 @@ export const separarCorreos = (texto: string) => [...new Set(texto.split(/[\s,;]
 export function FormularioPublicacion({ inicial, textoBoton, ocupado, onGuardar, onCancelar }: Props) {
   const [v, setV] = useState({ ...inicial, correosTexto: inicial.correos.join('\n') });
   const cambiar = <K extends keyof typeof v>(k: K, valor: (typeof v)[K]) => setV((x) => ({ ...x, [k]: valor }));
-  const valido = v.titulo.trim().length > 0;
+  const valido = v.titulo.trim().length > 0 && (v.precios_moneda === '' || /^[A-Z]{3}$/.test(v.precios_moneda));
 
   return (
     <form className="form-pub" onSubmit={(e) => { e.preventDefault(); if (valido) onGuardar({ ...v, correos: v.visibilidad === 'usuarios' ? separarCorreos(v.correosTexto) : [] }); }}>
@@ -40,6 +46,23 @@ export function FormularioPublicacion({ inicial, textoBoton, ocupado, onGuardar,
       <label className="campo-bloque">Descripción <span className="tenue">(opcional: qué incluye, de dónde salen los datos, para qué sirve)</span>
         <textarea className="campo" rows={3} value={v.descripcion} maxLength={2000} onChange={(e) => cambiar('descripcion', e.target.value)} />
       </label>
+      <fieldset className="form-pub-precios">
+        <legend>Sobre los precios</legend>
+        <p className="tenue">Ayuda a quien la lleve a saber si le sirve: los precios cambian según la ciudad y el momento.</p>
+        <div className="fila-precios">
+          <label className="campo-bloque">Ciudad de los precios
+            <input className="campo" value={v.precios_ciudad} maxLength={120} onChange={(e) => cambiar('precios_ciudad', e.target.value)} placeholder="Ej.: La Paz" />
+          </label>
+          <label className="campo-bloque">Moneda
+            <input className="campo" list="monedas-com" value={v.precios_moneda} maxLength={3} onChange={(e) => cambiar('precios_moneda', e.target.value.toUpperCase())} placeholder="BOB" />
+            <datalist id="monedas-com"><option value="BOB" /><option value="USD" /><option value="EUR" /></datalist>
+          </label>
+          <label className="campo-bloque">Precios al día
+            <input className="campo" type="date" value={v.precios_fecha} max={hoyISO()} onChange={(e) => cambiar('precios_fecha', e.target.value)} />
+          </label>
+        </div>
+        <button type="button" className="enlace" onClick={() => cambiar('precios_fecha', hoyISO())}>Marcar como actualizados hoy</button>
+      </fieldset>
       <fieldset className="form-pub-vis">
         <legend>¿Quién puede verla?</legend>
         {OPCIONES.map((o) => (

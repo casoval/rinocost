@@ -7,6 +7,7 @@ export type Ruta =
   | { pantalla: 'publicacion'; id: number }
   | { pantalla: 'perfil'; id: number }
   | { pantalla: 'mias' }
+  | { pantalla: 'miperfil' }
   | { pantalla: 'entrar' }
   | { pantalla: 'registro' };
 
@@ -14,6 +15,7 @@ export const enlaces = {
   inicio: '#/',
   comunidad: '#/comunidad',
   mias: '#/mias',
+  miperfil: '#/mi-perfil',
   entrar: '#/entrar',
   registro: '#/registro',
   publicacion: (id: number) => `#/p/${id}`,
@@ -27,6 +29,7 @@ export function leerRuta(hash: string = window.location.hash): Ruta {
   const idOk = Number.isInteger(id) && id > 0;
   if (a === 'comunidad') return { pantalla: 'comunidad' };
   if (a === 'mias') return { pantalla: 'mias' };
+  if (a === 'mi-perfil') return { pantalla: 'miperfil' };
   if (a === 'p' && idOk) return { pantalla: 'publicacion', id };
   if (a === 'u' && idOk) return { pantalla: 'perfil', id };
   if (a === 'entrar') return { pantalla: 'entrar' };
@@ -35,7 +38,7 @@ export function leerRuta(hash: string = window.location.hash): Ruta {
 }
 
 /** ¿Es una ruta de la comunidad (la que, con sesión, se muestra dentro de la app)? */
-export const esRutaComunidad = (r: Ruta) => r.pantalla === 'comunidad' || r.pantalla === 'publicacion' || r.pantalla === 'perfil' || r.pantalla === 'mias';
+export const esRutaComunidad = (r: Ruta) => r.pantalla === 'comunidad' || r.pantalla === 'publicacion' || r.pantalla === 'perfil' || r.pantalla === 'mias' || r.pantalla === 'miperfil';
 
 export function useRuta(): Ruta {
   const [ruta, setRuta] = useState<Ruta>(() => leerRuta());
