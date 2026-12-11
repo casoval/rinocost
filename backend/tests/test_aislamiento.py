@@ -135,7 +135,8 @@ class TestLectura(Base_):
                     url = url.replace("{" + n + "}", "b1" if n == "formulario" else str(i))
                 r = self.beto.get(url)
                 self.assertLess(r.status_code, 500, f"GET {url} -> {r.status_code}: {r.text[:200]}")
-                self.assertNotEqual(r.status_code, 200, f"GET {url} entregó datos a otra cuenta")
+                if not ruta.startswith("/comunidad/"):   # la comunidad es pública a propósito: lo que se ve lo cubre test_comunidad.py
+                    self.assertNotEqual(r.status_code, 200, f"GET {url} entregó datos a otra cuenta")
                 self.assertNotIn(SECRETO, r.text, f"GET {url} filtra datos de Ana")
             probadas += 1
         self.assertGreater(probadas, 15)

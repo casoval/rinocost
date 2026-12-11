@@ -10,6 +10,10 @@ import { NuevoProyecto } from './components/NuevoProyecto';
 import { ProyectoVista } from './components/ProyectoVista';
 import { Administracion } from './components/Administracion';
 import { MiPlan } from './components/MiPlan';
+import { ComunidadRutas } from './components/ComunidadRutas';
+import { BotonPublicar } from './components/BotonPublicar';
+import { ProveedorPublicaciones } from './publicaciones';
+import { enlaces, esRutaComunidad, leerRuta, tomarDestino, useRuta } from './ruta';
 import { useSesion } from './sesion';
 import type { BibliotecaOut, ModeloCostos, PlantillaOut, ProyectoNuevo, ProyectoOut, ProyectoResumen } from './types';
 import { Plantillas } from './components/Plantillas';
@@ -49,9 +53,33 @@ export default function App() {
     recargar().catch((e) => setMensaje({ texto: mensajeDe(e), error: true }));
   }, [recargar]);
 
+  // La comunidad se navega con «#»: un enlace compartido (#/p/12) abre la app en esa publicación, y al entrar se vuelve a donde se estaba.
+  const ruta = useRuta();
+  useEffect(() => {
+    const destino = tomarDestino();
+    if (destino) window.location.hash = destino;
+  }, []);
+  useEffect(() => {
+    if (esRutaComunidad(ruta)) { setVista('comunidad'); setMenuAbierto(false); }
+  }, [ruta]);
+
   function cambiarVista(v: Vista) {
     setVista(v);
     setMenuAbierto(false);
+    if (v === 'comunidad' && !esRutaComunidad(leerRuta())) window.location.hash = enlaces.comunidad;
+  }
+
+  /** Desde una publicación recién llevada: abre la biblioteca o muestra las plantillas. */
+  async function abrirLlevado(tipo: 'biblioteca' | 'plantilla', id: number) {
+    try {
+      const [proyectos, bibs, plant] = await Promise.all([api.listar(), api.bibliotecas(), api.plantillas()]);
+      setLista(proyectos); setBibliotecas(bibs); setPlantillas(plant);
+      setActual(null);
+      if (tipo === 'biblioteca') { setBibTab('bibliotecas'); setBibAbierta(bibs.find((b) => b.id === id) ?? null); } else { setBibAbierta(null); setBibTab('plantillas'); }
+      setVista('bibliotecas');
+    } catch (e) {
+      setMensaje({ texto: mensajeDe(e), error: true });
+    }
   }
 
   async function abrir(id: number) {
@@ -213,6 +241,7 @@ export default function App() {
   useCinta('app', 0, gruposApp);
 
   return (
+    <ProveedorPublicaciones>
     <div className="app">
       <MenuLateral
         vista={vista} onCambiar={cambiarVista} abierto={menuAbierto} onAlternar={() => setMenuAbierto((a) => !a)}
@@ -243,7 +272,7 @@ export default function App() {
             onMensaje={(texto, error = false) => setMensaje({ texto, error })} />
         )}
         {vista === 'bibliotecas' && !bibAbierta && bibTab === 'bibliotecas' && (
-          <Bibliotecas bibliotecas={bibliotecas} onImportar={(f) => void importarBiblioteca(f)} onBorrar={(b) => void borrarBiblioteca(b)}
+          <Bibliotecas bibliotecas={bibliotecas} onMensaje={(texto, error = false) => setMensaje({ texto, error })} onImportar={(f) => void importarBiblioteca(f)} onBorrar={(b) => void borrarBiblioteca(b)}
             onAbrir={setBibAbierta}
             onOrden={(ids) => { api.ordenarBibliotecas(ids).then(() => recargar()).catch((e) => setMensaje({ texto: mensajeDe(e), error: true })); }}
             onCrear={(nombre) => { api.edCrearBiblioteca(nombre).then(async (b) => { await recargar(); setBibAbierta(b); }).catch((e) => setMensaje({ texto: mensajeDe(e), error: true })); }} />
@@ -254,6 +283,7 @@ export default function App() {
         {vista === 'modelos' && <Modelos modelos={modelos} onCambio={() => void recargarModelos()} />}
         {vista === 'diseno' && <DisenoFormularios proyectos={lista} onIrAConfiguracion={() => cambiarVista('configuracion')} />}
         {vista === 'configuracion' && <Configuracion onIrADiseno={() => cambiarVista('diseno')} />}
+        {vista === 'comunidad' && <ComunidadRutas onIrA={(t, id) => void abrirLlevado(t, id)} />}
         {vista === 'plan' && <MiPlan />}
         {vista === 'admin' && usuario.rol === 'admin' && <Administracion />}
         {vista === 'nuevo' && (
@@ -276,18 +306,19 @@ export default function App() {
               onVolverPlantillas={volverAPlantillas}
             />
           ) : (
-            <Inicio proyectos={lista} onAbrir={(id) => void abrir(id)} onNuevo={() => cambiarVista('nuevo')} onDuplicar={(id) => void duplicar(id)} />
+            <Inicio onMensaje={(texto, error = false) => setMensaje({ texto, error })} proyectos={lista} onAbrir={(id) => void abrir(id)} onNuevo={() => cambiarVista('nuevo')} onDuplicar={(id) => void duplicar(id)} />
           ))}
       </main>
     </div>
+    </ProveedorPublicaciones>
   );
 }
 
 const fechaCorta = new Intl.DateTimeFormat('es-BO', { day: '2-digit', month: 'short', year: 'numeric' });
 
 /** Pantalla de inicio: todos los proyectos y cómo empezar uno nuevo. */
-function Inicio({ proyectos, onAbrir, onNuevo, onDuplicar }: {
-  proyectos: ProyectoResumen[]; onAbrir: (id: number) => void; onNuevo: () => void; onDuplicar: (id: number) => void;
+function Inicio({ proyectos, onAbrir, onNuevo, onDuplicar, onMensaje }: {
+  onMensaje: (texto: string, error?: boolean) => void; proyectos: ProyectoResumen[]; onAbrir: (id: number) => void; onNuevo: () => void; onDuplicar: (id: number) => void;
 }) {
   const [busqueda, setBusqueda] = useState('');
   const q = busqueda.trim().toLowerCase();
@@ -337,7 +368,7 @@ function Inicio({ proyectos, onAbrir, onNuevo, onDuplicar }: {
                 <td className="num">{p.total_items}</td>
                 <td className="num">{formato.format(Number(p.total))}</td>
                 <td className="tenue">{fechaCorta.format(new Date(p.creado_en))}</td>
-                <td><button type="button" className="enlace" aria-label={`Duplicar ${p.nombre}`} onClick={() => onDuplicar(p.id)}>Duplicar</button></td>
+                <td><button type="button" className="enlace" aria-label={`Duplicar ${p.nombre}`} onClick={() => onDuplicar(p.id)}>Duplicar</button>{' '}<BotonPublicar tipo="proyecto" objetoId={p.id} tituloInicial={p.nombre} onMensaje={onMensaje} chico /></td>
               </tr>
             ))}
             {visibles.length === 0 && <tr><td colSpan={7} className="tenue">Ningún proyecto coincide con «{busqueda}».</td></tr>}

@@ -1,0 +1,63 @@
+/* Sitio público: cabecera, portada y pie. Todo con las variables del tema. */
+.sitio-publico { min-height:100vh; display:flex; flex-direction:column; background:var(--papel); color:var(--tinta); }
+.sitio-publico main { flex:1; outline:none; }
+.pt-contenedor { width:100%; max-width:1120px; margin:0 auto; padding:0 20px; box-sizing:border-box; }
+.sp-saltar { position:absolute; left:-9999px; top:0; background:var(--superficie); padding:8px 12px; z-index:50; }
+.sp-saltar:focus { left:8px; top:8px; outline:2px solid var(--plano); }
+.sp-volver { position:fixed; top:12px; left:16px; z-index:5; color:var(--plano); }
+
+.sp-cab { position:sticky; top:0; z-index:10; background:var(--superficie); border-bottom:1px solid var(--linea); }
+.sp-cab-in { max-width:1120px; margin:0 auto; padding:8px 20px; display:flex; align-items:center; gap:20px; box-sizing:border-box; }
+.sp-marca { display:block; line-height:0; }
+.sp-marca img { height:36px; width:auto; }
+.sp-logo-oscuro { display:none; }
+:root[data-tema="oscuro"] .sp-logo-claro { display:none; }
+:root[data-tema="oscuro"] .sp-logo-oscuro { display:block; }
+.sp-nav { display:flex; gap:4px; margin-right:auto; }
+.sp-nav a { padding:6px 12px; border-radius:6px; color:var(--tinta); text-decoration:none; }
+.sp-nav a:hover { background:var(--plano-suave); }
+.sp-nav a[aria-current="page"] { color:var(--plano); font-weight:700; }
+.sp-nav a:focus-visible { outline:2px solid var(--plano); outline-offset:1px; }
+.sp-acceso { display:flex; gap:8px; }
+.sp-acceso .boton { text-decoration:none; }
+.sitio-publico main > .pt-contenedor { padding-top:20px; }
+.sp-pie { border-top:1px solid var(--linea); padding:18px 0; color:var(--tinta-2); font-size:.9rem; background:var(--superficie); }
+
+.pt-hero { padding:64px 0 48px; background:linear-gradient(180deg, var(--plano-suave), var(--papel)); }
+.pt-etiqueta { margin:0 0 10px; color:var(--plano); font-weight:700; font-size:.9rem; letter-spacing:.04em; text-transform:uppercase; }
+.pt-hero h1 { margin:0 0 14px; font-size:clamp(1.9rem, 4.5vw, 3rem); line-height:1.1; max-width:20ch; }
+.pt-sub { margin:0 0 24px; font-size:1.15rem; color:var(--tinta-2); max-width:56ch; }
+.pt-cta { display:flex; gap:12px; flex-wrap:wrap; }
+.pt-grande { padding:11px 22px; font-size:1.05rem; text-decoration:none; display:inline-block; }
+
+.pt-seccion { padding:44px 0; }
+.pt-seccion.alterna { background:var(--superficie); border-block:1px solid var(--linea); }
+.pt-seccion h2 { margin:0 0 20px; font-size:1.55rem; }
+.pt-beneficios { list-style:none; margin:0; padding:0; display:grid; gap:14px; grid-template-columns:repeat(auto-fill, minmax(280px, 1fr)); }
+.pt-beneficios li { padding:16px 18px; border:1px solid var(--linea); border-radius:10px; background:var(--superficie); }
+.pt-beneficios h3 { margin:10px 0 4px; font-size:1.05rem; }
+.pt-beneficios p { margin:0; color:var(--tinta-2); }
+.pt-icono { display:inline-grid; place-items:center; width:44px; height:44px; border-radius:10px; background:var(--plano-suave); color:var(--plano); }
+.pt-pasos { list-style:none; margin:0; padding:0; display:grid; gap:18px; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); }
+.pt-pasos h3 { margin:8px 0 2px; }
+.pt-pasos p { margin:0; color:var(--tinta-2); }
+.pt-num { display:inline-grid; place-items:center; width:34px; height:34px; border-radius:50%; background:var(--plano); color:var(--superficie); font-weight:700; }
+.pt-cab-comu { display:flex; justify-content:space-between; gap:16px; align-items:flex-end; flex-wrap:wrap; margin-bottom:14px; }
+.pt-cab-comu h2 { margin-bottom:4px; }
+.pt-cab-comu p { margin:0; max-width:60ch; }
+.pt-cifras { list-style:none; margin:0 0 14px; padding:0; display:flex; gap:22px; flex-wrap:wrap; color:var(--tinta-2); }
+.pt-cifras strong { color:var(--tinta); font-size:1.2rem; }
+.pt-final { padding:48px 0; text-align:center; background:var(--plano); color:var(--superficie); }
+.pt-final h2 { margin:0 0 6px; }
+.pt-final p { margin:0 0 18px; opacity:.9; }
+.pt-final .boton.primario { background:var(--superficie); color:var(--plano); border-color:var(--superficie); }
+.pt-final .boton.primario:hover { color:var(--plano); }
+
+@media (max-width:640px) {
+  .sp-cab-in { flex-wrap:wrap; gap:8px 12px; }
+  .sp-nav { order:3; width:100%; }
+  .pt-hero { padding:40px 0 32px; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .tarjeta-pub, .pt-beneficios li { transition:border-color .15s; }
+}

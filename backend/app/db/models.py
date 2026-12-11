@@ -587,3 +587,69 @@ class VinculoBim(Base):
     factor: Mapped[float] = mapped_column(Numeric(12, 6), default=1)  # p. ej. 2 si el revoque va por ambas caras
     nota: Mapped[Optional[str]] = mapped_column(String(300))
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+
+
+# ---- Comunidad: publicar, calificar y comentar -------------------------------------------------------------
+# Una publicación es la FICHA de algo que la persona ya tiene (una biblioteca, una plantilla o un proyecto). Nada se publica solo.
+# Estas tablas NO se filtran por dueño (ver db/alcance.py): lo que otros pueden ver lo decide services/comunidad.py. Si el autor borra
+# la biblioteca o el proyecto, la publicación desaparece sola (ON DELETE CASCADE).
+
+
+class Publicacion(Base):
+    __tablename__ = "publicacion"
+    __table_args__ = (UniqueConstraint("biblioteca_id", name="uq_publicacion_biblioteca"), UniqueConstraint("proyecto_id", name="uq_publicacion_proyecto"))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), index=True)  # autor
+    tipo: Mapped[str] = mapped_column(String(12))  # biblioteca | plantilla | proyecto
+    biblioteca_id: Mapped[Optional[int]] = mapped_column(ForeignKey("biblioteca.id", ondelete="CASCADE"))
+    proyecto_id: Mapped[Optional[int]] = mapped_column(ForeignKey("proyecto.id", ondelete="CASCADE"))  # proyecto o plantilla
+    titulo: Mapped[str] = mapped_column(String(200))
+    descripcion: Mapped[Optional[str]] = mapped_column(Text)
+    visibilidad: Mapped[str] = mapped_column(String(10), default="publica")  # publica | usuarios (solo las personas elegidas) | privada
+    comentarios_habilitados: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    estado: Mapped[str] = mapped_column(String(10), default="activa", server_default="activa")  # activa | retirada (por el administrador)
+    motivo_retiro: Mapped[Optional[str]] = mapped_column(String(300))
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+    actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+
+
+class PublicacionAcceso(Base):
+    """Persona con la que el autor compartió una publicación de visibilidad «usuarios»."""
+
+    __tablename__ = "publicacion_acceso"
+    __table_args__ = (UniqueConstraint("publicacion_id", "usuario_id", name="uq_publicacion_acceso"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    publicacion_id: Mapped[int] = mapped_column(ForeignKey("publicacion.id", ondelete="CASCADE"), index=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), index=True)
+
+
+class PublicacionLlevada(Base):
+    """Una persona que llevó la publicación a su cuenta (cuenta una vez por persona; el autor no cuenta)."""
+
+    __tablename__ = "publicacion_llevada"
+    __table_args__ = (UniqueConstraint("publicacion_id", "usuario_id", name="uq_publicacion_llevada"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    publicacion_id: Mapped[int] = mapped_column(ForeignKey("publicacion.id", ondelete="CASCADE"), index=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), index=True)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+
+
+class Calificacion(Base):
+    """Estrellas (1 a 5) que una persona le dio a una publicación. Una por persona: volver a calificar la reemplaza."""
+
+    __tablename__ = "calificacion"
+    __table_args__ = (UniqueConstraint("publicacion_id", "usuario_id", name="uq_calificacion_publicacion_usuario"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    publicacion_id: Mapped[int] = mapped_column(ForeignKey("publicacion.id", ondelete="CASCADE"), index=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), index=True)
+    estrellas: Mapped[int] = mapped_column(Integer)
+    actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+
+
+class Comentario(Base):
+    __tablename__ = "comentario"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    publicacion_id: Mapped[int] = mapped_column(ForeignKey("publicacion.id", ondelete="CASCADE"), index=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), index=True)
+    texto: Mapped[str] = mapped_column(Text)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)

@@ -207,6 +207,7 @@ usuario lo pruebe en su computador · **[PENDIENTE]** no existe.
 
 | Módulo | Estado |
 |---|---|
+| Página principal y comunidad (publicar, ver sin cuenta, llevar a mi cuenta todo o una parte, calificar, comentar) | [HECHO] con pruebas automáticas del servidor y una prueba de humo en jsdom; [POR PROBAR] en un navegador real |
 | Lector del Formulario B-1 (PDF) con doble lectura y alertas | [HECHO] y visto por el usuario en pantalla |
 | Lector de especificaciones técnicas (recursos, datos técnicos, cruce con el B-1) | [HECHO] y visto por el usuario en pantalla |
 | Base de datos (proyectos, módulos, ítems, alertas, especificaciones, bibliotecas, APU, equivalencias) | [HECHO]; el usuario corrió pruebas con SQLAlchemy 2.1 |
@@ -968,9 +969,12 @@ bibliotecas, listas, cotizaciones, perfiles de cálculo y equivalencias, con tod
 (`usuario`, `curador`, `admin`). Los datos actuales se asignan a la cuenta que elijas (`python -m app.auth.adoptar`). *Hecho en las etapas 0.1 y 0.2, salvo recuperación por correo y el rol `curador`.* Seguridad mínima: HTTPS, límite de intentos, CORS cerrado.
 Va antes de publicar entre usuarios: sin identidad no hay autor.
 
-### 16.8 Etapa E — Publicación entre usuarios
-Ficha de publicación, catálogo para elegir, usar (suscripción de solo lectura), bajar a mi base (copia con procedencia), versiones del
-autor, reportes. Revisión de lo publicado: **por decidir** (sección 12).
+### 16.8 Etapa E — Publicación entre usuarios (**primera versión hecha; por probar**)
+Hecho (10-dic-2026, ver sección 17): ficha de publicación (biblioteca, plantilla o proyecto), catálogo público con búsqueda y orden,
+perfil público, **llevar a mi cuenta** (todo o una parte, como copia independiente), calificación 1–5 por persona, comentarios que el
+autor puede deshabilitar, visibilidad pública / personas elegidas / privada y retiro por el administrador. **Falta:** «usar» sin copiar
+(suscripción de solo lectura), versiones del autor, reportes de la gente, notificaciones y moderación previa. Revisión de lo publicado
+antes de que salga: **por decidir** (sección 12).
 
 ### 16.9 Licencia
 El usuario indica que **tiene autorización** de la revista. Quedan dos cuidados: dejar constancia (quién autorizó, cuándo, alcance) en
@@ -999,6 +1003,17 @@ que puedan **bajarla completa**; el sistema debe poder retirar una biblioteca. N
   (la cuenta sí se creaba). Ahora es `NOT predefinida`. Pruebas de aislamiento, cuentas y migraciones: 53 correctas (en SQLite).
 - **Pendiente:** respaldo diario de la base con cron (8.1); decidir si el registro público queda abierto (`REGISTRO_ABIERTO`); probar en el navegador, sobre PostgreSQL, las pantallas nuevas
   (cuentas, administración, planes, BIM, cronograma): hasta ahora solo corrían en SQLite en las pruebas automáticas.
+
+**10-dic-2026 — Página principal y comunidad (etapa E, primera versión)**
+- **Portada** (`components/Portada.tsx`, `SitioPublico.tsx`): lo que ve quien no ha iniciado sesión. Beneficios en corto, tres pasos, una muestra de la comunidad con cifras reales y botones para crear cuenta. Con sesión se entra directo a la app. Rutas por «#» (`ruta.ts`): `#/` inicio, `#/comunidad`, `#/p/ID` publicación, `#/u/ID` perfil, `#/mias`, `#/entrar`, `#/registro`; un enlace compartido abre la app en esa publicación y, si hacía falta iniciar sesión, se vuelve a ella al entrar.
+- **Publicar** (`BotonPublicar`, en Bibliotecas, Plantillas y la lista de proyectos): una **ficha** sobre algo que la persona ya tiene; nada se publica solo. Tablas nuevas (migración `0009`, idempotente): `publicacion`, `publicacion_acceso`, `publicacion_llevada`, `calificacion`, `comentario`. Si el autor borra la biblioteca o el proyecto, la publicación se va con ellos (y las consultas no dependen de que la base tenga claves foráneas activas).
+- **Quién ve qué** (`services/comunidad.py`, `puede_ver`): *pública* (cualquiera, incluso sin cuenta), *usuarios* (solo las cuentas que el autor indique por correo) y *privada* (solo el autor). Una publicación no visible responde 404 igual que una inexistente. Mirar el catálogo, una publicación y un perfil no pide sesión; publicar, llevar, calificar y comentar sí. El perfil público no muestra correos.
+- **Aislamiento intacto:** el contenido ajeno se LEE con una sesión sin dueño (`_lector`) solo después de comprobar el derecho, y se copia a datos simples; se ESCRIBE con la sesión de la persona. Así lo traído nace con su dueño y pasa por los límites de su plan (el plan Gratis, con una biblioteca, no puede traer otra: 403 y no queda nada a medias). La copia no deja ningún vínculo con el original. `test_aislamiento` excluye `/comunidad/` del barrido de «ninguna ruta GET devuelve datos de otra cuenta» porque es pública a propósito (sigue exigiendo que no haya errores 500 ni filtraciones de datos de Ana); lo que cada visita puede ver lo prueba `test_comunidad.py`.
+- **Llevar a mi cuenta:** biblioteca → nueva o a una de las tuyas (si ya tienes un ítem con el mismo nombre y unidad, no se toca y se avisa), entera o por ítems/grupos (un grupo trae sus subgrupos); plantilla o proyecto → **plantilla** nueva (sin cliente, ubicación ni datos de pliego; el nombre no choca con tus plantillas), entera o por módulos/ítems. Los rendimientos traídos quedan con origen `comunitario`, y la biblioteca nueva anota de quién viene. Cada persona cuenta una vez en «copias»; el autor no cuenta.
+- **Calificar y comentar:** 1 a 5 estrellas, una por persona (volver a calificar la reemplaza; no se califica lo propio). El orden «mejor calificadas» suaviza el promedio con 3 votos de ajuste para que una sola estrella perfecta no gane a lo muy querido. Los comentarios son texto plano (máx. 1 000 caracteres); el autor puede deshabilitarlos: mientras estén deshabilitados no se ven ni se aceptan nuevos, y los ya escritos se conservan. Los borra quien los escribió, el autor de la publicación o el administrador.
+- **Moderación mínima:** el administrador puede retirar y restaurar una publicación (la ve solo su autor, con el motivo). Reportes de la gente y revisión previa siguen pendientes (sección 12).
+- **Límites conocidos:** compartir «con personas elegidas» es por correo y, como todavía no se verifica que el correo sea de quien se registra, no es un candado fuerte (se apoya en el 2.º factor de la sección 16.7 cuando exista). No hay límite de velocidad para comentarios. La vista previa muestra hasta 3 000 ítems (llevar todo trae todos). La búsqueda sin tildes depende de SQLite/PostgreSQL.
+- **Pruebas:** `tests/test_comunidad.py` (31 pruebas, con sesiones y cookies reales). Suite completa: 1139 pruebas OK (15 omitidas, como antes). Frontend: `tsc` sin errores y `npm run build` correcto; además una prueba de humo con el servidor real y el build cargado en jsdom (visita, persona con sesión y autora). No se ha visto en un navegador real: falta que lo pruebes.
 
 **5-dic-2026 (6) — IFC: vínculos con ítems, comparación con el B-1 y visor 3D**
 - **Vínculo** (`vinculo_bim`, migración `0005`): regla «los elementos que cumplan este filtro aportan esta cantidad a este ítem». Filtro = clases, tipos, niveles, materiales y/o elementos sueltos (GlobalId); dentro de un grupo vale cualquiera, entre grupos deben cumplirse todos; un filtro vacío se rechaza (vincularía todo el modelo). Cantidad = una del IFC (conjunto + nombre) o «contar elementos»; con factor (p. ej. 2 para revoque por ambas caras). Se guarda la regla, no el número: reimportar el modelo recalcula. Un elemento puede estar en varios ítems (muro y revoque).

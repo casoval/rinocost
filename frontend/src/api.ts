@@ -7,6 +7,10 @@ import type {
   ModeloBimOut, LoteBimOut, ResumenBimGrupo, ElementosBimPagina,
   ComparacionBimOut, VinculoBimIn, VinculoBimOut, FiltroBim, PrevisualizacionBim, OpcionesBim, CoberturaBim,
 } from './types';
+import type {
+  AccesoOut, CatalogoOut, EditarPublicacionIn, LlevarIn, LlevarOut, OrdenCatalogo, PerfilPublicoOut, PublicacionDetalle, PublicacionTarjeta, PublicarIn,
+  ResumenComunidad, TipoPublicacion,
+} from './tiposComunidad';
 import type { ElementoCrudo } from './bim/extraerIfc';
 import type {
   ConfiguracionAdmin, CotizacionOut, DuracionAdmin, EstadisticasAdmin, MiSuscripcion, PlanAdmin, PlanEdicion, PlanOferta, PromocionAdmin,
@@ -107,6 +111,33 @@ export const URL_LOGO = `${BASE}/configuracion/empresa/logo`;
 export interface UsuarioActual { id: number; correo: string; nombre: string; rol: 'usuario' | 'admin' }
 
 export const api = {
+  // ---- Comunidad (mirar es público: no pide sesión) ----
+  comunidadResumen: () => pedir<ResumenComunidad>('/comunidad/resumen'),
+  comunidadCatalogo: (f: { q?: string; tipo?: TipoPublicacion | ''; orden?: OrdenCatalogo; pagina?: number; por_pagina?: number }) => {
+    const p = new URLSearchParams();
+    if (f.q) p.set('q', f.q);
+    if (f.tipo) p.set('tipo', f.tipo);
+    if (f.orden) p.set('orden', f.orden);
+    if (f.pagina) p.set('pagina', String(f.pagina));
+    if (f.por_pagina) p.set('por_pagina', String(f.por_pagina));
+    return pedir<CatalogoOut>(`/comunidad/publicaciones?${p}`);
+  },
+  comunidadPublicacion: (id: number) => pedir<PublicacionDetalle>(`/comunidad/publicaciones/${id}`),
+  comunidadPerfil: (id: number) => pedir<PerfilPublicoOut>(`/comunidad/usuarios/${id}`),
+  // ---- Comunidad (con sesión) ----
+  comunidadMias: () => pedir<PublicacionTarjeta[]>('/comunidad/mias'),
+  comunidadPublicar: (d: PublicarIn) => pedir<PublicacionDetalle>('/comunidad/publicaciones', J('POST', d)),
+  comunidadEditar: (id: number, d: EditarPublicacionIn) => pedir<PublicacionDetalle>(`/comunidad/publicaciones/${id}`, J('PATCH', d)),
+  comunidadDespublicar: (id: number) => pedir<void>(`/comunidad/publicaciones/${id}`, { method: 'DELETE' }),
+  comunidadAcceso: (id: number, correos: string[]) => pedir<AccesoOut>(`/comunidad/publicaciones/${id}/acceso`, J('PUT', { correos })),
+  comunidadLlevar: (id: number, d: LlevarIn) => pedir<LlevarOut>(`/comunidad/publicaciones/${id}/llevar`, J('POST', d)),
+  comunidadCalificar: (id: number, estrellas: number) => pedir<void>(`/comunidad/publicaciones/${id}/calificacion`, J('PUT', { estrellas })),
+  comunidadQuitarCalificacion: (id: number) => pedir<void>(`/comunidad/publicaciones/${id}/calificacion`, { method: 'DELETE' }),
+  comunidadComentar: (id: number, texto: string) => pedir<PublicacionDetalle>(`/comunidad/publicaciones/${id}/comentarios`, J('POST', { texto })),
+  comunidadBorrarComentario: (id: number) => pedir<void>(`/comunidad/comentarios/${id}`, { method: 'DELETE' }),
+  comunidadRetirar: (id: number, motivo: string) => pedir<void>(`/comunidad/publicaciones/${id}/retirar`, J('POST', { motivo })),
+  comunidadRestaurar: (id: number) => pedir<void>(`/comunidad/publicaciones/${id}/restaurar`, { method: 'POST' }),
+
   // Cuentas
   yo: () => pedir<UsuarioActual>('/auth/yo'),
   login: (correo: string, clave: string) => pedir<UsuarioActual>('/auth/login', J('POST', { correo, clave })),

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, mensajeDe } from '../api';
 import type { PlantillaOut, ProyectoResumen } from '../types';
+import { BotonPublicar } from './BotonPublicar';
 import './plantillas.css';
 
 interface Props {
@@ -145,6 +146,7 @@ export function Plantillas({ plantillas, proyectos, onCambio, onEditar, onUsar, 
                     <button type="button" className="boton" onClick={() => onEditar(t.id)}>Editar contenido</button>
                     <button type="button" className="boton" onClick={() => setEditando({ id: t.id, nombre: t.nombre, descripcion: t.descripcion ?? '' })}>Nombre y descripción</button>
                     <button type="button" className="boton" disabled={ocupado} onClick={() => void duplicar(t)}>Duplicar</button>
+                    <BotonPublicar tipo="plantilla" objetoId={t.id} tituloInicial={t.nombre} descripcionInicial={t.descripcion} onMensaje={onMensaje} />
                     <button type="button" className="boton peligro-suave" disabled={ocupado} onClick={() => borrar(t)}>Eliminar</button>
                   </div>
                 </>

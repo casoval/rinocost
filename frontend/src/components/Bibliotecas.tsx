@@ -4,12 +4,14 @@ import { URL_PLANTILLA, urlExportarBiblioteca } from '../api';
 import type { BibliotecaOut } from '../types';
 import { Confirmaciones } from './Confirmaciones';
 import { EquivalenciasRecursos } from './EquivalenciasRecursos';
+import { BotonPublicar } from './BotonPublicar';
 import './bibliotecas.css';
 
 interface Props {
   bibliotecas: BibliotecaOut[];
   onImportar: (archivo: File) => void;
   onBorrar: (b: BibliotecaOut) => void;
+  onMensaje?: (texto: string, error?: boolean) => void;
   onCrear: (nombre: string) => void;
   onAbrir: (b: BibliotecaOut) => void;
   /** Nuevo orden de consulta (ids de la primera a la última). */
@@ -28,7 +30,7 @@ function Dato({ clase, valor, etiqueta }: { clase: string; valor: number; etique
   );
 }
 
-export function Bibliotecas({ bibliotecas, onImportar, onBorrar, onCrear, onAbrir, onOrden }: Props) {
+export function Bibliotecas({ bibliotecas, onImportar, onBorrar, onMensaje, onCrear, onAbrir, onOrden }: Props) {
   const entrada = useRef<HTMLInputElement>(null);
   const [nombre, setNombre] = useState('');
   const campoNombre = useRef<HTMLInputElement>(null);
@@ -122,6 +124,7 @@ export function Bibliotecas({ bibliotecas, onImportar, onBorrar, onCrear, onAbri
               <div className="tb-pie">
                 <button type="button" className="boton primario" onClick={() => onAbrir(b)}>Abrir y editar</button>
                 <a className="boton" href={urlExportarBiblioteca(b.id)} download title="Descarga un Excel que puedes importar en otra base">Exportar a Excel</a>
+                {onMensaje && <BotonPublicar tipo="biblioteca" objetoId={b.id} tituloInicial={b.nombre} onMensaje={onMensaje} />}
                 <button type="button" className="boton peligro-suave" aria-label={`Eliminar la biblioteca ${b.nombre}`} onClick={() => onBorrar(b)}>Eliminar</button>
               </div>
             </li>

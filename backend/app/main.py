@@ -14,7 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import FileResponse, JSONResponse
 
-from .api import (admin, archivos, auth, bibliotecas, bim, bim_vinculos, configuracion, confirmaciones, equivalencias, modelos,
+from .api import (admin, archivos, auth, bibliotecas, bim, bim_vinculos, comunidad, configuracion, confirmaciones, equivalencias, modelos,
                   planes as api_planes, plantillas, proyectos, rendimientos, unidades)
 from .api.subida import leer_b1_subido
 from .auth.dependencias import usuario_actual
@@ -56,6 +56,7 @@ for _router in (proyectos.router, bim.router, bim_vinculos.router, plantillas.ro
                 configuracion.router, unidades.router, equivalencias.router, confirmaciones.router, rendimientos.router, api_planes.router):
     app.include_router(_router, dependencies=_protegido)
 app.include_router(admin.router)  # cada ruta exige rol admin
+app.include_router(comunidad.router)  # mirar es público; publicar, llevar, calificar y comentar piden sesión (lo decide cada ruta)
 
 
 @app.exception_handler(ErrorLimite)

@@ -1,9 +1,15 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { api, EVENTO_SESION_VENCIDA, type UsuarioActual } from './api';
-import { Acceso } from './components/Acceso';
+import { SitioPublico } from './components/SitioPublico';
 
 interface ContextoSesion { usuario: UsuarioActual; cerrarSesion: () => Promise<void> }
 const Ctx = createContext<ContextoSesion | null>(null);
+const CtxOpcional = createContext<UsuarioActual | null>(null);
+
+/** La persona con sesión, o null si es una visita (la comunidad se puede mirar sin cuenta). Sirve en el sitio público y en la app. */
+export function useUsuarioOpcional(): UsuarioActual | null {
+  return useContext(CtxOpcional);
+}
 
 /** Quién ha iniciado sesión. Solo se usa dentro de <ProveedorSesion>, que ya garantiza que hay un usuario. */
 export function useSesion(): ContextoSesion {
@@ -12,7 +18,7 @@ export function useSesion(): ContextoSesion {
   return c;
 }
 
-/** Muestra la pantalla de acceso mientras no haya sesión; con sesión, muestra la aplicación. */
+/** Sin sesión muestra el sitio público (portada, comunidad y acceso); con sesión, la aplicación. */
 export function ProveedorSesion({ children }: { children: ReactNode }) {
   const [usuario, setUsuario] = useState<UsuarioActual | null>(null);
   const [cargando, setCargando] = useState(true);
@@ -33,6 +39,6 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
   }, []);
 
   if (cargando) return <div className="acceso-fondo" role="status" aria-live="polite"><p className="acceso-cargando">Cargando…</p></div>;
-  if (!usuario) return <Acceso aviso={aviso} onEntra={(u) => { setAviso(''); setUsuario(u); }} />;
-  return <Ctx.Provider value={{ usuario, cerrarSesion }}>{children}</Ctx.Provider>;
+  if (!usuario) return <SitioPublico aviso={aviso} onEntra={(u) => { setAviso(''); setUsuario(u); }} />;
+  return <Ctx.Provider value={{ usuario, cerrarSesion }}><CtxOpcional.Provider value={usuario}>{children}</CtxOpcional.Provider></Ctx.Provider>;
 }

@@ -3,11 +3,11 @@ import { api, mensajeDe, type UsuarioActual } from '../api';
 import logoClaro from '../assets/logo-claro.png';
 import './acceso.css';
 
-interface Props { onEntra: (u: UsuarioActual) => void; aviso?: string }
+interface Props { onEntra: (u: UsuarioActual) => void; aviso?: string; modoInicial?: 'entrar' | 'crear' }
 
 /** Inicio de sesión y creación de cuenta. */
-export function Acceso({ onEntra, aviso }: Props) {
-  const [modo, setModo] = useState<'entrar' | 'crear'>('entrar');
+export function Acceso({ onEntra, aviso, modoInicial = 'entrar' }: Props) {
+  const [modo, setModo] = useState<'entrar' | 'crear'>(modoInicial);
   const [correo, setCorreo] = useState('');
   const [nombre, setNombre] = useState('');
   const [clave, setClave] = useState('');
