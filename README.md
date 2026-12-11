@@ -627,6 +627,19 @@ Pendiente: programar el respaldo diario con cron (y copiarlo fuera del servidor)
 - **IFC subido al servidor:** `IFC_MAX_MB` es 200 pero nginx limita el cuerpo a **50 MB** (`client_max_body_size`); el camino normal (procesar en el navegador) no se ve afectado.
   Si se quiere ofrecer la subida de modelos grandes al servidor, subir también ese límite y `MemoryMax` (700 MB no alcanza para un .ifc de 200 MB: ver la nota de memoria de la sección 17).
 
+**Decisiones y reglas de operación acordadas con el usuario (10-dic-2026)**
+- **Flujo de trabajo:** cambiar y probar **en local** (Windows, CMD) → `git push` a `main` → en el servidor, `/opt/rinocost/deploy.sh`. **No se edita código en el servidor.**
+  Hay dos terminales distintos y mezclarlos ya causó un error: el CMD de Windows (`C:\proyectos\presupuestos-app>`: git, pruebas) y la sesión SSH del servidor (`root@srv1532898:~#`: despliegue, `systemctl`,
+  `psql`). Si un asistente de IA sube un cambio directamente a GitHub, el usuario debe hacer `git pull` en local antes de seguir.
+- **Sin Docker:** se propuso y se mantuvo systemd, porque RinoCost ya estaba conectado a nginx, Certbot y al PostgreSQL local, y al servidor le quedan pocos GB de RAM libres (~2,9 GB al desplegar) con otras apps encima.
+  Cambiar a contenedores obligaría a rehacer esas conexiones. Si se retoma, hacerlo como tarea aparte.
+- **Producción empieza vacía** (decisión del usuario): no sembrar proyectos ni bibliotecas de prueba allí. Lo único que se siembra solo son los datos base (unidades predefinidas, planes, regiones) con `migrar_base.sh`.
+- **Respaldo:** antes del primer despliegue no se hizo porque la base no tenía proyectos ni bibliotecas (se comprobó con un conteo). **Desde que haya datos reales, respaldar antes de cada despliegue con migraciones**; falta programarlo con cron.
+- **Servidor compartido:** no reiniciar el servidor ni nginx a ciegas y no tocar los demás servicios (Django, contenedores de medicbolivia). Ubuntu muestra «System restart required» (actualizaciones del sistema pendientes):
+  planificarlo aparte, avisando de que tumba también las otras apps.
+- **Un bloque de comandos a la vez:** el usuario copia y pega; varios bloques juntos se mezclan en el terminal. Dar siempre los comandos listos para copiar y pedir la salida antes de seguir.
+- **Pendiente menor:** agregar un `.gitattributes` con `*.sh text eol=lf` para que un `.sh` guardado desde Windows no llegue con CRLF al servidor (`bad interpreter`). El usuario no ha dicho que sí.
+
 ---
 
 ## 9. Qué está verificado y qué no
