@@ -3,7 +3,7 @@
 > **Este README es el ÚNICO documento del proyecto** (puesta en marcha, contexto, decisiones, estado y hoja de ruta).
 > **Para quien retome el proyecto (persona o asistente de IA):** lee este archivo completo antes de tocar nada.
 > Resume la visión, las decisiones ya tomadas con el usuario, lo que está hecho, lo que se verificó y lo que no,
-> y lo que falta. Última actualización: 5 de diciembre de 2026 (datos de empresa, logo y diseños de formularios; papel y orientación de B-1/B-2; migraciones con Alembic).
+> y lo que falta. Última actualización: 10 de diciembre de 2026 (primer despliegue de la versión con cuentas en producción: sección 8.1; antes: datos de empresa, logo y diseños de formularios; papel y orientación de B-1/B-2; migraciones con Alembic).
 >
 > **Regla de oro al retomar:** no afirmes que algo funciona si no lo probaste. La sección 9 separa lo que el usuario
 > ya vio funcionando en su computador de lo que solo pasó pruebas automáticas.
@@ -520,6 +520,113 @@ repo (por ejemplo en `backend/tests/data/`).
 **Repositorio:** si aún no existe, `git init` en `C:\proyectos\presupuestos-app`. El `.gitignore` debe ignorar
 `.venv/`, `node_modules/`, `*.db`, `__pycache__/`, `.env`. No subir bases de datos ni PDF de terceros sin revisarlos.
 
+### 8.1 Producción (servidor Linux, `rinocost.casoval.com`)
+
+*Primer despliegue de la versión con cuentas: 10-dic-2026. Los comandos de esta sección se escriben para Linux (bash) y se ejecutan en el
+servidor por SSH como `root`. **Pega un bloque a la vez y espera a que termine**: si pegas varios mientras uno corre, el terminal los mezcla.*
+
+**Cómo está montado** (Ubuntu 24.04, servidor compartido con otras aplicaciones; RinoCost **no usa Docker**: corre como servicio systemd)
+
+| Pieza | Dónde / cómo |
+|---|---|
+| Código | `/opt/rinocost/app` (repo git, remoto `git@github.com:casoval/rinocost.git`, rama `main`; dueño: usuario `rinocost`) |
+| API | `rinocost.service` (systemd): `uvicorn app.main:app --host 127.0.0.1 --port 8010 --workers 1`, usuario `rinocost`, `WorkingDirectory=/opt/rinocost/app/backend`, `EnvironmentFile=…/backend/.env`, `MemoryMax=700M`. Entorno virtual en `backend/.venv` |
+| Frontend | compilado en `frontend/dist` y servido por nginx (`/etc/nginx/sites-available/rinocost`): `/` estáticos con `try_files … /index.html`; `/api/` → proxy a `127.0.0.1:8010/`; HTTPS con Certbot; **clave básica** de nginx (`auth_basic`, archivo `/etc/nginx/.htpasswd-rinocost`) además del inicio de sesión de la app; `client_max_body_size 50M`; `proxy_read_timeout 180s` |
+| Base de datos | PostgreSQL 18 local; base y dueño `rinocost` |
+| Despliegue | `/opt/rinocost/deploy.sh` (fuera del repo, dueño root) y `tools/deploy/migrar_base.sh` (en el repo) |
+
+**Archivo `.env` del servidor** (`/opt/rinocost/app/backend/.env`, **no está en git**; no pegar su contenido en chats ni tickets):
+`DATABASE_URL=postgresql+psycopg://rinocost:…@localhost:5432/rinocost` · `AUTO_CREATE_DB=0` · `COOKIE_SECURE=1`. Opcionales:
+`REGISTRO_ABIERTO=0` (cierra el registro público; por defecto está abierto), `SESION_DIAS`, `IFC_MAX_MB`, `IFC_MAX_ELEMENTOS`,
+`IFC_IMPORTACIONES_SIMULTANEAS`. Tras cambiar el `.env`: `systemctl restart rinocost`.
+
+**Por qué `AUTO_CREATE_DB=0` y qué hace `migrar_base.sh`.** Con `AUTO_CREATE_DB=1` la app migra y siembra al arrancar; en producción se
+prefiere hacerlo una vez, a la vista, antes de reiniciar. Pero entonces **la app no siembra** unidades predefinidas, planes ni regiones, y
+`alembic upgrade head` solo migra. `tools/deploy/migrar_base.sh` ejecuta `python -m app.db.init_db` (migrar + reparar datos vacíos +
+sembrar lo que falte; idempotente) y muestra `alembic current`. Se detiene si `DATABASE_URL` no es PostgreSQL (así nunca migra por
+error un `presupuestos.db` de SQLite) y oculta la contraseña de la salida.
+
+**Actualizar producción.** Sirve igual con o sin migraciones: el paso de base no hace nada si ya está al día.
+
+*Opción 1 — Todo (recomendada; con o sin migraciones):*
+```bash
+/opt/rinocost/deploy.sh
+```
+Hace, en orden: `git pull --ff-only` → `pip install -r requirements.txt` → `migrar_base.sh` → `npm ci` + `npm run build` (con 1,5 GB de memoria
+para Node) → `systemctl restart rinocost` → comprueba que el servicio está activo y que la API responde. Si cualquier paso falla se detiene
+y **no reinicia**: el sitio sigue con la versión anterior.
+
+*Opción 2 — Solo backend, sin migraciones ni dependencias nuevas* (cambios en `backend/app`; ver con `git diff --stat` antes de aplicar):
+```bash
+sudo -u rinocost -H bash -c "cd /opt/rinocost/app && git pull --ff-only"
+systemctl restart rinocost
+```
+
+*Opción 3 — Solo frontend* (cambios en `frontend/src`; **no** hace falta reiniciar la API, nginx sirve `dist`):
+```bash
+sudo -u rinocost -H bash -c "cd /opt/rinocost/app && git pull --ff-only"
+sudo -u rinocost -H bash -c "cd /opt/rinocost/app/frontend && npm ci --no-audit --no-fund && NODE_OPTIONS=--max-old-space-size=1536 npm run build"
+```
+(`npm ci` solo hace falta si cambió `package-lock.json`; si no, basta el `npm run build`.)
+
+*Opción 4 — Backend con migraciones, a mano y paso a paso* (para ver cada paso o si el script falla):
+```bash
+sudo -u rinocost -H bash -c "cd /opt/rinocost/app && git pull --ff-only"
+sudo -u rinocost -H bash -c "cd /opt/rinocost/app/backend && .venv/bin/pip install -r requirements.txt"
+sudo -u rinocost -H /opt/rinocost/app/tools/deploy/migrar_base.sh
+systemctl restart rinocost
+```
+Saber si hay migraciones pendientes antes de aplicarlas (solo lee):
+```bash
+sudo -u rinocost -H bash -c "cd /opt/rinocost/app/backend && set -a && . ./.env && set +a && .venv/bin/alembic current && .venv/bin/alembic heads"
+```
+Si `current` y `heads` muestran la misma revisión, la base está al día.
+
+**Comprobar que quedó bien:**
+```bash
+systemctl status rinocost --no-pager | head -8
+curl -s -o /dev/null -w 'API: %{http_code}\n' http://127.0.0.1:8010/docs
+journalctl -u rinocost -n 30 --no-pager        # últimos mensajes; con -f se sigue en vivo
+```
+Debe verse `active (running)` y `API: 200`. Luego entrar a `https://rinocost.casoval.com` (pide primero la clave de nginx y después la cuenta).
+
+**Cuentas.** Crear un administrador (pide la contraseña, mínimo 10 caracteres; el correo y el nombre son los tuyos):
+```bash
+sudo -u rinocost -H bash -c 'cd /opt/rinocost/app/backend && set -a && . ./.env && set +a && .venv/bin/python -m app.auth.crear_admin tu@correo.com "Tu Nombre"'
+```
+Si la base trae datos de antes de las cuentas (filas sin dueño, invisibles para todos), se asignan a una cuenta con `python -m app.auth.adoptar tu@correo.com`
+(mismo prefijo de arriba). En el primer despliegue la base se dejó **vacía a propósito**, así que no hubo nada que adoptar.
+
+**Primer despliegue (10-dic-2026), lo que se hizo.** El servidor tenía una versión muy antigua (código del 26-nov, base sin `alembic_version`, 15 tablas, sin
+cuentas). Como no había proyectos ni bibliotecas y se quería producción vacía, se **borró el esquema** y se recreó con las migraciones:
+```bash
+systemctl stop rinocost
+sudo -u postgres psql -d rinocost -c "DROP SCHEMA public CASCADE;" -c "CREATE SCHEMA public AUTHORIZATION rinocost;"   # BORRA TODO
+sudo -u rinocost -H /opt/rinocost/app/tools/deploy/migrar_base.sh                                                      # crea y siembra
+```
+Luego `npm run build`, `systemctl start rinocost` y `crear_admin`. Resultado: `alembic current` = `0008 (head)`, un usuario `admin`, ningún proyecto.
+(Una base anterior a Alembic **sin** vaciar también habría funcionado: la revisión `0001` es idempotente y no hace falta `alembic stamp`;
+sus filas viejas habrían quedado sin dueño hasta ejecutar `adoptar`.) **Nunca ejecutar el `DROP SCHEMA` con datos reales.**
+
+**Respaldo y vuelta atrás** (aún no hay datos reales; conviene tenerlo listo antes de que los haya):
+```bash
+sudo -u postgres pg_dump -Fc rinocost > /root/rinocost_$(date +%F).dump           # respaldo (hacerlo antes de migrar)
+sudo -u postgres pg_restore -d rinocost --clean --if-exists /root/rinocost_FECHA.dump   # restaurar
+```
+Las migraciones **no tienen `downgrade`**: volver a una versión anterior del código con una base ya migrada exige restaurar el respaldo.
+Pendiente: programar el respaldo diario con cron (y copiarlo fuera del servidor).
+
+**Problemas que ya ocurrieron y su solución**
+- **`npm run build` termina con `JavaScript heap out of memory`:** el límite de 512 MB que traía el script antiguo no alcanza desde que existe el visor 3D;
+  se usa `NODE_OPTIONS=--max-old-space-size=1536`. El servidor tiene ~7,8 GB compartidos con otras apps: compilar cuando haya ≥ 2 GB libres (`free -h`).
+- **`fatal: detected dubious ownership` al usar git como root:** el repo es del usuario `rinocost`; usar siempre `sudo -u rinocost -H …` (no agregar `safe.directory`).
+- **`operator does not exist: boolean = integer` (PostgreSQL):** en SQL escrito a mano no comparar booleanos con `0`/`1` (funciona en SQLite, falla en PostgreSQL);
+  usar `NOT columna` / `columna` o `= TRUE/FALSE`. Pasó en `auth/adoptar.py` (`predefinida = 0`, corregido; fue el único caso que apareció al buscar comparaciones `= 0`/`= 1` de booleanos en `app/`).
+  La suite corre en SQLite y **no atrapa** este tipo de error: probar en PostgreSQL lo que toque SQL crudo (`text(...)`).
+- **Nunca ejecutar los módulos de `app` sin cargar el `.env`:** sin `DATABASE_URL` la app usa SQLite (`./presupuestos.db`) en silencio; por eso `migrar_base.sh` lo comprueba.
+- **IFC subido al servidor:** `IFC_MAX_MB` es 200 pero nginx limita el cuerpo a **50 MB** (`client_max_body_size`); el camino normal (procesar en el navegador) no se ve afectado.
+  Si se quiere ofrecer la subida de modelos grandes al servidor, subir también ese límite y `MemoryMax` (700 MB no alcanza para un .ifc de 200 MB: ver la nota de memoria de la sección 17).
+
 ---
 
 ## 9. Qué está verificado y qué no
@@ -542,6 +649,10 @@ repo (por ejemplo en `backend/tests/data/`).
   perfiles, `PUT /proyectos/{id}/modelo-costos` (200 y 422 con modelo inválido), proyecto creado con un perfil y 404 si el perfil
   no existe.
 - Frontend: `npm install`, `tsc --noEmit` y `vite build` sin errores **con los tipos reales de React**.
+
+**Verificado en producción (servidor Linux con PostgreSQL 18, 10-dic-2026):** migraciones hasta `0008` sobre una base nueva, arranque del servicio, la API responde
+(`/docs` → 200), creación de la cuenta administrador y compilación del frontend. **Aún no se ha recorrido la interfaz en producción**: hasta ahora la suite
+automática solo corre en SQLite, y el primer error propio de PostgreSQL ya apareció (`predefinida = 0`, corregido).
 
 **Aún sin probar:** la interfaz en un navegador (menú lateral, selector de cálculo, panel «Modelo de cálculo», perfiles, desglose
 del ítem), el Excel exportado con indirectos abierto en Excel, y `importar-b1` con un PDF real y un perfil.
@@ -759,6 +870,8 @@ el sistema de archivos puede reiniciarse entre turnos (restaurar desde el reposi
    en pantalla, descuento del 13 % de IVA, modelo propio desde cero, crear proyecto desde cero.
 7. Al terminar cada módulo: pruebas nuevas y este README actualizado (secciones 3, 9 y 17), y entregar el cambio
    con instrucciones exactas para Windows/CMD.
+8. Si el cambio va a producción: seguir la sección 8.1 (`/opt/rinocost/deploy.sh`; un bloque de comandos a la vez). Si toca SQL escrito a mano,
+   probarlo en PostgreSQL (la suite solo corre en SQLite).
 
 ---
 
@@ -863,6 +976,16 @@ que puedan **bajarla completa**; el sistema debe poder retirar una biblioteca. N
 ---
 
 ## 17. Registro de cambios
+
+**10-dic-2026 — Primer despliegue en producción de la versión con cuentas (servidor Linux, PostgreSQL)**
+- Se actualizó el servidor (`rinocost.casoval.com`) desde el código del 26-nov a `a129095` (cuentas, planes, BIM, cronograma, calculadoras, etc.). Base de producción **vacía a propósito**
+  (esquema recreado con Alembic hasta `0008`), un administrador creado, frontend recompilado. Detalle y comandos: **sección 8.1**.
+- Nuevo `tools/deploy/migrar_base.sh`: paso de base de datos del despliegue (migra + siembra con `init_db`, exige PostgreSQL, oculta la contraseña). El `deploy.sh` del servidor
+  (fuera del repo) pasó a: `git pull --ff-only` → `pip install` → `migrar_base.sh` → `npm ci` + build con 1,5 GB de memoria → reinicio → comprobación. Antes no migraba y compilaba con 512 MB (falla).
+- **Corregido:** `auth/adoptar.py` comparaba `predefinida = 0` (SQLite); en PostgreSQL daba `operator does not exist: boolean = integer` y `crear_admin` fallaba al ofrecer datos previos
+  (la cuenta sí se creaba). Ahora es `NOT predefinida`. Pruebas de aislamiento, cuentas y migraciones: 53 correctas (en SQLite).
+- **Pendiente:** respaldo diario de la base con cron (8.1); decidir si el registro público queda abierto (`REGISTRO_ABIERTO`); probar en el navegador, sobre PostgreSQL, las pantallas nuevas
+  (cuentas, administración, planes, BIM, cronograma): hasta ahora solo corrían en SQLite en las pruebas automáticas.
 
 **5-dic-2026 (6) — IFC: vínculos con ítems, comparación con el B-1 y visor 3D**
 - **Vínculo** (`vinculo_bim`, migración `0005`): regla «los elementos que cumplan este filtro aportan esta cantidad a este ítem». Filtro = clases, tipos, niveles, materiales y/o elementos sueltos (GlobalId); dentro de un grupo vale cualquiera, entre grupos deben cumplirse todos; un filtro vacío se rechaza (vincularía todo el modelo). Cantidad = una del IFC (conjunto + nombre) o «contar elementos»; con factor (p. ej. 2 para revoque por ambas caras). Se guarda la regla, no el número: reimportar el modelo recalcula. Un elemento puede estar en varios ítems (muro y revoque).

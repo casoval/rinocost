@@ -21,7 +21,7 @@ from . import servicio
 TABLAS = {
     "proyecto": "", "biblioteca": "", "perfil_costos": "", "perfil_empresa": "", "diseno_guardado": "",
     "confirmacion": "", "equivalencia_recurso": "", "equivalencia": "",
-    "unidad": " AND predefinida = 0",
+    "unidad": " AND NOT predefinida",  # NOT sirve en SQLite y PostgreSQL; «= 0» falla en PostgreSQL (la columna es booleana)
 }
 
 
