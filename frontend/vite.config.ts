@@ -8,7 +8,7 @@ export default defineConfig({
   // recarga la página entera a mitad de lo que estés haciendo.
   optimizeDeps: { include: ['web-ifc', 'three', 'three/examples/jsm/controls/OrbitControls.js'] },
   // Pruebas del extractor de IFC (corren en Node, sin navegador).
-  test: { environment: 'node', include: ['src/**/*.test.ts'] },
+  test: { environment: 'node', include: ['src/**/*.test.{ts,tsx}'] },
   server: {
     port: 5173,
     proxy: {

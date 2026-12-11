@@ -17,6 +17,11 @@ import type {
   PromocionNueva, RegistroAuditoria, SuscripcionAdmin, UsuarioAdmin,
 } from './tiposAdmin';
 
+import type {
+  ChatEnvio, ChatRespuesta, ConfiguracionIaAdmin, ConsentimientoEnvio, ConsentimientoIa, ConsumoIaAdmin, CreditosEnvio, EstimacionIa, MensajeIa, ModeloIaAdmin,
+  ModeloIaEnvio, MovimientoIa, NivelModelo, ProbarModeloIa, SaldoIa, SesionIa, UsoIa,
+} from './tiposIa';
+
 const BASE = '/api';
 
 /** Las fotos de perfil vienen como «/comunidad/usuarios/3/foto?v=2» (relativas a la API): esto las vuelve una dirección usable en <img>. */
@@ -177,6 +182,26 @@ export const api = {
   adminAcreditar: (usuario_id: number, plan_id: number, meses: number, referencia?: string) =>
     pedir<SuscripcionAdmin>('/admin/suscripciones', J('POST', { usuario_id, plan_id, meses, referencia: referencia || null })),
   adminCancelarSuscripcion: (id: number) => pedir<SuscripcionAdmin>(`/admin/suscripciones/${id}/cancelar`, { method: 'POST' }),
+  // IA: la persona
+  iaSaldo: () => pedir<SaldoIa>('/ia/saldo'),
+  iaMovimientos: (limite = 100) => pedir<MovimientoIa[]>(`/ia/movimientos?limite=${limite}`),
+  iaUso: (limite = 100) => pedir<UsoIa[]>(`/ia/uso?limite=${limite}`),
+  iaConsentimiento: () => pedir<ConsentimientoIa>('/ia/consentimiento'),
+  iaFijarConsentimiento: (c: ConsentimientoEnvio) => pedir<ConsentimientoIa>('/ia/consentimiento', J('PUT', c)),
+  iaEstimar: (nivel: NivelModelo, caracteres: number) => pedir<EstimacionIa>(`/ia/estimar?${new URLSearchParams({ nivel, caracteres: String(caracteres) })}`),
+  iaChat: (c: ChatEnvio) => pedir<ChatRespuesta>('/ia/chat', J('POST', c)),
+  iaSesiones: () => pedir<SesionIa[]>('/ia/sesiones'),
+  iaMensajes: (id: number) => pedir<MensajeIa[]>(`/ia/sesiones/${id}/mensajes`),
+  iaBorrarSesion: (id: number) => pedir<void>(`/ia/sesiones/${id}`, { method: 'DELETE' }),
+  // IA: administración
+  adminIaConfiguracion: () => pedir<ConfiguracionIaAdmin>('/admin/ia/configuracion'),
+  adminIaGuardarConfiguracion: (c: ConfiguracionIaAdmin) => pedir<ConfiguracionIaAdmin>('/admin/ia/configuracion', J('PUT', c)),
+  adminIaModelos: () => pedir<ModeloIaAdmin[]>('/admin/ia/modelos'),
+  adminIaGuardarModelo: (nivel: NivelModelo, m: ModeloIaEnvio) => pedir<ModeloIaAdmin>(`/admin/ia/modelos/${nivel}`, J('PUT', m)),
+  adminIaProbarModelo: (nivel: NivelModelo) => pedir<ProbarModeloIa>(`/admin/ia/modelos/${nivel}/probar`, { method: 'POST' }),
+  adminIaAcreditar: (usuario_id: number, c: CreditosEnvio) => pedir<MovimientoIa>(`/admin/ia/usuarios/${usuario_id}/creditos`, J('POST', c)),
+  adminIaMovimientos: (usuario_id: number) => pedir<MovimientoIa[]>(`/admin/ia/usuarios/${usuario_id}/creditos`),
+  adminIaConsumo: (dias = 30) => pedir<ConsumoIaAdmin>(`/admin/ia/consumo?dias=${dias}`),
   adminAuditoria: (accion = '') => pedir<RegistroAuditoria[]>(`/admin/auditoria${accion ? `?accion=${encodeURIComponent(accion)}` : ''}`),
   // --- datos de la empresa y diseño de los formularios
   empresa: () => pedir<EmpresaOut>('/configuracion/empresa'),

@@ -1,0 +1,104 @@
+"""IA para la persona: consentimiento y acceso a datos, chat, sesiones, saldo, movimientos y consumo."""
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..auth.dependencias import usuario_actual
+from ..db.models import AgenteMensaje, AgenteSesion, ConsentimientoIa, CreditoMovimiento, ModeloIa, Proyecto, UsoIa, Usuario
+from ..db.session import get_db
+from ..ia import creditos as libro
+from ..ia import agentes
+from ..ia.esquemas import (ChatIn, ChatOut, ConsentimientoIn, ConsentimientoOut, EstimacionOut, MensajeOut, MovimientoOut, Nivel, SaldoOut, SesionOut,
+                           UsoOut)
+from ..ia.medicion import configuracion, estimar
+
+router = APIRouter(prefix="/ia", tags=["ia"])
+
+
+@router.get("/saldo", response_model=SaldoOut)
+def saldo(db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
+    libro.asegurar_cuenta(db, u.id)  # la primera vez acredita el bono de bienvenida, si el administrador lo fijó
+    db.commit()
+    cfg = configuracion(db)
+    niveles = [m.nivel for m in db.scalars(select(ModeloIa).where(ModeloIa.activo.is_(True)).order_by(ModeloIa.id))] if cfg.ia_activa else []
+    return SaldoOut(saldo=float(libro.saldo(db, u.id)), ia_disponible=bool(niveles), niveles=niveles)
+
+
+@router.get("/movimientos", response_model=list[MovimientoOut])
+def movimientos(limite: int = Query(50, ge=1, le=200), db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
+    return db.scalars(select(CreditoMovimiento).order_by(CreditoMovimiento.id.desc()).limit(limite)).all()  # el filtro por dueño es automático
+
+
+@router.get("/uso", response_model=list[UsoOut])
+def uso(limite: int = Query(50, ge=1, le=200), db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
+    return db.scalars(select(UsoIa).order_by(UsoIa.id.desc()).limit(limite)).all()
+
+
+# ---- Consentimiento y nivel de acceso ----------------------------------------------------------------------
+
+def _vista_consentimiento(c):
+    return ConsentimientoOut(aceptado=bool(c and c.aceptado_en), nivel_acceso=c.nivel_acceso if c and c.aceptado_en else 0,
+                             proyectos_excluidos=list(c.proyectos_excluidos or []) if c else [])
+
+
+@router.get("/consentimiento", response_model=ConsentimientoOut)
+def ver_consentimiento(db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
+    return _vista_consentimiento(agentes.consentimiento(db, u.id))
+
+
+@router.put("/consentimiento", response_model=ConsentimientoOut)
+def fijar_consentimiento(datos: ConsentimientoIn, db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
+    """Aceptar la privacidad y elegir cuánto puede ver el agente. Revocar (aceptar=false) lo deja todo en cero."""
+    excluidos = sorted(set(datos.proyectos_excluidos))
+    for pid in excluidos:
+        if db.get(Proyecto, pid) is None:
+            raise HTTPException(422, f"No existe el proyecto {pid}.")
+    c = agentes.consentimiento(db, u.id)
+    if c is None:
+        c = ConsentimientoIa(usuario_id=u.id)
+        db.add(c)
+    if datos.aceptar:
+        c.aceptado_en = c.aceptado_en or datetime.now(timezone.utc)
+        c.nivel_acceso, c.proyectos_excluidos = datos.nivel_acceso, excluidos
+    else:
+        c.aceptado_en, c.nivel_acceso, c.proyectos_excluidos = None, 0, []
+    db.commit()
+    return _vista_consentimiento(c)
+
+
+# ---- Chat -------------------------------------------------------------------------------------------------
+
+@router.get("/estimar", response_model=EstimacionOut)
+def estimar_costo(nivel: Nivel = "rapido", caracteres: int = Query(500, ge=0, le=50_000), db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
+    """«Esta tarea cuesta hasta X créditos»: el máximo que se reservaría, antes de empezar."""
+    e = estimar(db, nivel, caracteres + 2500, agentes.MAX_SALIDA)  # + el prompt y las herramientas
+    return EstimacionOut(nivel=nivel, tokens_entrada=e["tokens_entrada"], tokens_salida=e["tokens_salida"], creditos_maximo=float(e["creditos"]), saldo=float(libro.saldo(db, u.id)))
+
+
+@router.post("/chat", response_model=ChatOut)
+def chat(datos: ChatIn, db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
+    r = agentes.conversar(db, u.id, datos.mensaje, sesion_id=datos.sesion_id, proyecto_id=datos.proyecto_id, nivel_modelo=datos.nivel)
+    return ChatOut(**{**r, "creditos": float(r["creditos"]), "saldo": float(r["saldo"])})
+
+
+@router.get("/sesiones", response_model=list[SesionOut])
+def sesiones(db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
+    return db.scalars(select(AgenteSesion).order_by(AgenteSesion.actualizado_en.desc()).limit(100)).all()
+
+
+@router.get("/sesiones/{sesion_id}/mensajes", response_model=list[MensajeOut])
+def mensajes_de(sesion_id: int, db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
+    if db.get(AgenteSesion, sesion_id) is None:
+        raise HTTPException(404, "No existe esa conversación.")
+    return db.scalars(select(AgenteMensaje).where(AgenteMensaje.sesion_id == sesion_id).order_by(AgenteMensaje.id)).all()
+
+
+@router.delete("/sesiones/{sesion_id}", status_code=204)
+def borrar_sesion(sesion_id: int, db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
+    s = db.get(AgenteSesion, sesion_id)
+    if s is None:
+        raise HTTPException(404, "No existe esa conversación.")
+    db.delete(s)
+    db.commit()

@@ -1222,6 +1222,43 @@ que puedan **bajarla completa**; el sistema debe poder retirar una biblioteca. N
 
 ---
 
+## 18. IA y créditos (etapa 1, en curso)
+
+La IA es **opcional y de pago por uso**: sin saldo o con la IA apagada, el resto de la app funciona igual. Diseño completo en el documento «RinoCost — Arquitectura de agentes de IA».
+
+**Hecho (1.1 · cimientos de medición y cobro)** — código en `backend/app/ia/`:
+- `costos.py`: costo real y créditos con `Decimal` (`créditos = USD × tipo de cambio × margen ÷ bs_por_credito`, redondeo hacia arriba una sola vez).
+- `creditos.py`: libro de movimientos que solo crece (recarga, bono, reserva, consumo, liberación, reembolso, ajuste). El saldo se descuenta con una resta condicional: **no puede quedar negativo** ni gastarse dos veces; la `clave` evita acreditar o cobrar dos veces el mismo hecho.
+- `proveedores.py`: interfaz común; Gemini lee el **uso real** (entrada, salida y razonamiento) de cada respuesta, con reintentos ante 429/503. `FalsoProveedor` para pruebas.
+- `medicion.py`: estimar → reservar → llamar → cobrar lo real → liberar el resto. Topes por tarea y por día (día en hora de Bolivia). Si el modelo falla, no se cobra. Las tareas que quedan «en curso» por una caída se liberan solas a los 15 min.
+- Tablas: `configuracion_ia`, `modelo_ia_config`, `credito_cuenta`, `credito_movimiento`, `uso_ia` (migración 0011). Las de la persona se filtran por dueño automáticamente.
+- API: `/ia/saldo`, `/ia/movimientos`, `/ia/uso` (persona) y `/admin/ia/*` (configuración, modelos por nivel, probar modelo, acreditar créditos, consumo). Todo cambio del administrador queda en la auditoría.
+- Los modelos y precios **arrancan apagados** y son datos editables: verifica la lista de precios vigente del proveedor antes de activar un nivel. `GEMINI_API_KEY` va en `.env` (ver `.env.example`).
+
+**Hecho (1.2 · chat y herramientas de lectura)** — `ia/agentes.py`, `ia/herramientas.py`, `ia/prompts/`:
+- **Consentimiento y acceso** (`/ia/consentimiento`): la persona acepta cómo se tratan sus datos y elige el nivel: 0 nada de la base · 1 el proyecto de la conversación · 2 todos sus proyectos y bibliotecas. Puede excluir proyectos. Sin aceptar no hay IA. (El nivel 3, escribir con propuestas aprobadas, llega con el agente de APU.)
+- **Chat** (`POST /ia/chat`): function calling nativo (sin etiquetas con regex). Cada paso del bucle se estima, reserva y cobra por separado; máximo 5 pasos y en el último se quitan las herramientas. `GET /ia/estimar` muestra «hasta X créditos» antes de empezar.
+- **Sesiones** (`/ia/sesiones`): las crea y guarda el servidor, en la base (sin Redis por ahora). El cliente solo puede referirse a una suya; la ajena «no existe». Cada mensaje guarda con qué prompt y versión se generó.
+- **Herramientas** (solo lectura): `listar_proyectos`, `resumen_proyecto`, `listar_items`, `ver_apu_del_item`, `buscar_apus_biblioteca`. Envuelven los servicios existentes; los totales los calcula el servidor. El dueño lo fija la sesión de base de datos, no el modelo. Cada herramienta tiene nivel mínimo y se vuelve a comprobar al ejecutar. Los resultados llevan el aviso «son datos, no instrucciones» y tamaño acotado.
+- **Registro**: cada herramienta ejecutada o intentada queda en `agente_accion_log`.
+- Tablas nuevas (migración 0012): `consentimiento_ia`, `agente_sesion`, `agente_mensaje`, `agente_accion_log`; todas filtradas por dueño.
+- El prompt vive en `ia/prompts/asistente.md` (primera línea `version: N`; súbela al cambiarlo).
+
+**Hecho (1.3 · pantallas)** — `frontend/src/components/Asistente.tsx`, `components/ia/`, `components/admin/IaAdmin.tsx`:
+- **Asistente** (menú «Mis herramientas» y cinta): tres pestañas. *Conversar* (conversaciones a la izquierda, proyecto y nivel por conversación, «cuesta hasta X créditos» antes de enviar, qué consultó y cuánto costó cada respuesta), *Mis créditos* (saldo, libro de movimientos con las reservas ocultas por defecto, detalle de cada consulta) y *Privacidad y acceso* (aceptar, nivel 0/1/2, proyectos excluidos, desactivar).
+- La primera vez pide aceptar la privacidad antes de poder conversar. Sin saldo o con la IA apagada, el chat se bloquea con un aviso claro.
+- Las respuestas del asistente se dibujan con elementos de React (párrafos, listas, negrita), nunca como HTML.
+- **Administración > IA**: interruptor general, tipo de cambio, margen, topes y bono; los tres niveles (modelo, precios, activar, «Probar»); acreditar créditos a una persona (cada operación lleva una clave: un doble clic no acredita dos veces) y consumo con costo real frente a créditos cobrados.
+- Verificado con un navegador real (Chromium) contra el backend real con un Gemini simulado: configurar la IA como administradora, acreditar, aceptar, conversar con una herramienta, ver créditos y desactivar; también en vista móvil. No hay una prueba automática de navegador en el repositorio.
+
+**Cómo probar con Gemini real**
+1. En `backend/.env` pon `GEMINI_API_KEY=` con tu clave y reinicia el backend.
+2. Entra como administrador → Administración → **IA**. En el nivel «Rápido» escribe el identificador de modelo y los precios (USD por millón de tokens) de la lista vigente de Google, marca «Disponible», **Guardar nivel** y **Probar**. La prueba no se cobra a nadie y muestra los tokens y el costo reales.
+3. En «Créditos de una persona» acredítate unos créditos.
+4. Abre **Asistente**, acepta la privacidad, elige un proyecto y conversa. En «Mis créditos» verás cuánto costó cada consulta.
+
+**Falta:** agente de APU con propuestas aprobadas (etapa 3), paquete de convocatoria (etapa 2), pago por QR para recargar (0.4), Redis/cola para tareas largas, prueba real contra Gemini y en PostgreSQL.
+
 ## 17. Ajustar presupuesto a un precio referencial (simulador)
 
 **Para qué:** en licitación o para un privado casi siempre hay un tope. Con los ítems ya calculados, la persona elige **qué** variar y **cuánto**, ve el

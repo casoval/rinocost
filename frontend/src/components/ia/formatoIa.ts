@@ -1,0 +1,71 @@
+// Formato y textos de la IA. Funciones puras (se prueban sin pantalla).
+import type { NivelModelo } from '../../tiposIa';
+
+/** Créditos con la precisión justa: los gastos de un mensaje son centavos, así que se muestran 4 decimales hasta 1 crédito y 2 desde ahí. */
+export function creditos(n: number): string {
+  const v = Math.abs(n) < 1 ? 4 : 2;
+  return n.toLocaleString('es-BO', { minimumFractionDigits: v, maximumFractionDigits: v });
+}
+
+export const conSigno = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${creditos(Math.abs(n))}`;
+
+export const NIVELES: Record<NivelModelo, { texto: string; ayuda: string }> = {
+  rapido: { texto: 'Rápido', ayuda: 'Consultas y dudas del día a día. Es el más económico.' },
+  estandar: { texto: 'Estándar', ayuda: 'Análisis más cuidadosos. Cuesta más por mensaje.' },
+  experto: { texto: 'Experto', ayuda: 'Lo más capaz, para tareas complejas. Es el más caro.' },
+};
+
+export const TIPO_MOVIMIENTO: Record<string, string> = {
+  recarga: 'Recarga', bono: 'Bono', reserva: 'Reserva', consumo: 'Consumo', liberacion: 'Liberación', reembolso: 'Reembolso', ajuste: 'Ajuste',
+};
+/** Reservas y liberaciones son el «apartado» temporal de cada tarea: se ocultan por defecto para que el libro se lea fácil. */
+export const esApartado = (tipo: string) => tipo === 'reserva' || tipo === 'liberacion';
+
+export const AGENTES: Record<string, string> = {
+  asistente: 'Asistente', apu: 'Análisis de APU', cronograma: 'Cronograma', especificaciones: 'Especificaciones', planos: 'Planos', importacion: 'Importación',
+};
+
+export const HERRAMIENTAS: Record<string, string> = {
+  listar_proyectos: 'Lista de proyectos', resumen_proyecto: 'Resumen del proyecto', listar_items: 'Ítems del proyecto',
+  ver_apu_del_item: 'APU de un ítem', buscar_apus_biblioteca: 'Búsqueda en bibliotecas',
+};
+
+export const ACCESO = [
+  { nivel: 0 as const, titulo: 'Solo lo que escribo', ayuda: 'El asistente no lee tus proyectos. Solo ve lo que le escribes en la conversación.' },
+  { nivel: 1 as const, titulo: 'El proyecto de la conversación', ayuda: 'Puede leer el proyecto que elijas al empezar cada conversación. Nada más.' },
+  { nivel: 2 as const, titulo: 'Todos mis proyectos y bibliotecas', ayuda: 'Puede leer cualquiera de tus proyectos y tus bibliotecas, salvo los que excluyas abajo.' },
+];
+
+/** Una clave nueva para cada recarga manual: si el botón se aprieta dos veces, el servidor acredita una sola. */
+export const claveNueva = () => `web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+
+// ---- Texto del asistente --------------------------------------------------------------------------------
+
+/** Pedazos de una línea: texto común o **negrita**. Se dibujan como elementos de React, nunca como HTML. */
+export type Trozo = { t: string; negrita: boolean };
+export function trozos(linea: string): Trozo[] {
+  return linea.split(/(\*\*[^*]+\*\*)/g).filter(Boolean).map((p) => (p.startsWith('**') && p.endsWith('**') && p.length > 4 ? { t: p.slice(2, -2), negrita: true } : { t: p, negrita: false }));
+}
+
+export type Bloque = { tipo: 'p'; lineas: Trozo[][] } | { tipo: 'ul'; items: Trozo[][] } | { tipo: 'ol'; items: Trozo[][] };
+/** Párrafos y listas simples (con «- », «* » o «1. »). Es lo que el asistente suele escribir; el resto se muestra como texto. */
+export function bloques(texto: string): Bloque[] {
+  const salida: Bloque[] = [];
+  for (const crudo of texto.replace(/\r/g, '').split('\n')) {
+    const linea = crudo.trimEnd();
+    if (!linea.trim()) { salida.push({ tipo: 'p', lineas: [] }); continue; }  // separador de párrafos
+    const vineta = /^\s*[-*•]\s+(.*)$/.exec(linea);
+    const numero = /^\s*\d+[.)]\s+(.*)$/.exec(linea);
+    const ultimo = salida[salida.length - 1];
+    if (vineta || numero) {
+      const tipo = vineta ? 'ul' : 'ol';
+      const item = trozos((vineta ?? numero)![1]!);
+      if (ultimo && ultimo.tipo === tipo) ultimo.items.push(item); else salida.push({ tipo, items: [item] });
+    } else if (ultimo && ultimo.tipo === 'p') {
+      ultimo.lineas.push(trozos(linea.trim()));  // sigue el mismo párrafo (o el que abrió una línea en blanco)
+    } else {
+      salida.push({ tipo: 'p', lineas: [trozos(linea.trim())] });
+    }
+  }
+  return salida.filter((b) => b.tipo !== 'p' || b.lineas.length);
+}

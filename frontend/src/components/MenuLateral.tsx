@@ -8,10 +8,10 @@ import logoClaro from '../assets/logo-claro.png';
 import logoOscuro from '../assets/logo-oscuro.png';
 import logoModerno from '../assets/logo-alt-oscuro.png';
 
-export type Vista = 'proyectos' | 'nuevo' | 'bibliotecas' | 'modelos' | 'diseno' | 'configuracion' | 'plan' | 'comunidad' | 'admin';
+export type Vista = 'proyectos' | 'nuevo' | 'bibliotecas' | 'modelos' | 'diseno' | 'configuracion' | 'plan' | 'comunidad' | 'admin' | 'asistente';
 
 type Dibujo = 'carpeta' | 'libro' | 'calculo' | 'pincel' | 'engranaje' | 'mas' | 'sol' | 'luna' | 'auto' | 'pantalla'
-  | 'izquierda' | 'arriba' | 'fijo' | 'iconos' | 'ocultar' | 'ajustes' | 'expandida' | 'simple' | 'cinta' | 'plan' | 'escudo' | 'comunidad';
+  | 'izquierda' | 'arriba' | 'fijo' | 'iconos' | 'ocultar' | 'ajustes' | 'expandida' | 'simple' | 'cinta' | 'plan' | 'escudo' | 'comunidad' | 'chispa';
 const TRAZOS: Record<Dibujo, string> = {
   carpeta: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
   libro: 'M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11',
@@ -22,6 +22,7 @@ const TRAZOS: Record<Dibujo, string> = {
   comunidad: 'M17 20v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2M10 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM21 20v-2a4 4 0 0 0-3-3.9M16 2.1a4 4 0 0 1 0 7.8',
   plan: 'M4 6h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM3 10h18M7 15h4',
   escudo: 'M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z',
+  chispa: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 16l.7 1.8L21.5 18.5l-1.8.7L19 21l-.7-1.8-1.8-.7 1.8-.7z',
   sol: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4',
   luna: 'M20 14.2A8 8 0 1 1 9.8 4a6.3 6.3 0 0 0 10.2 10.2z',
   auto: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 3v18M12 3a9 9 0 0 1 0 18z',
@@ -59,6 +60,7 @@ const SECCIONES: Seccion[] = [
     opciones: [
       { id: 'bibliotecas', titulo: 'Bibliotecas', ayuda: 'Ítems y materiales propios', icono: 'libro' },
       { id: 'modelos', titulo: 'Modelos de cálculo', ayuda: 'Cómo se calcula el precio', icono: 'calculo' },
+      { id: 'asistente', titulo: 'Asistente', ayuda: 'Pregúntale por tus presupuestos', icono: 'chispa' },
     ],
   },
   {
@@ -114,6 +116,7 @@ const PESTANAS: (PestanaCinta & { id: Vista })[] = [
   { id: 'proyectos', texto: 'Proyectos', icono: 'carpeta' },
   { id: 'bibliotecas', texto: 'Bibliotecas', icono: 'libro' },
   { id: 'modelos', texto: 'Modelos', icono: 'calculo' },
+  { id: 'asistente', texto: 'Asistente', icono: 'chispa' },
   { id: 'comunidad', texto: 'Comunidad', icono: 'comunidad' },
   { id: 'diseno', texto: 'Diseño', icono: 'pincel' },
   { id: 'configuracion', texto: 'Configuración', icono: 'engranaje' },

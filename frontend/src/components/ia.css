@@ -1,0 +1,79 @@
+/* Asistente de IA: solo variables del tema, así que sigue el estilo y el modo claro u oscuro. */
+.ia-chip-saldo { display:flex; align-items:baseline; gap:8px; padding:8px 16px; border:1px solid var(--linea); border-radius:999px; background:var(--superficie); }
+.ia-chip-saldo strong { font-size:1.15rem; }
+
+/* Conversación */
+.ia-chat { display:grid; grid-template-columns:250px minmax(0, 1fr); gap:16px; align-items:start; }
+.ia-sesiones { display:grid; gap:10px; position:sticky; top:8px; }
+.ia-sesiones ul { list-style:none; margin:0; padding:0; display:grid; gap:4px; max-height:62vh; overflow:auto; }
+.ia-sesiones li { display:flex; align-items:center; border-radius:10px; border:1px solid transparent; }
+.ia-sesiones li.activa { background:var(--plano-suave); border-color:var(--linea); }
+.ia-sesion { flex:1; min-width:0; display:grid; gap:2px; text-align:left; padding:8px 10px; background:none; border:0; color:inherit; cursor:pointer; font:inherit; border-radius:10px; }
+.ia-sesion strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.92rem; }
+.ia-borrar { flex:none; width:28px; height:28px; border:0; background:none; color:var(--tinta-2); cursor:pointer; border-radius:8px; opacity:0; }
+.ia-sesiones li:hover .ia-borrar, .ia-borrar:focus-visible { opacity:1; }
+.ia-borrar:hover { color:var(--error); background:var(--error-fondo); }
+.ia-vacia { padding:8px 10px; font-size:.9rem; }
+
+.ia-hilo { display:grid; gap:10px; min-width:0; }
+.ia-mensajes { display:grid; gap:12px; align-content:start; min-height:46vh; max-height:62vh; overflow:auto; padding:14px; border:1px solid var(--linea); border-radius:14px; background:var(--superficie); }
+.ia-bienvenida { display:grid; gap:8px; justify-items:start; padding:8px 4px; }
+.ia-bienvenida h3 { margin:0; }
+.ia-ejemplos { list-style:none; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:8px; }
+
+.ia-msg { display:grid; gap:4px; max-width:min(78ch, 92%); padding:10px 14px; border-radius:14px; border:1px solid var(--linea); }
+.ia-msg.yo { justify-self:end; background:var(--plano-suave); }
+.ia-msg.ia { justify-self:start; background:var(--superficie); }
+.ia-msg-quien { font-size:.74rem; font-weight:700; text-transform:uppercase; letter-spacing:.05em; color:var(--tinta-2); }
+.ia-msg-texto p { margin:0 0 .55em; line-height:1.5; overflow-wrap:anywhere; }
+.ia-msg-texto p:last-child, .ia-msg-texto ul:last-child, .ia-msg-texto ol:last-child { margin-bottom:0; }
+.ia-msg-texto ul, .ia-msg-texto ol { margin:0 0 .55em; padding-left:1.3em; line-height:1.5; }
+.ia-msg-pie { margin-top:2px; }
+.ia-puntos { display:flex; gap:5px; padding:6px 2px; }
+.ia-puntos i { width:8px; height:8px; border-radius:50%; background:var(--plano); opacity:.35; animation:ia-pulso 1.1s infinite ease-in-out; }
+.ia-puntos i:nth-child(2) { animation-delay:.18s; } .ia-puntos i:nth-child(3) { animation-delay:.36s; }
+@keyframes ia-pulso { 0%, 80%, 100% { opacity:.25; transform:scale(.8); } 40% { opacity:1; transform:scale(1); } }
+@media (prefers-reduced-motion: reduce) { .ia-puntos i { animation:none; opacity:.6; } }
+
+.ia-compositor { display:grid; gap:8px; }
+.ia-opciones { display:flex; flex-wrap:wrap; align-items:end; gap:12px; }
+.ia-opciones label { display:grid; gap:3px; font-size:.82rem; color:var(--tinta-2); }
+.ia-opciones select { min-width:160px; max-width:260px; }
+.ia-costo { font-size:.86rem; padding-bottom:6px; }
+.ia-escribir { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:8px; align-items:end; }
+.ia-escribir textarea { resize:vertical; min-height:3.2em; max-height:14em; font:inherit; padding:10px 12px; border-radius:12px; border:1px solid var(--linea); background:var(--superficie); color:inherit; }
+
+/* Privacidad */
+.ia-privacidad { display:grid; gap:14px; max-width:780px; }
+.ia-privacidad h3, .ia-privacidad p { margin:0; }
+.ia-acceso, .ia-excluir { display:grid; gap:8px; border:0; padding:0; margin:0; min-width:0; }
+.ia-acceso legend, .ia-excluir legend { font-weight:700; padding:0 0 6px; }
+.ia-privacidad .ia-opcion { display:flex; flex-direction:row; justify-items:initial; text-align:left; gap:10px; align-items:flex-start; padding:10px 12px; border:1px solid var(--linea); border-radius:12px; cursor:pointer; background:var(--superficie); }
+.ia-privacidad .ia-opcion input { flex:none; width:auto; margin:4px 0 0; }
+.ia-privacidad .ia-opcion.activa { border-color:var(--plano); background:var(--plano-suave); }
+.ia-privacidad .ia-opcion span { display:grid; gap:2px; justify-items:start; text-align:left; } .ia-opcion small { color:var(--tinta-2); }
+.ia-excluir-lista { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:6px 14px; }
+.ia-acepto { align-items:flex-start; }
+
+/* Créditos */
+.ia-creditos { display:grid; gap:12px; }
+.ia-creditos h3 { margin:10px 0 0; }
+.ia-saldo-grande { display:flex; align-items:baseline; gap:10px; padding:18px 22px; border:1px solid var(--linea); border-radius:14px; background:linear-gradient(120deg, var(--plano-suave), var(--superficie) 70%); }
+.ia-saldo-grande strong { font-size:2.4rem; line-height:1; }
+.ia-nota { margin:0; max-width:72ch; }
+.ia-mas { color:var(--ok); font-weight:600; }
+
+/* Administración */
+.ia-admin { display:grid; gap:14px; }
+.ia-prueba { margin:0; padding:8px 12px; border-radius:10px; background:var(--ok-fondo); }
+.ia-consumo { display:grid; gap:12px; }
+.ia-consumo h3 { margin:0; }
+
+@media (max-width: 800px) {
+  .ia-chat { grid-template-columns:1fr; }
+  .ia-sesiones { position:static; }
+  .ia-sesiones ul { max-height:160px; }
+  .ia-borrar { opacity:1; }
+  .ia-msg { max-width:100%; }
+  .ia-escribir { grid-template-columns:1fr; }
+}

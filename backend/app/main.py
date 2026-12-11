@@ -14,12 +14,13 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import FileResponse, JSONResponse
 
-from .api import (admin, archivos, auth, bibliotecas, bim, bim_vinculos, comunidad, configuracion, confirmaciones, equivalencias, modelos,
+from .api import (admin, admin_ia, ia as api_ia, archivos, auth, bibliotecas, bim, bim_vinculos, comunidad, configuracion, confirmaciones, equivalencias, modelos,
                   planes as api_planes, plantillas, proyectos, rendimientos, unidades)
 from .api.subida import leer_b1_subido
 from .auth.dependencias import usuario_actual
 from .db.alcance import ErrorAislamiento
 from .db.init_db import crear, sembrar_regiones
+from .ia.medicion import ErrorIa
 from .planes.limites import ErrorLimite
 
 PANTALLA = Path(__file__).parent / "static" / "index.html"
@@ -53,15 +54,21 @@ async def _validacion(request: Request, exc: RequestValidationError):
 # Todo lo demás exige haber iniciado sesión; cada petición ve solo los datos de su dueño (db/alcance.py).
 _protegido = [Depends(usuario_actual)]
 for _router in (proyectos.router, bim.router, bim_vinculos.router, plantillas.router, bibliotecas.router, modelos.router, archivos.router,
-                configuracion.router, unidades.router, equivalencias.router, confirmaciones.router, rendimientos.router, api_planes.router):
+                configuracion.router, unidades.router, equivalencias.router, confirmaciones.router, rendimientos.router, api_planes.router, api_ia.router):
     app.include_router(_router, dependencies=_protegido)
 app.include_router(admin.router)  # cada ruta exige rol admin
+app.include_router(admin_ia.router)  # administración de la IA: también solo admin
 app.include_router(comunidad.router)  # mirar es público; publicar, llevar, calificar y comentar piden sesión (lo decide cada ruta)
 
 
 @app.exception_handler(ErrorLimite)
 async def _limite(_r: Request, e: ErrorLimite) -> JSONResponse:
     return JSONResponse(status_code=403, content={"detail": str(e), "codigo": "LIMITE_PLAN", "recurso": e.recurso, "limite": e.limite})
+
+
+@app.exception_handler(ErrorIa)
+async def _ia(_r: Request, e: ErrorIa) -> JSONResponse:
+    return JSONResponse(status_code=e.codigo, content={"detail": e.mensaje, "codigo": "IA", **e.extra})
 
 
 @app.exception_handler(ErrorAislamiento)

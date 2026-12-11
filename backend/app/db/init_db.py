@@ -78,6 +78,8 @@ def crear() -> None:
         unidades.sembrar(db)  # las predefinidas son de todos; las equivalencias iniciales se siembran al crear cada cuenta
         from ..planes import servicio as planes
         planes.sembrar(db)  # planes de ejemplo y ajustes: solo agrega lo que falta
+        from ..ia import semillas as ia_semillas
+        ia_semillas.sembrar(db)  # ajustes y modelos de IA (apagados hasta que el administrador los verifique)
 
 
 def reiniciar() -> None:

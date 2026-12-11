@@ -15,5 +15,7 @@ psycopg[binary]>=3.1
 ifcopenshell>=0.8
 # Migraciones de la base de datos (carpeta alembic/):
 alembic>=1.16
+# IA (Gemini). Solo hace falta si se activa la IA; la app arranca sin él:
+google-genai>=2.8
 # Próximos pasos (aún sin usar):
 # rapidfuzz>=3.6

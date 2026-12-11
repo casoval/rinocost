@@ -10,6 +10,7 @@ import { NuevoProyecto } from './components/NuevoProyecto';
 import { ProyectoVista } from './components/ProyectoVista';
 import { Administracion } from './components/Administracion';
 import { MiPlan } from './components/MiPlan';
+import { Asistente } from './components/Asistente';
 import { ComunidadShell } from './components/ComunidadShell';
 import { BotonPublicar } from './components/BotonPublicar';
 import { ProveedorPublicaciones } from './publicaciones';
@@ -292,6 +293,7 @@ export default function App() {
         {vista === 'diseno' && <DisenoFormularios proyectos={lista} onIrAConfiguracion={() => cambiarVista('configuracion')} />}
         {vista === 'configuracion' && <Configuracion onIrADiseno={() => cambiarVista('diseno')} />}
         {vista === 'plan' && <MiPlan />}
+        {vista === 'asistente' && <Asistente proyectos={lista} />}
         {vista === 'admin' && usuario.rol === 'admin' && <Administracion />}
         {vista === 'nuevo' && (
           <NuevoProyecto modelos={modelos} ocupado={creando} onCrearBlanco={(d) => void crearEnBlanco(d)}

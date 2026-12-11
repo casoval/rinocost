@@ -1,0 +1,133 @@
+from datetime import datetime
+from typing import Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field
+
+Nivel = Literal["rapido", "estandar", "experto"]
+
+
+class SaldoOut(BaseModel):
+    saldo: float
+    ia_disponible: bool  # el interruptor general está encendido y hay al menos un nivel activo
+    niveles: list[str]  # niveles que se pueden usar ahora
+
+
+class MovimientoOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    fecha: datetime
+    tipo: str
+    creditos: float
+    saldo_despues: float
+    referencia: Optional[str]
+
+
+class UsoOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    fecha: datetime
+    agente: str
+    tarea: Optional[str]
+    canal: str
+    nivel: str
+    modelo_id: str
+    tokens_entrada: int
+    tokens_salida: int
+    creditos: float
+    estado: str
+
+
+class ConfiguracionIaIn(BaseModel):
+    ia_activa: bool
+    tipo_cambio_bob_usd: float = Field(gt=0, le=1000)
+    margen: float = Field(ge=1, le=100)  # menos de 1 = cobrar bajo el costo
+    bs_por_credito: float = Field(gt=0, le=1000)
+    tope_solicitud_creditos: float = Field(gt=0)
+    tope_dia_creditos: float = Field(gt=0)
+    bono_bienvenida_creditos: float = Field(ge=0)
+
+
+class ConfiguracionIaOut(ConfiguracionIaIn):
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ModeloIaIn(BaseModel):
+    proveedor: Literal["gemini"] = "gemini"
+    modelo_id: str = Field(min_length=2, max_length=80)
+    precio_entrada_usd: float = Field(ge=0)
+    precio_salida_usd: float = Field(ge=0)
+    activo: bool
+    nota: Optional[str] = Field(None, max_length=300)
+
+
+class ModeloIaOut(ModeloIaIn):
+    model_config = ConfigDict(from_attributes=True)
+    nivel: str
+
+
+class CreditosIn(BaseModel):
+    tipo: Literal["recarga", "bono", "reembolso", "ajuste"] = "recarga"
+    creditos: float = Field(description="Positivo suma; negativo (solo en «ajuste») resta.")
+    referencia: Optional[str] = Field(None, max_length=160)  # comprobante de pago o motivo
+    clave: Optional[str] = Field(None, max_length=60)  # si se repite la misma, no se acredita dos veces
+
+
+class ProbarModeloOut(BaseModel):
+    texto: str
+    tokens_entrada: int
+    tokens_salida: int
+    costo_usd: float
+    creditos_equivalentes: float
+    estimado: bool
+
+
+class ConsentimientoIn(BaseModel):
+    aceptar: bool = Field(description="True acepta que los textos y datos que uses con la IA se envíen a Google para procesarlos. False revoca.")
+    nivel_acceso: int = Field(0, ge=0, le=2, description="0 nada de la base · 1 el proyecto de la conversación · 2 todos tus proyectos y bibliotecas")
+    proyectos_excluidos: list[int] = Field(default_factory=list, max_length=500)
+
+
+class ConsentimientoOut(BaseModel):
+    aceptado: bool
+    nivel_acceso: int
+    proyectos_excluidos: list[int]
+
+
+class ChatIn(BaseModel):
+    mensaje: str = Field(max_length=4000)
+    sesion_id: Optional[int] = None
+    proyecto_id: Optional[int] = Field(None, description="Solo al crear la conversación; después queda fijo.")
+    nivel: Nivel = "rapido"
+
+
+class ChatOut(BaseModel):
+    sesion_id: int
+    respuesta: str
+    pasos: int
+    herramientas_usadas: list[str]
+    creditos: float
+    saldo: float
+
+
+class SesionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    proyecto_id: Optional[int]
+    titulo: Optional[str]
+    actualizado_en: datetime
+
+
+class MensajeOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    rol: str
+    texto: str
+    creado_en: datetime
+
+
+class EstimacionOut(BaseModel):
+    nivel: str
+    tokens_entrada: int
+    tokens_salida: int
+    creditos_maximo: float
+    saldo: float

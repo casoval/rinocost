@@ -44,7 +44,8 @@ def dueno(db: Session) -> int | None:
 # ---- Qué se filtra ----------------------------------------------------------
 
 # Tablas con columna usuario_id propia.
-_RAICES = (m.Proyecto, m.Biblioteca, m.Equivalencia, m.EquivalenciaRecurso, m.Confirmacion, m.PerfilCostos, m.PerfilEmpresa, m.DisenoGuardado)
+_RAICES = (m.Proyecto, m.Biblioteca, m.Equivalencia, m.EquivalenciaRecurso, m.Confirmacion, m.PerfilCostos, m.PerfilEmpresa, m.DisenoGuardado,
+           m.CreditoCuenta, m.CreditoMovimiento, m.UsoIa, m.ConsentimientoIa, m.AgenteSesion, m.AgenteMensaje, m.AgenteAccionLog)
 
 
 def _t(modelo):
@@ -109,6 +110,7 @@ _ENLACES = (
     (m.Equivalencia, "apu_id", m.Apu),
     (m.ModeloBim, "proyecto_id", m.Proyecto), (m.ElementoBim, "modelo_id", m.ModeloBim),
     (m.VinculoBim, "proyecto_id", m.Proyecto), (m.VinculoBim, "item_id", m.Item), (m.VinculoBim, "modelo_id", m.ModeloBim),
+    (m.AgenteSesion, "proyecto_id", m.Proyecto), (m.AgenteMensaje, "sesion_id", m.AgenteSesion), (m.AgenteAccionLog, "sesion_id", m.AgenteSesion),
 )
 _POR_CLASE: dict = {}
 for _c, _col, _padre in _ENLACES:

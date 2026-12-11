@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, mensajeDe } from '../api';
 import type { ConfiguracionAdmin, DuracionAdmin, PlanAdmin, PromocionAdmin, SuscripcionAdmin, UsuarioAdmin } from '../tiposAdmin';
 import { Auditoria } from './admin/Auditoria';
+import { IaAdmin } from './admin/IaAdmin';
 import { Planes } from './admin/Planes';
 import { Promociones } from './admin/Promociones';
 import { Reportes } from './admin/Reportes';
@@ -10,10 +11,10 @@ import { Suscripciones } from './admin/Suscripciones';
 import { Usuarios, type FiltroUsuarios } from './admin/Usuarios';
 import './administracion.css';
 
-type Pestana = 'resumen' | 'usuarios' | 'planes' | 'promociones' | 'suscripciones' | 'reportes' | 'auditoria';
+type Pestana = 'resumen' | 'usuarios' | 'planes' | 'promociones' | 'suscripciones' | 'ia' | 'reportes' | 'auditoria';
 const PESTANAS: { id: Pestana; texto: string }[] = [
   { id: 'resumen', texto: 'Resumen' }, { id: 'usuarios', texto: 'Usuarios' }, { id: 'planes', texto: 'Planes y precios' },
-  { id: 'promociones', texto: 'Promociones' }, { id: 'suscripciones', texto: 'Suscripciones' }, { id: 'reportes', texto: 'Reportes' }, { id: 'auditoria', texto: 'Auditoría' },
+  { id: 'promociones', texto: 'Promociones' }, { id: 'suscripciones', texto: 'Suscripciones' }, { id: 'ia', texto: 'IA' }, { id: 'reportes', texto: 'Reportes' }, { id: 'auditoria', texto: 'Auditoría' },
 ];
 
 /** Panel de la cuenta administradora: personas, planes, promociones, suscripciones y registro de cambios. El servidor exige el rol en cada ruta. */
@@ -60,6 +61,7 @@ export function Administracion() {
         {pestana === 'usuarios' && <Usuarios key={`${version}-${filtroUsuarios}`} filtroInicial={filtroUsuarios} planes={planes} meses={mesesOfrecidos} />}
         {pestana === 'planes' && <Planes planes={planes} duraciones={duraciones} config={config} onCambio={() => void cargar()} />}
         {pestana === 'promociones' && <Promociones promos={promos} planes={planes} usuarios={usuarios} onCambio={() => void cargar()} />}
+        {pestana === 'ia' && <IaAdmin usuarios={usuarios} />}
         {pestana === 'suscripciones' && <Suscripciones subs={subs} planes={planes} usuarios={usuarios} onCambio={() => void cargar()} />}
         {pestana === 'reportes' && <Reportes onCambio={setReportesPendientes} />}
         {pestana === 'auditoria' && <Auditoria key={version} usuarios={usuarios} />}

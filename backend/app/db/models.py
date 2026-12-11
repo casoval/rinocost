@@ -524,6 +524,147 @@ class Auditoria(Base):
     ip: Mapped[Optional[str]] = mapped_column(String(45))
 
 
+# ---- IA: modelos, créditos y uso (Etapa 1.1) ---------------------------------------------------------------
+# La IA es opcional y se paga por uso con créditos prepagados. Modelos, precios, tipo de cambio y márgenes son DATOS que cambia
+# el administrador: los precios de los proveedores cambian y no deben estar escritos en el código.
+
+
+class ConfiguracionIa(Base):
+    """Ajustes de la IA para toda la plataforma. Una sola fila (id 1).
+    crédito = costo real (USD) × tipo de cambio × margen ÷ bs_por_credito.  Con bs_por_credito = 1, un crédito equivale a 1 Bs cobrado."""
+
+    __tablename__ = "configuracion_ia"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ia_activa: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")  # interruptor general: apagado, nadie puede usar IA
+    tipo_cambio_bob_usd: Mapped[float] = mapped_column(Numeric(10, 4), default=6.96)  # Bs por dólar
+    margen: Mapped[float] = mapped_column(Numeric(6, 3), default=2)  # multiplicador sobre el costo real (2 = cobras el doble)
+    bs_por_credito: Mapped[float] = mapped_column(Numeric(10, 4), default=1)
+    tope_solicitud_creditos: Mapped[float] = mapped_column(Numeric(12, 4), default=20)  # una sola tarea no puede costar más (estimado)
+    tope_dia_creditos: Mapped[float] = mapped_column(Numeric(12, 4), default=100)  # tope diario por persona
+    bono_bienvenida_creditos: Mapped[float] = mapped_column(Numeric(12, 4), default=0)  # se acredita una vez al crear la cuenta
+
+
+class ModeloIa(Base):
+    """Qué modelo se usa en cada nivel (rapido | estandar | experto) y cuánto cuesta. Un solo modelo por nivel.
+    Precios en USD por millón de tokens, tal como los publica el proveedor: el administrador los mantiene al día."""
+
+    __tablename__ = "modelo_ia_config"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nivel: Mapped[str] = mapped_column(String(12), unique=True)  # rapido | estandar | experto
+    proveedor: Mapped[str] = mapped_column(String(20), default="gemini")
+    modelo_id: Mapped[str] = mapped_column(String(80))  # el identificador que entiende el proveedor
+    precio_entrada_usd: Mapped[float] = mapped_column(Numeric(10, 4), default=0)  # por 1M de tokens de entrada
+    precio_salida_usd: Mapped[float] = mapped_column(Numeric(10, 4), default=0)  # por 1M de tokens de salida (incluye el razonamiento)
+    activo: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")  # inactivo = ese nivel no está disponible
+    nota: Mapped[Optional[str]] = mapped_column(String(300))
+
+
+class CreditoCuenta(Base):
+    """Saldo de créditos de una persona. Es la suma de su libro (credito_movimiento) y se actualiza en la misma transacción que cada
+    movimiento, con una resta condicional: nunca queda negativo. Lo reservado por tareas en curso ya está descontado."""
+
+    __tablename__ = "credito_cuenta"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), unique=True)
+    saldo: Mapped[float] = mapped_column(Numeric(14, 4), default=0)
+
+
+class CreditoMovimiento(Base):
+    """Libro de créditos: solo se agregan filas. Todo cambio de saldo deja aquí su rastro."""
+
+    __tablename__ = "credito_movimiento"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), index=True)
+    fecha: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora, index=True)
+    tipo: Mapped[str] = mapped_column(String(12))  # recarga | bono | reserva | consumo | liberacion | reembolso | ajuste
+    creditos: Mapped[float] = mapped_column(Numeric(14, 4))  # positivo suma, negativo resta
+    saldo_despues: Mapped[float] = mapped_column(Numeric(14, 4))
+    uso_id: Mapped[Optional[int]] = mapped_column(ForeignKey("uso_ia.id", ondelete="SET NULL"))
+    referencia: Mapped[Optional[str]] = mapped_column(String(160))  # nota del administrador, comprobante de pago…
+    clave: Mapped[Optional[str]] = mapped_column(String(80), unique=True)  # idempotencia: repetir la misma operación no cobra ni acredita dos veces
+    creado_por: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"))  # quien lo registró (administrador); None = el sistema
+
+
+class UsoIa(Base):
+    """Una llamada a la IA con su gasto REAL (tokens que informa el proveedor). Es la base del cobro y de las estadísticas."""
+
+    __tablename__ = "uso_ia"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), index=True)
+    fecha: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora, index=True)
+    agente: Mapped[str] = mapped_column(String(30))  # asistente | apu | cronograma | especificaciones | planos | importacion
+    tarea: Mapped[Optional[str]] = mapped_column(String(60))
+    canal: Mapped[str] = mapped_column(String(10), default="texto", server_default="texto")  # texto | nota_voz | llamada
+    nivel: Mapped[str] = mapped_column(String(12))
+    proveedor: Mapped[str] = mapped_column(String(20))
+    modelo_id: Mapped[str] = mapped_column(String(80))
+    tokens_entrada: Mapped[int] = mapped_column(Integer, default=0)
+    tokens_salida: Mapped[int] = mapped_column(Integer, default=0)  # incluye los tokens de razonamiento
+    costo_usd: Mapped[float] = mapped_column(Numeric(12, 6), default=0)  # costo real con los precios vigentes en ese momento
+    creditos: Mapped[float] = mapped_column(Numeric(14, 4), default=0)  # lo cobrado
+    creditos_reservados: Mapped[float] = mapped_column(Numeric(14, 4), default=0)  # lo retenido mientras corría
+    estado: Mapped[str] = mapped_column(String(10), default="en_curso", server_default="en_curso")  # en_curso | ok | error
+    error: Mapped[Optional[str]] = mapped_column(String(300))
+    duracion_ms: Mapped[Optional[int]] = mapped_column(Integer)
+
+
+# ---- Agentes: consentimiento, sesiones y registro (Etapa 1.2) -----------------------------------------------
+# La sesión la crea y la guarda el SERVIDOR; el cliente nunca elige su identificador (en Medic Bolivia sí, y eso permitía leer sesiones ajenas).
+
+
+class ConsentimientoIa(Base):
+    """Aceptación de la privacidad de la IA y cuánto puede ver el agente. Una fila por persona.
+    nivel_acceso: 0 = nada de la base (solo lo que la persona escribe) · 1 = el proyecto de la conversación · 2 = todos sus proyectos y bibliotecas.
+    (El 3, escribir mediante propuestas con aprobación, llega con el agente de APU.)"""
+
+    __tablename__ = "consentimiento_ia"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), unique=True)
+    aceptado_en: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))  # None = aún no aceptó: no puede usar la IA
+    nivel_acceso: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    proyectos_excluidos: Mapped[list] = mapped_column(JSON, default=list)  # ids de proyectos que la IA nunca puede leer
+
+
+class AgenteSesion(Base):
+    __tablename__ = "agente_sesion"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), index=True)
+    proyecto_id: Mapped[Optional[int]] = mapped_column(ForeignKey("proyecto.id", ondelete="SET NULL"), index=True)  # el proyecto de esta conversación
+    titulo: Mapped[Optional[str]] = mapped_column(String(120))
+    canal: Mapped[str] = mapped_column(String(10), default="texto", server_default="texto")
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+    actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+
+    mensajes: Mapped[list["AgenteMensaje"]] = relationship(cascade="all, delete-orphan", order_by="AgenteMensaje.id")
+
+
+class AgenteMensaje(Base):
+    __tablename__ = "agente_mensaje"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sesion_id: Mapped[int] = mapped_column(ForeignKey("agente_sesion.id", ondelete="CASCADE"), index=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), index=True)
+    rol: Mapped[str] = mapped_column(String(10))  # user | model
+    texto: Mapped[str] = mapped_column(Text)
+    canal: Mapped[str] = mapped_column(String(10), default="texto", server_default="texto")
+    uso_id: Mapped[Optional[int]] = mapped_column(ForeignKey("uso_ia.id", ondelete="SET NULL"))  # la última llamada que produjo esta respuesta
+    meta: Mapped[Optional[dict]] = mapped_column(JSON)  # prompt y versión, pasos, herramientas usadas, créditos
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+
+
+class AgenteAccionLog(Base):
+    """Cada herramienta que el agente ejecutó (o intentó): qué, con qué argumentos y si salió bien. Solo se agregan filas."""
+
+    __tablename__ = "agente_accion_log"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), index=True)
+    sesion_id: Mapped[Optional[int]] = mapped_column(ForeignKey("agente_sesion.id", ondelete="SET NULL"), index=True)
+    fecha: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora, index=True)
+    herramienta: Mapped[str] = mapped_column(String(40))
+    argumentos: Mapped[Optional[dict]] = mapped_column(JSON)
+    ok: Mapped[bool] = mapped_column(Boolean, default=True)
+    resumen: Mapped[Optional[str]] = mapped_column(String(300))
+
+
 # ---- Modelos BIM (IFC) -----------------------------------------------------
 # Las cantidades del modelo NO tocan Item.cantidad: el B-1 manda. Se guardan aparte, con su trazabilidad (GlobalId), para
 # compararlas con el B-1 y, en proyectos en blanco, proponerlas como cantidad.
