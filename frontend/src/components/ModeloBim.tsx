@@ -1,3 +1,4 @@
+import { HacerConIa } from './ia/HacerConIa';
 import './modeloBim.css';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { api, mensajeDe } from '../api';
@@ -142,6 +143,13 @@ export function ModeloBim({ proyecto, onActualizar }: { proyecto: ProyectoOut; o
             <button type="button" className="boton" onClick={() => cancelar.current?.abort()}>Cancelar</button>
             <span className="tenue">No cierres ni recargues esta página hasta que termine.</span>
           </div>
+        </div>
+      )}
+
+      {listos.length > 0 && !proyecto.es_plantilla && (
+        <div className="acciones">
+          <HacerConIa proyecto={proyecto} onActualizar={(p) => { onActualizar(p); void cargarComparacion(); }} tarea="bim" tareas={['bim']} />
+          <span className="tenue">La IA propone vincular elementos del modelo con ítems; tú apruebas. Nunca cambia las cantidades del presupuesto.</span>
         </div>
       )}
 

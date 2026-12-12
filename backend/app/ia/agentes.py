@@ -17,9 +17,16 @@ from .medicion import ErrorIa, ejecutar, libro
 from .proveedores import Llamada, Mensaje, Resultado
 
 MAX_PASOS = 5
-# Cada agente: su prompt versionado, su tope de pasos y de salida. «presupuesto» arma o completa un presupuesto PROPONIENDO cambios.
+# Cada agente: su prompt versionado, su tope de pasos y de salida. «presupuesto», «apu», «materiales», «especificaciones», «calculo» y «bim» hacen su tarea PROPONIENDO cambios; «cronograma» solo calcula y sugiere parámetros.
 AGENTES = {"asistente": dict(max_pasos=MAX_PASOS, max_salida=1500, exige_proyecto=False, exige_propuestas=False),
-           "presupuesto": dict(max_pasos=8, max_salida=3000, exige_proyecto=True, exige_propuestas=True)}
+           "presupuesto": dict(max_pasos=8, max_salida=3000, exige_proyecto=True, exige_propuestas=True),
+           "apu": dict(max_pasos=8, max_salida=3000, exige_proyecto=True, exige_propuestas=True),
+           "materiales": dict(max_pasos=8, max_salida=3000, exige_proyecto=True, exige_propuestas=True),
+           "especificaciones": dict(max_pasos=8, max_salida=4000, exige_proyecto=True, exige_propuestas=True),
+           "calculo": dict(max_pasos=8, max_salida=3000, exige_proyecto=True, exige_propuestas=True),
+           "bim": dict(max_pasos=10, max_salida=3000, exige_proyecto=True, exige_propuestas=True),
+           # El de cronograma no cambia datos (deja parámetros para probar en la pantalla): no pide permiso de proponer, pero sí leer el proyecto.
+           "cronograma": dict(max_pasos=8, max_salida=2500, exige_proyecto=True, exige_propuestas=False, nivel_min=1)}
 MAX_LLAMADAS_POR_PASO = 4
 MAX_HISTORIAL = 20  # mensajes previos que se le reenvían al modelo
 MAX_MENSAJE = 4000
@@ -74,6 +81,8 @@ def conversar(db: Session, usuario_id: int, texto: str, *, sesion_id: Optional[i
     puede = bool(cons.permite_propuestas) and nivel >= 1
     if cfg_agente["exige_propuestas"] and not puede:
         raise ErrorIa("Este agente propone cambios que tú apruebas. Actívalo en Asistente → Privacidad y acceso (permitir propuestas, con acceso al proyecto).", 409, requiere_permiso_propuestas=True)
+    if nivel < cfg_agente.get("nivel_min", 0):
+        raise ErrorIa("Este agente necesita ver el proyecto. Actívalo en Asistente → Privacidad y acceso (acceso al proyecto).", 409, requiere_acceso_proyecto=True)
     ses = _sesion(db, usuario_id, sesion_id, proyecto_id, texto, cons)
     if cfg_agente["exige_proyecto"] and ses.proyecto_id is None:
         raise ErrorIa("Elige el proyecto sobre el que trabajará este agente.", 422)
@@ -106,6 +115,8 @@ def conversar(db: Session, usuario_id: int, texto: str, *, sesion_id: Optional[i
             e.extra["creditos_cobrados"] = str(cobrado)  # los pasos anteriores sí se hicieron y se cobraron
         if ctx.propuestas_creadas:
             e.extra["propuestas"] = list(ctx.propuestas_creadas)  # ya quedaron guardadas: la persona puede revisarlas
+        if ctx.sugerencias:
+            e.extra["sugerencias"] = list(ctx.sugerencias)
         db.commit()  # conserva el registro de acciones ya hechas
         raise
 
@@ -113,8 +124,8 @@ def conversar(db: Session, usuario_id: int, texto: str, *, sesion_id: Optional[i
     db.add(AgenteMensaje(sesion_id=ses.id, usuario_id=usuario_id, rol="user", texto=texto))
     db.add(AgenteMensaje(sesion_id=ses.id, usuario_id=usuario_id, rol="model", texto=respuesta, uso_id=ultimo.uso_id,
                          meta={"prompt": f"{agente}@{version}", "pasos": paso, "herramientas": usadas, "creditos": str(cobrado), "nivel_modelo": nivel_modelo,
-                                                                                 "propuestas": list(ctx.propuestas_creadas)}))
+                                                                                 "propuestas": list(ctx.propuestas_creadas), "sugerencias": len(ctx.sugerencias)}))
     ses.actualizado_en = datetime.now(timezone.utc)
     db.commit()
     return dict(sesion_id=ses.id, respuesta=respuesta, pasos=paso, herramientas_usadas=usadas, creditos=cobrado, saldo=libro.saldo(db, usuario_id),
-                propuestas=list(ctx.propuestas_creadas))
+                propuestas=list(ctx.propuestas_creadas), sugerencias=list(ctx.sugerencias))

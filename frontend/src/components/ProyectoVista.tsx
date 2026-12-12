@@ -3,11 +3,12 @@ import { useCinta, type GrupoCinta, type IconoCinta } from '../cintaContexto';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { api, descargar, mensajeDe, nombreArchivo } from '../api';
 import type { BibliotecaOut, ModoRecursos, ProyectoDatos, ProyectoOut, ModeloCostos, RecursoProyectoOut } from '../types';
+import type { SugerenciaCronograma } from '../tiposIa';
 import { CeldaPrecio } from './CeldaPrecio';
 import { ModeloProyecto } from './ModeloProyecto';
 import { AjustePresupuesto } from './AjustePresupuesto';
 import { ConflictosRupe } from './ConflictosRupe';
-import { Cronograma } from './Cronograma';
+import { Cronograma, type SugerenciaParaProbar } from './Cronograma';
 import { ModeloBim } from './ModeloBim';
 import { DetalleItem } from './DetalleItem';
 import { HojaB2Modal } from './HojaB2Modal';
@@ -71,8 +72,10 @@ function origenPrecioRecurso(r: RecursoProyectoOut): string {
 
 export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiaron, onActualizar, onBorrar, onDuplicar, onGuardarPlantilla, onVolverPlantillas }: Props) {
   const [pestana, setPestana] = useState<Pestana>('presupuesto');
+  const [sugerenciaCrono, setSugerenciaCrono] = useState<SugerenciaParaProbar | null>(null);  // una sugerencia de la IA para cargar en el cronograma
   const [cronogramaVisto, setCronogramaVisto] = useState(false);  // true desde que se abre la pestaña por primera vez
   useEffect(() => { if (pestana === 'cronograma') setCronogramaVisto(true); }, [pestana]);
+  const probarSugerencia = (s: SugerenciaCronograma) => { setSugerenciaCrono((previa) => ({ n: (previa?.n ?? 0) + 1, s })); setCronogramaVisto(true); setPestana('cronograma'); };
   const [busqueda, setBusqueda] = useState('');
   const [cerrados, setCerrados] = useState<Set<number>>(new Set());
   const [abiertos, setAbiertos] = useState<Set<number>>(new Set());
@@ -394,7 +397,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
               <span className="tenue">Para duplicar o eliminar esta plantilla, usa Bibliotecas → Plantillas.</span>
             ) : (
               <>
-                <HacerConIa proyecto={proyecto} onActualizar={onActualizar} />
+                <HacerConIa proyecto={proyecto} onActualizar={onActualizar} onSugerencia={probarSugerencia} />
                 <button type="button" className="boton primario" onClick={() => setAjustando(true)} disabled={proyecto.items_con_precio === 0}
                         title={proyecto.items_con_precio === 0 ? 'Primero arma los precios de los ítems' : 'Bajar o subir el presupuesto hasta un precio referencial, probando qué cambiar'}>Ajustar presupuesto</button>
                 <button type="button" className="boton" onClick={onGuardarPlantilla} title="Guardar una copia de este proyecto como plantilla para empezar otros">Guardar como plantilla</button>
@@ -621,7 +624,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                             {abierto && (
                               <tr className="detalle">
                                 <td colSpan={6}>
-                                  <DetalleItem item={it} modo={modo} bibliotecaIds={bibliotecaIds} onActualizar={onActualizar} />
+                                  <DetalleItem item={it} modo={modo} bibliotecaIds={bibliotecaIds} onActualizar={onActualizar} proyecto={proyecto} />
                                 </td>
                               </tr>
                             )}
@@ -739,6 +742,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
             </p>
             <p className="nota">
               <button type="button" className="boton" onClick={() => void unificarRecursos()}>Unificar precios de recursos repetidos</button>{' '}
+              {!esPlantilla && <><HacerConIa proyecto={proyecto} onActualizar={onActualizar} tarea="materiales" tareas={['materiales']} />{' '}</>}
               <span className="tenue">Un mismo recurso (p. ej. «Plomero») toma una sola línea de tu biblioteca, la de nombre más completo, y su precio vale en todos los ítems. Lo que escribiste tú no se cambia.</span>
             </p>
             {(['material', 'mano_obra', 'equipo'] as const).map((tipo) => {
@@ -820,13 +824,19 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
             Define cómo se pasa del costo directo al precio unitario. Es una copia para este proyecto: cambiarla no altera los
             modelos base ni tus perfiles. Los precios se recalculan al guardar.
           </p>
+          {!esPlantilla && (
+            <div className="acciones">
+              <HacerConIa proyecto={proyecto} onActualizar={onActualizar} tarea="calculo" tareas={['calculo']} />
+              <span className="tenue">Pídele a la IA que te explique el cálculo de un ítem o compare modelos. Tú decides si cambias de modelo.</span>
+            </div>
+          )}
           <ModeloProyecto proyecto={proyecto} modelos={modelos} onActualizar={onActualizar} onModelosCambiaron={onModelosCambiaron} />
         </>
       )}
 
       {/* Una vez abierta, la pestaña del cronograma sigue montada (oculta) para no perder lo calculado al cambiar de pestaña. */}
       {!esPlantilla && cronogramaVisto && (
-        <div hidden={pestana !== 'cronograma'}><Cronograma proyecto={proyecto} /></div>
+        <div hidden={pestana !== 'cronograma'}><Cronograma proyecto={proyecto} sugerencia={sugerenciaCrono} onSugerencia={probarSugerencia} /></div>
       )}
 
       {/* Siempre montada (solo se oculta): así una importación en curso sigue aunque cambies de pestaña. */}

@@ -19,6 +19,7 @@
 .ia-mensajes { display:grid; gap:12px; align-content:start; min-height:46vh; max-height:62vh; overflow:auto; padding:14px; border:1px solid var(--linea); border-radius:14px; background:var(--superficie); }
 .ia-bienvenida { display:grid; gap:8px; justify-items:start; padding:8px 4px; }
 .ia-bienvenida h3 { margin:0; }
+.ia-tareas { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 8px; }
 .ia-ejemplos { list-style:none; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:8px; }
 
 .ia-msg { display:grid; gap:4px; max-width:min(78ch, 92%); padding:10px 14px; border-radius:14px; border:1px solid var(--linea); }

@@ -100,7 +100,7 @@ class ChatIn(BaseModel):
     sesion_id: Optional[int] = None
     proyecto_id: Optional[int] = Field(None, description="Solo al crear la conversación; después queda fijo.")
     nivel: Nivel = "rapido"
-    agente: Literal["asistente", "presupuesto"] = Field("asistente", description="«presupuesto» arma o completa el presupuesto del proyecto proponiendo cambios; exige proyecto_id y permiso de proponer.")
+    agente: Literal["asistente", "presupuesto", "apu", "materiales", "especificaciones", "cronograma", "calculo", "bim"] = Field("asistente", description="«presupuesto» arma el presupuesto; «apu» vincula APU y ajusta rendimientos; «materiales» fija precios de recursos desde tus bibliotecas; «especificaciones» redacta borradores; «calculo» cambia a un modelo de cálculo existente; «bim» vincula elementos del modelo IFC con ítems; todos solo proponen cambios (exigen proyecto_id y permiso de proponer). «cronograma» calcula y sugiere parámetros (exige proyecto_id y acceso al proyecto).")
 
 
 class ChatOut(BaseModel):
@@ -111,6 +111,7 @@ class ChatOut(BaseModel):
     creditos: float
     saldo: float
     propuestas: list[int] = Field(default_factory=list, description="Ids de las propuestas pendientes que dejó este turno.")
+    sugerencias: list[dict] = Field(default_factory=list, description="Sugerencias de cronograma (parámetros para probar en la pantalla; no cambian datos).")
 
 
 class PropuestaOut(BaseModel):
