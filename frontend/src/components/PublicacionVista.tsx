@@ -13,6 +13,7 @@ import { FormularioPublicacion } from './FormularioPublicacion';
 import { IconoPin, IconoTipo, NOMBRE_TIPO, cifrasTexto } from './TarjetaPublicacion';
 import './comunidad.css';
 import './cmx.css';
+import { confirmar, pedirTexto } from '../avisos';
 
 const fecha = new Intl.DateTimeFormat('es-BO', { dateStyle: 'medium' });
 const fechaHora = new Intl.DateTimeFormat('es-BO', { dateStyle: 'medium', timeStyle: 'short' });
@@ -92,7 +93,7 @@ export function PublicacionVista({ id, onIrA }: Props) {
       {usuario && usuario.rol === 'admin' && (
         <p className="acciones">
           {det.estado === 'activa'
-            ? <button type="button" className="boton peligro" onClick={() => { const m = window.prompt('Motivo del retiro (lo verá la persona autora):', ''); if (m !== null) void accion(() => api.comunidadRetirar(det.id, m), 'Publicación retirada.'); }}>Retirar de la comunidad</button>
+            ? <button type="button" className="boton peligro" onClick={async () => { const m = await pedirTexto({ titulo: 'Retirar de la comunidad', etiqueta: 'Motivo del retiro (lo verá la persona autora)', opcional: true, aceptar: 'Retirar' }); if (m !== null) void accion(() => api.comunidadRetirar(det.id, m), 'Publicación retirada.'); }}>Retirar de la comunidad</button>
             : <button type="button" className="boton" onClick={() => void accion(() => api.comunidadRestaurar(det.id), 'Publicación restaurada.')}>Restaurar publicación</button>}
         </p>
       )}
@@ -347,7 +348,7 @@ function Comentarios({ det, usuario, onEntrar, accion, onReportar }: {
               <Avatar nombre={c.autor.nombre} foto={c.autor.foto} tamano={34} />
               <div className="com-cuerpo">
                 <p className="com-cab"><a href={enlaces.perfil(c.autor.id)}><strong>{c.autor.nombre}</strong></a> <span className="tenue">{fechaHora.format(new Date(c.creado_en))}</span>
-                  {c.puede_borrar && <button type="button" className="enlace" onClick={() => { if (window.confirm('¿Borrar este comentario?')) void accion(() => api.comunidadBorrarComentario(c.id), 'Comentario borrado.'); }}>Borrar</button>}
+                  {c.puede_borrar && <button type="button" className="enlace" onClick={async () => { if (await confirmar({ titulo: 'Borrar el comentario', mensaje: '¿Borrar este comentario?', peligro: true, aceptar: 'Borrar' })) void accion(() => api.comunidadBorrarComentario(c.id), 'Comentario borrado.'); }}>Borrar</button>}
                   {c.puede_reportar && <button type="button" className="enlace discreto" onClick={() => onReportar({ usuarioId: c.autor.id, nombre: c.autor.nombre, publicacionId: det.id, comentarioId: c.id, contexto: 'su comentario' })}>Reportar</button>}</p>
                 <p className="com-texto">{c.texto}</p>
               </div>
@@ -392,8 +393,8 @@ function Administrar({ det, accion, onAviso, onRecargarMias }: {
       )}
       <hr />
       <p className="tenue">Quitar la publicación borra su ficha, calificaciones y comentarios. Tu {det.tipo === 'biblioteca' ? 'biblioteca' : det.tipo === 'plantilla' ? 'plantilla' : 'proyecto'} y las copias que otras personas ya llevaron no se tocan.</p>
-      <button type="button" className="boton peligro" onClick={() => {
-        if (!window.confirm('¿Quitar esta publicación de la comunidad?')) return;
+      <button type="button" className="boton peligro" onClick={async () => {
+        if (!(await confirmar({ titulo: 'Quitar de la comunidad', mensaje: '¿Quitar esta publicación de la comunidad?', peligro: true, aceptar: 'Quitar' }))) return;
         void (async () => { try { await api.comunidadDespublicar(det.id); onRecargarMias(); window.location.hash = enlaces.mias; } catch (e) { onAviso(mensajeDe(e), true); } })();
       }}>Quitar de la comunidad</button>
     </section>

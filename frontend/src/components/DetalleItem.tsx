@@ -9,6 +9,7 @@ import { Calculadoras } from './Calculadoras';
 import { HojaB2Modal } from './HojaB2Modal';
 import './hojab2.css';
 import './buscador.css';
+import { confirmar } from '../avisos';
 
 const formato = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const bs = (v: string | null) => (v == null ? '—' : formato.format(Number(v)));
@@ -130,8 +131,8 @@ export function DetalleItem({ item, modo, bibliotecaIds, onActualizar }: Props) 
 
   const soloPliego = () =>
     ejecutar(async () => onActualizar(await api.vincular(item.id, { apu_id: null, modo: 'pliego', recordar: false })));
-  const quitar = (l: LineaApuOut) => {
-    if (l.requerido_por_pliego && !window.confirm(`El pliego pide «${l.descripcion}». ¿Quitarlo de este APU de todos modos?`)) return;
+  const quitar = async (l: LineaApuOut) => {
+    if (l.requerido_por_pliego && !(await confirmar({ titulo: 'Lo pide el pliego', mensaje: `El pliego pide «${l.descripcion}». ¿Quitarlo de este APU de todos modos?`, peligro: true, aceptar: 'Quitar igual' }))) return;
     void ejecutar(async () => onActualizar(await api.eliminarLinea(l.id)));
   };
   const agregarDe = (tipo: LineaApuOut['tipo'], d: NuevaLinea) =>

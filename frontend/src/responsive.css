@@ -1,0 +1,112 @@
+/* =====================================================================================
+   Adaptación a pantallas pequeñas (teléfono ≤ 800 px) y medianas (tableta / portátil chico, 801–1100 px).
+   Se carga al final: solo ajusta lo que las hojas de cada pantalla no resuelven. En pantalla grande no cambia nada.
+   ===================================================================================== */
+
+/* ---- Barra de archivo (Abrir / Guardar / Exportar) ---- */
+.barra-archivo { display:flex; flex-wrap:wrap; gap:8px; padding:8px 0; }
+
+/* Nada debe ensanchar la página: lo que no cabe se envuelve o se desliza dentro de su propia caja */
+html, body { max-width:100%; overflow-x:hidden; }
+img, svg, video, canvas { max-width:100%; }
+.principal, .principal > * { min-width:0; }
+
+/* Tablas anchas: se deslizan dentro de su caja en vez de romper la página */
+.tabla-desliza, .tabla-caja { overflow-x:auto; -webkit-overflow-scrolling:touch; max-width:100%; }
+
+@media (max-width:800px) {
+  /* El botón «Menú» comparte celda con el contenido: así no se estira la fila (hueco en blanco) y sigue pegado arriba al bajar */
+  .app { grid-template-rows:1fr; }
+  .hamburguesa { grid-row:1; grid-column:1; z-index:30; min-height:44px; padding:0 14px; box-shadow:0 2px 8px rgba(0,0,0,.18); }
+  .principal { grid-row:1; grid-column:1; padding-top:62px; }
+
+  /* Zonas táctiles cómodas y letra de 16 px en los campos (así iOS no hace zoom al enfocarlos) */
+  .principal .boton, .principal button { min-height:40px; }
+  .principal input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), .principal select, .principal textarea { font-size:16px; min-height:40px; }
+
+  /* Las filas de botones y cabeceras se envuelven en vez de empujar el ancho */
+  .barra-archivo .boton { flex:1 1 auto; }
+  .principal h1, .principal h2, .principal h3 { overflow-wrap:anywhere; }
+
+  /* Tablas de datos: deslizan de lado dentro de su caja */
+  .principal table:not(.tabla-caja table) { display:block; max-width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; }
+
+  /* Modelos de cálculo: una sola columna que de verdad cabe, y botones que pueden partirse en dos líneas */
+  .modelos-rejilla { grid-template-columns:minmax(0,1fr); }
+  .pantalla-mod .panel { min-width:0; }
+  .pantalla-mod .boton { white-space:normal; text-align:center; }
+}
+
+/* ---- Teléfono: vista de proyecto más compacta ---- */
+@media (max-width:800px) {
+  /* Pestañas: una sola fila que se desliza de lado (antes ocupaban tres filas) */
+  .pestanas { flex-wrap:nowrap; overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none; -webkit-overflow-scrolling:touch; margin-inline:-10px; padding-inline:10px; }
+  .pestanas::-webkit-scrollbar { display:none; }
+  .pestana { flex:none; white-space:nowrap; padding:11px 14px; }
+
+  /* Pasos del avance: fila deslizable en lugar de cinco tarjetas apiladas */
+  .pasos { display:flex; overflow-x:auto; scroll-snap-type:x proximity; scroll-padding-inline:10px; margin-inline:-10px; padding:2px 10px 6px; scrollbar-width:none; }
+  .pasos::-webkit-scrollbar { display:none; }
+  .pasos > li { flex:0 0 auto; min-width:150px; scroll-snap-align:start; }
+
+  /* Semáforo de confianza: tarjetas más chicas, tres por fila */
+  .semaforo-resumen { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:6px; }
+  .semaforo-resumen .tarjeta-sem { min-width:0; padding:7px 8px; font-size:.85rem; overflow-wrap:anywhere; }
+
+  /* Cabecera del proyecto: el total pasa debajo, a todo el ancho, y los botones se reparten */
+  .cabecera .total-proyecto { text-align:left; }
+  .cabecera .boton, .barra-archivo .boton { min-height:36px; padding:4px 11px; font-size:.92rem; }
+  .cabecera .acciones, .cabecera [class*="acciones"] { gap:6px; }
+
+  /* Cuerpos de bloques plegables (rejillas de una columna «auto»): que la columna pueda encogerse y el texto se parta */
+  .crono-bloque-cuerpo { grid-template-columns:minmax(0,1fr); }
+  .crono-impresion > * { min-width:0; max-width:100%; }
+
+  /* Barras de opciones con listas desplegables: nada se sale del ancho */
+  .dis-vista-barra, .crono-impresion { max-width:100%; }
+  .dis-vista-barra label, .crono-impresion label { flex-wrap:wrap; min-width:0; max-width:100%; }
+  .dis-vista-barra select, .crono-impresion select { max-width:100%; min-width:0; }
+}
+
+/* ---- Teléfono: la tabla del presupuesto se vuelve una lista de tarjetas (sin deslizar de lado) ---- */
+@media (max-width:800px) {
+  .tabla-presupuesto { overflow:visible; }
+  .tabla-presupuesto table { min-width:0; }   /* la regla global exige 640 px: aquí la tabla es una lista de tarjetas */
+  .tabla-presupuesto table, .tabla-presupuesto tbody, .tabla-presupuesto tr, .tabla-presupuesto td { display:block; width:100%; max-width:100%; box-sizing:border-box; }
+  .tabla-presupuesto thead { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }   /* los rótulos pasan a cada celda */
+  .tabla-presupuesto td { min-width:0; border:0; }
+  .tabla-presupuesto tr.modulo { margin-top:12px; border-radius:10px 10px 0 0; overflow:hidden; }
+  .tabla-presupuesto tr.modulo td { padding:8px 10px; }
+  .tabla-presupuesto .modulo-linea { display:grid; gap:8px; }
+  .tabla-presupuesto .modulo-toggle { flex-wrap:wrap; text-align:left; gap:2px 8px; }
+  .tabla-presupuesto .modulo-acciones { display:flex; flex-wrap:wrap; gap:6px; }
+
+  /* Fila de ítem = tarjeta: [N°][descripción] arriba; Unidad · Cantidad · Precio · Total debajo */
+  .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila):not(:has(.fila-vacia)) {
+    display:grid; grid-template-columns:2.4rem repeat(4, minmax(0,1fr)); gap:4px 8px; padding:10px 10px 8px; border-bottom:1px solid var(--linea); background:var(--superficie); }
+  .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila) > td { padding:0; text-align:left; }
+  .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila) > td:nth-child(1) { grid-column:1; grid-row:1; }
+  .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila) > td:nth-child(2) { grid-column:2 / -1; grid-row:1; }
+  .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila) > td[data-et] { grid-row:2; padding-top:6px; border-top:1px dashed var(--linea); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+  .tabla-presupuesto td[data-et]::before { content:attr(data-et); display:block; font-size:.72rem; font-weight:500; color:var(--tinta-2); text-transform:uppercase; letter-spacing:.03em; margin-bottom:1px; }
+  .tabla-presupuesto td[data-et="Unidad"] { grid-column:2; }
+  .tabla-presupuesto td[data-et="Cantidad"] { grid-column:3; }
+  .tabla-presupuesto td[data-et="Precio unit."] { grid-column:4; }
+  .tabla-presupuesto td[data-et="Total (Bs)"] { grid-column:5; font-weight:600; }
+  .tabla-presupuesto .fila-desc, .tabla-presupuesto .fila-desc-texto { min-width:0; }
+  .tabla-presupuesto .fila-acciones { display:flex; flex-wrap:wrap; gap:4px 14px; align-items:center; }
+  .tabla-presupuesto .fila-extra { display:inline-flex; flex-wrap:wrap; gap:6px 10px; align-items:center; }
+  .tabla-presupuesto .fila-acciones .enlace, .tabla-presupuesto .fila-acciones .boton-hoja { min-height:36px; display:inline-flex; align-items:center; }
+
+  .tabla-presupuesto .mover-a { font-size:.9rem; min-height:36px; max-width:100%; }
+  .tabla-presupuesto tbody tr:hover td { background:transparent; }   /* en el táctil el «hover» se queda pegado tras tocar */
+
+  /* Detalle del ítem (APU) y formularios: ocupan todo el ancho de la tarjeta */
+  .tabla-presupuesto tr.detalle, .tabla-presupuesto tr.formulario-fila { padding:0; background:var(--papel, transparent); }
+  .tabla-presupuesto tr.detalle td, .tabla-presupuesto tr.formulario-fila td { padding:6px 4px; }
+}
+
+@media (min-width:801px) and (max-width:1100px) {
+  .principal { padding-left:16px; padding-right:16px; }
+  .modelos-rejilla { grid-template-columns:minmax(210px,250px) minmax(0,1fr); }
+}

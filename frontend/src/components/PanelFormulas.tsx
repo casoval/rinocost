@@ -5,6 +5,7 @@ import {
   moverSeccion, borrarSeccion, nombreCorto, problemasPaso, totalDe, usosDePaso, usosDeSeccion,
 } from '../modeloCalculo';
 import type { ModeloCostos, ProbarModeloOut, SeccionModelo } from '../types';
+import { confirmar } from '../avisos';
 
 const PLURAL: Record<string, string> = { material: 'materiales', mano_obra: 'mano de obra', equipo: 'equipo' };
 const TIPO_TXT: Record<string, string> = { material: 'Suma tus materiales', mano_obra: 'Suma tu mano de obra', equipo: 'Suma tu equipo' };
@@ -95,9 +96,9 @@ function PanelExperto({ modelo, onCambiar }: Omit<Props, 'simple'>) {
                             onChange={(e) => editar((x) => { x.secciones[si].activo = e.target.checked; })} /> Incluir</label>
                           <button type="button" className="icono" aria-label={`Subir la sección ${s.titulo}`} title="Subir la sección" disabled={si === 0} onClick={() => cambiar(moverSeccion(modelo, si, -1))}>▲</button>
                           <button type="button" className="icono" aria-label={`Bajar la sección ${s.titulo}`} title="Bajar la sección" disabled={si === modelo.secciones.length - 1} onClick={() => cambiar(moverSeccion(modelo, si, 1))}>▼</button>
-                          <button type="button" className="icono peligro" aria-label={`Borrar la sección ${s.titulo}`} title="Borrar la sección entera" onClick={() => {
+                          <button type="button" className="icono peligro" aria-label={`Borrar la sección ${s.titulo}`} title="Borrar la sección entera" onClick={async () => {
                             const n = usosDeSeccion(modelo, si);
-                            if (window.confirm(`¿Borrar la sección «${s.titulo}» con sus ${s.pasos.length} concepto(s)?${n ? ` ${n} fórmula(s) de otras secciones la usan y se quedarán sin ella.` : ''}`)) cambiar(borrarSeccion(modelo, si));
+                            if (await confirmar({ titulo: 'Borrar la sección', mensaje: `¿Borrar la sección «${s.titulo}» con sus ${s.pasos.length} concepto(s)?${n ? ` ${n} fórmula(s) de otras secciones la usan y se quedarán sin ella.` : ''}`, peligro: true, aceptar: 'Borrar' })) cambiar(borrarSeccion(modelo, si));
                           }}>🗑</button>
                         </span>
                       )}
@@ -224,9 +225,9 @@ function PasoFila({ modelo, mapa, si, pi, letra, problemas, rango, editable, abi
               onChange={(e) => onEditar((x) => { x.secciones[si].pasos[pi].activo = e.target.checked; })} /></label>
             <button type="button" className="icono" aria-label={`Subir ${L}`} title="Subir" disabled={pi === 0} onClick={() => onCambiar(moverPaso(modelo, si, pi, -1))}>▲</button>
             <button type="button" className="icono" aria-label={`Bajar ${L}`} title="Bajar" disabled={pi === s.pasos.length - 1} onClick={() => onCambiar(moverPaso(modelo, si, pi, 1))}>▼</button>
-            <button type="button" className="icono peligro" aria-label={`Borrar ${L}`} title="Borrar el concepto" onClick={() => {
+            <button type="button" className="icono peligro" aria-label={`Borrar ${L}`} title="Borrar el concepto" onClick={async () => {
               const n = usosDePaso(modelo, p.codigo);
-              if (window.confirm(`¿Borrar «${nombreCorto(p)}»?${n ? ` ${n} fórmula(s) lo usan: se les quitará.` : ''}`)) onCambiar(borrarPaso(modelo, si, pi));
+              if (await confirmar({ titulo: 'Borrar el concepto', mensaje: `¿Borrar «${nombreCorto(p)}»?${n ? ` ${n} fórmula(s) lo usan: se les quitará.` : ''}`, peligro: true, aceptar: 'Borrar' })) onCambiar(borrarPaso(modelo, si, pi));
             }}>🗑</button>
           </td>
         )}
@@ -311,9 +312,9 @@ function TablaSimple({ modelo, onCambiar }: Omit<Props, 'simple'>) {
                           onChange={(e) => editar((x) => { x.secciones[si].pasos[pi].activo = e.target.checked; })} /></label>
                         <button type="button" className="icono" aria-label={`Subir ${nombre}`} title="Subir" disabled={pi === 0} onClick={() => onCambiar?.(moverPaso(modelo, si, pi, -1))}>▲</button>
                         <button type="button" className="icono" aria-label={`Bajar ${nombre}`} title="Bajar" disabled={pi === s.pasos.length - 1} onClick={() => onCambiar?.(moverPaso(modelo, si, pi, 1))}>▼</button>
-                        <button type="button" className="icono peligro" aria-label={`Borrar ${nombre}`} title="Borrar el concepto" onClick={() => {
+                        <button type="button" className="icono peligro" aria-label={`Borrar ${nombre}`} title="Borrar el concepto" onClick={async () => {
                           const n = usosDePaso(modelo, p.codigo);
-                          if (window.confirm(`¿Borrar «${nombre}»?${n ? ` ${n} concepto(s) se calculan sobre él y lo perderán.` : ''}`)) onCambiar?.(borrarPaso(modelo, si, pi));
+                          if (await confirmar({ titulo: 'Borrar el concepto', mensaje: `¿Borrar «${nombre}»?${n ? ` ${n} concepto(s) se calculan sobre él y lo perderán.` : ''}`, peligro: true, aceptar: 'Borrar' })) onCambiar?.(borrarPaso(modelo, si, pi));
                         }}>🗑</button>
                       </td>
                     )}

@@ -14,7 +14,7 @@
 }
 /* El contenido no queda tapado por la barra, ni el aviso de actividad */
 :root[data-barra-inf="si"] .principal { padding-bottom:calc(var(--barra-inf-h) + 28px); }
-:root[data-barra-inf="si"] .act-region { bottom:calc(var(--barra-inf-h) + 14px); }
+:root[data-barra-inf="si"] .act-region { bottom:calc(var(--barra-inf-h) + env(safe-area-inset-bottom, 0px) + 14px); }
 tr.modulo { scroll-margin-top:calc(var(--barra-h, 0px) + 8px); }
 
 :where(.barra-inf) button { all:unset; box-sizing:border-box; cursor:pointer; }

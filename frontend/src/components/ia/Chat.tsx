@@ -5,6 +5,7 @@ import type { ProyectoResumen } from '../../types';
 import { fecha } from '../admin/formato';
 import { HERRAMIENTAS, NIVELES, creditos } from './formatoIa';
 import { TextoAsistente } from './TextoAsistente';
+import { confirmar } from '../../avisos';
 
 interface Mensaje { rol: 'user' | 'model'; texto: string; usadas?: string[]; costo?: number }
 interface Props {
@@ -54,7 +55,7 @@ export function Chat({ saldo, consentimiento, proyectos, onSaldo, onVerCreditos 
   }
 
   async function borrar(s: SesionIa) {
-    if (!window.confirm(`¿Borrar la conversación «${s.titulo ?? 'sin título'}»? No se puede deshacer.`)) return;
+    if (!(await confirmar({ titulo: 'Borrar la conversación', mensaje: `¿Borrar la conversación «${s.titulo ?? 'sin título'}»? No se puede deshacer.`, peligro: true, aceptar: 'Borrar' }))) return;
     try { await api.iaBorrarSesion(s.id); if (sesionId === s.id) nueva(); await cargarSesiones(); } catch (e) { setError(mensajeDe(e)); }
   }
 

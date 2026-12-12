@@ -1,0 +1,88 @@
+/* =====================================================================================
+   Mensajes propios de la app (reemplazan alert / confirm / prompt del navegador).
+   · Tarjetas de aviso: arriba a la derecha en pantalla grande; arriba y a todo el ancho en el teléfono.
+   · Cuadros de diálogo: centrados en pantalla grande; hoja que sube desde abajo en el teléfono.
+   Colores solo con las variables del tema: se ven bien en claro, oscuro y auto.
+   ===================================================================================== */
+@keyframes av-entra { from { opacity:0; transform:translateX(24px) scale(.98); } to { opacity:1; transform:none; } }
+@keyframes av-entra-arriba { from { opacity:0; transform:translateY(-16px); } to { opacity:1; transform:none; } }
+@keyframes av-cuadro { from { opacity:0; transform:translateY(14px) scale(.97); } to { opacity:1; transform:none; } }
+@keyframes av-hoja { from { opacity:.6; transform:translateY(100%); } to { opacity:1; transform:none; } }
+@keyframes av-fondo { from { opacity:0; } to { opacity:1; } }
+@keyframes av-tiempo { from { transform:scaleX(1); } to { transform:scaleX(0); } }
+@keyframes av-trazo { to { stroke-dashoffset:0; } }
+@keyframes av-latido { 0%, 100% { box-shadow:0 0 0 0 color-mix(in srgb, var(--error) 35%, transparent); } 50% { box-shadow:0 0 0 7px transparent; } }
+
+/* ---- Tarjetas ---- */
+/* El elemento es un «popover» (capa superior del navegador): se reinicia el estilo que trae para que sea solo un contenedor. */
+.av-region { position:fixed; inset:auto; top:14px; right:14px; margin:0; padding:0; border:0; background:transparent; overflow:visible; color:inherit;
+  width:min(420px, calc(100vw / var(--escala) - 28px)); max-height:calc(100vh / var(--escala) - 28px); z-index:2000; pointer-events:none; }
+.av-region { display:grid; gap:10px; align-content:start; }
+.av-region:empty { display:none; }
+.av-region[popover]:not(:popover-open) { display:none; }   /* en un navegador sin «popover» esta regla se ignora y el contenedor simplemente se ve */
+
+.av-tostada { position:relative; pointer-events:auto; display:flex; align-items:flex-start; gap:12px; padding:13px 8px 14px 14px; border-radius:12px; overflow:hidden;
+  background:var(--superficie); color:var(--tinta); border:1px solid var(--linea); border-left:5px solid var(--plano);
+  box-shadow:0 12px 32px -8px rgba(0,0,0,.35); animation:av-entra .24s cubic-bezier(.2,.8,.3,1); }
+.av-tostada.ok { border-left-color:var(--ok); }
+.av-tostada.error { border-left-color:var(--error); }
+.av-tostada.aviso { border-left-color:var(--aviso); }
+.av-icono { flex:none; width:28px; height:28px; border-radius:50%; display:grid; place-items:center; background:var(--plano-suave); color:var(--plano); margin-top:1px; }
+.av-tostada.ok .av-icono { background:var(--ok-fondo); color:var(--ok); }
+.av-tostada.error .av-icono { background:var(--error-fondo); color:var(--error); }
+.av-tostada.aviso .av-icono { background:var(--aviso-fondo); color:var(--aviso); }
+.av-icono svg, .av-badge svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
+.av-tostada.ok .av-icono path { stroke-dasharray:24; stroke-dashoffset:24; animation:av-trazo .38s .1s ease-out forwards; }
+.av-texto { flex:1; min-width:0; display:grid; gap:2px; padding-top:3px; line-height:1.35; overflow-wrap:anywhere; }
+.av-texto strong { font-weight:650; }
+.av-cerrar { all:unset; box-sizing:border-box; flex:none; width:30px; height:30px; display:grid; place-items:center; border-radius:8px; cursor:pointer; color:var(--tinta-2); }
+.av-cerrar:hover { background:var(--info-fondo); color:var(--tinta); }
+.av-cerrar:focus-visible { outline:2px solid var(--plano); outline-offset:1px; }
+.av-cerrar svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:2.4; stroke-linecap:round; }
+/* Barrita que se va vaciando: cuánto falta para que el aviso se vaya solo (se detiene al pasar el ratón) */
+.av-tiempo { position:absolute; left:0; right:0; bottom:0; height:3px; transform-origin:left; background:currentColor; opacity:.28; animation:av-tiempo var(--av-dur, 5s) linear forwards; }
+.av-tostada.ok .av-tiempo { color:var(--ok); }
+.av-tostada.error .av-tiempo { color:var(--error); }
+.av-tostada.aviso .av-tiempo { color:var(--aviso); }
+.av-tostada.info .av-tiempo { color:var(--plano); }
+.av-tostada.en-pausa .av-tiempo { animation-play-state:paused; }
+
+/* ---- Cuadros de diálogo ---- */
+dialog.av-dialogo { width:min(460px, calc(100vw / var(--escala) - 24px)); max-height:calc(100vh / var(--escala) - 24px); padding:0; border:1px solid var(--linea); border-radius:16px; overflow:auto;
+  background:var(--superficie); color:var(--tinta); box-shadow:0 24px 60px -12px rgba(0,0,0,.5); }
+dialog.av-dialogo[open] { animation:av-cuadro .2s cubic-bezier(.2,.8,.3,1); }
+dialog.av-dialogo::backdrop { background:rgba(10,20,26,.58); backdrop-filter:blur(2px); animation:av-fondo .2s ease-out; }
+.av-forma { display:grid; gap:14px; padding:20px 20px 16px; }
+.av-cabeza { display:flex; align-items:center; gap:12px; }
+.av-cabeza h2 { font-size:1.15rem; line-height:1.25; }
+.av-badge { flex:none; width:38px; height:38px; border-radius:50%; display:grid; place-items:center; background:var(--plano-suave); color:var(--plano); }
+.av-badge svg { width:22px; height:22px; }
+.av-badge.peligro { background:var(--error-fondo); color:var(--error); animation:av-latido 1.6s ease-out 1; }
+.av-mensaje { margin:0; white-space:pre-line; line-height:1.5; color:var(--tinta-2); overflow-wrap:anywhere; }
+.av-campo { display:grid; gap:5px; font-size:.92rem; color:var(--tinta-2); }
+.av-campo input, .av-campo textarea { width:100%; padding:9px 11px; border:1px solid var(--linea); border-radius:8px; background:var(--superficie); color:var(--tinta); font:inherit; resize:vertical; }
+.av-campo input:focus, .av-campo textarea:focus { outline:2px solid var(--plano); outline-offset:0; border-color:var(--plano); }
+.av-botones { display:flex; justify-content:flex-end; gap:10px; flex-wrap:wrap; padding-top:4px; }
+.av-botones .boton { padding:8px 18px; border-radius:8px; min-height:38px; }
+.boton.primario.peligro-fuerte { background:var(--error); border-color:var(--error); color:#fff; }
+:root[data-tema="oscuro"] .boton.primario.peligro-fuerte { background:#C7382F; border-color:#E5675F; }
+.boton.primario.peligro-fuerte:hover { color:#fff; filter:brightness(1.1); }
+.av-botones .boton:disabled { opacity:.5; cursor:not-allowed; }
+
+/* ---- Pantallas pequeñas: las tarjetas ocupan el ancho; el cuadro es una hoja que sube desde abajo ---- */
+@media (max-width:800px) {
+  .av-region { top:calc(env(safe-area-inset-top, 0px) + 8px); left:10px; right:10px; width:auto; }
+  .av-tostada { animation-name:av-entra-arriba; }
+  dialog.av-dialogo { width:100%; max-width:100%; margin:auto 0 0; border-radius:18px 18px 0 0; border-bottom:0; max-height:calc(92vh / var(--escala)); }
+  dialog.av-dialogo[open] { animation:av-hoja .26s cubic-bezier(.2,.8,.3,1); }
+  .av-forma { padding:18px 16px calc(16px + env(safe-area-inset-bottom, 0px)); }
+  .av-botones { flex-direction:column-reverse; }
+  .av-botones .boton { width:100%; min-height:46px; font-size:1rem; }
+  .av-campo input, .av-campo textarea { font-size:16px; padding:11px 12px; }   /* 16 px: iOS no hace zoom al enfocar el campo */
+  .av-cerrar { width:38px; height:38px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .av-tostada, dialog.av-dialogo[open], dialog.av-dialogo::backdrop, .av-badge.peligro { animation:none; }
+  .av-tiempo { display:none; }
+  .av-tostada.ok .av-icono path { stroke-dashoffset:0; animation:none; }
+}

@@ -4,6 +4,7 @@ import type { ModoRecursos, PreguntaOut, PreguntasOut, ProyectoOut } from '../ty
 import { ChipSemaforo } from './Semaforo';
 import { useBusqueda } from './useBusqueda';
 import './preguntas.css';
+import { confirmar } from '../avisos';
 
 const ROTULO = { apu: 'Ítem', recurso: 'Recurso', precio: 'Precio', cantidad: 'Cantidad' } as const;
 const formato = new Intl.NumberFormat('es-BO', { maximumFractionDigits: 4 });
@@ -90,8 +91,8 @@ export function Preguntas({ proyectoId, bibliotecaIds, modo, ocupado, version, o
     setRecarga((n) => n + 1);
   });
   const restaurar = () => trabajar(async () => { await api.restaurarPreguntas(proyectoId); setRecarga((n) => n + 1); });
-  const resolverResto = () => {
-    if (!window.confirm('Se estimará lo que siga sin cantidad o precio, marcado en naranja o rojo. Lo que ya respondiste no se toca. ¿Continuar?')) return;
+  const resolverResto = async () => {
+    if (!(await confirmar({ titulo: 'Estimar lo que falta', mensaje: 'Se estimará lo que siga sin cantidad o precio, marcado en naranja o rojo. Lo que ya respondiste no se toca. ¿Continuar?', aceptar: 'Estimar' }))) return;
     void trabajar(async () => {
       const r = await api.completarConEstimaciones(proyectoId, bibliotecaIds);
       onActualizar(r.proyecto);

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api, mensajeDe } from '../api';
 import type { AgregarOut, ApuBusquedaOut, ItemOut, ModoRecursos, ProyectoOut } from '../types';
 import { useBusqueda } from './useBusqueda';
+import { confirmar } from '../avisos';
 
 const formato = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const bs = (v: string | null) => (v == null ? '—' : formato.format(Number(v)));
@@ -51,8 +52,8 @@ export function BuscadorApu({ item, modo, bibliotecaIds, ocupado, version, onAct
     onActualizar(out.proyecto);
     setInfo(resumenAgregado(out));
   });
-  const usarCompleto = (r: ApuBusquedaOut) => {
-    if ((item.apu?.lineas.length ?? 0) > 0 && !window.confirm('Esto reemplaza el APU actual del ítem por una copia de «' + r.nombre + '». ¿Continuar?')) return;
+  const usarCompleto = async (r: ApuBusquedaOut) => {
+    if ((item.apu?.lineas.length ?? 0) > 0 && !(await confirmar({ titulo: 'Reemplazar el APU', mensaje: 'Esto reemplaza el APU actual del ítem por una copia de «' + r.nombre + '». ¿Continuar?', aceptar: 'Reemplazar', peligro: true }))) return;
     void trabajar(async () => {
       onActualizar(await api.vincular(item.id, { apu_id: r.apu_id, modo, recordar: true, confianza: r.confianza }));
       onCerrar();

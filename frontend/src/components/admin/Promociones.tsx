@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api, mensajeDe } from '../../api';
 import type { PlanAdmin, PromocionAdmin, PromocionNueva, UsuarioAdmin } from '../../tiposAdmin';
 import { bs, fecha } from './formato';
+import { confirmar } from '../../avisos';
 
 const VACIA = { nombre: '', tipo: 'porcentaje' as 'porcentaje' | 'monto', valor: '', plan_id: '', usuario_id: '', inicio: '', fin: '' };
 
@@ -35,7 +36,7 @@ export function Promociones({ promos, planes, usuarios, onCambio }: { promos: Pr
     try { await api.adminCrearPromocion(cuerpo); setF(VACIA); setAviso('Promoción creada. Ya se aplica a los precios que le corresponden.'); onCambio(); } catch (x) { setError(mensajeDe(x)); }
   }
   async function desactivar(p: PromocionAdmin) {
-    if (!window.confirm(`¿Desactivar «${p.nombre}»? Las suscripciones que ya la usaron conservan su precio.`)) return;
+    if (!(await confirmar({ titulo: 'Desactivar la promoción', mensaje: `¿Desactivar «${p.nombre}»? Las suscripciones que ya la usaron conservan su precio.`, peligro: true, aceptar: 'Desactivar' }))) return;
     try { await api.adminDesactivarPromocion(p.id); onCambio(); } catch (x) { setError(mensajeDe(x)); }
   }
 

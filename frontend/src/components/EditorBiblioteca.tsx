@@ -6,6 +6,7 @@ import { BuscadorBiblioteca } from './BuscadorBiblioteca';
 import { IntercambioBiblioteca } from './IntercambioBiblioteca';
 import './bibliotecas.css';
 import { Ventana } from './Ventana';
+import { confirmar, pedirTexto } from '../avisos';
 
 const TIPOS: { id: TipoRecurso; plural: string; singular: string }[] = [
   { id: 'material', plural: 'Materiales', singular: 'material' },
@@ -126,17 +127,17 @@ export function EditorBiblioteca({ biblioteca, bibliotecas, modelos, onVolver, o
   };
 
   async function nuevoGrupo(padre: number | null) {
-    const nombre = window.prompt(padre == null ? 'Nombre del grupo (p. ej. «Obra gruesa»):' : 'Nombre del subgrupo:', '')?.trim();
+    const nombre = await pedirTexto({ titulo: padre == null ? 'Nuevo grupo' : 'Nuevo subgrupo', etiqueta: padre == null ? 'Nombre del grupo' : 'Nombre del subgrupo', ejemplo: padre == null ? 'p. ej. Obra gruesa' : undefined, aceptar: 'Crear' });
     if (nombre) await tras(api.edCrearGrupo(bid, nombre, padre));
   }
   async function nuevoItem() {
-    const nombre = window.prompt('Nombre del ítem:', '')?.trim();
+    const nombre = await pedirTexto({ titulo: 'Nuevo ítem', etiqueta: 'Nombre del ítem', aceptar: 'Crear' });
     if (!nombre) return;
     const d = await tras(api.edCrearItem(bid, { nombre, unidad: '', grupo_id: typeof grupoSel === 'number' ? grupoSel : null }));
     if (d) { setAbiertos((a) => [...a, d.id]); setPestana('items'); avisar('Ítem creado. Elige su unidad y agrega materiales, mano de obra y equipo.'); }
   }
   async function renombrarBiblioteca() {
-    const nombre = window.prompt('Nuevo nombre de la biblioteca:', biblioteca.nombre)?.trim();
+    const nombre = await pedirTexto({ titulo: 'Renombrar la biblioteca', etiqueta: 'Nuevo nombre', valor: biblioteca.nombre, aceptar: 'Guardar' });
     if (nombre && nombre !== biblioteca.nombre) { try { await api.edRenombrarBiblioteca(bid, nombre); biblioteca.nombre = nombre; onCambio(); setMsg({ texto: '', error: false }); } catch (e) { fallo(e); } }
   }
 
@@ -200,8 +201,8 @@ export function EditorBiblioteca({ biblioteca, bibliotecas, modelos, onVolver, o
               <button type="button" className="boton chico" onClick={() => void nuevoGrupo(null)}>+ Grupo</button>
               {typeof grupoSel === 'number' && (<>
                 <button type="button" className="boton chico" onClick={() => void nuevoGrupo(grupoSel)}>+ Subgrupo</button>
-                <button type="button" className="boton chico" onClick={() => { const g = grupos.find((x) => x.id === grupoSel); const n = window.prompt('Nuevo nombre del grupo:', g?.nombre)?.trim(); if (n) void tras(api.edCambiarGrupo(grupoSel, { nombre: n })); }}>Renombrar</button>
-                <button type="button" className="boton chico peligro" onClick={() => { if (window.confirm('¿Borrar este grupo? Sus ítems no se borran: quedan «sin grupo».')) { void tras(api.edBorrarGrupo(grupoSel)); setGrupoSel('todos'); } }}>Borrar</button>
+                <button type="button" className="boton chico" onClick={async () => { const g = grupos.find((x) => x.id === grupoSel); const n = await pedirTexto({ titulo: 'Renombrar el grupo', etiqueta: 'Nuevo nombre', valor: g?.nombre ?? '', aceptar: 'Guardar' }); if (n) void tras(api.edCambiarGrupo(grupoSel, { nombre: n })); }}>Renombrar</button>
+                <button type="button" className="boton chico peligro" onClick={async () => { if (await confirmar({ titulo: 'Borrar el grupo', mensaje: '¿Borrar este grupo? Sus ítems no se borran: quedan «sin grupo».', peligro: true, aceptar: 'Borrar' })) { void tras(api.edBorrarGrupo(grupoSel)); setGrupoSel('todos'); } }}>Borrar</button>
               </>)}
             </p>
           </aside>
@@ -383,7 +384,7 @@ function EditorItem({ item, grupos, filas, recursos, unidadesDe, otras, modelo, 
             <button type="button" className="boton" disabled={!destino} onClick={() => void copiarA()}>Copiar</button>
           </span>
         )}
-        <button type="button" className="boton peligro-suave" onClick={() => { if (window.confirm(`¿Borrar «${item.nombre}»?`)) void api.edBorrarItem(item.id).then(onBorrado).catch(onError); }}>Borrar ítem</button>
+        <button type="button" className="boton peligro-suave" onClick={async () => { if (await confirmar({ titulo: 'Borrar el ítem', mensaje: `¿Borrar «${item.nombre}»?`, peligro: true, aceptar: 'Borrar' })) void api.edBorrarItem(item.id).then(onBorrado).catch(onError); }}>Borrar ítem</button>
       </div>
     </article>
   );
@@ -492,8 +493,8 @@ function PestanaRecursos({ bid, tipo, recursos, unidades, otras, bibliotecas, nu
               <td><Campo valor={r.unidad} etiqueta={`Unidad de ${r.nombre}`} lista={`u-${tipo}`} ancho="8em" onGuardar={(v) => v && void ok(api.edCambiarRecurso(r.id, { unidad: v }))} /></td>
               <td className="num"><Campo num valor={r.precio_referencia ?? ''} etiqueta={`Precio de ${r.nombre}`} ancho="7em" onGuardar={(v) => void ok(api.edCambiarRecurso(r.id, { precio_referencia: v === '' ? null : v }))} /></td>
               <td className="col-usos"><SeUsaEn r={r} numeros={numeros} onIr={onIrAItem} abierto={desplegado === r.id} onAlternar={() => setDesplegado((d) => (d === r.id ? null : r.id))} /></td>
-              <td><button type="button" className="quitar" aria-label={`Borrar ${r.nombre}`} onClick={() => {
-                if (r.usos === 0 || window.confirm(`«${r.nombre}» se usa en ${r.usos} línea(s). Si lo borras, esas líneas conservan su texto pero dejan de estar ligadas al recurso. ¿Borrar?`)) void ok(api.edBorrarRecurso(r.id, r.usos > 0));
+              <td><button type="button" className="quitar" aria-label={`Borrar ${r.nombre}`} onClick={async () => {
+                if (r.usos === 0 || await confirmar({ titulo: 'Borrar el recurso', mensaje: `«${r.nombre}» se usa en ${r.usos} línea(s). Si lo borras, esas líneas conservan su texto pero dejan de estar ligadas al recurso. ¿Borrar?`, peligro: true, aceptar: 'Borrar' })) void ok(api.edBorrarRecurso(r.id, r.usos > 0));
               }}>×</button></td>
             </tr>
             {desplegado === r.id && (

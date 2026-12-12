@@ -3,6 +3,7 @@ import { api, mensajeDe } from '../api';
 import type { PlantillaOut, ProyectoResumen } from '../types';
 import { BotonPublicar } from './BotonPublicar';
 import './plantillas.css';
+import { confirmar } from '../avisos';
 
 interface Props {
   plantillas: PlantillaOut[];
@@ -48,8 +49,8 @@ export function Plantillas({ plantillas, proyectos, onCambio, onEditar, onUsar, 
     const c = await api.duplicarPlantilla(t.id); onCambio(); onMensaje(`Plantilla «${c.nombre}» creada como copia de «${t.nombre}».`);
   });
 
-  const borrar = (t: PlantillaOut) => {
-    if (!window.confirm(`¿Eliminar la plantilla «${t.nombre}»? Los proyectos que ya se crearon con ella no cambian.`)) return;
+  const borrar = async (t: PlantillaOut) => {
+    if (!(await confirmar({ titulo: 'Eliminar la plantilla', mensaje: `¿Eliminar la plantilla «${t.nombre}»? Los proyectos que ya se crearon con ella no cambian.`, peligro: true, aceptar: 'Eliminar' }))) return;
     void hacer(async () => { await api.borrarPlantilla(t.id); onCambio(); onMensaje(`Plantilla «${t.nombre}» eliminada.`); });
   };
 

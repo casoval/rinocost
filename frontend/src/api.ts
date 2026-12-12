@@ -1,3 +1,4 @@
+import { rastrear } from './actividad';
 import type { RupeVerificacion } from './types';
 import type {
   AgregarOut, ApuBusquedaOut, CompletarOut, ConfirmacionOut, PreguntasOut, RespuestaOut, BibliotecaOut, CandidatoOut, RecursoBusquedaOut, Confianza, CronogramaIn, CronogramaOut, CronogramaPdfIn, ImportacionBibliotecaOut, ModoRecursos, ProyectoOut, ProyectoResumen, ProyectoNuevo, ProyectoDatos, ApuLibreOut,
@@ -32,12 +33,19 @@ export const urlFoto = (ruta: string | null | undefined) => (ruta ? `${BASE}${ru
 /** Se dispara cuando la API responde «sin sesión» a una petición normal (sesión vencida o cerrada en otro lado). */
 export const EVENTO_SESION_VENCIDA = 'rinocost:sesion-vencida';
 
-async function pedir<T>(ruta: string, init?: RequestInit): Promise<T> {
+const SIN_CONEXION = 'No se pudo conectar con el servidor. Revisa tu conexión a internet e inténtalo de nuevo.';
+
+/** Toda llamada a la API pasa por aquí: así la barra y el aviso de espera («Calculando…») funcionan en toda la app sin tocar cada botón. */
+function pedir<T>(ruta: string, init?: RequestInit): Promise<T> {
+  return rastrear(ruta, init?.method ?? 'GET', pedirSinRastro<T>(ruta, init));
+}
+
+async function pedirSinRastro<T>(ruta: string, init?: RequestInit): Promise<T> {
   let r: Response;
   try {
     r = await fetch(BASE + ruta, init);
   } catch {
-    throw new Error('No se pudo conectar con la API. Verifica que uvicorn esté en ejecución.');
+    throw new Error(SIN_CONEXION);
   }
   if (r.status === 401 && !ruta.startsWith('/auth/')) window.dispatchEvent(new Event(EVENTO_SESION_VENCIDA)); // la sesión venció: vuelve a la pantalla de acceso
   if (!r.ok) {
@@ -65,12 +73,16 @@ const J = (metodo: string, cuerpo?: unknown): RequestInit => ({ method: metodo, 
 export type Formulario = 'b1' | 'b2';
 
 /** Pide un archivo a la API y devuelve su contenido; traduce los errores a mensajes claros. */
-async function descargaBlob(ruta: string, opciones: RequestInit): Promise<Blob> {
+function descargaBlob(ruta: string, opciones: RequestInit): Promise<Blob> {
+  return rastrear(ruta, opciones.method ?? 'GET', descargaBlobSinRastro(ruta, opciones));
+}
+
+async function descargaBlobSinRastro(ruta: string, opciones: RequestInit): Promise<Blob> {
   let r: Response;
   try {
     r = await fetch(`${BASE}${ruta}`, opciones);
   } catch {
-    throw new Error('No se pudo conectar con la API. Verifica que uvicorn esté en ejecución.');
+    throw new Error(SIN_CONEXION);
   }
   if (r.status === 401) window.dispatchEvent(new Event(EVENTO_SESION_VENCIDA));
   if (!r.ok) {

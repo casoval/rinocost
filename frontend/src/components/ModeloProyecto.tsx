@@ -4,6 +4,7 @@ import type { ModeloCostos, PasoModelo, ProyectoOut } from '../types';
 import { BotonRestablecer } from './BotonRestablecer';
 import { EditorModelo } from './EditorModelo';
 import { useModoModelo } from './SelectorModo';
+import { confirmar, pedirTexto } from '../avisos';
 
 interface Props {
   proyecto: ProyectoOut;
@@ -31,10 +32,10 @@ export function ModeloProyecto({ proyecto, modelos, onActualizar, onModelosCambi
   const [modoEditor, setModoEditor] = useModoModelo();
   const [msg, setMsg] = useState<{ texto: string; error: boolean }>({ texto: '', error: false });
 
-  function elegir(clave: string) {
+  async function elegir(clave: string) {
     const m = modelos.find((x) => x.clave === clave);
     if (!m) return;
-    if (cambiado && !window.confirm('Tienes cambios sin guardar. ¿Reemplazarlos por este modelo?')) return;
+    if (cambiado && !(await confirmar({ titulo: 'Cambios sin guardar', mensaje: 'Tienes cambios sin guardar. ¿Reemplazarlos por este modelo?', peligro: true, aceptar: 'Reemplazar' }))) return;
     setModelo(copia(m)); setCambiado(true); setMsg({ texto: '', error: false });
   }
   function cambiarPaso(codigo: string, cambios: Partial<PasoModelo>) {
@@ -54,7 +55,7 @@ export function ModeloProyecto({ proyecto, modelos, onActualizar, onModelosCambi
   async function comoPerfil(actualizar: boolean) {
     if (!modelo) return;
     const actual = modelos.find((x) => x.id === perfilId);
-    const nombre = actualizar && actual ? actual.nombre : window.prompt('Nombre del perfil (p. ej. «Licitación Potosí»):', '')?.trim();
+    const nombre = actualizar && actual ? actual.nombre : await pedirTexto({ titulo: 'Guardar como perfil', etiqueta: 'Nombre del perfil', ejemplo: 'p. ej. Licitación Potosí', aceptar: 'Guardar' });
     if (!nombre) return;
     try {
       if (actualizar && perfilId !== null) await api.actualizarPerfil(perfilId, nombre, { ...modelo, origen: null });

@@ -5,6 +5,7 @@ import type { ModeloCostos } from '../types';
 import { PanelFormulas } from './PanelFormulas';
 import { SelectorModo, type ModoModelo } from './SelectorModo';
 import { Ventana } from './Ventana';
+import { confirmar } from '../avisos';
 
 interface Props {
   /** El perfil a editar (tiene `id`). Se trabaja sobre una copia: nada cambia hasta pulsar «Guardar». */
@@ -47,8 +48,8 @@ export function EditorModelo({ perfil, modo, onModo, onGuardado, onCerrar, alGua
     } catch (e) { setError(mensajeDe(e)); } finally { setOcupado(false); }
   }
 
-  function descartar() {
-    if (sucio && !window.confirm('¿Descartar los cambios y volver a la última versión guardada?')) return;
+  async function descartar() {
+    if (sucio && !(await confirmar({ titulo: 'Descartar los cambios', mensaje: '¿Descartar los cambios y volver a la última versión guardada?', peligro: true, aceptar: 'Descartar' }))) return;
     setModelo(JSON.parse(guardado) as ModeloCostos); setError(''); setAviso('');
   }
 
@@ -70,7 +71,7 @@ export function EditorModelo({ perfil, modo, onModo, onGuardado, onCerrar, alGua
 
   return (
     <Ventana titulo={enProyecto ? `Editar el cálculo de este proyecto · ${perfil.nombre}` : `Editar perfil · ${perfil.nombre}`} navegar={false} clase="ancha" pie={pie} onCerrar={onCerrar}
-      confirmarCierre={() => !sucio || window.confirm('Tienes cambios sin guardar. ¿Cerrar sin guardarlos?')}>
+      confirmarCierre={() => !sucio || confirmar({ titulo: 'Cambios sin guardar', mensaje: 'Tienes cambios sin guardar. ¿Cerrar sin guardarlos?', peligro: true, aceptar: 'Cerrar sin guardar', cancelar: 'Seguir editando' })}>
       <div className="editor-modelo pantalla-mod">
         <div className="editor-cab">
           {simple ? (
