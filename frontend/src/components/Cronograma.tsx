@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { api, descargar, mensajeDe, nombreArchivo } from '../api';
 import type { ActividadCronoOut, CronogramaIn, CronogramaOut, EscalaPdf, ForzadoOut, ObjetivoCrono, OrientacionPdf, PapelPdf, PlanPdfOut, ProyectoOut, RecomendacionTiempoOut, Secuencia, TipoCalendario, TipoPlazo } from '../types';
+import type { SugerenciaCronograma } from '../tiposIa';
+import { HacerConIa } from './ia/HacerConIa';
 import { DISENO_CLASICO, SelectorDiseno, usePapelFormularios } from './SelectorPapel';
 import './cronograma.css';
 
@@ -113,7 +115,31 @@ function Forzado({ f, ocupado, aplicar }: {
   );
 }
 
-export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
+/** Los parámetros que sugirió la IA, traducidos a los campos del formulario (solo los que mandó; el resto no se toca). */
+export function formularioDeSugerencia(p: Record<string, string | number | boolean | null>) {
+  const txt = (v: unknown) => (v === null || v === undefined ? '' : String(v));
+  const f: { inicio?: string; horas?: string; personasDef?: string; calendario?: TipoCalendario; diasLab?: number[]; secuencia?: Secuencia; plazo?: string; objetivo?: ObjetivoCrono;
+             maxPersonas?: string; frentes?: string; costoDia?: string; costoPersona?: string; rendimiento?: string } = {};
+  if ('fecha_inicio' in p) f.inicio = txt(p.fecha_inicio);
+  if ('horas_jornada' in p) f.horas = txt(p.horas_jornada);
+  if ('personas_por_defecto' in p) f.personasDef = txt(p.personas_por_defecto);
+  if (p.calendario === 'corridos' || p.calendario === 'habiles') f.calendario = p.calendario;
+  if ('trabaja_sabados' in p && p.calendario !== 'corridos') f.diasLab = p.trabaja_sabados ? [0, 1, 2, 3, 4, 5] : [0, 1, 2, 3, 4];
+  if (typeof p.secuencia === 'string') f.secuencia = p.secuencia as Secuencia;
+  if ('plazo_maximo' in p) f.plazo = txt(p.plazo_maximo);
+  if (typeof p.objetivo === 'string') f.objetivo = p.objetivo as ObjetivoCrono;
+  if ('max_personas' in p) f.maxPersonas = txt(p.max_personas);
+  if ('frentes' in p) f.frentes = txt(p.frentes);
+  if ('costo_indirecto_dia' in p) f.costoDia = txt(p.costo_indirecto_dia);
+  if ('costo_por_persona' in p) f.costoPersona = txt(p.costo_por_persona);
+  if ('rendimiento_pct' in p) f.rendimiento = txt(p.rendimiento_pct);
+  return f;
+}
+
+/** Una sugerencia de la IA para cargar en el formulario; `n` cambia con cada una, para que la misma sugerencia se pueda volver a probar. */
+export interface SugerenciaParaProbar { n: number; s: SugerenciaCronograma }
+
+export function Cronograma({ proyecto, sugerencia, onSugerencia }: { proyecto: ProyectoOut; sugerencia?: SugerenciaParaProbar | null; onSugerencia?: (s: SugerenciaCronograma) => void }) {
   const [inicio, setInicio] = useEstadoCrono(proyecto.id, 'inicio', '');  // vacío = sin fecha: el plazo se cuenta en días (la mayoría de las propuestas no trae fecha)
   const [horas, setHoras] = useEstadoCrono(proyecto.id, 'horas', '8');
   const [personasDef, setPersonasDef] = useEstadoCrono(proyecto.id, 'personasDef', '2');
@@ -143,6 +169,28 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
   const [firmaCalculada, setFirmaCalculada] = useEstadoCrono(proyecto.id, 'firmaCalculada', '');  // cómo estaba el presupuesto cuando se calculó
   const [error, setError] = useState('');
   const [ocupado, setOcupado] = useState(false);
+  const [deLaIa, setDeLaIa] = useState('');  // título de la sugerencia de la IA cargada (hasta calcular)
+
+  // Una sugerencia de la IA llena el formulario con SUS parámetros (los que mandó); la persona los ve y pulsa «Calcular cronograma».
+  useEffect(() => {
+    if (!sugerencia) return;
+    const f = formularioDeSugerencia(sugerencia.s.parametros);
+    if (f.inicio !== undefined) setInicio(f.inicio);
+    if (f.horas !== undefined) setHoras(f.horas);
+    if (f.personasDef !== undefined) setPersonasDef(f.personasDef);
+    if (f.calendario !== undefined) setCalendario(f.calendario);
+    if (f.diasLab !== undefined) setDiasLab(f.diasLab);
+    if (f.secuencia !== undefined) setSecuencia(f.secuencia);
+    if (f.plazo !== undefined) setPlazo(f.plazo);
+    if (f.objetivo !== undefined) setObjetivo(f.objetivo);
+    if (f.maxPersonas !== undefined) setMaxPersonas(f.maxPersonas);
+    if (f.frentes !== undefined) setFrentes(f.frentes);
+    if (f.costoDia !== undefined) setCostoDia(f.costoDia);
+    if (f.costoPersona !== undefined) setCostoPersona(f.costoPersona);
+    if (f.rendimiento !== undefined) setRendimiento(f.rendimiento);
+    setDeLaIa(sugerencia.s.titulo);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sugerencia?.n]);
 
   // Vista previa de hojas: se recalcula al cambiar papel, orientación, escala o el cronograma (el servidor decide, igual que al imprimir).
   useEffect(() => {
@@ -218,6 +266,7 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
       if (cambios?.frentes) setFrentes(String(cambios.frentes));
       if (cambios?.predecesoras) setPredecesoras(cambios.predecesoras);
       setResultado(nuevo);
+      setDeLaIa('');
       setFirmaCalculada(firmaProyecto);
     } catch (e) {
       setError(mensajeDe(e));
@@ -461,10 +510,12 @@ export function Cronograma({ proyecto }: { proyecto: ProyectoOut }) {
       </div>
       </details>
 
+      {deLaIa && <p className="mensaje" role="status">Cargué los parámetros de la sugerencia de la IA «{deLaIa}». Revísalos y pulsa «Calcular cronograma»; hasta entonces no cambió nada.</p>}
       <div className="crono-acciones">
         <button type="button" className="boton primario" disabled={ocupado} onClick={() => void calcular()}>
           {ocupado ? 'Calculando…' : 'Calcular cronograma'}
         </button>
+        {!proyecto.es_plantilla && <HacerConIa proyecto={proyecto} onActualizar={() => {}} tarea="cronograma" tareas={['cronograma']} onSugerencia={onSugerencia} />}
         {hayEditadas && editaPred && (
           <button type="button" className="boton" disabled={ocupado} onClick={() => void calcular({ predecesoras: {} })}>
             Restaurar predecesoras propuestas

@@ -7,6 +7,7 @@ import { ChipSemaforo } from './Semaforo';
 import { CeldaPrecio } from './CeldaPrecio';
 import { Calculadoras } from './Calculadoras';
 import { HojaB2Modal } from './HojaB2Modal';
+import { HacerConIa } from './ia/HacerConIa';
 import './hojab2.css';
 import './buscador.css';
 import { confirmar } from '../avisos';
@@ -47,6 +48,8 @@ interface Props {
   modo: ModoRecursos;
   bibliotecaIds: number[];
   onActualizar: (p: ProyectoOut) => void;
+  /** El proyecto del ítem: con él aparece «✨ Con IA» (vincular APU y revisar rendimientos de este ítem). Sin él (o en una plantilla) no se ofrece. */
+  proyecto?: ProyectoOut;
 }
 
 interface NuevaLinea { descripcion: string; unidad: string; cantidad: string; precio: string }
@@ -88,7 +91,7 @@ function AgregarRecurso({ tipo, ocupado, onAgregar }: { tipo: LineaApuOut['tipo'
   );
 }
 
-export function DetalleItem({ item, modo, bibliotecaIds, onActualizar }: Props) {
+export function DetalleItem({ item, modo, bibliotecaIds, onActualizar, proyecto }: Props) {
   const [buscando, setBuscando] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState('');
@@ -155,6 +158,9 @@ export function DetalleItem({ item, modo, bibliotecaIds, onActualizar }: Props) 
             APU del ítem
             {item.apu && <span className={`chip ${item.apu.estado}`}> {ESTADO_APU[item.apu.estado]}</span>}
           </h4>
+          {proyecto && !proyecto.es_plantilla && (
+            <HacerConIa proyecto={proyecto} onActualizar={onActualizar} tarea="apu" item={{ id: item.id, numero: item.numero, descripcion: item.descripcion }} />
+          )}
           {item.apu && (
             <span className="apu-precio">
               {item.apu.precio != null ? <>Precio unitario <strong>Bs {bs(item.apu.precio)}</strong> por {item.unidad}</> : <span className="tenue">Precio pendiente</span>}

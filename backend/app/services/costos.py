@@ -54,6 +54,17 @@ def asignar_modelo(db: Session, proyecto: Proyecto, definicion: dict) -> list[st
     return []
 
 
+def restaurar_modelo(db: Session, proyecto: Proyecto, antes: Optional[dict]) -> None:
+    """Devuelve el modelo del proyecto EXACTAMENTE a como estaba (None = «solo costo directo») y recalcula sus ítems."""
+    proyecto.modelo_costos = antes
+    db.flush()
+    from .apu import recalcular_item  # import tardío: apu.py usa este módulo
+    for it in db.scalars(select(Item).join(Item.modulo).where(Item.modulo.has(proyecto_id=proyecto.id))).all():
+        if it.apu_id is not None:
+            recalcular_item(it)
+    db.commit()
+
+
 # ---- Perfiles del usuario y elección del modelo ------------------------------------------------------------
 
 def _validado(definicion: dict) -> ModeloCostos:

@@ -75,6 +75,9 @@ export const ESTADO_PROPUESTA: Record<string, string> = {
 };
 export const OP_PROPUESTA: Record<string, string> = {
   crear_modulo: 'Módulo nuevo', agregar_item: 'Ítem nuevo', agregar_desde_biblioteca: 'Ítem con APU de tu biblioteca', editar_item: 'Cambio en un ítem',
+  vincular_apu: 'Vincular APU de tu biblioteca', editar_rendimiento: 'Ajuste de rendimiento',
+  fijar_precio_recurso: 'Precio desde tu biblioteca', redactar_especificacion: 'Borrador de especificación',
+  aplicar_modelo_calculo: 'Cambio de modelo de cálculo', crear_vinculo_bim: 'Vínculo con el modelo BIM',
 };
 /** Número en formato boliviano (coma decimal). Recibe el texto que manda el servidor. */
 export const bs = (v: string | null | undefined) => (v == null || v === '' ? '—' : Number(v).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));

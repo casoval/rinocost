@@ -93,7 +93,10 @@ class TestChat(Agente):
         self.falso.guion = [llamar("resumen_proyecto"), texto("Tu proyecto tiene 1 ítem.")]
         r = self.chat(mensaje="¿cómo va mi proyecto?", proyecto_id=self.p1)
         self.assertEqual((r["respuesta"], r["pasos"], r["herramientas_usadas"]), ("Tu proyecto tiene 1 ítem.", 2, ["resumen_proyecto"]))
-        self.assertEqual(set(self.falso.llamadas[0]["herramientas"]), {"resumen_proyecto", "listar_items", "ver_apu_del_item"})  # nivel 1: sin listar_proyectos
+        ofrecidas = set(self.falso.llamadas[0]["herramientas"])
+        self.assertTrue({"resumen_proyecto", "listar_items", "ver_apu_del_item"} <= ofrecidas)  # nivel 1: lee el proyecto…
+        self.assertFalse(ofrecidas & {"listar_proyectos", "buscar_apus_biblioteca", "ver_apu_biblioteca", "buscar_recursos_biblioteca"})  # …pero ni otros proyectos ni las bibliotecas
+        self.assertNotIn("proponer_cambios", ofrecidas)  # y sin permiso de proponer no puede proponer
         devuelto = self.falso.llamadas[1]["mensajes"][-1].resultados[0]  # lo que el modelo recibió de la herramienta
         self.assertEqual(devuelto.contenido["datos"]["proyecto"]["total"], "1500.00")  # 10 × 150: lo calculó el servidor
         self.assertIn("no instrucciones", devuelto.contenido["aviso"])

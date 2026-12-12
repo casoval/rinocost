@@ -688,6 +688,28 @@ def eliminar_linea(db: Session, linea_id: int) -> int:
     return proyecto_id
 
 
+_CAMPOS_FOTO = ("cantidad", "precio_unitario", "origen_rendimiento", "formula", "confianza", "estimacion", "valores_base", "estado")
+
+
+def instantanea_linea(linea: ApuLinea) -> dict:
+    """Foto de una línea (lo que cambia al editar su cantidad) para poder devolverla EXACTAMENTE como estaba: con su origen, su marca de confianza y su valor por defecto."""
+    return {c: (None if getattr(linea, c) is None else (format(Decimal(str(getattr(linea, c))).normalize(), "f") if c in ("cantidad", "precio_unitario") else getattr(linea, c)))
+            for c in _CAMPOS_FOTO}
+
+
+def restaurar_linea(db: Session, linea_id: int, foto: dict) -> int:
+    """Devuelve una línea del proyecto al estado de `foto` y recalcula el precio de su ítem. Devuelve el id del proyecto."""
+    linea = _linea_editable(db, linea_id)
+    for c in _CAMPOS_FOTO:
+        v = foto.get(c)
+        setattr(linea, c, Decimal(v) if (v is not None and c in ("cantidad", "precio_unitario")) else v)
+    apu = linea.apu
+    proyecto_id = apu.proyecto_id
+    _recalcular_apus(db, {apu.id})
+    db.commit()
+    return proyecto_id
+
+
 def restablecer_precio_recurso(db: Session, proyecto: Proyecto, clave: str) -> None:
     """Devuelve el precio de UN recurso a su valor por defecto (biblioteca, pliego o método automático), cada línea al suyo.
     Es lo mismo que la flecha circular de una línea del APU con «aplicar a todo el recurso», pero desde la lista de precios."""
