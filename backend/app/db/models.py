@@ -854,6 +854,8 @@ class Reporte(Base):
     reportado_id: Mapped[int] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), index=True)
     publicacion_id: Mapped[Optional[int]] = mapped_column(ForeignKey("publicacion.id", ondelete="SET NULL"))
     comentario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("comentario.id", ondelete="SET NULL"))
+    tema_id: Mapped[Optional[int]] = mapped_column(ForeignKey("foro_tema.id", ondelete="SET NULL"))                 # el tema del foro que motivó el reporte
+    foro_respuesta_id: Mapped[Optional[int]] = mapped_column(ForeignKey("foro_respuesta.id", ondelete="SET NULL"))  # o la respuesta del foro
     motivo: Mapped[str] = mapped_column(String(20))  # spam | ofensivo | suplantacion | datos_falsos | derechos | otro
     detalle: Mapped[Optional[str]] = mapped_column(Text)
     evidencia: Mapped[Optional[str]] = mapped_column(Text)   # copia del comentario o del título de la publicación al momento del reporte (si la borran, queda la prueba)
@@ -862,3 +864,51 @@ class Reporte(Base):
     resuelto_por: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id", ondelete="SET NULL"))
     resuelto_en: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+
+
+# ---- Foro de la comunidad ----------------------------------------------------------------------------------------------------------------
+# Como el resto de la comunidad, estas tablas NO se filtran por dueño (ver db/alcance.py): lo que cada visita puede ver lo decide
+# services/foro.py. Mirar el foro es público; abrir temas, responder, dar «me sirvió» y reportar piden sesión.
+
+
+class ForoTema(Base):
+    __tablename__ = "foro_tema"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), index=True)  # quien abrió el tema
+    categoria: Mapped[str] = mapped_column(String(20), index=True)   # una de services/foro.CATEGORIAS
+    titulo: Mapped[str] = mapped_column(String(160))
+    texto: Mapped[str] = mapped_column(Text)
+    estado: Mapped[str] = mapped_column(String(10), default="abierto", server_default="abierto")  # abierto | cerrado (no admite respuestas) | oculto (moderación)
+    motivo_oculto: Mapped[Optional[str]] = mapped_column(String(300))
+    fijado: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")   # lo fija el administrador: sale primero
+    resuelto: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    respuesta_util_id: Mapped[Optional[int]] = mapped_column(Integer)  # la respuesta marcada como solución (sin clave foránea: si se borra, se limpia en el servicio)
+    vistas: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    editado_en: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+    ultima_actividad: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora, index=True)
+
+
+class ForoRespuesta(Base):
+    __tablename__ = "foro_respuesta"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tema_id: Mapped[int] = mapped_column(ForeignKey("foro_tema.id", ondelete="CASCADE"), index=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), index=True)
+    texto: Mapped[str] = mapped_column(Text)
+    oculta: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")   # moderación: se muestra «respuesta retirada»
+    editado_en: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+
+
+class ForoMeSirve(Base):
+    """«Me sirvió»: una marca por persona en un tema o en una respuesta (nunca en lo propio). Volver a marcarla la quita."""
+
+    __tablename__ = "foro_me_sirve"
+    __table_args__ = (
+        UniqueConstraint("usuario_id", "tema_id", name="uq_foro_me_sirve_tema"),
+        UniqueConstraint("usuario_id", "respuesta_id", name="uq_foro_me_sirve_respuesta"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), index=True)
+    tema_id: Mapped[Optional[int]] = mapped_column(ForeignKey("foro_tema.id", ondelete="CASCADE"), index=True)
+    respuesta_id: Mapped[Optional[int]] = mapped_column(ForeignKey("foro_respuesta.id", ondelete="CASCADE"), index=True)

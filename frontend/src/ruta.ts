@@ -4,6 +4,9 @@ import { useEffect, useState } from 'react';
 export type Ruta =
   | { pantalla: 'inicio' }
   | { pantalla: 'comunidad' }
+  | { pantalla: 'foro' }
+  | { pantalla: 'foro-nuevo' }
+  | { pantalla: 'tema'; id: number }
   | { pantalla: 'publicacion'; id: number }
   | { pantalla: 'perfil'; id: number }
   | { pantalla: 'mias' }
@@ -14,6 +17,9 @@ export type Ruta =
 export const enlaces = {
   inicio: '#/',
   comunidad: '#/comunidad',
+  foro: '#/foro',
+  foroNuevo: '#/foro/nuevo',
+  tema: (id: number) => `#/foro/t/${id}`,
   mias: '#/mias',
   miperfil: '#/mi-perfil',
   entrar: '#/entrar',
@@ -24,10 +30,15 @@ export const enlaces = {
 
 export function leerRuta(hash: string = window.location.hash): Ruta {
   const limpio = hash.replace(/^#\/?/, '').split('?')[0]!.replace(/\/+$/, '');
-  const [a, b] = limpio.split('/');
+  const [a, b, c] = limpio.split('/');
   const id = Number(b);
   const idOk = Number.isInteger(id) && id > 0;
   if (a === 'comunidad') return { pantalla: 'comunidad' };
+  if (a === 'foro') {
+    const idTema = Number(c);
+    if (b === 't' && Number.isInteger(idTema) && idTema > 0) return { pantalla: 'tema', id: idTema };
+    return b === 'nuevo' ? { pantalla: 'foro-nuevo' } : { pantalla: 'foro' };
+  }
   if (a === 'mias') return { pantalla: 'mias' };
   if (a === 'mi-perfil') return { pantalla: 'miperfil' };
   if (a === 'p' && idOk) return { pantalla: 'publicacion', id };
@@ -38,7 +49,7 @@ export function leerRuta(hash: string = window.location.hash): Ruta {
 }
 
 /** ¿Es una ruta de la comunidad (la que, con sesión, se muestra dentro de la app)? */
-export const esRutaComunidad = (r: Ruta) => r.pantalla === 'comunidad' || r.pantalla === 'publicacion' || r.pantalla === 'perfil' || r.pantalla === 'mias' || r.pantalla === 'miperfil';
+export const esRutaComunidad = (r: Ruta) => r.pantalla === 'comunidad' || r.pantalla === 'foro' || r.pantalla === 'foro-nuevo' || r.pantalla === 'tema' || r.pantalla === 'publicacion' || r.pantalla === 'perfil' || r.pantalla === 'mias' || r.pantalla === 'miperfil';
 
 export function useRuta(): Ruta {
   const [ruta, setRuta] = useState<Ruta>(() => leerRuta());

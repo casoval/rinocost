@@ -66,6 +66,8 @@ export function Reportes({ onCambio }: { onCambio?: (pendientes: number) => void
               <a href={enlaces.perfil(r.reportado.id)} target="_blank" rel="noopener noreferrer">ver perfil</a>
               {r.reportado.pendientes > 1 && <span className="adm-etiqueta en_gracia"> {r.reportado.pendientes} reportes pendientes</span>}</> : 'cuenta eliminada'}</p>
             <p><strong>Reporta:</strong> {r.reportante ? `${r.reportante.nombre} · ${r.reportante.correo}` : 'cuenta eliminada'}</p>
+            {r.tema_foro && <p><strong>Foro:</strong> <a href={enlaces.tema(r.tema_foro.id)} target="_blank" rel="noopener noreferrer">{r.tema_foro.titulo}</a>{r.tema_foro.estado === 'oculto' && ' (retirado)'}{r.respuesta_foro && ' · una respuesta del tema'}</p>}
+            {r.respuesta_foro && <p className="tenue">«{r.respuesta_foro.texto.slice(0, 300)}»{r.respuesta_foro.oculta && ' (retirada)'}</p>}
             {r.publicacion && <p><strong>Publicación:</strong> <a href={enlaces.publicacion(r.publicacion.id)} target="_blank" rel="noopener noreferrer">{r.publicacion.titulo}</a>{r.publicacion.estado === 'retirada' && ' (retirada)'}</p>}
             {r.evidencia && <blockquote className="adm-evidencia"><small className="tenue">Copia al momento del reporte</small><br />{r.evidencia}</blockquote>}
             {r.detalle && <p><strong>Lo que cuenta:</strong> {r.detalle}</p>}
@@ -74,6 +76,8 @@ export function Reportes({ onCambio }: { onCambio?: (pendientes: number) => void
                 <label className="campo-bloque">Nota para el registro <span className="tenue">(opcional; si retiras la publicación la verá su autor)</span>
                   <textarea className="campo" rows={2} maxLength={500} value={d.nota} onChange={(e) => poner(r.id, { nota: e.target.value })} />
                 </label>
+                {r.respuesta_foro && !r.respuesta_foro.oculta && <label className="check-linea"><input type="checkbox" checked={d.retirar} onChange={(e) => poner(r.id, { retirar: e.target.checked })} /><span>Retirar la respuesta del foro</span></label>}
+                {!r.respuesta_foro && r.tema_foro && r.tema_foro.estado !== 'oculto' && <label className="check-linea"><input type="checkbox" checked={d.retirar} onChange={(e) => poner(r.id, { retirar: e.target.checked })} /><span>Retirar el tema del foro</span></label>}
                 {r.publicacion && r.publicacion.estado === 'activa' && <label className="check-linea"><input type="checkbox" checked={d.retirar} onChange={(e) => poner(r.id, { retirar: e.target.checked })} /><span>Retirar la publicación de la comunidad</span></label>}
                 {puedeSuspender && <label className="check-linea"><input type="checkbox" checked={d.suspender} onChange={(e) => poner(r.id, { suspender: e.target.checked })} /><span>Suspender la cuenta de {r.reportado!.nombre}<small>Cierra sus sesiones; sus datos se conservan.</small></span></label>}
                 <div className="acciones">

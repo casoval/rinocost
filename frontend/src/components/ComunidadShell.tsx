@@ -45,6 +45,7 @@ export function ComunidadShell({ onIrA, onVolver }: Props) {
   const nombre = perfil?.nombre_publico ?? usuario?.nombre ?? '';
   const irAEntrar = () => { recordarDestino(); window.location.hash = enlaces.entrar; };
   const volver = onVolver ?? (() => { window.location.hash = enlaces.inicio; });
+  const enForo = ruta.pantalla === 'foro' || ruta.pantalla === 'foro-nuevo' || ruta.pantalla === 'tema';
   const enExplorar = ruta.pantalla === 'comunidad' || ruta.pantalla === 'publicacion' || ruta.pantalla === 'perfil';
 
   return (
@@ -58,6 +59,7 @@ export function ComunidadShell({ onIrA, onVolver }: Props) {
           </a>
           <nav className="cx-nav" aria-label="Comunidad">
             <a href={enlaces.comunidad} aria-current={enExplorar ? 'page' : undefined}>Explorar</a>
+            <a href={enlaces.foro} aria-current={enForo ? 'page' : undefined}>Foro</a>
             {usuario && <a href={enlaces.mias} aria-current={ruta.pantalla === 'mias' ? 'page' : undefined}>Mis publicaciones</a>}
           </nav>
           <div className="cx-lado">

@@ -44,6 +44,7 @@ export interface PerfilPublicoOut {
   es_yo: boolean;
   puede_reportar: boolean;
   estadisticas: { publicaciones: number; llevadas: number; calificaciones: number; promedio: number | null };
+  foro: { temas: number; respuestas: number };
   publicaciones: PublicacionTarjeta[];
 }
 
@@ -106,6 +107,8 @@ export interface ReporteAdmin {
   reportado: (PersonaAdmin & { alias: string | null; pendientes: number }) | null;
   publicacion: { id: number; titulo: string; estado: 'activa' | 'retirada' } | null;
   comentario: { id: number; texto: string } | null;
+  tema_foro: { id: number; titulo: string; estado: EstadoTemaForo } | null;
+  respuesta_foro: { id: number; texto: string; oculta: boolean } | null;
   nota_admin: string | null; resuelto_en: string | null; resuelto_por: string | null;
 }
 export interface ReportesOut { total: number; pagina: number; por_pagina: number; pendientes: number; reportes: ReporteAdmin[] }
@@ -121,3 +124,36 @@ export interface LlevarIn {
 }
 export interface LlevarOut { tipo: 'biblioteca' | 'plantilla'; id: number; nombre: string; agregados: number; omitidos: string[] }
 export interface AccesoOut { con_acceso: PersonaConAcceso[]; sin_cuenta: string[] }
+
+// ---- Foro (espejo de backend/app/services/foro.py) ----
+export type CategoriaForo = 'presupuestos' | 'rendimientos' | 'licitaciones' | 'cronogramas' | 'bim' | 'obra' | 'app' | 'ideas' | 'general';
+export type EstadoTemaForo = 'abierto' | 'cerrado' | 'oculto';
+export type OrdenForo = 'actividad' | 'recientes' | 'sin_respuesta' | 'resueltos' | 'populares';
+
+export interface ResumenForo {
+  categorias: { id: CategoriaForo; titulo: string; descripcion: string; temas: number }[];
+  temas: number; respuestas: number; participantes: number;
+}
+
+export interface TemaTarjeta {
+  id: number; titulo: string; extracto: string; categoria: CategoriaForo; categoria_titulo: string; estado: EstadoTemaForo;
+  fijado: boolean; resuelto: boolean; vistas: number; respuestas: number; me_sirve: number; yo_me_sirve: boolean;
+  autor: AutorComunidad; es_mio: boolean; ultima_respuesta_de: AutorComunidad | null; creado_en: string; ultima_actividad: string;
+}
+export interface TemasOut { total: number; pagina: number; por_pagina: number; temas: TemaTarjeta[] }
+
+export interface RespuestaForo {
+  id: number;
+  /** Nulo cuando la respuesta fue retirada por moderación y quien mira no es su autor ni el administrador. */
+  texto: string | null; oculta: boolean; autor: AutorComunidad | null; creado_en: string; editado_en: string | null;
+  me_sirve: number; yo_me_sirve: boolean; es_util: boolean; es_mia: boolean;
+  puede_editar: boolean; puede_borrar: boolean; puede_reportar: boolean; puede_dar_me_sirve: boolean; puede_marcar_util: boolean;
+}
+export interface TemaDetalle extends TemaTarjeta {
+  texto: string; motivo_oculto: string | null; editado_en: string | null; respuesta_util_id: number | null;
+  respuestas_lista: RespuestaForo[]; truncado: boolean;
+  puede_responder: boolean; puede_editar: boolean; puede_borrar: boolean; puede_cerrar: boolean; puede_reportar: boolean;
+  puede_dar_me_sirve: boolean; puede_marcar_util: boolean;
+}
+export interface FiltrosForo { categoria?: CategoriaForo | ''; q?: string; orden?: OrdenForo; pagina?: number; por_pagina?: number; mios?: boolean }
+export interface ReporteForoIn { motivo: MotivoReporte; detalle?: string; tema_id?: number; respuesta_id?: number }

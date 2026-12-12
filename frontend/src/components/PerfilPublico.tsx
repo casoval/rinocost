@@ -52,6 +52,7 @@ export function PerfilPublico({ id }: { id: number }) {
           <li><strong>{e.publicaciones}</strong><span>{e.publicaciones === 1 ? 'publicación' : 'publicaciones'}</span></li>
           <li><strong>{e.llevadas}</strong><span>{e.llevadas === 1 ? 'copia' : 'copias'}</span></li>
           <li><Estrellas promedio={e.promedio} total={e.calificaciones} /></li>
+          <li><strong>{perfil.foro.temas + perfil.foro.respuestas}</strong><span title={`${perfil.foro.temas} temas y ${perfil.foro.respuestas} respuestas`}>en el foro</span></li>
         </ul>
         <div className="pantalla-com">
           {perfil.publicaciones.length === 0

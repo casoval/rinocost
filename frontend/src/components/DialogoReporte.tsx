@@ -19,6 +19,9 @@ export interface ObjetivoReporte {
   nombre: string;
   publicacionId?: number;
   comentarioId?: number;
+  /** Un tema o una respuesta del foro (en vez de una publicación o un comentario). */
+  temaId?: number;
+  respuestaId?: number;
   /** Qué se está reportando, para que quede claro: «su comentario», «su publicación “X”». */
   contexto?: string;
 }
@@ -46,7 +49,9 @@ export function DialogoReporte({ objetivo, onCerrar }: { objetivo: ObjetivoRepor
     if (!motivo) return;
     setOcupado(true); setError('');
     try {
-      const r = await api.comunidadReportar({ usuario_id: objetivo.usuarioId, motivo, detalle: detalle.trim() || undefined, publicacion_id: objetivo.publicacionId, comentario_id: objetivo.comentarioId });
+      const r = (objetivo.temaId !== undefined || objetivo.respuestaId !== undefined)
+        ? await api.foroReportar({ motivo, detalle: detalle.trim() || undefined, tema_id: objetivo.temaId, respuesta_id: objetivo.respuestaId })
+        : await api.comunidadReportar({ usuario_id: objetivo.usuarioId, motivo, detalle: detalle.trim() || undefined, publicacion_id: objetivo.publicacionId, comentario_id: objetivo.comentarioId });
       setListo(r.mensaje);
     } catch (e) { setError(mensajeDe(e)); } finally { setOcupado(false); }
   }

@@ -723,3 +723,34 @@ table { font-variant-numeric:tabular-nums; }   /* los dígitos de las columnas n
 }
 :root[data-estilo="moderno"][data-tema="claro"] { --cinta-peligro:#B3261E; }
 :root[data-tema="claro"]:not([data-estilo="moderno"]) .cinta-cmd.peligro .cinta-cmd-ico { color:#B3261E; }
+
+/* ---------------------------------------------------------------------------------------------------------------
+   «Comunidad»: un portal aparte, fuera de las secciones de trabajo. Se distingue por su borde de color, su flecha de «salir»
+   y porque va separado, junto a Apariencia y la cuenta.
+   --------------------------------------------------------------------------------------------------------------- */
+.lateral .lat-portal {
+  all:unset; box-sizing:border-box; display:flex; align-items:center; gap:9px; width:100%; margin-top:auto; padding:8px 10px; cursor:pointer;
+  border:1.5px solid var(--obra); border-radius:9px; color:var(--lat-tinta);
+  background:color-mix(in srgb, var(--obra) 13%, transparent); white-space:nowrap;
+}
+.lateral .lat-portal .lat-icono { flex:none; color:var(--obra); }
+.lateral .lat-portal .lat-icono:last-child { width:14px; height:14px; margin-left:auto; opacity:.8; }
+.lateral .lat-portal-texto { display:grid; gap:1px; min-width:0; line-height:1.15; }
+.lateral .lat-portal-texto small { font-size:.76rem; color:var(--lat-tenue); overflow:hidden; text-overflow:ellipsis; }
+.lateral .lat-portal:hover, .lateral .lat-portal.activo { background:color-mix(in srgb, var(--obra) 26%, transparent); }
+.lateral .lat-portal:focus-visible { outline:2px solid var(--lat-acento); outline-offset:2px; }
+.lateral .lat-portal + .lat-ajustes { margin-top:0; }
+
+@media (min-width:801px) {
+  /* Barra arriba: botón compacto a la derecha, antes de Apariencia y la cuenta */
+  :root[data-menu-pos="arriba"] .lateral .lat-portal { width:auto; flex:none; margin:0 4px 0 auto; padding:5px 11px; border-radius:999px; }
+  :root[data-menu-pos="arriba"] .lateral .lat-portal small { display:none; }
+  :root[data-menu-pos="arriba"] .lateral .lat-portal .lat-icono:last-child { margin-left:2px; }
+  :root[data-menu-pos="arriba"] .lateral .lat-portal + .lat-ajustes { margin-left:0; }
+  .cinta-pestanas > .lat-portal { align-self:center; }
+  .cinta-contexto + .lat-portal { margin-left:0 !important; }
+  /* Menú a la izquierda y delgado: solo el símbolo */
+  :root[data-menu-pos="izquierda"][data-menu-tam="iconos"] .lateral .lat-portal { justify-content:center; padding:9px 0; }
+  :root[data-menu-pos="izquierda"][data-menu-tam="iconos"] .lateral .lat-portal :is(.lat-portal-texto, .lat-icono:last-child) { display:none; }
+  :root[data-menu-pos="arriba"][data-menu-tam="iconos"] .lateral .lat-portal-texto { display:none; }
+}

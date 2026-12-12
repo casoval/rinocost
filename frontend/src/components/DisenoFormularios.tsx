@@ -2,6 +2,7 @@ import { useCinta, type ComandoCinta } from '../cintaContexto';
 import { createContext, useContext, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { api, mensajeDe } from '../api';
 import type { DisenoDef, DisenoOut, OrientacionElegida, PapelFormulario, ProyectoResumen } from '../types';
+import { VisorPdf } from './VisorPdf';
 import { DISENO_CLASICO, ORIENTACIONES, PAPELES, usePapelFormularios } from './SelectorPapel';
 import './diseno.css';
 
@@ -124,7 +125,7 @@ export function DisenoFormularios({ proyectos, onIrAConfiguracion }: { proyectos
 
   const [formulario, setFormulario] = useState<'b1' | 'b2' | 'cronograma'>('b1');
   const [proyectoId, setProyectoId] = useState<number | null>(null);
-  const [urlVista, setUrlVista] = useState<string | null>(null);
+  const [pdfVista, setPdfVista] = useState<Blob | null>(null);
   const [cargandoVista, setCargandoVista] = useState(false);
   const [errorVista, setErrorVista] = useState('');
   const turno = useRef(0);
@@ -159,8 +160,7 @@ export function DisenoFormularios({ proyectos, onIrAConfiguracion }: { proyectos
       try {
         const blob = await api.vistaPrevia({ definicion: def, formulario, papel: opciones.papel, orientacion, proyecto_id: proyectoId });
         if (mio !== turno.current) return;
-        const url = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
-        setUrlVista((antes) => { if (antes) URL.revokeObjectURL(antes); return url; });
+        setPdfVista(new Blob([blob], { type: 'application/pdf' }));
         setErrorVista('');
       } catch (x) {
         if (mio === turno.current) setErrorVista(mensajeDe(x));
@@ -170,8 +170,6 @@ export function DisenoFormularios({ proyectos, onIrAConfiguracion }: { proyectos
     }, 600);
     return () => clearTimeout(espera);
   }, [def, formulario, opciones.papel, orientacion, proyectoId]);
-
-  useEffect(() => () => { setUrlVista((antes) => { if (antes) URL.revokeObjectURL(antes); return null; }); }, []);
 
   const cambiar = (ruta: Ruta, valor: unknown) => { setDef((d) => (d ? poner(d, ruta, valor) : d)); setAviso(''); };
 
@@ -421,12 +419,12 @@ export function DisenoFormularios({ proyectos, onIrAConfiguracion }: { proyectos
             </label>
           </div>
           <div className="dis-marco">
-            {urlVista && <iframe title="Vista previa del formulario" src={`${urlVista}#toolbar=0&navpanes=0&view=FitH`} />}
+            {pdfVista && <VisorPdf blob={pdfVista} nombre={`vista-previa-${formulario}.pdf`} />}
             {cargandoVista && <span className="dis-cargando" role="status">Actualizando…</span>}
-            {!urlVista && !cargandoVista && !errorVista && <p className="tenue">Cargando el diseño…</p>}
+            {!pdfVista && !cargandoVista && !errorVista && <p className="tenue">Cargando el diseño…</p>}
           </div>
           {errorVista && <p className="mensaje error" role="alert">{errorVista}</p>}
-          <p className="tenue">La vista previa usa los datos guardados en Configuración. Si no ves el PDF, tu navegador puede estar bloqueando el visor integrado.</p>
+          <p className="tenue">La vista previa usa los datos guardados en Configuración. Se ve la hoja completa; con «Abrir en otra pestaña» o «Descargar PDF» la ves en el visor de tu navegador.</p>
         </div>
       </div>
     </section>

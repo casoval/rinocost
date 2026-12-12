@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session, selectinload
 from ..auditoria import registrar
 from ..auth import servicio as cuentas
 from ..db.models import (
-    Apu, ApuLinea, Biblioteca, Calificacion, Comentario, GrupoApu, Item, Modulo, PerfilComunidad, Proyecto, Publicacion,
+    Apu, ApuLinea, Biblioteca, Calificacion, Comentario, ForoRespuesta, ForoTema, GrupoApu, Item, Modulo, PerfilComunidad, Proyecto, Publicacion,
     PublicacionAcceso, PublicacionLlevada, Recurso, Region, Reporte, Sesion, Usuario, _ahora,
 )
 from ..importers.b1_parser import normalizar_unidad
@@ -250,11 +250,13 @@ def perfil(db: Session, usuario_id: int, uid: Optional[int]) -> dict:
     tarjetas = _tarjetas(db, pubs, uid)
     votos = sum(t["calificacion"]["total"] for t in tarjetas)
     suma = sum((t["calificacion"]["promedio"] or 0) * t["calificacion"]["total"] for t in tarjetas)
+    from . import foro   # aquí y no arriba: el foro importa este módulo
     return {
         "id": u.id, "nombre": ident["nombre"], "foto": ident["foto"], "ciudad": ident["ciudad"], "bio": ident["bio"],
         "miembro_desde": u.creado_en, "es_yo": uid is not None and uid == u.id, "puede_reportar": uid is not None and uid != u.id,
         "estadisticas": {"publicaciones": len(tarjetas), "llevadas": sum(t["llevadas"] for t in tarjetas),
                          "calificaciones": votos, "promedio": round(suma / votos, 1) if votos else None},
+        "foro": foro.estadisticas_de(db, u.id),
         "publicaciones": tarjetas,
     }
 
@@ -890,12 +892,17 @@ def listar_reportes(db: Session, estado: str = "pendiente", pagina: int = 1, por
     gente = {u.id: u for u in db.scalars(select(Usuario).where(Usuario.id.in_({i for r in filas for i in (r.reportante_id, r.reportado_id, r.resuelto_por) if i}))).all()} if filas else {}
     pubs = {x.id: x for x in db.scalars(select(Publicacion).where(Publicacion.id.in_({r.publicacion_id for r in filas if r.publicacion_id}))).all()} if filas else {}
     coms = {x.id: x for x in db.scalars(select(Comentario).where(Comentario.id.in_({r.comentario_id for r in filas if r.comentario_id}))).all()} if filas else {}
+    temas = {x.id: x for x in db.scalars(select(ForoTema).where(ForoTema.id.in_({r.tema_id for r in filas if r.tema_id}))).all()} if filas else {}
+    resps = {x.id: x for x in db.scalars(select(ForoRespuesta).where(ForoRespuesta.id.in_({r.foro_respuesta_id for r in filas if r.foro_respuesta_id}))).all()} if filas else {}
     ident = identidades(db, {r.reportado_id for r in filas})
     pendientes = dict(db.execute(select(Reporte.reportado_id, func.count()).where(Reporte.estado == "pendiente", Reporte.reportado_id.in_({r.reportado_id for r in filas}))
                                  .group_by(Reporte.reportado_id)).all()) if filas else {}
     out = []
     for r in filas:
         pub, com = pubs.get(r.publicacion_id), coms.get(r.comentario_id)
+        tema, resp = temas.get(r.tema_id), resps.get(r.foro_respuesta_id)
+        if resp is not None and tema is None:
+            tema = db.get(ForoTema, resp.tema_id)
         reportado = _nombre_real(gente.get(r.reportado_id))
         if reportado:
             reportado.update(alias=ident.get(r.reportado_id, {}).get("nombre") if ident.get(r.reportado_id, {}).get("tiene_alias") else None,
@@ -905,6 +912,8 @@ def listar_reportes(db: Session, estado: str = "pendiente", pagina: int = 1, por
             "reportante": _nombre_real(gente.get(r.reportante_id)), "reportado": reportado,
             "publicacion": None if pub is None else {"id": pub.id, "titulo": pub.titulo, "estado": pub.estado},
             "comentario": None if com is None else {"id": com.id, "texto": com.texto},
+            "tema_foro": None if tema is None else {"id": tema.id, "titulo": tema.titulo, "estado": tema.estado},
+            "respuesta_foro": None if resp is None else {"id": resp.id, "texto": resp.texto, "oculta": resp.oculta},
             "nota_admin": r.nota_admin, "resuelto_en": r.resuelto_en, "resuelto_por": (gente.get(r.resuelto_por).nombre if gente.get(r.resuelto_por) else None),
         })
     return {"total": total, "pagina": pagina, "por_pagina": por_pagina, "reportes": out,
@@ -926,7 +935,13 @@ def resolver_reporte(db: Session, admin_id: int, reporte_id: int, decision: str,
         raise ErrorComunidad("Un reporte descartado no lleva acciones.")
     nota = _limpio(nota, 500)
     hecho: dict = {}
-    if retirar_publicacion:
+    if retirar_publicacion and (r.tema_id is not None or r.foro_respuesta_id is not None):
+        from . import foro   # aquí y no arriba: el foro importa este módulo
+        quitado = foro.retirar_por_reporte(db, r, nota)
+        if not quitado:
+            raise ErrorComunidad("Lo reportado en el foro ya no existe.")
+        hecho.update(quitado)
+    elif retirar_publicacion:
         pub = db.get(Publicacion, r.publicacion_id) if r.publicacion_id else None
         if pub is None:
             raise ErrorComunidad("Este reporte no tiene una publicación que retirar.")

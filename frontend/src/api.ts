@@ -11,6 +11,7 @@ import type {
 import type {
   AccesoOut, CatalogoOut, EditarPublicacionIn, EstadoReporte, LlevarIn, LlevarOut, MiPerfilComunidad, OrdenCatalogo, PerfilEdicion, PerfilPublicoOut,
   PublicacionDetalle, PublicacionTarjeta, PublicarIn, ReporteIn, ReportesOut, ResolverReporteIn, ResumenComunidad, TipoPublicacion,
+  CategoriaForo, EstadoTemaForo, FiltrosForo, ReporteForoIn, ResumenForo, TemaDetalle, TemasOut,
 } from './tiposComunidad';
 import type { ElementoCrudo } from './bim/extraerIfc';
 import type {
@@ -154,6 +155,36 @@ export const api = {
   comunidadBorrarComentario: (id: number) => pedir<void>(`/comunidad/comentarios/${id}`, { method: 'DELETE' }),
   comunidadRetirar: (id: number, motivo: string) => pedir<void>(`/comunidad/publicaciones/${id}/retirar`, J('POST', { motivo })),
   comunidadRestaurar: (id: number) => pedir<void>(`/comunidad/publicaciones/${id}/restaurar`, { method: 'POST' }),
+
+  // ---- Foro de la comunidad (mirar es público; escribir pide sesión) ----
+  foroResumen: () => pedir<ResumenForo>('/foro/resumen'),
+  foroTemas: (f: FiltrosForo) => {
+    const p = new URLSearchParams();
+    if (f.categoria) p.set('categoria', f.categoria);
+    if (f.q) p.set('q', f.q);
+    if (f.orden) p.set('orden', f.orden);
+    if (f.pagina) p.set('pagina', String(f.pagina));
+    if (f.por_pagina) p.set('por_pagina', String(f.por_pagina));
+    if (f.mios) p.set('mios', 'true');
+    return pedir<TemasOut>(`/foro/temas?${p}`);
+  },
+  foroTema: (id: number) => pedir<TemaDetalle>(`/foro/temas/${id}`),
+  foroAbrirTema: (d: { categoria: CategoriaForo; titulo: string; texto: string }) => pedir<TemaDetalle>('/foro/temas', J('POST', d)),
+  foroEditarTema: (id: number, d: { categoria?: CategoriaForo; titulo?: string; texto?: string }) => pedir<TemaDetalle>(`/foro/temas/${id}`, J('PATCH', d)),
+  foroBorrarTema: (id: number) => pedir<void>(`/foro/temas/${id}`, { method: 'DELETE' }),
+  foroResponder: (id: number, texto: string) => pedir<TemaDetalle>(`/foro/temas/${id}/respuestas`, J('POST', { texto })),
+  foroEditarRespuesta: (id: number, texto: string) => pedir<TemaDetalle>(`/foro/respuestas/${id}`, J('PATCH', { texto })),
+  foroBorrarRespuesta: (id: number) => pedir<void>(`/foro/respuestas/${id}`, { method: 'DELETE' }),
+  foroMeSirveTema: (id: number) => pedir<{ activo: boolean; total: number }>(`/foro/temas/${id}/me-sirve`, { method: 'PUT' }),
+  foroMeSirveRespuesta: (id: number) => pedir<{ activo: boolean; total: number }>(`/foro/respuestas/${id}/me-sirve`, { method: 'PUT' }),
+  foroSolucion: (id: number, respuestaId: number | null) => pedir<{ resuelto: boolean }>(`/foro/temas/${id}/solucion`, J('PUT', { respuesta_id: respuestaId })),
+  foroCerrar: (id: number, cerrado: boolean) => pedir<{ estado: EstadoTemaForo }>(`/foro/temas/${id}/cerrado`, J('PUT', { cerrado })),
+  foroReportar: (d: ReporteForoIn) => pedir<{ id: number; mensaje: string }>('/foro/reportes', J('POST', d)),
+  foroFijar: (id: number, fijado: boolean) => pedir<{ fijado: boolean }>(`/foro/temas/${id}/fijado`, J('PUT', { fijado })),
+  foroOcultarTema: (id: number, motivo: string) => pedir<void>(`/foro/temas/${id}/ocultar`, J('POST', { motivo })),
+  foroRestaurarTema: (id: number) => pedir<void>(`/foro/temas/${id}/restaurar`, { method: 'POST' }),
+  foroOcultarRespuesta: (id: number) => pedir<void>(`/foro/respuestas/${id}/ocultar`, { method: 'POST' }),
+  foroRestaurarRespuesta: (id: number) => pedir<void>(`/foro/respuestas/${id}/restaurar`, { method: 'POST' }),
 
   // Cuentas
   yo: () => pedir<UsuarioActual>('/auth/yo'),

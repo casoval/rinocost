@@ -14,7 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import FileResponse, JSONResponse
 
-from .api import (admin, admin_ia, ia as api_ia, archivos, auth, bibliotecas, bim, bim_vinculos, comunidad, configuracion, confirmaciones, equivalencias, modelos,
+from .api import (admin, admin_ia, ia as api_ia, archivos, auth, bibliotecas, bim, bim_vinculos, comunidad, configuracion, confirmaciones, equivalencias, foro, modelos,
                   planes as api_planes, plantillas, proyectos, rendimientos, unidades)
 from .api.subida import leer_b1_subido
 from .auth.dependencias import usuario_actual
@@ -58,6 +58,7 @@ for _router in (proyectos.router, bim.router, bim_vinculos.router, plantillas.ro
     app.include_router(_router, dependencies=_protegido)
 app.include_router(admin.router)  # cada ruta exige rol admin
 app.include_router(admin_ia.router)  # administración de la IA: también solo admin
+app.include_router(foro.router)  # el foro de la comunidad: mirar es público; abrir temas, responder y reportar piden sesión (lo decide cada ruta)
 app.include_router(comunidad.router)  # mirar es público; publicar, llevar, calificar y comentar piden sesión (lo decide cada ruta)
 
 
