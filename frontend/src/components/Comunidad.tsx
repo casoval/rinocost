@@ -50,20 +50,21 @@ export function Comunidad() {
     <>
       <section className="cx-hero" aria-labelledby="t-com">
         <div className="cx-hero-in cx-contenedor">
-          <p className="cx-etiqueta">Comunidad RinoCost</p>
           <h1 id="t-com">Lo que ya funcionó en otras obras, listo para llevar a la tuya.</h1>
-          <p className="cx-sub">Bibliotecas de precios, plantillas y proyectos que comparten colegas. Llévalos a tu cuenta enteros o solo la parte que necesitas, y ayuda a otros calificando.</p>
-          <div className="cx-busca">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar en la comunidad" placeholder="Busca por título, ciudad, descripción o autor…" />
+          <p className="cx-sub">Bibliotecas, plantillas y proyectos que comparten colegas: llévalos a tu cuenta enteros o por partes, y califícalos.</p>
+          <div className="cx-hero-fila">
+            <div className="cx-busca">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar en la comunidad" placeholder="Busca por título, ciudad, descripción o autor…" />
+            </div>
+            {resumen && resumen.publicaciones > 0 && (
+              <ul className="cx-cifras" aria-label="La comunidad en cifras">
+                <li><strong>{cifra(resumen.publicaciones)}</strong> {resumen.publicaciones === 1 ? 'publicación' : 'publicaciones'}</li>
+                <li><strong>{cifra(resumen.autores)}</strong> {resumen.autores === 1 ? 'autor' : 'autores'}</li>
+                <li><strong>{cifra(resumen.llevadas)}</strong> {resumen.llevadas === 1 ? 'copia' : 'copias'} en cuentas</li>
+              </ul>
+            )}
           </div>
-          {resumen && resumen.publicaciones > 0 && (
-            <ul className="cx-cifras" aria-label="La comunidad en cifras">
-              <li><strong>{cifra(resumen.publicaciones)}</strong> {resumen.publicaciones === 1 ? 'publicación' : 'publicaciones'}</li>
-              <li><strong>{cifra(resumen.autores)}</strong> {resumen.autores === 1 ? 'autor' : 'autores'}</li>
-              <li><strong>{cifra(resumen.llevadas)}</strong> {resumen.llevadas === 1 ? 'copia' : 'copias'} en cuentas</li>
-            </ul>
-          )}
         </div>
       </section>
 

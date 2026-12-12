@@ -29,6 +29,7 @@ SECRETO = "SECRETO-DE-ANA"  # aparece en todo lo que crea Ana: si se filtra a Be
 @unittest.skipUnless(HAY_DEPS, "Faltan dependencias.")
 class Base_(unittest.TestCase):
     def setUp(self):
+        app.dependency_overrides.clear()  # otras pruebas pueden dejar un usuario de prueba «pegado»; aquí se entra de verdad por /auth
         self.eng = create_engine("sqlite+pysqlite:///:memory:", poolclass=StaticPool, connect_args={"check_same_thread": False})
         Base.metadata.create_all(self.eng)
         self.Sesion = sessionmaker(bind=self.eng, expire_on_commit=False, autoflush=False)

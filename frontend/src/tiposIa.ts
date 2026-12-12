@@ -8,10 +8,11 @@ export interface UsoIa {
   id: number; fecha: string; agente: string; tarea: string | null; canal: string; nivel: string; modelo_id: string;
   tokens_entrada: number; tokens_salida: number; creditos: number; estado: 'en_curso' | 'ok' | 'error';
 }
-export interface ConsentimientoIa { aceptado: boolean; nivel_acceso: NivelAcceso; proyectos_excluidos: number[] }
-export interface ConsentimientoEnvio { aceptar: boolean; nivel_acceso: NivelAcceso; proyectos_excluidos: number[] }
-export interface ChatEnvio { mensaje: string; sesion_id?: number | null; proyecto_id?: number | null; nivel: NivelModelo }
-export interface ChatRespuesta { sesion_id: number; respuesta: string; pasos: number; herramientas_usadas: string[]; creditos: number; saldo: number }
+export interface ConsentimientoIa { aceptado: boolean; nivel_acceso: NivelAcceso; proyectos_excluidos: number[]; permite_propuestas: boolean }
+export interface ConsentimientoEnvio { aceptar: boolean; nivel_acceso: NivelAcceso; proyectos_excluidos: number[]; permite_propuestas?: boolean }
+export type AgenteIa = 'asistente' | 'presupuesto';
+export interface ChatEnvio { mensaje: string; sesion_id?: number | null; proyecto_id?: number | null; nivel: NivelModelo; agente?: AgenteIa }
+export interface ChatRespuesta { sesion_id: number; respuesta: string; pasos: number; herramientas_usadas: string[]; creditos: number; saldo: number; propuestas: number[] }
 export interface SesionIa { id: number; proyecto_id: number | null; titulo: string | null; actualizado_en: string }
 export interface MensajeIa { id: number; rol: 'user' | 'model'; texto: string; creado_en: string }
 export interface EstimacionIa { nivel: NivelModelo; tokens_entrada: number; tokens_salida: number; creditos_maximo: number; saldo: number }
@@ -30,4 +31,18 @@ export interface CreditosEnvio { tipo: 'recarga' | 'bono' | 'reembolso' | 'ajust
 export interface ConsumoIaAdmin {
   dias: number; costo_usd_total: number; creditos_cobrados_total: number; creditos_en_circulacion: number;
   grupos: { agente: string; modelo: string; canal: string; llamadas: number; tokens_entrada: number; tokens_salida: number; costo_usd: number; creditos: number }[];
+}
+
+// Propuestas: la IA propone, la persona aprueba, rechaza o deshace.
+export type EstadoPropuesta = 'pendiente' | 'aplicando' | 'aplicada' | 'rechazada' | 'deshaciendo' | 'deshecha';
+export interface LineaPrevia {
+  op: 'crear_modulo' | 'agregar_item' | 'agregar_desde_biblioteca' | 'editar_item';
+  texto: string; modulo?: string; unidad?: string | null; cantidad?: string | null; precio_unitario?: string | null; total?: string | null; nota?: string;
+  cambios?: Record<string, { antes: string | null; despues: string | null }>;
+}
+export interface PropuestaIa {
+  id: number; proyecto_id: number; sesion_id: number | null; agente: string; titulo: string; estado: EstadoPropuesta;
+  vista_previa: { lineas: LineaPrevia[]; total_estimado: string | null; aviso: string } | null;
+  resultado: { revertidos?: number; conservados?: string[]; error?: string } | null;
+  creada_en: string; resuelta_en: string | null;
 }

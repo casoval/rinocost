@@ -85,12 +85,14 @@ class ConsentimientoIn(BaseModel):
     aceptar: bool = Field(description="True acepta que los textos y datos que uses con la IA se envíen a Google para procesarlos. False revoca.")
     nivel_acceso: int = Field(0, ge=0, le=2, description="0 nada de la base · 1 el proyecto de la conversación · 2 todos tus proyectos y bibliotecas")
     proyectos_excluidos: list[int] = Field(default_factory=list, max_length=500)
+    permite_propuestas: bool = Field(False, description="True deja que la IA PROPONGA cambios (los apruebas tú). Requiere nivel de acceso 1 o 2.")
 
 
 class ConsentimientoOut(BaseModel):
     aceptado: bool
     nivel_acceso: int
     proyectos_excluidos: list[int]
+    permite_propuestas: bool = False
 
 
 class ChatIn(BaseModel):
@@ -98,6 +100,7 @@ class ChatIn(BaseModel):
     sesion_id: Optional[int] = None
     proyecto_id: Optional[int] = Field(None, description="Solo al crear la conversación; después queda fijo.")
     nivel: Nivel = "rapido"
+    agente: Literal["asistente", "presupuesto"] = Field("asistente", description="«presupuesto» arma o completa el presupuesto del proyecto proponiendo cambios; exige proyecto_id y permiso de proponer.")
 
 
 class ChatOut(BaseModel):
@@ -107,6 +110,21 @@ class ChatOut(BaseModel):
     herramientas_usadas: list[str]
     creditos: float
     saldo: float
+    propuestas: list[int] = Field(default_factory=list, description="Ids de las propuestas pendientes que dejó este turno.")
+
+
+class PropuestaOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    proyecto_id: int
+    sesion_id: Optional[int]
+    agente: str
+    titulo: str
+    estado: str
+    vista_previa: Optional[dict]
+    resultado: Optional[dict]
+    creada_en: datetime
+    resuelta_en: Optional[datetime]
 
 
 class SesionOut(BaseModel):

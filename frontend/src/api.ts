@@ -18,7 +18,7 @@ import type {
 } from './tiposAdmin';
 
 import type {
-  ChatEnvio, ChatRespuesta, ConfiguracionIaAdmin, ConsentimientoEnvio, ConsentimientoIa, ConsumoIaAdmin, CreditosEnvio, EstimacionIa, MensajeIa, ModeloIaAdmin,
+  AgenteIa, ChatEnvio, ChatRespuesta, PropuestaIa, ConfiguracionIaAdmin, ConsentimientoEnvio, ConsentimientoIa, ConsumoIaAdmin, CreditosEnvio, EstimacionIa, MensajeIa, ModeloIaAdmin,
   ModeloIaEnvio, MovimientoIa, NivelModelo, ProbarModeloIa, SaldoIa, SesionIa, UsoIa,
 } from './tiposIa';
 
@@ -188,7 +188,11 @@ export const api = {
   iaUso: (limite = 100) => pedir<UsoIa[]>(`/ia/uso?limite=${limite}`),
   iaConsentimiento: () => pedir<ConsentimientoIa>('/ia/consentimiento'),
   iaFijarConsentimiento: (c: ConsentimientoEnvio) => pedir<ConsentimientoIa>('/ia/consentimiento', J('PUT', c)),
-  iaEstimar: (nivel: NivelModelo, caracteres: number) => pedir<EstimacionIa>(`/ia/estimar?${new URLSearchParams({ nivel, caracteres: String(caracteres) })}`),
+  iaEstimar: (nivel: NivelModelo, caracteres: number, agente: AgenteIa = 'asistente') => pedir<EstimacionIa>(`/ia/estimar?${new URLSearchParams({ nivel, caracteres: String(caracteres), agente })}`),
+  iaPropuestas: (proyectoId: number) => pedir<PropuestaIa[]>(`/ia/propuestas?proyecto_id=${proyectoId}`),
+  iaAplicarPropuesta: (id: number) => pedir<PropuestaIa>(`/ia/propuestas/${id}/aplicar`, { method: 'POST' }),
+  iaRechazarPropuesta: (id: number) => pedir<PropuestaIa>(`/ia/propuestas/${id}/rechazar`, { method: 'POST' }),
+  iaDeshacerPropuesta: (id: number) => pedir<PropuestaIa>(`/ia/propuestas/${id}/deshacer`, { method: 'POST' }),
   iaChat: (c: ChatEnvio) => pedir<ChatRespuesta>('/ia/chat', J('POST', c)),
   iaSesiones: () => pedir<SesionIa[]>('/ia/sesiones'),
   iaMensajes: (id: number) => pedir<MensajeIa[]>(`/ia/sesiones/${id}/mensajes`),

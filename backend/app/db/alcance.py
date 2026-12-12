@@ -45,7 +45,7 @@ def dueno(db: Session) -> int | None:
 
 # Tablas con columna usuario_id propia.
 _RAICES = (m.Proyecto, m.Biblioteca, m.Equivalencia, m.EquivalenciaRecurso, m.Confirmacion, m.PerfilCostos, m.PerfilEmpresa, m.DisenoGuardado,
-           m.CreditoCuenta, m.CreditoMovimiento, m.UsoIa, m.ConsentimientoIa, m.AgenteSesion, m.AgenteMensaje, m.AgenteAccionLog)
+           m.CreditoCuenta, m.CreditoMovimiento, m.UsoIa, m.ConsentimientoIa, m.AgenteSesion, m.AgenteMensaje, m.AgenteAccionLog, m.PropuestaIa)
 
 
 def _t(modelo):

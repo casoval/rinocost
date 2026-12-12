@@ -22,12 +22,12 @@ export const TIPO_MOVIMIENTO: Record<string, string> = {
 export const esApartado = (tipo: string) => tipo === 'reserva' || tipo === 'liberacion';
 
 export const AGENTES: Record<string, string> = {
-  asistente: 'Asistente', apu: 'Análisis de APU', cronograma: 'Cronograma', especificaciones: 'Especificaciones', planos: 'Planos', importacion: 'Importación',
+  asistente: 'Asistente', presupuesto: 'Armar presupuesto', apu: 'Análisis de APU', cronograma: 'Cronograma', especificaciones: 'Especificaciones', planos: 'Planos', importacion: 'Importación',
 };
 
 export const HERRAMIENTAS: Record<string, string> = {
   listar_proyectos: 'Lista de proyectos', resumen_proyecto: 'Resumen del proyecto', listar_items: 'Ítems del proyecto',
-  ver_apu_del_item: 'APU de un ítem', buscar_apus_biblioteca: 'Búsqueda en bibliotecas',
+  ver_apu_del_item: 'APU de un ítem', buscar_apus_biblioteca: 'Búsqueda en bibliotecas', proponer_cambios: 'Propuesta de cambios',
 };
 
 export const ACCESO = [
@@ -69,3 +69,12 @@ export function bloques(texto: string): Bloque[] {
   }
   return salida.filter((b) => b.tipo !== 'p' || b.lineas.length);
 }
+
+export const ESTADO_PROPUESTA: Record<string, string> = {
+  pendiente: 'Pendiente de tu aprobación', aplicando: 'Aplicando…', aplicada: 'Aplicada', rechazada: 'Rechazada', deshaciendo: 'Deshaciendo…', deshecha: 'Deshecha',
+};
+export const OP_PROPUESTA: Record<string, string> = {
+  crear_modulo: 'Módulo nuevo', agregar_item: 'Ítem nuevo', agregar_desde_biblioteca: 'Ítem con APU de tu biblioteca', editar_item: 'Cambio en un ítem',
+};
+/** Número en formato boliviano (coma decimal). Recibe el texto que manda el servidor. */
+export const bs = (v: string | null | undefined) => (v == null || v === '' ? '—' : Number(v).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));

@@ -17,23 +17,28 @@ from .medicion import ErrorIa, ejecutar, libro
 from .proveedores import Llamada, Mensaje, Resultado
 
 MAX_PASOS = 5
+# Cada agente: su prompt versionado, su tope de pasos y de salida. «presupuesto» arma o completa un presupuesto PROPONIENDO cambios.
+AGENTES = {"asistente": dict(max_pasos=MAX_PASOS, max_salida=1500, exige_proyecto=False, exige_propuestas=False),
+           "presupuesto": dict(max_pasos=8, max_salida=3000, exige_proyecto=True, exige_propuestas=True)}
 MAX_LLAMADAS_POR_PASO = 4
 MAX_HISTORIAL = 20  # mensajes previos que se le reenvían al modelo
 MAX_MENSAJE = 4000
 MAX_SALIDA = 1500
-AGENTE = "asistente"
+AGENTE = "asistente"  # el de la conversación libre
 
 
 def consentimiento(db: Session, usuario_id: int) -> Optional[ConsentimientoIa]:
     return db.scalar(select(ConsentimientoIa).where(ConsentimientoIa.usuario_id == usuario_id))
 
 
-def _sistema(version_texto: str, nivel: int, proyecto_id: Optional[int]) -> str:
+def _sistema(version_texto: str, nivel: int, proyecto_id: Optional[int], puede_proponer: bool = False) -> str:
     alcance = {0: "No tienes acceso a la base de datos de la persona: solo a lo que ella escribe en esta conversación.",
                1: "Puedes leer únicamente el proyecto de esta conversación.",
                2: "Puedes leer todos los proyectos y bibliotecas de la persona."}[nivel]
     proyecto = f"El proyecto de esta conversación tiene id {proyecto_id}." if proyecto_id else "Esta conversación no tiene un proyecto asociado."
-    return f"{version_texto}\n\nContexto de esta conversación\n- {alcance}\n- {proyecto}\n- Fecha: {datetime.now(timezone.utc):%Y-%m-%d}."
+    cambios = ("Puedes PROPONER cambios con proponer_cambios; la persona los revisa y aprueba, y tú no cambias nada directamente." if puede_proponer
+               else "No tienes permiso para proponer cambios: solo puedes leer y explicar.")
+    return f"{version_texto}\n\nContexto de esta conversación\n- {alcance}\n- {cambios}\n- {proyecto}\n- Fecha: {datetime.now(timezone.utc):%Y-%m-%d}."
 
 
 def _sesion(db: Session, usuario_id: int, sesion_id: Optional[int], proyecto_id: Optional[int], texto: str, cons: ConsentimientoIa) -> AgenteSesion:
@@ -51,7 +56,11 @@ def _sesion(db: Session, usuario_id: int, sesion_id: Optional[int], proyecto_id:
     return s
 
 
-def conversar(db: Session, usuario_id: int, texto: str, *, sesion_id: Optional[int] = None, proyecto_id: Optional[int] = None, nivel_modelo: str = "rapido") -> dict:
+def conversar(db: Session, usuario_id: int, texto: str, *, sesion_id: Optional[int] = None, proyecto_id: Optional[int] = None, nivel_modelo: str = "rapido",
+              agente: str = AGENTE) -> dict:
+    if agente not in AGENTES:
+        raise ErrorIa("Ese agente no existe.", 422)
+    cfg_agente = AGENTES[agente]
     texto = (texto or "").strip()
     if not texto:
         raise ErrorIa("Escribe un mensaje.", 422)
@@ -61,20 +70,26 @@ def conversar(db: Session, usuario_id: int, texto: str, *, sesion_id: Optional[i
     if cons is None or cons.aceptado_en is None:
         raise ErrorIa("Antes de usar la IA debes aceptar cómo se tratan tus datos.", 409, requiere_consentimiento=True)
 
-    ses = _sesion(db, usuario_id, sesion_id, proyecto_id, texto, cons)
     nivel = cons.nivel_acceso
-    ctx = herr.Contexto(db, usuario_id, nivel, ses.proyecto_id, set(cons.proyectos_excluidos or []))
-    version, base = prompts.cargar(AGENTE)
-    sistema = _sistema(base, nivel, ses.proyecto_id)
+    puede = bool(cons.permite_propuestas) and nivel >= 1
+    if cfg_agente["exige_propuestas"] and not puede:
+        raise ErrorIa("Este agente propone cambios que tú apruebas. Actívalo en Asistente → Privacidad y acceso (permitir propuestas, con acceso al proyecto).", 409, requiere_permiso_propuestas=True)
+    ses = _sesion(db, usuario_id, sesion_id, proyecto_id, texto, cons)
+    if cfg_agente["exige_proyecto"] and ses.proyecto_id is None:
+        raise ErrorIa("Elige el proyecto sobre el que trabajará este agente.", 422)
+    ctx = herr.Contexto(db, usuario_id, nivel, ses.proyecto_id, set(cons.proyectos_excluidos or []), puede_proponer=puede, sesion_id=ses.id, agente=agente)
+    version, base = prompts.cargar(agente)
+    sistema = _sistema(base, nivel, ses.proyecto_id, puede)
+    max_pasos, max_salida = cfg_agente["max_pasos"], cfg_agente["max_salida"]
     previos = db.scalars(select(AgenteMensaje).where(AgenteMensaje.sesion_id == ses.id).order_by(AgenteMensaje.id.desc()).limit(MAX_HISTORIAL)).all()
     mensajes = [Mensaje(m.rol, m.texto) for m in reversed(previos)] + [Mensaje("user", texto)]
 
     usadas: list[str] = []
     cobrado, ultimo = Decimal(0), None
     try:
-        for paso in range(1, MAX_PASOS + 1):
-            decls = herr.declaraciones(nivel) if (nivel > 0 and paso < MAX_PASOS) else None  # último paso: sin herramientas, a responder
-            ultimo = ejecutar(db, usuario_id, agente=AGENTE, tarea="chat", nivel=nivel_modelo, sistema=sistema, mensajes=mensajes, max_salida=MAX_SALIDA, herramientas=decls)
+        for paso in range(1, max_pasos + 1):
+            decls = herr.declaraciones(nivel, puede) if (nivel > 0 and paso < max_pasos) else None  # último paso: sin herramientas, a responder
+            ultimo = ejecutar(db, usuario_id, agente=agente, tarea="chat", nivel=nivel_modelo, sistema=sistema, mensajes=mensajes, max_salida=max_salida, herramientas=decls)
             cobrado += ultimo.creditos
             if not ultimo.llamadas:
                 break
@@ -89,13 +104,17 @@ def conversar(db: Session, usuario_id: int, texto: str, *, sesion_id: Optional[i
     except ErrorIa as e:
         if cobrado > 0:
             e.extra["creditos_cobrados"] = str(cobrado)  # los pasos anteriores sí se hicieron y se cobraron
+        if ctx.propuestas_creadas:
+            e.extra["propuestas"] = list(ctx.propuestas_creadas)  # ya quedaron guardadas: la persona puede revisarlas
         db.commit()  # conserva el registro de acciones ya hechas
         raise
 
     respuesta = (ultimo.texto or "").strip() or "No tengo una respuesta para eso."
     db.add(AgenteMensaje(sesion_id=ses.id, usuario_id=usuario_id, rol="user", texto=texto))
     db.add(AgenteMensaje(sesion_id=ses.id, usuario_id=usuario_id, rol="model", texto=respuesta, uso_id=ultimo.uso_id,
-                         meta={"prompt": f"{AGENTE}@{version}", "pasos": paso, "herramientas": usadas, "creditos": str(cobrado), "nivel_modelo": nivel_modelo}))
+                         meta={"prompt": f"{agente}@{version}", "pasos": paso, "herramientas": usadas, "creditos": str(cobrado), "nivel_modelo": nivel_modelo,
+                                                                                 "propuestas": list(ctx.propuestas_creadas)}))
     ses.actualizado_en = datetime.now(timezone.utc)
     db.commit()
-    return dict(sesion_id=ses.id, respuesta=respuesta, pasos=paso, herramientas_usadas=usadas, creditos=cobrado, saldo=libro.saldo(db, usuario_id))
+    return dict(sesion_id=ses.id, respuesta=respuesta, pasos=paso, herramientas_usadas=usadas, creditos=cobrado, saldo=libro.saldo(db, usuario_id),
+                propuestas=list(ctx.propuestas_creadas))

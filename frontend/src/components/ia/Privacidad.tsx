@@ -16,6 +16,7 @@ interface Props {
 export function Privacidad({ consentimiento, proyectos, inicial = false, onGuardado }: Props) {
   const [acepto, setAcepto] = useState(consentimiento.aceptado);
   const [nivel, setNivel] = useState<NivelAcceso>(consentimiento.aceptado ? consentimiento.nivel_acceso : 1);
+  const [propone, setPropone] = useState(consentimiento.permite_propuestas);
   const [excluidos, setExcluidos] = useState<Set<number>>(new Set(consentimiento.proyectos_excluidos));
   const [ocupado, setOcupado] = useState(false);
   const [msg, setMsg] = useState<{ texto: string; error: boolean } | null>(null);
@@ -25,7 +26,7 @@ export function Privacidad({ consentimiento, proyectos, inicial = false, onGuard
   async function guardar(aceptar: boolean) {
     setOcupado(true);
     try {
-      const c = await api.iaFijarConsentimiento({ aceptar, nivel_acceso: nivel, proyectos_excluidos: [...excluidos] });
+      const c = await api.iaFijarConsentimiento({ aceptar, nivel_acceso: nivel, proyectos_excluidos: [...excluidos], permite_propuestas: propone && nivel > 0 });
       onGuardado(c);
       setMsg({ texto: aceptar ? 'Guardado.' : 'Listo: el asistente quedó desactivado y sin acceso a tus datos.', error: false });
     } catch (e) { setMsg({ texto: mensajeDe(e), error: true }); } finally { setOcupado(false); }
@@ -38,7 +39,7 @@ export function Privacidad({ consentimiento, proyectos, inicial = false, onGuard
         Para responderte, el asistente envía a <strong>Google (Gemini)</strong> lo que le escribes y, según el acceso que elijas abajo, los datos de tus
         proyectos que necesite consultar. Tú decides cuánto puede ver; puedes cambiarlo o desactivarlo cuando quieras.
       </p>
-      <p className="tenue">Por ahora el asistente solo <strong>lee</strong>: no cambia precios, cantidades ni APU. Todo lo que dice es una propuesta para que tú la revises.</p>
+      <p className="tenue">El asistente <strong>nunca cambia nada por su cuenta</strong>. Si le permites proponer, deja propuestas que tú revisas y apruebas, y puedes deshacerlas.</p>
 
       <fieldset className="ia-acceso">
         <legend>¿Cuánto puede ver el asistente?</legend>
@@ -49,6 +50,13 @@ export function Privacidad({ consentimiento, proyectos, inicial = false, onGuard
           </label>
         ))}
       </fieldset>
+
+      {nivel > 0 && (
+        <label className="adm-check ia-acepto">
+          <input type="checkbox" checked={propone} onChange={(e) => { setPropone(e.target.checked); setMsg(null); }} />
+          <span><strong>Permitir que la IA proponga cambios</strong> a mis presupuestos (módulos, ítems, cantidades). Nada se aplica sin que yo lo apruebe.</span>
+        </label>
+      )}
 
       {nivel > 0 && proyectos.length > 0 && (
         <fieldset className="ia-excluir">

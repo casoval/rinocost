@@ -623,6 +623,7 @@ class ConsentimientoIa(Base):
     aceptado_en: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))  # None = aún no aceptó: no puede usar la IA
     nivel_acceso: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     proyectos_excluidos: Mapped[list] = mapped_column(JSON, default=list)  # ids de proyectos que la IA nunca puede leer
+    permite_propuestas: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")  # puede PROPONER cambios (siempre los aprueba la persona)
 
 
 class AgenteSesion(Base):
@@ -649,6 +650,26 @@ class AgenteMensaje(Base):
     uso_id: Mapped[Optional[int]] = mapped_column(ForeignKey("uso_ia.id", ondelete="SET NULL"))  # la última llamada que produjo esta respuesta
     meta: Mapped[Optional[dict]] = mapped_column(JSON)  # prompt y versión, pasos, herramientas usadas, créditos
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+
+
+class PropuestaIa(Base):
+    """Un cambio que la IA propone y la persona aprueba, rechaza o deshace. La IA nunca escribe sola: aplicar es una acción de la persona.
+    estado: pendiente | aplicada | rechazada | deshecha. `cambios` = las operaciones validadas; `efectos` = lo que se hizo, para poder deshacerlo."""
+
+    __tablename__ = "propuesta_ia"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), index=True)
+    sesion_id: Mapped[Optional[int]] = mapped_column(ForeignKey("agente_sesion.id", ondelete="SET NULL"), index=True)
+    proyecto_id: Mapped[int] = mapped_column(ForeignKey("proyecto.id", ondelete="CASCADE"), index=True)
+    agente: Mapped[str] = mapped_column(String(30))
+    titulo: Mapped[str] = mapped_column(String(160))
+    estado: Mapped[str] = mapped_column(String(12), default="pendiente", server_default="pendiente", index=True)
+    cambios: Mapped[list] = mapped_column(JSON)
+    vista_previa: Mapped[Optional[dict]] = mapped_column(JSON)
+    efectos: Mapped[Optional[list]] = mapped_column(JSON)
+    resultado: Mapped[Optional[dict]] = mapped_column(JSON)  # avisos al aplicar o deshacer
+    creada_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+    resuelta_en: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
 
 class AgenteAccionLog(Base):

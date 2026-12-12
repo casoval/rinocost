@@ -12,6 +12,7 @@ import { DetalleItem } from './DetalleItem';
 import { HojaB2Modal } from './HojaB2Modal';
 import './hojab2.css';
 import { DescargasFormularios } from './DescargasFormularios';
+import { HacerConIa } from './ia/HacerConIa';
 import { Preguntas } from './Preguntas';
 import { DatosProyecto } from './DatosProyecto';
 import { FormItem, type DatosItem } from './FormItem';
@@ -392,6 +393,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
               <span className="tenue">Para duplicar o eliminar esta plantilla, usa Bibliotecas → Plantillas.</span>
             ) : (
               <>
+                <HacerConIa proyecto={proyecto} onActualizar={onActualizar} />
                 <button type="button" className="boton primario" onClick={() => setAjustando(true)} disabled={proyecto.items_con_precio === 0}
                         title={proyecto.items_con_precio === 0 ? 'Primero arma los precios de los ítems' : 'Bajar o subir el presupuesto hasta un precio referencial, probando qué cambiar'}>Ajustar presupuesto</button>
                 <button type="button" className="boton" onClick={onGuardarPlantilla} title="Guardar una copia de este proyecto como plantilla para empezar otros">Guardar como plantilla</button>

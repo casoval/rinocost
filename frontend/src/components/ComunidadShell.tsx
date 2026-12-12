@@ -53,7 +53,7 @@ export function ComunidadShell({ onIrA, onVolver }: Props) {
       <header className="cx-cab">
         <div className="cx-cab-in">
           <a className="cx-marca" href={enlaces.comunidad} aria-label="Comunidad RinoCost, inicio">
-            <img src={logoOscuro} height={34} alt="RinoCost" />
+            <img src={logoOscuro} height={28} alt="RinoCost" />
             <span className="cx-marca-texto">Comunidad</span>
           </a>
           <nav className="cx-nav" aria-label="Comunidad">
@@ -66,7 +66,7 @@ export function ComunidadShell({ onIrA, onVolver }: Props) {
                 <button type="button" className="cx-volver" onClick={volver}>← Volver a RinoCost</button>
                 <div className="cx-cuenta" ref={caja}>
                   <button type="button" className="cx-avatar-boton" aria-haspopup="menu" aria-expanded={menu} aria-label={`Menú de ${nombre}`} onClick={() => setMenu((m) => !m)}>
-                    <Avatar nombre={nombre} foto={perfil?.foto} tamano={36} />
+                    <Avatar nombre={nombre} foto={perfil?.foto} tamano={32} />
                   </button>
                   {menu && (
                     <div className="cx-menu" role="menu">

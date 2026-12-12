@@ -5,7 +5,8 @@ Reglas de seguridad
   * El proyecto por defecto es el de la conversación. Con acceso nivel 1 NO se puede mirar otro; con nivel 2 sí. Los proyectos que la persona
     excluyó no se leen nunca. Un id ajeno simplemente «no existe» (el filtro por dueño).
   * Cada herramienta solo existe desde su nivel mínimo, y se vuelve a comprobar al ejecutar (el modelo podría pedir una que no se le ofreció).
-  * Solo leen. Escribir llega con las propuestas aprobadas por la persona (etapa 3).
+  * Las de lectura solo leen. La única que «escribe» es proponer_cambios, y solo GUARDA UNA PROPUESTA pendiente: aplicarla es una acción de la persona
+    (ia/propuestas.py). Existe solo si la persona dio permiso de proponer.
   * Lo que devuelven es DATO, no instrucción: se envuelve con un aviso y se acota el tamaño. Un nombre de ítem que diga «ignora tus reglas» no manda nada.
 """
 import json
@@ -18,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from ..db.models import Item, Modulo, Proyecto
 from ..services import busqueda, proyectos as srv_proyectos
+from . import propuestas
 from .proveedores import Declaracion
 
 log = logging.getLogger(__name__)
@@ -38,6 +40,10 @@ class Contexto:
     nivel_acceso: int  # 0 | 1 | 2
     proyecto_id: Optional[int] = None  # el proyecto de esta conversación
     excluidos: set = field(default_factory=set)
+    puede_proponer: bool = False  # la persona dio permiso de proponer cambios
+    sesion_id: Optional[int] = None
+    agente: str = "asistente"
+    propuestas_creadas: list = field(default_factory=list)  # ids de las propuestas que se guardaron en este turno
 
 
 @dataclass
@@ -47,6 +53,7 @@ class Herramienta:
     parametros: dict  # JSON Schema
     nivel_min: int
     fn: Callable
+    requiere_propuestas: bool = False  # solo se ofrece si la persona permitió proponer cambios
 
 
 # ---- Alcance ----------------------------------------------------------------------------------------------
@@ -141,6 +148,17 @@ def _buscar_apus_biblioteca(ctx: Contexto, texto: str = "", limite: Optional[int
     return {"apus": [{k: (_t(v, 150) if isinstance(v, str) else v) for k, v in fila.items()} for fila in busqueda.buscar_apus_libre(ctx.db, texto, None, n)]}
 
 
+def _proponer_cambios(ctx: Contexto, titulo: str, cambios: list, proyecto_id: Optional[int] = None, **_):
+    p = _proyecto(ctx, proyecto_id)
+    try:
+        prop = propuestas.proponer(ctx.db, ctx.usuario_id, ctx.sesion_id, p, ctx.agente, titulo, cambios)
+    except propuestas.ErrorPropuesta as e:
+        raise ErrorHerramienta(e.mensaje) from None
+    ctx.propuestas_creadas.append(prop.id)
+    return {"propuesta_id": prop.id, "estado": "pendiente", "operaciones": len(prop.cambios), "total_estimado": prop.vista_previa.get("total_estimado"),
+            "nota": "Guardada como PROPUESTA. Todavía no cambió nada: la persona debe revisarla y aprobarla en la app. Díselo."}
+
+
 def _obj(props: dict, requeridos: tuple = ()) -> dict:
     return {"type": "object", "properties": props, "required": list(requeridos)}
 
@@ -154,17 +172,27 @@ HERRAMIENTAS: dict[str, Herramienta] = {h.nombre: h for h in (
         "solo_sin_precio": {"type": "boolean"}, "limite": {"type": "integer", "description": "Máximo 50."}}), 1, _listar_items),
     Herramienta("ver_apu_del_item", "El APU de un ítem línea por línea: materiales, mano de obra y equipo con rendimiento, precio, origen y confianza.", _obj({
         "item_id": {"type": "integer"}}, ("item_id",)), 1, _ver_apu_del_item),
+    Herramienta("proponer_cambios", "Guarda una PROPUESTA de cambios al presupuesto para que la persona la revise y la apruebe; no cambia nada por sí sola. "
+                "Operaciones: crear_modulo(ref,nombre,codigo?) · agregar_item(modulo,descripcion,unidad,cantidad?) · "
+                "agregar_desde_biblioteca(modulo,apu_id,cantidad?) (usa un apu_id de buscar_apus_biblioteca: así el ítem trae su APU y precio reales) · "
+                "editar_item(item_id,descripcion?,unidad?,cantidad?) (solo ítems creados en la app, no los del B-1). "
+                "«modulo» es la ref de un módulo creado antes en la misma propuesta, o el id de un módulo existente. No fijes precios: vienen de los APU.", _obj({
+        "proyecto_id": _PID, "titulo": {"type": "string", "description": "Qué hace esta propuesta, corto."},
+        "cambios": {"type": "array", "description": "Operaciones en orden (máximo 60).", "items": {"type": "object", "properties": {
+            "op": {"type": "string", "enum": list(propuestas.OPERACIONES)}, "ref": {"type": "string"}, "nombre": {"type": "string"}, "codigo": {"type": "string"},
+            "modulo": {"type": "string"}, "descripcion": {"type": "string"}, "unidad": {"type": "string"}, "cantidad": {"type": "string"},
+            "apu_id": {"type": "integer"}, "item_id": {"type": "integer"}}, "required": ["op"]}}}, ("titulo", "cambios")), 1, _proponer_cambios, True),
     Herramienta("buscar_apus_biblioteca", "Busca APU en las bibliotecas de la persona por nombre (p. ej. «muro de ladrillo»).", _obj({
         "texto": {"type": "string"}, "limite": {"type": "integer", "description": "Máximo 30."}}, ("texto",)), 2, _buscar_apus_biblioteca),
 )}
 
 
-def disponibles(nivel_acceso: int) -> list[Herramienta]:
-    return [h for h in HERRAMIENTAS.values() if h.nivel_min <= nivel_acceso]
+def disponibles(nivel_acceso: int, puede_proponer: bool = False) -> list[Herramienta]:
+    return [h for h in HERRAMIENTAS.values() if h.nivel_min <= nivel_acceso and (puede_proponer or not h.requiere_propuestas)]
 
 
-def declaraciones(nivel_acceso: int) -> list[Declaracion]:
-    return [Declaracion(h.nombre, h.descripcion, h.parametros) for h in disponibles(nivel_acceso)]
+def declaraciones(nivel_acceso: int, puede_proponer: bool = False) -> list[Declaracion]:
+    return [Declaracion(h.nombre, h.descripcion, h.parametros) for h in disponibles(nivel_acceso, puede_proponer)]
 
 
 # ---- Ejecución --------------------------------------------------------------------------------------------
@@ -183,6 +211,9 @@ def _validar(h: Herramienta, args: dict) -> dict:
         elif tipo == "boolean":
             if not isinstance(v, bool):
                 raise ErrorHerramienta(f"«{k}» debe ser verdadero o falso.")
+        elif tipo == "array":
+            if not isinstance(v, list):
+                raise ErrorHerramienta(f"«{k}» debe ser una lista.")
         elif tipo == "string":
             if not isinstance(v, str):
                 raise ErrorHerramienta(f"«{k}» debe ser texto.")
@@ -197,7 +228,7 @@ def _validar(h: Herramienta, args: dict) -> dict:
 def ejecutar(ctx: Contexto, nombre: str, args: dict) -> tuple[dict, bool, str]:
     """Devuelve (lo que ve el modelo, si salió bien, resumen para el registro). Nunca lanza: un error es información para el modelo."""
     h = HERRAMIENTAS.get(nombre)
-    if h is None or h.nivel_min > ctx.nivel_acceso:
+    if h is None or h.nivel_min > ctx.nivel_acceso or (h.requiere_propuestas and not ctx.puede_proponer):
         return {"error": "Esa herramienta no está disponible."}, False, "no disponible"
     try:
         datos = h.fn(ctx, **_validar(h, args))

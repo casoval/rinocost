@@ -67,12 +67,12 @@ class TestConsentimiento(Agente):
         self.assertEqual(self.falso.llamadas, [])
 
     def test_aceptar_revocar_y_validar_exclusiones(self):
-        self.assertEqual(self.ok(self.ana.get("/ia/consentimiento")), {"aceptado": False, "nivel_acceso": 0, "proyectos_excluidos": []})
+        self.assertEqual(self.ok(self.ana.get("/ia/consentimiento")), {"aceptado": False, "nivel_acceso": 0, "proyectos_excluidos": [], "permite_propuestas": False})
         self.assertEqual(self.consentir(nivel=2, excluidos=[self.p2])["nivel_acceso"], 2)
         r = self.ana.put("/ia/consentimiento", json={"aceptar": True, "nivel_acceso": 1, "proyectos_excluidos": [self.pb]})
         self.assertEqual(r.status_code, 422)  # un proyecto ajeno no existe para ella
         self.ok(self.ana.put("/ia/consentimiento", json={"aceptar": False, "nivel_acceso": 2}))
-        self.assertEqual(self.ok(self.ana.get("/ia/consentimiento")), {"aceptado": False, "nivel_acceso": 0, "proyectos_excluidos": []})
+        self.assertEqual(self.ok(self.ana.get("/ia/consentimiento")), {"aceptado": False, "nivel_acceso": 0, "proyectos_excluidos": [], "permite_propuestas": False})
         self.chat(codigo=(409,))
 
     def test_el_consentimiento_es_de_cada_persona(self):
@@ -101,7 +101,7 @@ class TestChat(Agente):
             self.assertEqual(db.scalar(select(func.count()).select_from(UsoIa).where(UsoIa.estado == "ok")), 2)  # dos llamadas, dos cobros
             m = db.scalars(select(AgenteMensaje).order_by(AgenteMensaje.id)).all()
             self.assertEqual([x.rol for x in m], ["user", "model"])
-            self.assertEqual((m[1].meta["prompt"], m[1].meta["pasos"]), ("asistente@1", 2))
+            self.assertEqual((m[1].meta["prompt"], m[1].meta["pasos"]), ("asistente@2", 2))
         self.assertEqual(self.acciones(), [("resumen_proyecto", True)])
         self.assertGreater(r["creditos"], 0)
         self.assertAlmostEqual(r["saldo"], 50 - r["creditos"], places=3)
