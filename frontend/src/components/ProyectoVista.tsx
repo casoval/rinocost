@@ -1,7 +1,7 @@
 import './plantillas.css';
 import { useCinta, type GrupoCinta, type IconoCinta } from '../cintaContexto';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { api, descargar, mensajeDe, nombreArchivo } from '../api';
+import { api, mensajeDe } from '../api';
 import type { BibliotecaOut, ModoRecursos, ProyectoDatos, ProyectoOut, ModeloCostos, RecursoProyectoOut } from '../types';
 import type { SugerenciaCronograma } from '../tiposIa';
 import { CeldaPrecio } from './CeldaPrecio';
@@ -14,6 +14,7 @@ import { DetalleItem } from './DetalleItem';
 import { HojaB2Modal } from './HojaB2Modal';
 import './hojab2.css';
 import { DescargasFormularios } from './DescargasFormularios';
+import { MenuMas } from './MenuMas';
 import { HacerConIa } from './ia/HacerConIa';
 import { Preguntas } from './Preguntas';
 import { DatosProyecto } from './DatosProyecto';
@@ -216,11 +217,6 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
     await ejecutar(async () => onActualizar(await api.borrarItem(id)));
   };
 
-  const descargarExcel = () =>
-    ejecutar(async () => {
-      descargar(await api.exportar(proyecto.id, null), nombreArchivo(`presupuesto-${proyecto.nombre}`, 'xlsx'));
-    });
-
   const subirEspecificaciones = (archivo: File) =>
     ejecutar(async () => onActualizar(await api.importarEspecificaciones(proyecto.id, archivo)));
 
@@ -304,7 +300,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
     { titulo: 'Especificaciones', detalle: `${proyecto.items_con_especificacion} de ${total}`, hecho: proyecto.items_con_especificacion > 0, ir: () => setPestana('apu') },
     { titulo: 'Vincular APU', detalle: `${proyecto.items_con_apu} de ${total}`, hecho: total > 0 && proyecto.items_con_apu === total, ir: () => setPestana('apu') },
     { titulo: 'Completar precios', detalle: `${proyecto.items_con_precio} de ${total}`, hecho: total > 0 && proyecto.items_con_precio === total, ir: () => setPestana('precios') },
-    { titulo: 'Descargar Excel', detalle: 'Presupuesto final', hecho: false, ir: () => void descargarExcel() },
+    { titulo: 'Descargar formularios', detalle: 'Excel y PDF', hecho: false, ir: () => window.dispatchEvent(new Event('rinocost:descargas')) },
   ];
   // La plantilla es un molde genérico armado a mano: sin pliego, sin automático/semi, sin cronograma.
   const pasosPlantilla: typeof pasosProyecto = [
@@ -380,8 +376,10 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
         <div>
           <div className="titulo-editable">
             <h2>{proyecto.nombre}</h2>
-            <button type="button" className="boton chico" aria-expanded={editandoDatos} onClick={() => setEditandoDatos((v) => !v)}
-                    title="Cambiar el nombre y los datos del proyecto">✎ Editar datos</button>
+            {esPlantilla && (
+              <button type="button" className="boton chico" aria-expanded={editandoDatos} onClick={() => setEditandoDatos((v) => !v)}
+                      title="Cambiar el nombre y los datos de la plantilla">✎ Editar datos</button>
+            )}
           </div>
           <p className="tenue resumen-datos">
             <span>{total} ítems en {proyecto.modulos.length} {proyecto.modulos.length === 1 ? 'módulo' : 'módulos'}</span>
@@ -399,11 +397,14 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
             ) : (
               <>
                 <HacerConIa proyecto={proyecto} onActualizar={onActualizar} onSugerencia={probarSugerencia} />
-                <button type="button" className="boton primario" onClick={() => setAjustando(true)} disabled={proyecto.items_con_precio === 0}
+                <button type="button" className="boton primario btn-ajustar" onClick={() => setAjustando(true)} disabled={proyecto.items_con_precio === 0}
                         title={proyecto.items_con_precio === 0 ? 'Primero arma los precios de los ítems' : 'Bajar o subir el presupuesto hasta un precio referencial, probando qué cambiar'}>Ajustar presupuesto</button>
-                <button type="button" className="boton" onClick={onGuardarPlantilla} title="Guardar una copia de este proyecto como plantilla para empezar otros">Guardar como plantilla</button>
-                <button type="button" className="boton" onClick={onDuplicar} title="Crear una copia completa de este proyecto">Duplicar</button>
-                <button type="button" className="boton peligro" onClick={onBorrar}>Eliminar</button>
+                <MenuMas items={[
+                  { id: 'datos', titulo: 'Editar nombre y datos', ayuda: 'Cambiar el nombre y los datos del proyecto', onClick: () => setEditandoDatos((v) => !v) },
+                  { id: 'plantilla', titulo: 'Guardar como plantilla', ayuda: 'Guardar una copia de este proyecto como plantilla para empezar otros', onClick: onGuardarPlantilla },
+                  { id: 'duplicar', titulo: 'Duplicar proyecto', ayuda: 'Crear una copia completa de este proyecto', onClick: onDuplicar },
+                  { id: 'eliminar', titulo: 'Eliminar proyecto', peligro: true, onClick: onBorrar },
+                ]} />
               </>
             )}
           </div>
@@ -438,7 +439,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
       {error && <p className="mensaje error" role="alert">{error}</p>}
       {info && <p className="mensaje" role="status">{info}</p>}
 
-      <div className="pestanas" role="tablist" aria-label="Secciones del proyecto">
+      <div className="pestanas pestanas-proyecto" role="tablist" aria-label="Secciones del proyecto">
         {PESTANAS.map((t) => (
           <button key={t.id} type="button" role="tab" aria-selected={pestana === t.id}
                   className={pestana === t.id ? 'pestana activa' : 'pestana'} onClick={() => setPestana(t.id)}>
@@ -459,13 +460,6 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
           <div className="barra">
             <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
                    placeholder="Buscar por número o descripción" aria-label="Buscar ítems" />
-            <button type="button" className="boton" onClick={() => abrirFormModulo('nuevo')}>＋ Módulo</button>
-            {!enPestanas && (
-              <>
-                <button type="button" className="boton" onClick={contraerTodo} title="Cierra los módulos y los detalles abiertos">⊟ Contraer todo</button>
-                <button type="button" className="boton" onClick={expandirTodo} disabled={!puedeExpandir} title={ayudaExpandir}>⊞ Expandir todo</button>
-              </>
-            )}
             {abiertos.size > 0 && (
               <button type="button" className="boton" onClick={() => setAbiertos(new Set())} title="Cerrar el detalle de todos los ítems que están abiertos">
                 Cerrar {abiertos.size} {abiertos.size === 1 ? 'detalle' : 'detalles'}

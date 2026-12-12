@@ -8,6 +8,7 @@ import { MenuLateral, type Vista } from './components/MenuLateral';
 import { Modelos } from './components/Modelos';
 import { NuevoProyecto } from './components/NuevoProyecto';
 import { ProyectoVista } from './components/ProyectoVista';
+import { gruposCintaArchivo } from './archivo';
 import { Administracion } from './components/Administracion';
 import { MiPlan } from './components/MiPlan';
 import { Asistente } from './components/Asistente';
@@ -250,12 +251,12 @@ export default function App() {
 
   // Acciones de la cinta que dependen de la pantalla en que se está (las propias de cada pantalla las registra ella misma)
   const gruposApp: GrupoCinta[] = [];
+  // «Nuevo proyecto» ya está siempre en la barra superior: no se repite en la cinta
   if (vista === 'proyectos' && !actual) {
-    gruposApp.push({ titulo: 'Proyectos', comandos: [{ id: 'nuevo', titulo: 'Nuevo proyecto', icono: 'carpetaMas', destacado: true, ayuda: 'Empezar un presupuesto nuevo', onClick: () => cambiarVista('nuevo') }] });
+    // la lista de proyectos no necesita grupo propio: Archivo (Abrir, Importar PRESCOM) ya está en la cinta
   } else if (vista === 'proyectos' && actual && !actual.es_plantilla) {
     gruposApp.push({ titulo: 'Ir a', comandos: [
       { id: 'todos', titulo: 'Todos los proyectos', icono: 'carpeta', ayuda: 'Volver a la lista de proyectos', onClick: irAInicio },
-      { id: 'nuevo', titulo: 'Nuevo proyecto', icono: 'carpetaMas', onClick: () => cambiarVista('nuevo') },
     ] });
   } else if (vista === 'bibliotecas' && bibAbierta) {
     gruposApp.push({ titulo: 'Biblioteca', comandos: [{ id: 'volver', titulo: 'Volver a Bibliotecas', icono: 'volver', onClick: () => setBibAbierta(null) }] });
@@ -266,6 +267,9 @@ export default function App() {
     ] });
   }
   useCinta('app', 0, gruposApp);
+  // Archivo (Abrir, Guardar, Guardar como, Importar/Exportar PRESCOM): lo mismo que el menú «Archivo» de la página, que se oculta con la cinta
+  const hayProyectoAbierto = vista === 'proyectos' && !!actual && !actual.es_plantilla;
+  useCinta('archivo', -1, gruposCintaArchivo(hayProyectoAbierto));
 
   if (esRutaComunidad(ruta)) {
     return (
@@ -284,7 +288,7 @@ export default function App() {
       />
 
       <main className="principal">
-        <BarraArchivo proyecto={vista === 'proyectos' && actual && !actual.es_plantilla ? actual : null}
+        <BarraArchivo proyecto={hayProyectoAbierto ? actual : null}
           onAbierto={(id) => { void abrir(id).then(recargar); }} onMensaje={(texto, error) => setMensaje({ texto, error })} />
         {vista === 'bibliotecas' && !bibAbierta && (
           <div className="pestanas-bib" role="tablist" aria-label="Bibliotecas y plantillas">
