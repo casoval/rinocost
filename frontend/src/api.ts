@@ -1,3 +1,4 @@
+import type { RupeVerificacion } from './types';
 import type {
   AgregarOut, ApuBusquedaOut, CompletarOut, ConfirmacionOut, PreguntasOut, RespuestaOut, BibliotecaOut, CandidatoOut, RecursoBusquedaOut, Confianza, CronogramaIn, CronogramaOut, CronogramaPdfIn, ImportacionBibliotecaOut, ModoRecursos, ProyectoOut, ProyectoResumen, ProyectoNuevo, ProyectoDatos, ApuLibreOut,
   ModeloCostos, AjusteIn, AjusteOut, AjusteAplicadoOut, PlanPdfOut, OpcionesPapel, PlantillaOut, ProbarModeloOut, ApuOtraOut, ItemUsoOut, ResultadoBusqueda, TipoBusqueda, ResultadoCopiaOut, CalculoItemOut, VincularAutoOut, UnidadOut, EquivalenciaRecursoOut, GrupoOut, ApuResumenOut, RecursoBibOut, ApuBibDetalleOut, LineaNueva, TipoRecurso, HojaB2Out,
@@ -329,6 +330,18 @@ export const api = {
     if (nombre?.trim()) form.append('nombre', nombre.trim());
     return pedir<ProyectoOut>('/proyectos/importar-b1', { method: 'POST', body: form });
   },
+  /** Propuesta virtual: crea el proyecto desde el Excel del Formulario 100 del SICOES (ítems con su código). */
+  importarForm100: (archivo: File, modelo?: string, nombre?: string) => {
+    const form = new FormData();
+    form.append('archivo', archivo);
+    if (modelo) form.append('modelo', modelo);
+    if (nombre?.trim()) form.append('nombre', nombre.trim());
+    return pedir<ProyectoOut>('/proyectos/importar-form100', { method: 'POST', body: form });
+  },
+  rupeVerificacion: (proyectoId: number) => pedir<RupeVerificacion>(`/proyectos/${proyectoId}/rupe/verificacion`),
+  /** Archivo del RUPE: b3_materiales | b3_mano_obra | b3_equipo | cantidades | control | todo (ZIP). */
+  rupeDescargar: (proyectoId: number, archivo: string, forzar = false): Promise<Blob> =>
+    descargaBlob(`/proyectos/${proyectoId}/rupe/${archivo}${forzar ? '?forzar=true' : ''}`, { method: 'GET' }),
   importarEspecificaciones: (proyectoId: number, archivo: File) => {
     const form = new FormData();
     form.append('archivo', archivo);
@@ -506,6 +519,7 @@ export const api = {
   opcionesBim: (proyectoId: number, modeloId: number) => pedir<OpcionesBim>(`/proyectos/${proyectoId}/bim/${modeloId}/opciones`),
   coberturaBim: (proyectoId: number, modeloId: number) => pedir<CoberturaBim>(`/proyectos/${proyectoId}/bim/${modeloId}/cobertura`),
   estadosBim: (proyectoId: number, modeloId: number) => pedir<Record<string, string[]>>(`/proyectos/${proyectoId}/bim/${modeloId}/estados`),
+  avisoCopiaBim: (proyectoId: number, destino: 'rino' | 'duplicado') => pedir<{ aviso: string | null }>(`/proyectos/${proyectoId}/bim/aviso-copia?destino=${destino}`),
   borrarModeloBim: (proyectoId: number, modeloId: number) => pedir<void>(`/proyectos/${proyectoId}/bim/${modeloId}`, { method: 'DELETE' }),
 };
 

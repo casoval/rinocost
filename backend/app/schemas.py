@@ -99,6 +99,7 @@ class RecursoProyectoOut(BaseModel):
 class ItemOut(BaseModel):
     id: int
     numero: int
+    codigo: Optional[str] = None  # código del ítem en el SICOES (solo propuestas virtuales)
     descripcion: str
     unidad: str
     unidad_normalizada: str
@@ -168,10 +169,13 @@ class ProyectoOut(BaseModel):
     resumen_confianza: Optional[ResumenConfianzaOut] = None
     es_plantilla: bool = False
     precio_referencial: Optional[str] = None
+    modalidad: str = "fisica"  # fisica | virtual (RUPE del SICOES)
+    cuce: Optional[str] = None
 
 
 class ProyectoResumen(BaseModel):
     id: int
+    modalidad: str = "fisica"
     nombre: str
     entidad: Optional[str] = None
     archivo_b1: Optional[str]

@@ -112,7 +112,11 @@ export default function App() {
   async function duplicar(id: number) {
     try {
       setMensaje({ texto: '', error: false });
-      await mostrarNuevo(await api.duplicarProyecto(id));
+      const copia = await api.duplicarProyecto(id);
+      // La copia no lleva los modelos BIM ni sus vínculos: se avisa (si la consulta falla, no se impide haber duplicado).
+      const bim = await api.avisoCopiaBim(id, 'duplicado').catch(() => ({ aviso: null }));
+      await mostrarNuevo(copia);
+      if (bim.aviso) setMensaje({ texto: `Proyecto duplicado. ${bim.aviso}`, error: false });
     } catch (e) {
       setMensaje({ texto: mensajeDe(e), error: true });
     }
@@ -123,6 +127,18 @@ export default function App() {
       setCreando(true);
       setMensaje({ texto: `Leyendo ${archivo.name}…`, error: false });
       await mostrarNuevo(await api.importarB1(archivo, modelo, nombre));
+    } catch (e) {
+      setMensaje({ texto: mensajeDe(e), error: true });
+    } finally {
+      setCreando(false);
+    }
+  }
+
+  async function importarVirtual(archivo: File, nombre: string, modelo: string) {
+    try {
+      setCreando(true);
+      setMensaje({ texto: `Leyendo ${archivo.name}…`, error: false });
+      await mostrarNuevo(await api.importarForm100(archivo, modelo, nombre));
     } catch (e) {
       setMensaje({ texto: mensajeDe(e), error: true });
     } finally {
@@ -298,6 +314,7 @@ export default function App() {
         {vista === 'nuevo' && (
           <NuevoProyecto modelos={modelos} ocupado={creando} onCrearBlanco={(d) => void crearEnBlanco(d)}
                          onImportarB1={(f, n, m) => void importar(f, n, m)}
+                         onImportarVirtual={(f, n, m) => void importarVirtual(f, n, m)}
                          plantillas={plantillas} plantillaInicial={plantillaElegida} onAplicarPlantilla={(id, d) => void aplicarPlantilla(id, d)} />
         )}
         {vista === 'proyectos' &&

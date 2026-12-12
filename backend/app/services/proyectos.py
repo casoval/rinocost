@@ -77,15 +77,20 @@ def _apu_out(apu) -> Optional[ApuProyectoOut]:
 
 
 def crear_desde_b1(
-    db: Session, resultado: ResultadoB1, nombre: str, archivo: Optional[str], modelo: Optional[dict] = None
+    db: Session, resultado: ResultadoB1, nombre: str, archivo: Optional[str], modelo: Optional[dict] = None,
+    modalidad: str = "fisica", cuce: Optional[str] = None, entidad: Optional[str] = None,
 ) -> Proyecto:
-    proyecto = Proyecto(nombre=nombre, archivo_b1=archivo, modelo_costos=modelo or obtener_predefinido("bolivia_b2").a_dict())
+    """Crea el proyecto con lo que leyó el lector. Sirve para el B-1 en PDF (propuesta física) y, con `modalidad="virtual"`,
+    para el Excel del Formulario 100 del SICOES, cuyos ítems traen además su código."""
+    proyecto = Proyecto(nombre=nombre, archivo_b1=archivo, modelo_costos=modelo or obtener_predefinido("bolivia_b2").a_dict(),
+                        modalidad=modalidad, cuce=cuce, entidad=entidad)
     for m in resultado.modulos:
         modulo = Modulo(codigo=m.codigo, nombre=m.nombre, orden=m.orden)
         for it in m.items:
             modulo.items.append(
                 Item(
                     numero=it.numero,
+                    codigo=getattr(it, "codigo", None),
                     orden=it.orden,
                     descripcion=it.descripcion,
                     descripcion_original=it.descripcion_original,
@@ -150,7 +155,7 @@ def a_item_out(it: Item) -> ItemOut:
     """Un ítem listo para la API. Se usa también solo (hoja B-2 y PDF de un ítem) para no armar el proyecto entero."""
     t = total_item(it)
     return ItemOut(
-        id=it.id, numero=it.numero, descripcion=it.descripcion, unidad=it.unidad,
+        id=it.id, numero=it.numero, codigo=it.codigo, descripcion=it.descripcion, unidad=it.unidad,
         unidad_normalizada=it.unidad_normalizada,
         cantidad=None if it.cantidad is None else str(it.cantidad),
         cantidad_texto=it.cantidad_texto, pagina=it.pagina, bloqueado=it.bloqueado,
@@ -228,6 +233,7 @@ def a_proyecto_out(p: Proyecto) -> ProyectoOut:
         modo_recursos=p.modo_recursos, modelo_costos=p.modelo_costos,
         recursos=recursos_del_proyecto(p), resumen_confianza=resumen_confianza(p), es_plantilla=bool(p.es_plantilla),
         precio_referencial=_dos(None if p.precio_referencial is None else Decimal(p.precio_referencial)),
+        modalidad=p.modalidad or "fisica", cuce=p.cuce,
     )
 
 
@@ -260,7 +266,7 @@ def listar_resumenes(db: Session) -> list[ProyectoResumen]:
             if cant is not None and precio is not None:
                 totales[pid] = totales.get(pid, Decimal("0")) + _redondear(Decimal(cant) * Decimal(precio))
     return [
-        ProyectoResumen(id=p.id, nombre=p.nombre, entidad=p.entidad, archivo_b1=p.archivo_b1, creado_en=p.creado_en,
+        ProyectoResumen(id=p.id, modalidad=p.modalidad or "fisica", nombre=p.nombre, entidad=p.entidad, archivo_b1=p.archivo_b1, creado_en=p.creado_en,
                         total_modulos=por_proyecto.get(p.id, 0), total_items=n_items.get(p.id, 0),
                         total=_dos(totales.get(p.id, Decimal("0"))) or "0.00")
         for p in proyectos

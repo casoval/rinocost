@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { abrirPdf, api, descargar, mensajeDe, nombreArchivo, type Formulario } from '../api';
-import type { ProyectoOut } from '../types';
+import type { ProyectoOut, RupeVerificacion } from '../types';
 import { SelectorPapel, usePapelFormularios } from './SelectorPapel';
 import './descargas.css';
 
@@ -13,12 +13,39 @@ const FORMULARIOS: { id: Formulario; titulo: string; detalle: string }[] = [
 
 /** Menú «Descargar»: cada formulario en PDF (listo para imprimir, formato del DBC) o en Excel, y el libro completo.
  *  El papel (carta, A4, oficio, doble carta) y la orientación elegidos arriba valen para todo lo que se descargue desde aquí. */
-export function DescargasFormularios({ proyecto }: { proyecto: Pick<ProyectoOut, 'id' | 'nombre'> }) {
+export function DescargasFormularios({ proyecto }: { proyecto: Pick<ProyectoOut, 'id' | 'nombre'> & { modalidad?: ProyectoOut['modalidad'] } }) {
   const [abierto, setAbierto] = useState(false);
   const [papel, setPapel] = usePapelFormularios();
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [error, setError] = useState('');
   const raiz = useRef<HTMLDivElement>(null);
+  const [rupe, setRupe] = useState<RupeVerificacion | null>(null);
+  const [forzar, setForzar] = useState(false);
+  const virtual = proyecto.modalidad === 'virtual';
+
+  async function verificarRupe() {
+    try {
+      setError('');
+      setOcupado('rupe-verificar');
+      setRupe(await api.rupeVerificacion(proyecto.id));
+    } catch (e) {
+      setError(mensajeDe(e));
+    } finally {
+      setOcupado(null);
+    }
+  }
+
+  async function bajarRupe(archivo: string, nombre: string) {
+    try {
+      setError('');
+      setOcupado(`rupe-${archivo}`);
+      descargar(await api.rupeDescargar(proyecto.id, archivo, forzar), nombre);
+    } catch (e) {
+      setError(mensajeDe(e));
+    } finally {
+      setOcupado(null);
+    }
+  }
 
   useEffect(() => {
     if (!abierto) return;
@@ -89,6 +116,46 @@ export function DescargasFormularios({ proyecto }: { proyecto: Pick<ProyectoOut,
             <span className="tenue">B-1, resumen, análisis de precios y lista de recursos</span>
             <div className="descarga-fila">{boton('todo-xlsx', 'Excel completo', null, 'xlsx')}</div>
           </div>
+          {virtual && (
+            <div className="descarga-grupo">
+              <strong>Propuesta virtual (RUPE)</strong>
+              <span className="tenue">Archivos que el RUPE importa: B-3 (precios elementales) y cantidades por ítem. Primero verifica.</span>
+              <div className="descarga-fila">
+                <button type="button" className="descarga-opcion" disabled={ocupado !== null} onClick={() => void verificarRupe()}>
+                  {ocupado === 'rupe-verificar' ? 'Verificando…' : 'Verificar para el RUPE'}
+                </button>
+              </div>
+              {rupe && (
+                <div role="status">
+                  <p className={rupe.listo ? 'mensaje' : 'mensaje error'}>
+                    {rupe.listo ? 'Listo para el RUPE' : `${rupe.errores} error(es) por corregir`}
+                    {rupe.advertencias > 0 ? ` · ${rupe.advertencias} advertencia(s)` : ''} · {rupe.total_items} ítems · {rupe.recursos.material} materiales, {rupe.recursos.mano_obra} mano de obra, {rupe.recursos.equipo} equipo
+                  </p>
+                  <ul className="tenue" style={{ maxHeight: 140, overflow: 'auto', paddingLeft: 18, margin: 0 }}>
+                    {rupe.problemas.filter((p) => p.nivel !== 'info').slice(0, 12).map((p, i) => (
+                      <li key={i}>{p.nivel === 'error' ? '⛔ ' : '⚠ '}{p.mensaje}</li>
+                    ))}
+                  </ul>
+                  {rupe.problemas.filter((p) => p.nivel !== 'info').length > 12 && <span className="tenue">…y más: están completos en «Control del presupuesto», hoja Revisión.</span>}
+                </div>
+              )}
+              <div className="descarga-fila">
+                {[
+                  ['todo', 'Todo (ZIP)', `RUPE-${proyecto.nombre}.zip`],
+                  ['b3_materiales', 'B-3 Materiales', 'B3-MATERIALES.xlsx'],
+                  ['b3_mano_obra', 'B-3 Mano de obra', 'B3-MANO_DE_OBRA.xlsx'],
+                  ['b3_equipo', 'B-3 Equipo', 'B3-MAQUINARIA_Y_EQUIPO.xlsx'],
+                  ['cantidades', 'Cantidades', 'FORM_CANTIDADES.xlsx'],
+                  ['control', 'Control', 'CONTROL_PRESUPUESTO.xlsx'],
+                ].map(([clave, etiqueta, nombre]) => (
+                  <button key={clave} type="button" className="descarga-opcion" disabled={ocupado !== null} onClick={() => void bajarRupe(clave, nombre)}>
+                    {ocupado === `rupe-${clave}` ? 'Preparando…' : etiqueta}
+                  </button>
+                ))}
+              </div>
+              <label className="tenue"><input type="checkbox" checked={forzar} onChange={(e) => setForzar(e.target.checked)} /> Descargar aunque haya errores (solo para probar la importación)</label>
+            </div>
+          )}
           {error && <p className="mensaje error" role="alert">{error}</p>}
         </div>
       )}

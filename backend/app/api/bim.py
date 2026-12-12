@@ -248,6 +248,17 @@ def _modelo_listo_o_409(db: Session, proyecto_id: int, modelo_id: int) -> Modelo
     return m
 
 
+class AvisoCopiaOut(BaseModel):
+    aviso: Optional[str]  # None = no hay nada que avisar (el proyecto no tiene modelos BIM)
+
+
+@router.get("/aviso-copia", response_model=AvisoCopiaOut)
+def aviso_copia(proyecto_id: int, destino: Literal["rino", "duplicado"] = "duplicado", db: Session = Depends(get_db)):
+    """Qué NO viaja con este proyecto al guardarlo como .rino o al duplicarlo (los modelos BIM y sus vínculos)."""
+    _proyecto_o_404(db, proyecto_id)
+    return {"aviso": srv.aviso_al_copiar(db, proyecto_id, destino)}
+
+
 @router.get("", response_model=list[ModeloBimOut])
 def listar(proyecto_id: int, db: Session = Depends(get_db)):
     _proyecto_o_404(db, proyecto_id)

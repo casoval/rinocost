@@ -3,13 +3,15 @@ import { useRef, useState, type FormEvent } from 'react';
 import type { ModeloCostos, PlantillaOut, ProyectoNuevo } from '../types';
 import './nuevo.css';
 
-type Como = 'blanco' | 'b1' | 'plantilla';
+type Como = 'blanco' | 'b1' | 'virtual' | 'plantilla';
 
 interface Props {
   modelos: ModeloCostos[];
   ocupado: boolean;
   onCrearBlanco: (datos: ProyectoNuevo) => void;
   onImportarB1: (archivo: File, nombre: string, modelo: string) => void;
+  /** Propuesta virtual (RUPE): Excel del Formulario 100 del SICOES. */
+  onImportarVirtual: (archivo: File, nombre: string, modelo: string) => void;
   plantillas: PlantillaOut[];
   /** Plantilla ya elegida (viene de Bibliotecas → Plantillas → «Usar en un proyecto nuevo»). */
   plantillaInicial: number | null;
@@ -25,9 +27,15 @@ const OPCIONES: { id: Como; titulo: string; ayuda: string; pasos: string }[] = [
   },
   {
     id: 'b1',
-    titulo: 'Importar el B-1 de una convocatoria',
-    ayuda: 'Subes el Formulario B-1 (PDF) y se leen los módulos, ítems, unidades y cantidades.',
+    titulo: 'Propuesta física: importar el B-1',
+    ayuda: 'Para propuestas que se presentan impresas: subes el Formulario B-1 (PDF) y se leen los módulos, ítems, unidades y cantidades.',
     pasos: 'Luego importas las especificaciones del pliego y vinculas tus APU.',
+  },
+  {
+    id: 'virtual',
+    titulo: 'Propuesta virtual (SICOES / RUPE)',
+    ayuda: 'Para propuestas que se presentan por el RUPE: subes el Excel del Formulario 100 (volúmenes de obra) y cada ítem conserva su código del SICOES.',
+    pasos: 'Al terminar descargas los formatos que el RUPE importa: B-3 (materiales, mano de obra, equipo) y cantidades.',
   },
   {
     id: 'plantilla',
@@ -38,7 +46,7 @@ const OPCIONES: { id: Como; titulo: string; ayuda: string; pasos: string }[] = [
 ];
 
 /** Pantalla para empezar un proyecto: en blanco o desde el Formulario B-1. */
-export function NuevoProyecto({ modelos, ocupado, onCrearBlanco, onImportarB1, plantillas, plantillaInicial, onAplicarPlantilla }: Props) {
+export function NuevoProyecto({ modelos, ocupado, onCrearBlanco, onImportarB1, onImportarVirtual, plantillas, plantillaInicial, onAplicarPlantilla }: Props) {
   const [como, setComo] = useState<Como>(plantillaInicial != null && plantillas.some((p) => p.id === plantillaInicial) ? 'plantilla' : 'blanco');
   const [plantillaId, setPlantillaId] = useState<string>(plantillaInicial != null ? String(plantillaInicial) : '');
   const [modeloPl, setModeloPl] = useState('');   // vacío = el modelo de cálculo de la plantilla
@@ -52,6 +60,7 @@ export function NuevoProyecto({ modelos, ocupado, onCrearBlanco, onImportarB1, p
   const entrada = useRef<HTMLInputElement>(null);
 
   const puedeEnviar = !ocupado && (como === 'blanco' ? nombre.trim() !== '' : como === 'plantilla' ? nombre.trim() !== '' && !!elegida : archivo !== null);
+  const esArchivo = como === 'b1' || como === 'virtual';
 
   function enviar(e?: FormEvent) {
     e?.preventDefault();
@@ -60,6 +69,8 @@ export function NuevoProyecto({ modelos, ocupado, onCrearBlanco, onImportarB1, p
       onAplicarPlantilla(elegida.id, { nombre: nombre.trim(), entidad: entidad.trim(), ubicacion: ubicacion.trim(), notas: notas.trim(), modelo: modeloPl });
     } else if (como === 'blanco') {
       onCrearBlanco({ nombre: nombre.trim(), entidad: entidad.trim(), ubicacion: ubicacion.trim(), notas: notas.trim(), modelo });
+    } else if (archivo && como === 'virtual') {
+      onImportarVirtual(archivo, nombre, modelo);
     } else if (archivo) {
       onImportarB1(archivo, nombre, modelo);
     }
@@ -68,11 +79,12 @@ export function NuevoProyecto({ modelos, ocupado, onCrearBlanco, onImportarB1, p
   const COMO: Record<Como, { texto: string; icono: IconoCinta }> = {
     blanco: { texto: 'En blanco', icono: 'documento' },
     b1: { texto: 'Importar B-1', icono: 'subir' },
+    virtual: { texto: 'Propuesta virtual', icono: 'subir' },
     plantilla: { texto: 'Desde plantilla', icono: 'plantilla' },
   };
   useCinta('nuevo', 1, [
     { titulo: 'Empezar', comandos: OPCIONES.map((o) => ({ id: o.id, titulo: COMO[o.id].texto, icono: COMO[o.id].icono, activo: como === o.id, ayuda: o.titulo, onClick: () => setComo(o.id) })) },
-    { titulo: 'Proyecto', comandos: [{ id: 'crear', titulo: como === 'b1' ? 'Importar y crear' : 'Crear proyecto', icono: 'check', destacado: true, deshabilitado: !puedeEnviar, ayuda: 'Crear el proyecto con lo que llenaste', onClick: () => enviar() }] },
+    { titulo: 'Proyecto', comandos: [{ id: 'crear', titulo: esArchivo ? 'Importar y crear' : 'Crear proyecto', icono: 'check', destacado: true, deshabilitado: !puedeEnviar, ayuda: 'Crear el proyecto con lo que llenaste', onClick: () => enviar() }] },
   ]);
 
   return (
@@ -118,12 +130,12 @@ export function NuevoProyecto({ modelos, ocupado, onCrearBlanco, onImportarB1, p
           </label>
         )}
         <label className="nuevo-campo">
-          <span>Nombre del proyecto{como === 'b1' ? ' (opcional: si lo dejas vacío se usa el del archivo)' : ' *'}</span>
+          <span>Nombre del proyecto{esArchivo ? ' (opcional: si lo dejas vacío se usa el del archivo)' : ' *'}</span>
           <input className="campo" value={nombre} onChange={(e) => setNombre(e.target.value)} maxLength={200}
                  placeholder="Ej.: Construcción de vivienda familiar" autoFocus required={como === 'blanco'} />
         </label>
 
-        {como !== 'b1' && (
+        {!esArchivo && (
           <>
             <div className="nuevo-fila">
               <label className="nuevo-campo">
@@ -143,16 +155,17 @@ export function NuevoProyecto({ modelos, ocupado, onCrearBlanco, onImportarB1, p
           </>
         )}
 
-        {como === 'b1' && (
+        {esArchivo && (
           <div className="nuevo-campo">
-            <span>Formulario B-1 (PDF) *</span>
+            <span>{como === 'virtual' ? 'Formulario 100 del SICOES (Excel .xlsx) *' : 'Formulario B-1 (PDF) *'}</span>
+            {como === 'virtual' && <span className="tenue">En sicoes.gob.bo → Contrataciones → Convocatorias, columna «Formularios» → FORM 100. El CUCE y el objeto se leen del archivo.</span>}
             <div className="acciones">
               <button type="button" className="boton" onClick={() => entrada.current?.click()}>
                 {archivo ? 'Cambiar archivo' : 'Elegir archivo…'}
               </button>
               <span className="tenue">{archivo ? archivo.name : 'Ningún archivo elegido'}</span>
             </div>
-            <input ref={entrada} type="file" accept="application/pdf,.pdf" hidden
+            <input ref={entrada} type="file" accept={como === 'virtual' ? '.xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/pdf,.pdf'} hidden
                    onChange={(e) => { setArchivo(e.target.files?.[0] ?? null); e.target.value = ''; }} />
           </div>
         )}
@@ -170,7 +183,7 @@ export function NuevoProyecto({ modelos, ocupado, onCrearBlanco, onImportarB1, p
 
         <div className="acciones">
           <button type="submit" className="boton primario" disabled={!puedeEnviar}>
-            {ocupado ? 'Creando…' : como === 'blanco' ? 'Crear proyecto' : como === 'plantilla' ? 'Crear proyecto desde la plantilla' : 'Leer el B-1 y crear el proyecto'}
+            {ocupado ? 'Creando…' : como === 'blanco' ? 'Crear proyecto' : como === 'plantilla' ? 'Crear proyecto desde la plantilla' : como === 'virtual' ? 'Leer el Formulario 100 y crear el proyecto' : 'Leer el B-1 y crear el proyecto'}
           </button>
         </div>
       </form>

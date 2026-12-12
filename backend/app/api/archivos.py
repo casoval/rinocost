@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from ..db.models import Proyecto
 from ..db.session import get_db
 from ..services import archivos as srv
+from ..services.bim import aviso_al_copiar
 
 from ..planes.limites import ErrorLimite
 
@@ -44,7 +45,10 @@ def abrir(archivo: UploadFile = File(...), db: Session = Depends(get_db)):
 
 @router.get("/{pid}/rino")
 def rino(pid: int, db: Session = Depends(get_db)):
-    return Response(srv.guardar_rino(_proyecto(db, pid)), media_type="application/octet-stream")
+    p = _proyecto(db, pid)
+    # El .rino no lleva los modelos BIM ni sus vínculos: se avisa por el mismo encabezado que ya usa la barra de archivo.
+    aviso = aviso_al_copiar(db, pid, "rino")
+    return Response(srv.guardar_rino(p), media_type="application/octet-stream", headers={"X-Avisos": quote(aviso)} if aviso else None)
 
 
 @router.get("/{pid}/ddp")

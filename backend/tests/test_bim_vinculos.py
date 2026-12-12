@@ -438,6 +438,80 @@ class ConLoDemasDelProyecto(Base_):
 
 
 @unittest.skipUnless(LISTO, "Faltan dependencias o el modelo de prueba.")
+class AvisoAlCopiar(Base_):
+    """El .rino y el duplicado no llevan los modelos BIM ni sus vínculos: se AVISA, nunca se pierden en silencio."""
+
+    def vacio(self):
+        return self.c.post("/proyectos", json={"nombre": "Sin BIM"}).json()["id"]
+
+    def aviso(self, pid, destino="duplicado"):
+        r = self.c.get(f"/proyectos/{pid}/bim/aviso-copia", params={"destino": destino})
+        self.assertEqual(r.status_code, 200, r.text)
+        return r.json()["aviso"]
+
+    def encabezado_rino(self, pid):
+        from urllib.parse import unquote
+        r = self.c.get(f"/archivos/{pid}/rino")
+        self.assertEqual(r.status_code, 200)
+        h = r.headers.get("x-avisos")
+        return None if h is None else unquote(h)
+
+    def test_sin_modelos_no_hay_nada_que_avisar(self):
+        pid = self.vacio()
+        self.assertIsNone(self.aviso(pid, "duplicado"))
+        self.assertIsNone(self.aviso(pid, "rino"))
+        self.assertIsNone(self.encabezado_rino(pid))  # el .rino de un proyecto sin BIM sale como siempre, sin avisos nuevos
+
+    def test_un_modelo_sin_vinculos(self):
+        self.assertEqual(self.aviso(self.pid, "rino"),
+                         "Este proyecto tiene 1 modelo BIM («casa3d.ifc»). El archivo .rino NO lo incluye: al abrirlo habrá que volver a importar el modelo.")
+        self.assertEqual(self.aviso(self.pid, "duplicado"),
+                         "El original tiene 1 modelo BIM («casa3d.ifc»). La copia NO lo incluye: habrá que volver a importar el modelo en la copia.")
+
+    def test_con_vinculos_dice_cuantos_y_que_hay_que_rehacer(self):
+        self.vincular(self.item("A", "m2", "60"), MUROS, "NetSideArea")
+        self.assertIn("1 modelo BIM («casa3d.ifc») y 1 vínculo con ítems. El archivo .rino NO los incluye", self.aviso(self.pid, "rino"))
+        self.assertIn("volver a importar el modelo y vincular de nuevo", self.aviso(self.pid, "rino"))
+        self.vincular(self.item("B", "m3", "12"), MUROS, "NetVolume")
+        self.assertIn("y 2 vínculos con ítems", self.aviso(self.pid, "duplicado"))
+
+    def test_varios_modelos_y_el_recorte_de_la_lista(self):
+        for f in ("casa.ifc", "complejo.ifc"):
+            self.subir(self.pid, os.path.join(FIXTURES, f))
+        a = self.aviso(self.pid, "rino")
+        self.assertIn("3 modelos BIM («casa3d.ifc», «casa.ifc», «complejo.ifc»)", a)
+        self.assertIn("volver a importar los modelos", a)
+        self.subir(self.pid, os.path.join(FIXTURES, "pulgadas.ifc"))
+        a = self.aviso(self.pid, "rino")
+        self.assertIn("4 modelos BIM («casa3d.ifc», «casa.ifc», «complejo.ifc» y 1 más)", a)  # no se llena el mensaje con nombres
+
+    def test_un_modelo_a_medias_no_cuenta(self):
+        pid = self.vacio()
+        self.c.post(f"/proyectos/{pid}/bim/importaciones", json={"archivo": "x.ifc", "huella": "e" * 64})
+        self.assertIsNone(self.aviso(pid, "rino"))  # lo que no terminó de importarse no es un modelo que se pierda
+
+    def test_el_rino_lleva_el_mismo_aviso_en_el_encabezado(self):
+        self.vincular(self.item("A", "m2", "60"), MUROS, "NetSideArea")
+        self.assertEqual(self.encabezado_rino(self.pid), self.aviso(self.pid, "rino"))  # un solo texto, con tildes y «» intactos
+
+    def test_destino_invalido_y_proyecto_inexistente(self):
+        self.assertEqual(self.c.get(f"/proyectos/{self.pid}/bim/aviso-copia", params={"destino": "nube"}).status_code, 422)
+        self.assertEqual(self.c.get("/proyectos/99999/bim/aviso-copia").status_code, 404)
+        self.assertEqual(self.c.get("/archivos/99999/rino").status_code, 404)
+
+    def test_el_aviso_no_cambia_lo_que_ya_funcionaba(self):
+        it = self.item("Muro", "m2", "60")
+        self.vincular(it, MUROS, "NetSideArea")
+        r = self.c.get(f"/archivos/{self.pid}/rino")
+        abierto = self.c.post("/archivos/abrir", files={"archivo": ("c.rino", r.content, "application/octet-stream")})
+        self.assertEqual(abierto.status_code, 201)  # el archivo es el mismo de antes: abre igual
+        ddp = self.c.get(f"/archivos/{self.pid}/ddp")  # PRESCOM es un formato de presupuesto: BIM no le corresponde y no se menciona
+        self.assertIn(ddp.status_code, (200, 422))
+        from urllib.parse import unquote
+        self.assertNotIn("BIM", unquote(ddp.headers.get("x-avisos", "")))
+
+
+@unittest.skipUnless(LISTO, "Faltan dependencias o el modelo de prueba.")
 class ApiAuxiliar(Base_):
     def test_elementos_por_global_id_y_huella_del_modelo(self):
         todos = self.c.get(f"{self.base}/{self.mid}/elementos").json()["elementos"]

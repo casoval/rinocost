@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
-from ..db.models import ElementoBim, ModeloBim
+from ..db.models import ElementoBim, ModeloBim, VinculoBim
 from ..importers.ifc_comun import UNIDAD_POR_TIPO, construir_avisos, convertir
 from ..importers.ifc_parser import ResultadoIfc, leer_ifc
 
@@ -230,3 +230,24 @@ def elementos(
     total = db.scalar(select(func.count(ElementoBim.id)).where(*cond)) or 0
     filas = db.scalars(select(ElementoBim).where(*cond).order_by(ElementoBim.id).limit(limite).offset(desde)).all()
     return total, list(filas)
+
+
+def aviso_al_copiar(db: Session, proyecto_id: int, destino: str) -> Optional[str]:
+    """Aviso de lo que NO viaja cuando el proyecto se guarda como .rino (destino «rino») o se duplica (destino «duplicado»).
+
+    El .rino y el duplicado no llevan los modelos BIM ni sus vínculos con ítems (un modelo puede tener cientos de miles de elementos).
+    En vez de perderlos en silencio, se avisa. Devuelve None si el proyecto no tiene modelos listos (no hay nada que avisar)."""
+    archivos = list(db.scalars(select(ModeloBim.archivo).where(ModeloBim.proyecto_id == proyecto_id, ModeloBim.estado == "listo").order_by(ModeloBim.id)))
+    if not archivos:
+        return None
+    vinculos = db.scalar(select(func.count(VinculoBim.id)).where(VinculoBim.proyecto_id == proyecto_id)) or 0
+    nombres = ", ".join(f"«{a}»" for a in archivos[:3]) + (f" y {len(archivos) - 3} más" if len(archivos) > 3 else "")
+    modelos = f"{len(archivos)} modelo BIM ({nombres})" if len(archivos) == 1 else f"{len(archivos)} modelos BIM ({nombres})"
+    con = f" y {vinculos} {'vínculo' if vinculos == 1 else 'vínculos'} con ítems" if vinculos else ""
+    que_hacer = ("volver a importar los modelos" if len(archivos) > 1 else "volver a importar el modelo") + (" y vincular de nuevo" if vinculos else "")
+    lo = "lo" if len(archivos) == 1 and not vinculos else "los"  # «NO lo incluye» (un modelo) / «NO los incluye»
+    if destino == "rino":
+        return f"Este proyecto tiene {modelos}{con}. El archivo .rino NO {lo} incluye: al abrirlo habrá que {que_hacer}."
+    if destino == "duplicado":
+        return f"El original tiene {modelos}{con}. La copia NO {lo} incluye: habrá que {que_hacer} en la copia."
+    raise ValueError(f"Destino desconocido: {destino}")

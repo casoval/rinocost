@@ -104,6 +104,8 @@ export interface DatoTecnicoOut {
 export interface ItemOut {
   id: number;
   numero: number;
+  /** Código del ítem en el SICOES (solo propuestas virtuales). */
+  codigo?: string | null;
   descripcion: string;
   unidad: string;
   unidad_normalizada: string;
@@ -167,6 +169,9 @@ export interface ProyectoOut {
   resumen_confianza: ResumenConfianzaOut | null;
   es_plantilla?: boolean;
   precio_referencial?: string | null;
+  /** fisica (B-1 impreso) o virtual (RUPE del SICOES). */
+  modalidad?: 'fisica' | 'virtual';
+  cuce?: string | null;
 }
 
 /** Plantilla de proyecto: módulos e ítems con cantidades fijas y su análisis de precio, para empezar proyectos nuevos. */
@@ -182,6 +187,7 @@ export interface PlantillaOut {
 
 export interface ProyectoResumen {
   id: number;
+  modalidad?: 'fisica' | 'virtual';
   nombre: string;
   entidad: string | null;
   archivo_b1: string | null;
@@ -773,4 +779,16 @@ export interface OpcionesBim { clases: OpcionBim[]; tipos: OpcionBim[]; niveles:
 export interface CoberturaBim {
   total: number; vinculados: number; sin_vincular: number;
   clases: { clase: string; total: number; vinculados: number; sin_vincular: number }[];
+}
+
+/** Qué faltaría o estaría mal al subir el presupuesto al RUPE (GET /proyectos/{id}/rupe/verificacion). */
+export interface RupeProblema { nivel: 'error' | 'advertencia' | 'info'; codigo: string; mensaje: string; item_numero: number | null; datos?: Record<string, unknown> | null }
+export interface RupeVerificacion {
+  listo: boolean;
+  total_items: number;
+  recursos: { material: number; mano_obra: number; equipo: number };
+  errores: number;
+  advertencias: number;
+  problemas: RupeProblema[];
+  archivos: { clave: string; nombre: string }[];
 }

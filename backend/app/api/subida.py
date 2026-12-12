@@ -6,6 +6,7 @@ from fastapi import HTTPException, UploadFile
 
 from ..importers import ResultadoB1, ResultadoEspecificaciones, parse_b1, parse_especificaciones
 from ..importers.biblioteca_excel import ResultadoBiblioteca, leer_biblioteca_excel
+from ..importers.form100_parser import ResultadoForm100, parse_form100
 
 TAMANO_MAXIMO_MB = 25
 T = TypeVar("T")
@@ -65,4 +66,21 @@ def leer_biblioteca_subida(archivo: UploadFile) -> ResultadoBiblioteca:
     if not resultado.apus:
         primero = resultado.alertas[0].mensaje if resultado.alertas else "No se encontraron APU."
         raise HTTPException(status_code=422, detail=primero)
+    return resultado
+
+
+def leer_form100_subido(archivo: UploadFile) -> ResultadoForm100:
+    """Excel del Formulario 100 del SICOES (volúmenes de obra con el código de cada ítem)."""
+    if not (archivo.filename or "").lower().endswith((".xlsx", ".xlsm")):
+        raise HTTPException(status_code=400, detail="El archivo debe ser el Excel .xlsx del Formulario 100 (si es .xls, guárdalo como .xlsx).")
+    limite = TAMANO_MAXIMO_MB * 1024 * 1024
+    contenido = archivo.file.read(limite + 1)
+    if len(contenido) > limite:
+        raise HTTPException(status_code=413, detail=f"El archivo supera {TAMANO_MAXIMO_MB} MB.")
+    try:
+        resultado = parse_form100(contenido)
+    except Exception as exc:  # Excel dañado, protegido, etc.
+        raise HTTPException(status_code=422, detail=f"No se pudo leer el Excel: {exc}") from exc
+    if resultado.total_items == 0:
+        raise HTTPException(status_code=422, detail=resultado.alertas[0].mensaje if resultado.alertas else "No se encontraron ítems.")
     return resultado

@@ -47,6 +47,10 @@ class Proyecto(Base):
     modelo_costos: Mapped[Optional[dict]] = mapped_column(JSON)  # copia congelada del modelo de cálculo (None = solo costo directo)
     # Tope de la convocatoria o del cliente (precio referencial). Solo sirve para comparar y para el ajuste del presupuesto.
     precio_referencial: Mapped[Optional[float]] = mapped_column(Numeric(18, 2))
+    # Cómo se presenta la propuesta: «fisica» (impresa, con el B-1 en PDF) o «virtual» (por el RUPE del SICOES, con el Excel del
+    # Formulario 100). En la virtual cada ítem lleva el código del SICOES y el presupuesto se devuelve en los formatos del RUPE.
+    modalidad: Mapped[str] = mapped_column(String(10), default="fisica", server_default="fisica")
+    cuce: Mapped[Optional[str]] = mapped_column(String(40))  # código único de contratación (ej.: 26-0389-00-1698236-2-1)
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
     # Una plantilla es un proyecto «de molde» (módulos e ítems con cantidades fijas): no sale en la lista de proyectos y se
     # administra desde Bibliotecas → Plantillas. Su descripción se guarda en `notas`.
@@ -82,6 +86,7 @@ class Item(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     modulo_id: Mapped[int] = mapped_column(ForeignKey("modulo.id", ondelete="CASCADE"), index=True)
     numero: Mapped[int] = mapped_column(Integer)  # numeración original del B-1
+    codigo: Mapped[Optional[str]] = mapped_column(String(20))  # código del ítem en el SICOES (propuesta virtual; el RUPE identifica los ítems por él)
     orden: Mapped[int] = mapped_column(Integer)
     descripcion: Mapped[str] = mapped_column(Text)
     descripcion_original: Mapped[str] = mapped_column(Text)

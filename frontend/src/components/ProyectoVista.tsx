@@ -6,6 +6,7 @@ import type { BibliotecaOut, ModoRecursos, ProyectoDatos, ProyectoOut, ModeloCos
 import { CeldaPrecio } from './CeldaPrecio';
 import { ModeloProyecto } from './ModeloProyecto';
 import { AjustePresupuesto } from './AjustePresupuesto';
+import { ConflictosRupe } from './ConflictosRupe';
 import { Cronograma } from './Cronograma';
 import { ModeloBim } from './ModeloBim';
 import { DetalleItem } from './DetalleItem';
@@ -413,6 +414,8 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
         <DatosProyecto proyecto={proyecto} guardando={ocupado} onGuardar={(c) => void guardarDatos(c)} onCancelar={() => setEditandoDatos(false)} />
       )}
 
+      {proyecto.modalidad === 'virtual' && !esPlantilla && <ConflictosRupe proyecto={proyecto} onActualizar={onActualizar} />}
+
       {!esPlantilla && <ResumenConfianza resumen={proyecto.resumen_confianza} />}
 
       <ol className="pasos" aria-label="Avance del presupuesto">
@@ -551,7 +554,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                         return (
                           <Fragment key={it.id}>
                             <tr className={clase} title={av?.map((a) => a.texto).join('\n')}>
-                              <td className="num tenue">{it.numero}</td>
+                              <td className="num tenue">{it.numero}{it.codigo && <small className="codigo-sicoes" title="Código del ítem en el SICOES" style={{ display: 'block' }}>{it.codigo}</small>}</td>
                               <td>
                                 <div className="fila-desc">
                                   <div className="fila-desc-texto">

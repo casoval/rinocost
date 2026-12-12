@@ -44,6 +44,7 @@ class ItemB1:
     orden: int  # posición global en el documento (1, 2, 3...)
     pagina: int
     modulo_codigo: str
+    codigo: Optional[str] = None  # código del ítem en el SICOES (solo propuestas virtuales: Formulario 100)
 
 
 @dataclass

@@ -65,6 +65,33 @@ class TestBimAislado(Base_):
         self.assertNotIn(SECRETO, r.text)
         self.assertEqual(self.ok(self.beto.get(f"/proyectos/{pb}/bim")), [])
 
+    def test_el_aviso_de_copia_solo_lo_ve_su_dueno_y_no_nombra_lo_ajeno(self):
+        """El aviso de «el .rino / el duplicado no llevan el modelo» incluye el NOMBRE del archivo del modelo: no debe filtrarse a otra cuenta."""
+        from urllib.parse import unquote
+
+        from fastapi.testclient import TestClient
+
+        from app.main import app
+
+        d = self.modelo_de_ana()
+        ruta = f"/proyectos/{d['proyecto']}/bim/aviso-copia"
+        r = self.ana.get(ruta)
+        self.assertEqual(r.status_code, 200)
+        self.assertIn(SECRETO, r.json()["aviso"])
+        self.assertIn("1 vínculo", r.json()["aviso"])
+        for destino in ("rino", "duplicado"):
+            rb = self.beto.get(ruta, params={"destino": destino})
+            self.assertEqual(rb.status_code, 404, destino)
+            self.assertNotIn(SECRETO, rb.text)
+        # el .rino de Ana avisa; el de Beto (su proyecto no tiene BIM) no menciona NADA de lo de Ana
+        self.assertIn(SECRETO, unquote(self.ana.get(f"/archivos/{d['proyecto']}/rino").headers["x-avisos"]))
+        pb = self.ok(self.beto.post("/proyectos", json={"nombre": "De Beto"}))["id"]
+        rb = self.beto.get(f"/archivos/{pb}/rino")
+        self.assertEqual(rb.status_code, 200)
+        self.assertNotIn("x-avisos", rb.headers)
+        self.assertIsNone(self.ok(self.beto.get(f"/proyectos/{pb}/bim/aviso-copia"))["aviso"])
+        self.assertEqual(TestClient(app).get(ruta).status_code, 401)  # sin sesión, nada
+
 
 @unittest.skipUnless(HAY_DEPS, "Faltan dependencias.")
 class TestArchivosAislados(Base_):

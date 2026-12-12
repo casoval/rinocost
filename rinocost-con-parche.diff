@@ -1,0 +1,251 @@
+diff --git a/README.md b/README.md
+index b2ab25b..3eda736 100644
+--- a/README.md
++++ b/README.md
+@@ -1034,8 +1034,8 @@ que puedan **bajarla completa**; el sistema debe poder retirar una biblioteca. N
+ - **Errores propios que la verificación encontró (todos corregidos):** (1) las luces de three.js ≥ r155 son físicas: sin ~π× de intensidad todo salía 3× más oscuro (se midió el píxel: `(12, 43, 18)` en vez de ~`(46, 160, 67)`); (2) el encuadre usaba el lado mayor del modelo y cortaba la casa en diagonal: ahora usa la esfera que lo contiene y el campo de visión más angosto, y hay una prueba de que todo el modelo cabe en las 4 vistas; (3) **dos errores de unidades en mis modelos de prueba**: largos de cantidades escritos como metros en un proyecto en milímetros (3 m salía como 3 mm) y una columna de 0,3 mm de lado (invisible); (4) una excepción sin atrapar si se cancelaba el visor a mitad.
+ - Para desarrollo: `vite.config.ts` pre-optimiza `web-ifc` y `three`; sin eso, la primera vez que se abre el visor Vite recarga la página entera. Tras cambiar dependencias, si el Worker da 504 en `web-ifc.js`, recargar la página.
+ - **Pendiente / límites:** sugerir vínculos automáticamente (por palabras de la descripción y la unidad: «muro»→IfcWall…); crear ítems a partir del modelo en proyectos en blanco; cantidades calculadas desde la geometría cuando el IFC no las trae; medir con un IFC real de Revit (rendimiento y memoria en el visor, nombres de cantidades); recordar el archivo en el navegador para no pedirlo de nuevo; sin corte/sección ni medición en el visor; sin Firefox/Safari/móvil probados; el avance de una importación no se ve fuera de la pestaña.
+-- **Lo que NO viaja con el proyecto (fijado en `ConLoDemasDelProyecto`, no ocurre por sorpresa):** duplicar un proyecto y guardarlo / abrirlo como `.rino` funcionan, pero **no incluyen el modelo BIM ni los vínculos** (hay que volver a importar el modelo y vincular). Los ítems cuya cantidad vino del modelo conservan su cantidad y `origen = ifc`. Borrar un proyecto o un módulo limpia sus modelos, elementos y vínculos (la base lo hace con `ON DELETE CASCADE`: requiere claves foráneas activas, como ya hace `app/db/session.py` en SQLite). Incluir el modelo en el `.rino` exigiría remapear los ítems de los vínculos y haría el archivo mucho más grande (un modelo puede tener cientos de miles de elementos): no se hizo.
+-- Suite: 958 en backend (15 saltadas), 31 en frontend; `tsc` sin errores y `npm run build` compila.
++- **Lo que NO viaja con el proyecto (fijado en `ConLoDemasDelProyecto`, no ocurre por sorpresa):** duplicar un proyecto y guardarlo / abrirlo como `.rino` funcionan, pero **no incluyen el modelo BIM ni los vínculos** (hay que volver a importar el modelo y vincular). Los ítems cuya cantidad vino del modelo conservan su cantidad y `origen = ifc`. Borrar un proyecto o un módulo limpia sus modelos, elementos y vínculos (la base lo hace con `ON DELETE CASCADE`: requiere claves foráneas activas, como ya hace `app/db/session.py` en SQLite). Incluir el modelo en el `.rino` exigiría remapear los ítems de los vínculos y haría el archivo mucho más grande (un modelo puede tener cientos de miles de elementos): no se hizo. **En su lugar la app AVISA:** al guardar un `.rino`, el servidor agrega el aviso al encabezado `X-Avisos` (la barra de archivo ya lo mostraba: «Archivo guardado. Revisa: …»); al duplicar, `App.tsx` pide el mismo texto a `GET /proyectos/{id}/bim/aviso-copia?destino=duplicado` y lo muestra en el banner. Un solo texto (`aviso_al_copiar`, `services/bim.py`), con singular/plural, cuántos modelos y vínculos hay y qué hay que rehacer; si no hay modelos listos no aparece nada (un modelo a medias no cuenta); la exportación a PRESCOM no lo lleva porque no es una copia del proyecto. Como el aviso incluye el NOMBRE del archivo del modelo, `test_aislamiento_bim` comprueba que otra cuenta no lo ve ni por `aviso-copia` ni por el encabezado del `.rino`. Con el plan gratuito (1 proyecto) duplicar da el error de límite y el aviso no aparece (no hubo copia).
++- Suite: 1271 en backend (15 saltadas), 53 en frontend; `tsc` sin errores y `npm run build` compila.
+ 
+ **5-dic-2026 (5) — IFC: pantalla «Modelo BIM»**
+ - Pestaña **«Modelo BIM»** en el proyecto (no en plantillas): `ModeloBim.tsx` (elegir .ifc, barra de avance, cancelar, lista de modelos, quitar con confirmación) y `DetalleModeloBim.tsx` (avisos, resumen por clase/tipo/nivel, tabla de elementos paginada de a 100 con filtros de clase, nivel y texto). Estilos en `modeloBim.css` con las variables del tema (claro, oscuro y mixto).
+diff --git a/backend/app/api/archivos.py b/backend/app/api/archivos.py
+index 7041549..0863416 100644
+--- a/backend/app/api/archivos.py
++++ b/backend/app/api/archivos.py
+@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
+ from ..db.models import Proyecto
+ from ..db.session import get_db
+ from ..services import archivos as srv
++from ..services.bim import aviso_al_copiar
+ 
+ from ..planes.limites import ErrorLimite
+ 
+@@ -44,7 +45,10 @@ def abrir(archivo: UploadFile = File(...), db: Session = Depends(get_db)):
+ 
+ @router.get("/{pid}/rino")
+ def rino(pid: int, db: Session = Depends(get_db)):
+-    return Response(srv.guardar_rino(_proyecto(db, pid)), media_type="application/octet-stream")
++    p = _proyecto(db, pid)
++    # El .rino no lleva los modelos BIM ni sus vínculos: se avisa por el mismo encabezado que ya usa la barra de archivo.
++    aviso = aviso_al_copiar(db, pid, "rino")
++    return Response(srv.guardar_rino(p), media_type="application/octet-stream", headers={"X-Avisos": quote(aviso)} if aviso else None)
+ 
+ 
+ @router.get("/{pid}/ddp")
+diff --git a/backend/app/api/bim.py b/backend/app/api/bim.py
+index 5242ad5..4156928 100644
+--- a/backend/app/api/bim.py
++++ b/backend/app/api/bim.py
+@@ -248,6 +248,17 @@ def _modelo_listo_o_409(db: Session, proyecto_id: int, modelo_id: int) -> Modelo
+     return m
+ 
+ 
++class AvisoCopiaOut(BaseModel):
++    aviso: Optional[str]  # None = no hay nada que avisar (el proyecto no tiene modelos BIM)
++
++
++@router.get("/aviso-copia", response_model=AvisoCopiaOut)
++def aviso_copia(proyecto_id: int, destino: Literal["rino", "duplicado"] = "duplicado", db: Session = Depends(get_db)):
++    """Qué NO viaja con este proyecto al guardarlo como .rino o al duplicarlo (los modelos BIM y sus vínculos)."""
++    _proyecto_o_404(db, proyecto_id)
++    return {"aviso": srv.aviso_al_copiar(db, proyecto_id, destino)}
++
++
+ @router.get("", response_model=list[ModeloBimOut])
+ def listar(proyecto_id: int, db: Session = Depends(get_db)):
+     _proyecto_o_404(db, proyecto_id)
+diff --git a/backend/app/services/bim.py b/backend/app/services/bim.py
+index 63dba8e..5f05775 100644
+--- a/backend/app/services/bim.py
++++ b/backend/app/services/bim.py
+@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
+ from sqlalchemy.orm import Session
+ from sqlalchemy.orm.exc import StaleDataError
+ 
+-from ..db.models import ElementoBim, ModeloBim
++from ..db.models import ElementoBim, ModeloBim, VinculoBim
+ from ..importers.ifc_comun import UNIDAD_POR_TIPO, construir_avisos, convertir
+ from ..importers.ifc_parser import ResultadoIfc, leer_ifc
+ 
+@@ -230,3 +230,24 @@ def elementos(
+     total = db.scalar(select(func.count(ElementoBim.id)).where(*cond)) or 0
+     filas = db.scalars(select(ElementoBim).where(*cond).order_by(ElementoBim.id).limit(limite).offset(desde)).all()
+     return total, list(filas)
++
++
++def aviso_al_copiar(db: Session, proyecto_id: int, destino: str) -> Optional[str]:
++    """Aviso de lo que NO viaja cuando el proyecto se guarda como .rino (destino «rino») o se duplica (destino «duplicado»).
++
++    El .rino y el duplicado no llevan los modelos BIM ni sus vínculos con ítems (un modelo puede tener cientos de miles de elementos).
++    En vez de perderlos en silencio, se avisa. Devuelve None si el proyecto no tiene modelos listos (no hay nada que avisar)."""
++    archivos = list(db.scalars(select(ModeloBim.archivo).where(ModeloBim.proyecto_id == proyecto_id, ModeloBim.estado == "listo").order_by(ModeloBim.id)))
++    if not archivos:
++        return None
++    vinculos = db.scalar(select(func.count(VinculoBim.id)).where(VinculoBim.proyecto_id == proyecto_id)) or 0
++    nombres = ", ".join(f"«{a}»" for a in archivos[:3]) + (f" y {len(archivos) - 3} más" if len(archivos) > 3 else "")
++    modelos = f"{len(archivos)} modelo BIM ({nombres})" if len(archivos) == 1 else f"{len(archivos)} modelos BIM ({nombres})"
++    con = f" y {vinculos} {'vínculo' if vinculos == 1 else 'vínculos'} con ítems" if vinculos else ""
++    que_hacer = ("volver a importar los modelos" if len(archivos) > 1 else "volver a importar el modelo") + (" y vincular de nuevo" if vinculos else "")
++    lo = "lo" if len(archivos) == 1 and not vinculos else "los"  # «NO lo incluye» (un modelo) / «NO los incluye»
++    if destino == "rino":
++        return f"Este proyecto tiene {modelos}{con}. El archivo .rino NO {lo} incluye: al abrirlo habrá que {que_hacer}."
++    if destino == "duplicado":
++        return f"El original tiene {modelos}{con}. La copia NO {lo} incluye: habrá que {que_hacer} en la copia."
++    raise ValueError(f"Destino desconocido: {destino}")
+diff --git a/backend/tests/test_aislamiento_bim.py b/backend/tests/test_aislamiento_bim.py
+index d4292cd..348c038 100644
+--- a/backend/tests/test_aislamiento_bim.py
++++ b/backend/tests/test_aislamiento_bim.py
+@@ -65,6 +65,33 @@ class TestBimAislado(Base_):
+         self.assertNotIn(SECRETO, r.text)
+         self.assertEqual(self.ok(self.beto.get(f"/proyectos/{pb}/bim")), [])
+ 
++    def test_el_aviso_de_copia_solo_lo_ve_su_dueno_y_no_nombra_lo_ajeno(self):
++        """El aviso de «el .rino / el duplicado no llevan el modelo» incluye el NOMBRE del archivo del modelo: no debe filtrarse a otra cuenta."""
++        from urllib.parse import unquote
++
++        from fastapi.testclient import TestClient
++
++        from app.main import app
++
++        d = self.modelo_de_ana()
++        ruta = f"/proyectos/{d['proyecto']}/bim/aviso-copia"
++        r = self.ana.get(ruta)
++        self.assertEqual(r.status_code, 200)
++        self.assertIn(SECRETO, r.json()["aviso"])
++        self.assertIn("1 vínculo", r.json()["aviso"])
++        for destino in ("rino", "duplicado"):
++            rb = self.beto.get(ruta, params={"destino": destino})
++            self.assertEqual(rb.status_code, 404, destino)
++            self.assertNotIn(SECRETO, rb.text)
++        # el .rino de Ana avisa; el de Beto (su proyecto no tiene BIM) no menciona NADA de lo de Ana
++        self.assertIn(SECRETO, unquote(self.ana.get(f"/archivos/{d['proyecto']}/rino").headers["x-avisos"]))
++        pb = self.ok(self.beto.post("/proyectos", json={"nombre": "De Beto"}))["id"]
++        rb = self.beto.get(f"/archivos/{pb}/rino")
++        self.assertEqual(rb.status_code, 200)
++        self.assertNotIn("x-avisos", rb.headers)
++        self.assertIsNone(self.ok(self.beto.get(f"/proyectos/{pb}/bim/aviso-copia"))["aviso"])
++        self.assertEqual(TestClient(app).get(ruta).status_code, 401)  # sin sesión, nada
++
+ 
+ @unittest.skipUnless(HAY_DEPS, "Faltan dependencias.")
+ class TestArchivosAislados(Base_):
+diff --git a/backend/tests/test_bim_vinculos.py b/backend/tests/test_bim_vinculos.py
+index 83e176f..6dea9dd 100644
+--- a/backend/tests/test_bim_vinculos.py
++++ b/backend/tests/test_bim_vinculos.py
+@@ -437,6 +437,80 @@ class ConLoDemasDelProyecto(Base_):
+         self.assertEqual((copia["cantidad"], copia["origen"]), ("0.8100", "ifc"))
+ 
+ 
++@unittest.skipUnless(LISTO, "Faltan dependencias o el modelo de prueba.")
++class AvisoAlCopiar(Base_):
++    """El .rino y el duplicado no llevan los modelos BIM ni sus vínculos: se AVISA, nunca se pierden en silencio."""
++
++    def vacio(self):
++        return self.c.post("/proyectos", json={"nombre": "Sin BIM"}).json()["id"]
++
++    def aviso(self, pid, destino="duplicado"):
++        r = self.c.get(f"/proyectos/{pid}/bim/aviso-copia", params={"destino": destino})
++        self.assertEqual(r.status_code, 200, r.text)
++        return r.json()["aviso"]
++
++    def encabezado_rino(self, pid):
++        from urllib.parse import unquote
++        r = self.c.get(f"/archivos/{pid}/rino")
++        self.assertEqual(r.status_code, 200)
++        h = r.headers.get("x-avisos")
++        return None if h is None else unquote(h)
++
++    def test_sin_modelos_no_hay_nada_que_avisar(self):
++        pid = self.vacio()
++        self.assertIsNone(self.aviso(pid, "duplicado"))
++        self.assertIsNone(self.aviso(pid, "rino"))
++        self.assertIsNone(self.encabezado_rino(pid))  # el .rino de un proyecto sin BIM sale como siempre, sin avisos nuevos
++
++    def test_un_modelo_sin_vinculos(self):
++        self.assertEqual(self.aviso(self.pid, "rino"),
++                         "Este proyecto tiene 1 modelo BIM («casa3d.ifc»). El archivo .rino NO lo incluye: al abrirlo habrá que volver a importar el modelo.")
++        self.assertEqual(self.aviso(self.pid, "duplicado"),
++                         "El original tiene 1 modelo BIM («casa3d.ifc»). La copia NO lo incluye: habrá que volver a importar el modelo en la copia.")
++
++    def test_con_vinculos_dice_cuantos_y_que_hay_que_rehacer(self):
++        self.vincular(self.item("A", "m2", "60"), MUROS, "NetSideArea")
++        self.assertIn("1 modelo BIM («casa3d.ifc») y 1 vínculo con ítems. El archivo .rino NO los incluye", self.aviso(self.pid, "rino"))
++        self.assertIn("volver a importar el modelo y vincular de nuevo", self.aviso(self.pid, "rino"))
++        self.vincular(self.item("B", "m3", "12"), MUROS, "NetVolume")
++        self.assertIn("y 2 vínculos con ítems", self.aviso(self.pid, "duplicado"))
++
++    def test_varios_modelos_y_el_recorte_de_la_lista(self):
++        for f in ("casa.ifc", "complejo.ifc"):
++            self.subir(self.pid, os.path.join(FIXTURES, f))
++        a = self.aviso(self.pid, "rino")
++        self.assertIn("3 modelos BIM («casa3d.ifc», «casa.ifc», «complejo.ifc»)", a)
++        self.assertIn("volver a importar los modelos", a)
++        self.subir(self.pid, os.path.join(FIXTURES, "pulgadas.ifc"))
++        a = self.aviso(self.pid, "rino")
++        self.assertIn("4 modelos BIM («casa3d.ifc», «casa.ifc», «complejo.ifc» y 1 más)", a)  # no se llena el mensaje con nombres
++
++    def test_un_modelo_a_medias_no_cuenta(self):
++        pid = self.vacio()
++        self.c.post(f"/proyectos/{pid}/bim/importaciones", json={"archivo": "x.ifc", "huella": "e" * 64})
++        self.assertIsNone(self.aviso(pid, "rino"))  # lo que no terminó de importarse no es un modelo que se pierda
++
++    def test_el_rino_lleva_el_mismo_aviso_en_el_encabezado(self):
++        self.vincular(self.item("A", "m2", "60"), MUROS, "NetSideArea")
++        self.assertEqual(self.encabezado_rino(self.pid), self.aviso(self.pid, "rino"))  # un solo texto, con tildes y «» intactos
++
++    def test_destino_invalido_y_proyecto_inexistente(self):
++        self.assertEqual(self.c.get(f"/proyectos/{self.pid}/bim/aviso-copia", params={"destino": "nube"}).status_code, 422)
++        self.assertEqual(self.c.get("/proyectos/99999/bim/aviso-copia").status_code, 404)
++        self.assertEqual(self.c.get("/archivos/99999/rino").status_code, 404)
++
++    def test_el_aviso_no_cambia_lo_que_ya_funcionaba(self):
++        it = self.item("Muro", "m2", "60")
++        self.vincular(it, MUROS, "NetSideArea")
++        r = self.c.get(f"/archivos/{self.pid}/rino")
++        abierto = self.c.post("/archivos/abrir", files={"archivo": ("c.rino", r.content, "application/octet-stream")})
++        self.assertEqual(abierto.status_code, 201)  # el archivo es el mismo de antes: abre igual
++        ddp = self.c.get(f"/archivos/{self.pid}/ddp")  # PRESCOM es un formato de presupuesto: BIM no le corresponde y no se menciona
++        self.assertIn(ddp.status_code, (200, 422))
++        from urllib.parse import unquote
++        self.assertNotIn("BIM", unquote(ddp.headers.get("x-avisos", "")))
++
++
+ @unittest.skipUnless(LISTO, "Faltan dependencias o el modelo de prueba.")
+ class ApiAuxiliar(Base_):
+     def test_elementos_por_global_id_y_huella_del_modelo(self):
+diff --git a/frontend/src/App.tsx b/frontend/src/App.tsx
+index 7b87ea8..6d24777 100644
+--- a/frontend/src/App.tsx
++++ b/frontend/src/App.tsx
+@@ -112,7 +112,11 @@ export default function App() {
+   async function duplicar(id: number) {
+     try {
+       setMensaje({ texto: '', error: false });
+-      await mostrarNuevo(await api.duplicarProyecto(id));
++      const copia = await api.duplicarProyecto(id);
++      // La copia no lleva los modelos BIM ni sus vínculos: se avisa (si la consulta falla, no se impide haber duplicado).
++      const bim = await api.avisoCopiaBim(id, 'duplicado').catch(() => ({ aviso: null }));
++      await mostrarNuevo(copia);
++      if (bim.aviso) setMensaje({ texto: `Proyecto duplicado. ${bim.aviso}`, error: false });
+     } catch (e) {
+       setMensaje({ texto: mensajeDe(e), error: true });
+     }
+diff --git a/frontend/src/api.ts b/frontend/src/api.ts
+index 8186a82..7745142 100644
+--- a/frontend/src/api.ts
++++ b/frontend/src/api.ts
+@@ -506,6 +506,7 @@ export const api = {
+   opcionesBim: (proyectoId: number, modeloId: number) => pedir<OpcionesBim>(`/proyectos/${proyectoId}/bim/${modeloId}/opciones`),
+   coberturaBim: (proyectoId: number, modeloId: number) => pedir<CoberturaBim>(`/proyectos/${proyectoId}/bim/${modeloId}/cobertura`),
+   estadosBim: (proyectoId: number, modeloId: number) => pedir<Record<string, string[]>>(`/proyectos/${proyectoId}/bim/${modeloId}/estados`),
++  avisoCopiaBim: (proyectoId: number, destino: 'rino' | 'duplicado') => pedir<{ aviso: string | null }>(`/proyectos/${proyectoId}/bim/aviso-copia?destino=${destino}`),
+   borrarModeloBim: (proyectoId: number, modeloId: number) => pedir<void>(`/proyectos/${proyectoId}/bim/${modeloId}`, { method: 'DELETE' }),
+ };
+ 

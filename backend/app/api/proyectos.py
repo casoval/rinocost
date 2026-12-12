@@ -26,7 +26,8 @@ from ..services import preguntas as preguntas_srv
 from ..services import cronograma as crono_srv
 from ..services import proyectos as srv
 from ..services.hoja_b2 import construir_hoja_b2
-from .subida import leer_b1_subido, leer_especificaciones_subidas
+from ..exportadores import rupe as rupe_exp
+from .subida import leer_b1_subido, leer_especificaciones_subidas, leer_form100_subido
 
 router = APIRouter(prefix="/proyectos", tags=["proyectos"])
 
@@ -162,6 +163,49 @@ def importar_b1(
     resultado = leer_b1_subido(archivo)
     titulo = (nombre or "").strip() or Path(archivo.filename or "proyecto").stem
     return srv.a_proyecto_out(srv.crear_desde_b1(db, resultado, titulo, archivo.filename, definicion))
+
+
+@router.post("/importar-form100", response_model=ProyectoOut, status_code=201)
+def importar_form100(
+    archivo: UploadFile = File(...), nombre: Optional[str] = Form(None), modelo: Optional[str] = Form(None),
+    db: Session = Depends(get_db),
+):
+    """Propuesta virtual (RUPE del SICOES): crea el proyecto desde el Excel del Formulario 100 (volúmenes de obra con el código de cada ítem)."""
+    try:
+        definicion = costos_srv.resolver_modelo(db, modelo).a_dict()
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    resultado = leer_form100_subido(archivo)
+    titulo = (nombre or "").strip() or (resultado.proceso or "").strip()[:200] or Path(archivo.filename or "proyecto").stem
+    return srv.a_proyecto_out(srv.crear_desde_b1(db, resultado, titulo, archivo.filename, definicion,
+                                                 modalidad="virtual", cuce=resultado.cuce))
+
+
+@router.get("/{proyecto_id}/rupe/verificacion")
+def rupe_verificacion(proyecto_id: int, db: Session = Depends(get_db)):
+    """Qué faltaría o estaría mal al subir este presupuesto al RUPE (códigos, APU completos, precios repetidos…)."""
+    proyecto = _o_404(db, proyecto_id)
+    return rupe_exp.preparar(srv.a_proyecto_out(proyecto).model_dump(mode="json")).a_dict()
+
+
+@router.get("/{proyecto_id}/rupe/{archivo}")
+def rupe_descargar(proyecto_id: int, archivo: str, forzar: bool = False, db: Session = Depends(get_db)):
+    """Descarga uno de los archivos del RUPE (b3_materiales | b3_mano_obra | b3_equipo | cantidades | control) o `todo` (ZIP).
+    Con errores pendientes responde 422 con la lista; `forzar=true` los descarga igual (para probar la importación)."""
+    proyecto = _o_404(db, proyecto_id)
+    if archivo != "todo" and archivo not in rupe_exp.NOMBRES_ARCHIVOS:
+        raise HTTPException(status_code=404, detail="Ese archivo no existe.")
+    paquete = rupe_exp.preparar(srv.a_proyecto_out(proyecto).model_dump(mode="json"))
+    if paquete.errores and not forzar and archivo != "control":
+        primeros = "; ".join(p.mensaje for p in paquete.errores[:3])
+        raise HTTPException(status_code=422, detail=f"Hay {len(paquete.errores)} error(es) que el RUPE rechazaría: {primeros}"
+                                                    f"{' …' if len(paquete.errores) > 3 else ''} Revísalos en «Verificar para el RUPE».")
+    if archivo == "todo":
+        contenido, nombre, tipo = rupe_exp.generar_zip(paquete), f"RUPE-{rupe_exp._nombre_seguro(proyecto.nombre)}.zip", "application/zip"
+    else:
+        nombre, contenido = rupe_exp.generar(paquete, archivo)
+        tipo = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    return Response(content=contenido, media_type=tipo, headers={"Content-Disposition": f'attachment; filename="{nombre}"'})
 
 
 @router.get("/{proyecto_id}", response_model=ProyectoOut)
