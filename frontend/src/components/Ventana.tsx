@@ -8,8 +8,9 @@ interface Props {
   onSiguiente?: () => void;
   /** Muestra «← Anterior / Siguiente →» (para recorrer una lista). */
   navegar?: boolean;
-  /** Si devuelve false, no se cierra (p. ej. «hay cambios sin guardar»). Vale para Esc, el fondo y el botón. */
-  confirmarCierre?: () => boolean;
+  /** Si devuelve false, no se cierra (p. ej. «hay cambios sin guardar»). Vale para Esc, el fondo y el botón.
+   *  Puede devolver una promesa: así se puede preguntar con el cuadro de la app (`confirmar`) en vez del del navegador. */
+  confirmarCierre?: () => boolean | Promise<boolean>;
   /** Clase extra para el tamaño (p. ej. «ancha»). */
   clase?: string;
   /** Barra fija al pie (botones de guardar). */
@@ -27,17 +28,20 @@ export function Ventana({ titulo, posicion = '', onCerrar, onAnterior, onSiguien
     const d = ref.current;
     if (d && !d.open) d.showModal();
   }, []);
-  const pedirCierre = () => { if (!confirmarCierre || confirmarCierre()) onCerrar(); };
+  const pedirCierre = async () => {
+    if (!confirmarCierre) { onCerrar(); return; }
+    if (await confirmarCierre()) onCerrar();
+  };
   return (
     <dialog ref={ref} className={clase ? `ventana ${clase}` : 'ventana'} aria-label={titulo} onClose={onCerrar}
-      onCancel={(e) => { if (confirmarCierre && !confirmarCierre()) e.preventDefault(); }}
-      onClick={(e) => { if (e.target === ref.current) pedirCierre(); }}>
+      onCancel={(e) => { if (confirmarCierre) { e.preventDefault(); void pedirCierre(); } }}   /* Esc: la pregunta es asíncrona, así que el cierre lo hace pedirCierre */
+      onClick={(e) => { if (e.target === ref.current) void pedirCierre(); }}>
       <header className="ventana-cab">
         <div className="ventana-titulo"><strong>{titulo}</strong>{posicion && <span className="tenue">{posicion}</span>}</div>
         <div className="acciones">
           {navegar && <button type="button" className="boton chico" disabled={!onAnterior} onClick={onAnterior}>← Anterior</button>}
           {navegar && <button type="button" className="boton chico" disabled={!onSiguiente} onClick={onSiguiente}>Siguiente →</button>}
-          <button type="button" className="boton chico" onClick={pedirCierre}>Cerrar ✕</button>
+          <button type="button" className="boton chico" onClick={() => void pedirCierre()}>Cerrar ✕</button>
         </div>
       </header>
       <div className="ventana-cuerpo">{children}</div>

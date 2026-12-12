@@ -5,6 +5,7 @@ import type { DisenoDef, DisenoOut, OrientacionElegida, PapelFormulario, Proyect
 import { VisorPdf } from './VisorPdf';
 import { DISENO_CLASICO, ORIENTACIONES, PAPELES, usePapelFormularios } from './SelectorPapel';
 import './diseno.css';
+import { confirmar } from '../avisos';
 
 type Ruta = string[];
 type Variable = { nombre: string; descripcion: string };
@@ -173,9 +174,9 @@ export function DisenoFormularios({ proyectos, onIrAConfiguracion }: { proyectos
 
   const cambiar = (ruta: Ruta, valor: unknown) => { setDef((d) => (d ? poner(d, ruta, valor) : d)); setAviso(''); };
 
-  function elegir(nueva: string) {
+  async function elegir(nueva: string) {
     if (nueva === clave) return;
-    if (sucio && !window.confirm('Tienes cambios sin guardar en este diseño. ¿Descartarlos?')) return;
+    if (sucio && !(await confirmar({ titulo: 'Cambios sin guardar', mensaje: 'Tienes cambios sin guardar en este diseño. ¿Descartarlos?', peligro: true, aceptar: 'Descartar' }))) return;
     const d = disenos.find((x) => x.clave === nueva);
     if (!d) return;
     setClave(nueva); setDef(clonar(d.definicion)); setNombreNuevo(null); setAviso(''); setError('');
@@ -206,7 +207,7 @@ export function DisenoFormularios({ proyectos, onIrAConfiguracion }: { proyectos
 
   async function eliminar() {
     if (!elegido?.propio || elegido.id == null) return;
-    if (!window.confirm(`¿Eliminar el diseño «${elegido.nombre}»? Los formularios que ya descargaste no cambian.`)) return;
+    if (!(await confirmar({ titulo: 'Eliminar el diseño', mensaje: `¿Eliminar el diseño «${elegido.nombre}»? Los formularios que ya descargaste no cambian.`, peligro: true, aceptar: 'Eliminar' }))) return;
     try {
       setOcupado(true); setError('');
       await api.borrarDiseno(elegido.id);

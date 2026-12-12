@@ -20,6 +20,7 @@ import type { BibliotecaOut, ModeloCostos, PlantillaOut, ProyectoNuevo, Proyecto
 import { Plantillas } from './components/Plantillas';
 import { useCinta, type GrupoCinta } from './cintaContexto';
 import BarraArchivo from './components/BarraArchivo';
+import { avisar, cerrarAvisoDe, confirmar, pedirTexto } from './avisos';
 
 const formato = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -48,6 +49,15 @@ export default function App() {
   const recargarModelos = useCallback(async () => {
     setModelos(await api.modelosCosto());
   }, []);
+
+  // Los mensajes de la pantalla («Plantilla guardada…», errores…) salen como aviso flotante: se ven sin importar cuánto se haya bajado
+  // en la página, y también en pantalla grande. Con «…» al final es un trabajo en curso: se queda hasta que llegue el resultado.
+  useEffect(() => {
+    if (!mensaje.texto) { cerrarAvisoDe('app'); return; }
+    if (mensaje.error) avisar('error', mensaje.texto, { clave: 'app' });
+    else if (mensaje.texto.endsWith('…')) avisar('info', mensaje.texto, { clave: 'app', duracion: 0 });
+    else avisar('ok', mensaje.texto, { clave: 'app' });
+  }, [mensaje]);
 
   useEffect(() => {
     recargarModelos().catch((e) => setMensaje({ texto: mensajeDe(e), error: true }));
@@ -175,7 +185,7 @@ export default function App() {
   /** Guarda una copia del proyecto abierto como plantilla (el proyecto no cambia). */
   async function guardarComoPlantilla() {
     if (!actual) return;
-    const nombre = window.prompt('Nombre de la plantilla (p. ej. «Casa genérica de 2 plantas»):', actual.nombre)?.trim();
+    const nombre = await pedirTexto({ titulo: 'Guardar como plantilla', etiqueta: 'Nombre de la plantilla', ejemplo: 'p. ej. Casa genérica de 2 plantas', valor: actual.nombre, aceptar: 'Guardar' });
     if (!nombre) return;
     try {
       const t = await api.plantillaDesdeProyecto(actual.id, nombre);
@@ -213,7 +223,7 @@ export default function App() {
   }
 
   async function borrarBiblioteca(b: BibliotecaOut) {
-    if (!window.confirm(`¿Eliminar la biblioteca “${b.nombre}” y sus ${b.total_apus} APU? Los APU ya copiados a proyectos se conservan.`)) return;
+    if (!(await confirmar({ titulo: 'Eliminar la biblioteca', mensaje: `¿Eliminar la biblioteca “${b.nombre}” y sus ${b.total_apus} APU? Los APU ya copiados a proyectos se conservan.`, peligro: true, aceptar: 'Eliminar' }))) return;
     try {
       await api.borrarBiblioteca(b.id);
       await recargar();
@@ -223,7 +233,7 @@ export default function App() {
   }
 
   async function borrar() {
-    if (!actual || !window.confirm(`¿Eliminar el proyecto “${actual.nombre}”? Esta acción no se puede deshacer.`)) return;
+    if (!actual || !(await confirmar({ titulo: 'Eliminar el proyecto', mensaje: `¿Eliminar el proyecto “${actual.nombre}”? Esta acción no se puede deshacer.`, peligro: true, aceptar: 'Eliminar' }))) return;
     try {
       await api.borrar(actual.id);
       setActual(null);
@@ -276,11 +286,6 @@ export default function App() {
       <main className="principal">
         <BarraArchivo proyecto={vista === 'proyectos' && actual && !actual.es_plantilla ? actual : null}
           onAbierto={(id) => { void abrir(id).then(recargar); }} onMensaje={(texto, error) => setMensaje({ texto, error })} />
-        {mensaje.texto && (
-          <p className={mensaje.error ? 'mensaje error' : 'mensaje'} role={mensaje.error ? 'alert' : 'status'}>
-            {mensaje.texto}
-          </p>
-        )}
         {vista === 'bibliotecas' && !bibAbierta && (
           <div className="pestanas-bib" role="tablist" aria-label="Bibliotecas y plantillas">
             <button type="button" role="tab" className="pestana-bib" aria-selected={bibTab === 'bibliotecas'} onClick={() => setBibTab('bibliotecas')}>

@@ -9,6 +9,7 @@ import { DialogoReporte, type ObjetivoReporte } from './DialogoReporte';
 import { EtiquetasTema, TextoForo } from './Foro';
 import { FormTema } from './ForoTemaNuevo';
 import './foro.css';
+import { confirmar, pedirTexto } from '../avisos';
 
 const MAX_RESPUESTA = 3000;
 
@@ -50,7 +51,7 @@ export function ForoTemaVista({ id }: { id: number }) {
   const respuestas = tema.respuestas_lista;
   const nombre = tema.autor.nombre;
   const borrarTema = async () => {
-    if (!window.confirm(`¿Borrar el tema «${tema.titulo}»? No se puede deshacer.`)) return;
+    if (!(await confirmar({ titulo: 'Borrar el tema', mensaje: `¿Borrar el tema «${tema.titulo}»? No se puede deshacer.`, peligro: true, aceptar: 'Borrar' }))) return;
     try { await api.foroBorrarTema(tema.id); window.location.hash = enlaces.foro; } catch (e) { setError(mensajeDe(e)); }
   };
 
@@ -96,7 +97,7 @@ export function ForoTemaVista({ id }: { id: number }) {
                 <button type="button" className="boton chico" onClick={() => hacer(() => api.foroFijar(tema.id, !tema.fijado))}>{tema.fijado ? 'Quitar fijado' : 'Fijar arriba'}</button>
                 {tema.estado === 'oculto'
                   ? <button type="button" className="boton chico" onClick={() => hacer(() => api.foroRestaurarTema(tema.id), 'Tema restaurado.')}>Restaurar tema</button>
-                  : <button type="button" className="boton chico peligro" onClick={() => { const m = window.prompt('Motivo para retirar el tema (lo verá su autor):', ''); if (m !== null) void hacer(() => api.foroOcultarTema(tema.id, m), 'Tema retirado.'); }}>Retirar tema</button>}
+                  : <button type="button" className="boton chico peligro" onClick={async () => { const m = await pedirTexto({ titulo: 'Retirar el tema', etiqueta: 'Motivo (lo verá su autor)', opcional: true, aceptar: 'Retirar' }); if (m !== null) void hacer(() => api.foroOcultarTema(tema.id, m), 'Tema retirado.'); }}>Retirar tema</button>}
               </div>
             )}
           </>
@@ -168,7 +169,7 @@ function FilaRespuesta({ r, tema, registrado, esAdmin, onEntrar, hacer, onReport
           <BotonMeSirve activo={r.yo_me_sirve} total={r.me_sirve} permitido={r.puede_dar_me_sirve} registrado={registrado} onEntrar={onEntrar} onClick={() => hacer(() => api.foroMeSirveRespuesta(r.id))} />
           {r.puede_marcar_util && <button type="button" className="boton chico" onClick={() => hacer(() => api.foroSolucion(tema.id, r.es_util ? null : r.id))}>{r.es_util ? 'Quitar marca de solución' : '✓ Esta resolvió mi duda'}</button>}
           {r.puede_editar && <button type="button" className="boton chico" onClick={() => setEditando(true)}>Editar</button>}
-          {r.puede_borrar && <button type="button" className="boton chico peligro" onClick={() => { if (window.confirm('¿Borrar esta respuesta?')) void hacer(() => api.foroBorrarRespuesta(r.id)); }}>Borrar</button>}
+          {r.puede_borrar && <button type="button" className="boton chico peligro" onClick={async () => { if (await confirmar({ titulo: 'Borrar la respuesta', mensaje: '¿Borrar esta respuesta?', peligro: true, aceptar: 'Borrar' })) void hacer(() => api.foroBorrarRespuesta(r.id)); }}>Borrar</button>}
           {r.puede_reportar && autor && <button type="button" className="boton chico discreto" onClick={() => onReportar({ usuarioId: autor.id, nombre: autor.nombre, respuestaId: r.id, contexto: 'su respuesta' })}>Reportar</button>}
           {esAdmin && (r.oculta
             ? <button type="button" className="boton chico" onClick={() => hacer(() => api.foroRestaurarRespuesta(r.id))}>Restaurar</button>

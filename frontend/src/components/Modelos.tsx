@@ -7,6 +7,7 @@ import { EditorModelo } from './EditorModelo';
 import { PanelFormulas } from './PanelFormulas';
 import { SelectorModo, useModoModelo } from './SelectorModo';
 import './modelos.css';
+import { confirmar, pedirTexto } from '../avisos';
 
 interface Props { modelos: ModeloCostos[]; onCambio: () => void }
 
@@ -30,7 +31,7 @@ export function Modelos({ modelos, onCambio }: Props) {
   const avisar = (texto: string, error = false) => setMsg({ texto, error });
 
   async function copiar(m: ModeloCostos, abrir: boolean) {
-    const nombre = window.prompt('Nombre del perfil nuevo (p. ej. «Licitación Potosí»):', m.propio ? `${m.nombre} (copia)` : `${m.nombre} (mío)`)?.trim();
+    const nombre = await pedirTexto({ titulo: 'Copiar el perfil', etiqueta: 'Nombre del perfil nuevo', ejemplo: 'p. ej. Licitación Potosí', valor: m.propio ? `${m.nombre} (copia)` : `${m.nombre} (mío)`, aceptar: 'Crear' });
     if (!nombre) return;
     try {
       const nuevo = await api.crearPerfil(nombre, { ...copia(m), nombre });
@@ -42,7 +43,7 @@ export function Modelos({ modelos, onCambio }: Props) {
   async function desdeCero() {
     const vacio = modelos.find((m) => m.clave === 'predefinido:costo_directo') ?? modelos.find((m) => !m.propio && m.secciones.every((s) => s.pasos.length === 0));
     if (!vacio) { avisar('No encuentro el modelo base «Solo costo directo» para partir de cero.', true); return; }
-    const nombre = window.prompt('Nombre del modelo nuevo (p. ej. «Obra privada Santa Cruz»):')?.trim();
+    const nombre = await pedirTexto({ titulo: 'Modelo nuevo', etiqueta: 'Nombre del modelo', ejemplo: 'p. ej. Obra privada Santa Cruz', aceptar: 'Crear' });
     if (!nombre) return;
     try {
       const nuevo = await api.crearPerfil(nombre, { ...copia(vacio), nombre, descripcion: '', nota: '' });
@@ -50,7 +51,7 @@ export function Modelos({ modelos, onCambio }: Props) {
     } catch (e) { avisar(mensajeDe(e), true); }
   }
   async function borrar(m: ModeloCostos) {
-    if (m.id == null || !window.confirm(`¿Eliminar el perfil «${m.nombre}»? Los proyectos que ya lo usan conservan su copia.`)) return;
+    if (m.id == null || !(await confirmar({ titulo: 'Eliminar el perfil', mensaje: `¿Eliminar el perfil «${m.nombre}»? Los proyectos que ya lo usan conservan su copia.`, peligro: true, aceptar: 'Eliminar' }))) return;
     try { await api.borrarPerfil(m.id); onCambio(); setSel(''); avisar(`Perfil «${m.nombre}» eliminado.`); } catch (e) { avisar(mensajeDe(e), true); }
   }
 

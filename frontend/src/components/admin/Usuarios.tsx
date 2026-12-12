@@ -3,6 +3,7 @@ import { api, mensajeDe } from '../../api';
 import type { CotizacionOut, PlanAdmin, UsuarioAdmin } from '../../tiposAdmin';
 import { bs, diasHasta, fecha, fechaHora, textoMeses } from './formato';
 import { IconoAdmin } from './iconos';
+import { pedirTexto } from '../../avisos';
 
 const ESTADO_PLAN: Record<UsuarioAdmin['estado_plan'], string> = { gratis: 'Gratis', vigente: 'Vigente', en_gracia: 'En gracia' };
 
@@ -114,7 +115,7 @@ export function Usuarios({ planes, meses, filtroInicial = 'todas' }: { planes: P
   const cuenta = (f: FiltroUsuarios) => filas.filter((u) => cumple(u, f)).length;
 
   async function suspender(u: UsuarioAdmin) {
-    const motivo = window.prompt(`Suspender a ${u.correo}. Su sesión se cierra y no podrá entrar, pero sus datos se conservan.\n\nMotivo (opcional):`);
+    const motivo = await pedirTexto({ titulo: `Suspender a ${u.correo}`, mensaje: 'Su sesión se cierra y no podrá entrar, pero sus datos se conservan.', etiqueta: 'Motivo (opcional)', opcional: true, aceptar: 'Suspender' });
     if (motivo === null) return;
     try { await api.adminCuentaActiva(u.id, false, motivo.trim()); setAviso(`${u.correo} fue suspendida.`); await cargar(); } catch (x) { setError(mensajeDe(x)); }
   }

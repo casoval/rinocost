@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, mensajeDe } from '../api';
 import type { AjusteIn, AjusteOut, PalancaAjuste, PalancaAjusteOut, ProyectoOut, RecursoCambioAjuste, TipoRecurso } from '../types';
 import { Ventana } from './Ventana';
+import { confirmar, pedirTexto } from '../avisos';
 
 const fmt = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const bs = (v: string | null | undefined) => (v == null || v === '' ? '—' : fmt.format(Number(v)));
@@ -172,20 +173,19 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
     }
   }
 
-  function guardarVariante() {
+  async function guardarVariante() {
     if (!resultado) return;
     const n = variantes.length + 1;
-    const nombre = window.prompt('Nombre de esta variante:', `Variante ${n}`)?.trim();
+    const nombre = await pedirTexto({ titulo: 'Guardar la variante', etiqueta: 'Nombre de esta variante', valor: `Variante ${n}`, aceptar: 'Guardar' });
     if (!nombre) return;
     setVariantes((v) => [...v, { id: Date.now(), nombre, estado: JSON.parse(JSON.stringify(estado)) as Estado, total: resultado.total_despues, despues_pct: resultado.referencial?.despues_pct ?? null }]);
   }
 
   async function aplicar() {
     if (!resultado) return;
-    const ok = window.confirm(
+    const ok = await confirmar({ titulo: 'Aplicar el ajuste al proyecto', aceptar: 'Aplicar', mensaje:
       `Se guardará en el proyecto: el total pasa de Bs ${bs(resultado.total_antes)} a Bs ${bs(resultado.total_despues)} (${conSigno(resultado.diferencia)}).\n` +
-      `${resultado.lineas_cambiadas} líneas de análisis cambian.${resultado.precios_divididos.length ? `\n\nOJO: ${resultado.precios_divididos.map((d) => `«${d.nombre}» quedará con ${d.precios.length} precios (${d.precios.map(bs).join(' y ')})`).join('; ')}, porque dejaste ítems fuera del cambio.` : ''}${copiaPrevia ? '\nAntes se guardará una copia del proyecto tal como está.' : '\nNo se guardará copia: no habrá cómo volver atrás.'}\n\n¿Aplicar?`,
-    );
+      `${resultado.lineas_cambiadas} líneas de análisis cambian.${resultado.precios_divididos.length ? `\n\nOJO: ${resultado.precios_divididos.map((d) => `«${d.nombre}» quedará con ${d.precios.length} precios (${d.precios.map(bs).join(' y ')})`).join('; ')}, porque dejaste ítems fuera del cambio.` : ''}${copiaPrevia ? '\nAntes se guardará una copia del proyecto tal como está.' : '\nNo se guardará copia: no habrá cómo volver atrás.'}\n\n¿Aplicar?` });
     if (!ok) return;
     setAplicando(true);
     try {

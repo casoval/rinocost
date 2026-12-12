@@ -3,6 +3,7 @@ import { api, mensajeDe } from '../api';
 import { ESTADOS, conSigno, numero, porcentaje, resumenFiltro } from '../bim/estados';
 import { nombreCantidad } from '../bim/nombresCantidad';
 import type { CoberturaBim, ComparacionBimOut, EstadoComparacion, ItemComparacionBim, ModeloBimOut, ProyectoOut, VinculoBimOut } from '../types';
+import { confirmar } from '../avisos';
 
 interface Props {
   proyecto: ProyectoOut;
@@ -44,7 +45,7 @@ export function ComparacionBim({ proyecto, comparacion, modelos, onCambio, onPro
   const alternar = (id: number) => setAbiertos((a) => { const n = new Set(a); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   async function quitar(v: VinculoBimOut, item: ItemComparacionBim) {
-    if (!window.confirm(`¿Quitar este vínculo del ítem «${item.descripcion}»? Los elementos del modelo no se tocan.`)) return;
+    if (!(await confirmar({ titulo: 'Quitar el vínculo', mensaje: `¿Quitar este vínculo del ítem «${item.descripcion}»? Los elementos del modelo no se tocan.`, peligro: true, aceptar: 'Quitar' }))) return;
     setTrabajando(true);
     setError('');
     setInfo('');
@@ -58,7 +59,7 @@ export function ComparacionBim({ proyecto, comparacion, modelos, onCambio, onPro
     const nueva = item.cantidad_modelo;
     if (nueva === null) return;
     const antes = item.cantidad_b1 === null ? 'sin cantidad' : `${numero(item.cantidad_b1)} ${item.unidad}`;
-    if (!window.confirm(`Se cambiará la cantidad del ítem «${item.descripcion}» de ${antes} a ${numero(nueva)} ${item.unidad} (la que sale del modelo).\n\nEsto afecta el presupuesto. ¿Continuar?`)) return;
+    if (!(await confirmar({ titulo: 'Cambiar la cantidad', mensaje: `Se cambiará la cantidad del ítem «${item.descripcion}» de ${antes} a ${numero(nueva)} ${item.unidad} (la que sale del modelo).\n\nEsto afecta el presupuesto. ¿Continuar?`, aceptar: 'Cambiar cantidad' }))) return;
     setTrabajando(true);
     setError('');
     setInfo('');

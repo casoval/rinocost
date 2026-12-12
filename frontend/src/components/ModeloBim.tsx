@@ -7,6 +7,7 @@ import type { ComparacionBimOut, ModeloBimOut, ProyectoOut } from '../types';
 import { ComparacionBim } from './ComparacionBim';
 import { DetalleModeloBim } from './DetalleModeloBim';
 import { VincularBim, type InicialVinculo } from './VincularBim';
+import { confirmar } from '../avisos';
 
 // three.js pesa ~550 KB: el visor se descarga solo cuando alguien abre la sección «Visor 3D».
 const VisorBim = lazy(() => import('./VisorBim').then((m) => ({ default: m.VisorBim })));
@@ -110,7 +111,7 @@ export function ModeloBim({ proyecto, onActualizar }: { proyecto: ProyectoOut; o
   }
 
   async function quitar(m: ModeloBimOut) {
-    if (!window.confirm(`¿Quitar el modelo «${m.archivo}» del proyecto? Se borran sus elementos, cantidades y los vínculos con ítems (tu archivo .ifc no se toca).`)) return;
+    if (!(await confirmar({ titulo: 'Quitar el modelo', mensaje: `¿Quitar el modelo «${m.archivo}» del proyecto? Se borran sus elementos, cantidades y los vínculos con ítems (tu archivo .ifc no se toca).`, peligro: true, aceptar: 'Quitar' }))) return;
     try {
       setError('');
       setInfo('');

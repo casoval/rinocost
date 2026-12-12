@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { EVENTO_SESION_VENCIDA } from '../api';
+import { rastrear } from '../actividad';
 
 type Props = { proyecto: { id: number; nombre: string } | null; onAbierto: (id: number) => void;
   onMensaje: (texto: string, error: boolean) => void };
@@ -7,12 +8,13 @@ type Props = { proyecto: { id: number; nombre: string } | null; onAbierto: (id: 
 // El «Guardar» reescribe el mismo archivo (Chrome y Edge); en otros navegadores se descarga.
 const destinos = new Map<number, any>();
 
-async function pedir(ruta: string, init?: RequestInit) {
+async function pedirSinRastro(ruta: string, init?: RequestInit) {
   const r = await fetch('/api/archivos' + ruta, init);
   if (r.status === 401) window.dispatchEvent(new Event(EVENTO_SESION_VENCIDA)); // la sesión venció: vuelve a la pantalla de acceso
   if (!r.ok) throw new Error((await r.json().catch(() => null))?.detail ?? `Error ${r.status}`);
   return r;
 }
+const pedir = (ruta: string, init?: RequestInit) => rastrear(`/archivos${ruta}`, init?.method ?? 'GET', pedirSinRastro(ruta, init));
 
 export default function BarraArchivo({ proyecto, onAbierto, onMensaje }: Props) {
   const entrada = useRef<HTMLInputElement>(null);
@@ -75,12 +77,12 @@ export default function BarraArchivo({ proyecto, onAbierto, onMensaje }: Props) 
   });
 
   return (
-    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', padding: '8px 0' }}>
-      <button type="button" onClick={() => entrada.current?.click()} title="Ctrl+O">Abrir (.rino o PRESCOM)</button>
+    <div className="barra-archivo" role="toolbar" aria-label="Archivo">
+      <button type="button" className="boton" onClick={() => entrada.current?.click()} title="Ctrl+O">Abrir (.rino o PRESCOM)</button>
       {proyecto && (<>
-        <button type="button" onClick={() => void guardar('rino')} title="Ctrl+S">Guardar</button>
-        <button type="button" onClick={() => void guardar('rino', true)}>Guardar como…</button>
-        <button type="button" onClick={() => void guardar('ddp')}>Exportar a PRESCOM</button>
+        <button type="button" className="boton" onClick={() => void guardar('rino')} title="Ctrl+S">Guardar</button>
+        <button type="button" className="boton" onClick={() => void guardar('rino', true)}>Guardar como…</button>
+        <button type="button" className="boton" onClick={() => void guardar('ddp')}>Exportar a PRESCOM</button>
       </>)}
       <input ref={entrada} type="file" accept=".rino,.ddp" hidden
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void abrir(f); }} />

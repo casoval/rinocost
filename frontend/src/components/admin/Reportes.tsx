@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, mensajeDe } from '../../api';
 import { enlaces } from '../../ruta';
 import type { EstadoReporte, ReporteAdmin, ReportesOut } from '../../tiposComunidad';
+import { confirmar } from '../../avisos';
 
 const fechaHora = new Intl.DateTimeFormat('es-BO', { dateStyle: 'medium', timeStyle: 'short' });
 const FILTROS: { id: EstadoReporte | 'todos'; texto: string }[] = [
@@ -30,7 +31,7 @@ export function Reportes({ onCambio }: { onCambio?: (pendientes: number) => void
 
   async function resolver(r: ReporteAdmin, decision: 'atendido' | 'descartado') {
     const d = de(r.id);
-    if (decision === 'atendido' && d.suspender && !window.confirm(`¿Suspender la cuenta de ${r.reportado?.nombre}? Se cierran sus sesiones; sus datos se conservan.`)) return;
+    if (decision === 'atendido' && d.suspender && !(await confirmar({ titulo: 'Suspender la cuenta', mensaje: `¿Suspender la cuenta de ${r.reportado?.nombre}? Se cierran sus sesiones; sus datos se conservan.`, peligro: true, aceptar: 'Suspender' }))) return;
     setOcupado(r.id); setAviso(''); setError('');
     try {
       await api.comunidadResolverReporte(r.id, { decision, nota: d.nota.trim(), retirar_publicacion: decision === 'atendido' && d.retirar, suspender_cuenta: decision === 'atendido' && d.suspender });

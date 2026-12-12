@@ -24,6 +24,7 @@ import { ChipSemaforo, ResumenConfianza } from './Semaforo';
 import { BarraInferior, type ModuloBarra } from './BarraInferior';
 import { useVistaModulos } from '../vistaModulos';
 import { useBarraInferior } from '../barraInferior';
+import { confirmar } from '../avisos';
 
 const TITULO_GRUPO = { material: 'Materiales', mano_obra: 'Mano de obra', equipo: 'Equipo' } as const;
 const formatoBs = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -196,10 +197,10 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
       setNombreModulo('');
     });
 
-  const borrarModulo = (id: number, nombre: string, n: number) =>
-    window.confirm(`¿Eliminar el módulo “${nombre}”${n ? ` con sus ${n} ítems` : ''}? No se puede deshacer.`)
-      ? ejecutar(async () => onActualizar(await api.borrarModulo(id)))
-      : undefined;
+  const borrarModulo = async (id: number, nombre: string, n: number) => {
+    if (!(await confirmar({ titulo: 'Eliminar el módulo', mensaje: `¿Eliminar el módulo “${nombre}”${n ? ` con sus ${n} ítems` : ''}? No se puede deshacer.`, peligro: true, aceptar: 'Eliminar' }))) return;
+    await ejecutar(async () => onActualizar(await api.borrarModulo(id)));
+  };
 
   const guardarItem = (d: DatosItem) =>
     ejecutar(async () => {
@@ -210,10 +211,10 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
 
   const mover = (hacer: () => Promise<ProyectoOut>) => ejecutar(async () => onActualizar(await hacer()));
 
-  const borrarItem = (id: number, numero: number) =>
-    window.confirm(`¿Quitar el ítem ${numero} del proyecto? Se pierde su análisis de precios.`)
-      ? ejecutar(async () => onActualizar(await api.borrarItem(id)))
-      : undefined;
+  const borrarItem = async (id: number, numero: number) => {
+    if (!(await confirmar({ titulo: 'Quitar el ítem', mensaje: `¿Quitar el ítem ${numero} del proyecto? Se pierde su análisis de precios.`, peligro: true, aceptar: 'Quitar' }))) return;
+    await ejecutar(async () => onActualizar(await api.borrarItem(id)));
+  };
 
   const descargarExcel = () =>
     ejecutar(async () => {
@@ -489,7 +490,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
               <button type="button" className="boton primario" onClick={() => abrirFormModulo('nuevo')}>＋ Crear el primer módulo</button>
             </div>
           )}
-          <div className="tabla-caja">
+          <div className="tabla-caja tabla-presupuesto">
             <table>
               <thead>
                 <tr>
@@ -602,16 +603,16 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                                 </div>
                                 {hojaItem === it.id && <HojaB2Modal itemId={it.id} onCerrar={() => setHojaItem(null)} />}
                               </td>
-                              <td title={it.unidad !== it.unidad_normalizada ? `Se compara como: ${it.unidad_normalizada}` : undefined}>{it.unidad}</td>
-                              <td className="num">{it.cantidad_texto}</td>
-                              <td className="num">
+                              <td data-et="Unidad" title={it.unidad !== it.unidad_normalizada ? `Se compara como: ${it.unidad_normalizada}` : undefined}>{it.unidad}</td>
+                              <td className="num" data-et="Cantidad">{it.cantidad_texto}</td>
+                              <td className="num" data-et="Precio unit.">
                                 {it.modo_precio === 'apu' ? (
                                   <span title={it.precio_unitario == null ? 'El APU tiene líneas pendientes' : 'Calculado con el APU'}>{bs(it.precio_unitario)}</span>
                                 ) : (
                                   <CeldaPrecio valor={it.precio_unitario} onGuardar={(v) => fijarPrecio(it.id, v)} />
                                 )}
                               </td>
-                              <td className="num">{bs(it.total)}</td>
+                              <td className="num" data-et="Total (Bs)">{bs(it.total)}</td>
                             </tr>
                             {formItem && 'itemId' in formItem && formItem.itemId === it.id && (
                               <tr className="formulario-fila">

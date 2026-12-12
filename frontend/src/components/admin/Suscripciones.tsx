@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { api, mensajeDe } from '../../api';
 import type { PlanAdmin, SuscripcionAdmin, UsuarioAdmin } from '../../tiposAdmin';
 import { bs, fecha, textoMeses } from './formato';
+import { confirmar } from '../../avisos';
 
 const ETIQUETA: Record<SuscripcionAdmin['estado'], { texto: string; clase: string }> = {
   activa: { texto: 'Activa', clase: 'vigente' }, reemplazada: { texto: 'Reemplazada', clase: 'cancelada' }, cancelada: { texto: 'Cancelada', clase: 'cancelada' },
@@ -19,7 +20,7 @@ export function Suscripciones({ subs, planes, usuarios, onCambio }: { subs: Susc
 
   async function cancelar(s: SuscripcionAdmin) {
     const u = persona(s.usuario_id);
-    if (!window.confirm(`¿Cancelar esta suscripción de ${u?.correo ?? `la cuenta ${s.usuario_id}`}? Pasará al plan gratis desde hoy; sus datos se conservan. No se devuelve dinero automáticamente.`)) return;
+    if (!(await confirmar({ titulo: 'Cancelar la suscripción', mensaje: `¿Cancelar esta suscripción de ${u?.correo ?? `la cuenta ${s.usuario_id}`}? Pasará al plan gratis desde hoy; sus datos se conservan. No se devuelve dinero automáticamente.`, peligro: true, aceptar: 'Cancelar suscripción', cancelar: 'Volver' }))) return;
     try { await api.adminCancelarSuscripcion(s.id); onCambio(); } catch (x) { setError(mensajeDe(x)); }
   }
 
