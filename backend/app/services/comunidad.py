@@ -121,6 +121,22 @@ def _cifras(db: Session, pubs: Sequence[Publicacion]) -> dict[int, dict]:
     out: dict[int, dict] = {p.id: {} for p in pubs}
     bib = {p.biblioteca_id: p.id for p in pubs if p.tipo == "biblioteca" and p.biblioteca_id}
     pro = {p.proyecto_id: p.id for p in pubs if p.tipo != "biblioteca" and p.proyecto_id}
+    # Lo compartido solo en parte se cuenta aparte, sobre lo elegido: las cifras no deben delatar el resto.
+    for p in pubs:
+        if p.seleccion is None:
+            continue
+        ids = p.seleccion
+        if p.tipo == "biblioteca":
+            A, L = _t(Apu), _t(ApuLinea)
+            vivos = list(db.scalars(select(A.id).where(A.biblioteca_id == p.biblioteca_id, A.id.in_(ids))).all())
+            out[p.id] = {"items": len(vivos), "recursos": db.scalar(select(func.count(func.distinct(L.recurso_id))).where(L.apu_id.in_(vivos))) or 0}
+            bib.pop(p.biblioteca_id, None)
+        else:
+            I, M = _t(Item), _t(Modulo)
+            n, m = db.execute(select(func.count(I.id), func.count(func.distinct(I.modulo_id))).join(Modulo.__table__, I.modulo_id == M.id)
+                              .where(M.proyecto_id == p.proyecto_id, I.id.in_(ids))).one()
+            out[p.id] = {"items": n, "modulos": m}
+            pro.pop(p.proyecto_id, None)
     if bib:
         for bid, n in db.execute(select(_t(Apu).biblioteca_id, func.count()).where(_t(Apu).biblioteca_id.in_(bib)).group_by(_t(Apu).biblioteca_id)).all():
             out[bib[bid]]["items"] = n
@@ -180,6 +196,7 @@ def _tarjetas(db: Session, pubs: Sequence[Publicacion], uid: Optional[int]) -> l
             "precios": {"ciudad": p.precios_ciudad, "moneda": p.precios_moneda, "fecha": p.precios_fecha},
             "calificacion": {"promedio": None if prom is None else round(prom, 1), "total": n},
             "llevadas": int(llev.get(p.id, 0)), "ya_llevada": p.id in mias, "cifras": cifras[p.id],
+            "parcial": p.seleccion is not None,
             "comentarios_habilitados": p.comentarios_habilitados, "creado_en": p.creado_en, "actualizado_en": p.actualizado_en,
             "objeto_id": p.biblioteca_id if p.tipo == "biblioteca" else p.proyecto_id,
         })
@@ -273,44 +290,62 @@ def _costo(filas) -> dict[int, tuple[Optional[str], bool]]:
             for aid, total, faltan in filas}
 
 
-def _contenido_biblioteca(lector: Session, bid: int) -> dict:
+def _con_ancestros(grupos: dict, usados) -> set:
+    """Los grupos que hacen falta para ubicar lo compartido: los que lo contienen y sus padres."""
+    dentro: set = set()
+    for g in usados:
+        while g in grupos and g not in dentro:
+            dentro.add(g)
+            g = grupos[g]["padre_id"]
+    return dentro
+
+
+def _contenido_biblioteca(lector: Session, bid: int, seleccion: Optional[Sequence[int]] = None, tope: Optional[int] = MAX_FILAS_VISTA_PREVIA) -> dict:
     grupos = [{"id": g.id, "nombre": g.nombre, "padre_id": g.padre_id} for g in lector.scalars(
         select(GrupoApu).where(GrupoApu.biblioteca_id == bid).order_by(GrupoApu.orden, GrupoApu.id)).all()]
-    apus = lector.execute(select(_t(Apu).id, _t(Apu).codigo, _t(Apu).nombre, _t(Apu).unidad, _t(Apu).grupo_id)
-                          .where(_t(Apu).biblioteca_id == bid).order_by(_t(Apu).id).limit(MAX_FILAS_VISTA_PREVIA + 1)).all()
-    total = lector.scalar(select(func.count()).where(_t(Apu).biblioteca_id == bid)) or 0
-    ids = [a.id for a in apus[:MAX_FILAS_VISTA_PREVIA]]
+    cond = [_t(Apu).biblioteca_id == bid] + ([] if seleccion is None else [_t(Apu).id.in_(seleccion)])
+    consulta = select(_t(Apu).id, _t(Apu).codigo, _t(Apu).nombre, _t(Apu).unidad, _t(Apu).grupo_id).where(*cond).order_by(_t(Apu).id)
+    apus = lector.execute(consulta if tope is None else consulta.limit(tope + 1)).all()
+    total = lector.scalar(select(func.count()).where(*cond)) or 0
+    if seleccion is not None:
+        dentro = _con_ancestros({g["id"]: g for g in grupos}, {a.grupo_id for a in apus})
+        grupos = [g for g in grupos if g["id"] in dentro]
+    ids = [a.id for a in apus[:tope]]
     L = _t(ApuLinea)
     costos = _costo(lector.execute(select(L.apu_id, func.sum(L.cantidad * L.precio_unitario),
                                           func.sum(case((or_(L.cantidad.is_(None), L.precio_unitario.is_(None)), 1), else_=0)))
                                    .where(L.apu_id.in_(ids)).group_by(L.apu_id)).all()) if ids else {}
     lineas = dict(lector.execute(select(L.apu_id, func.count()).where(L.apu_id.in_(ids)).group_by(L.apu_id)).all()) if ids else {}
     items = []
-    for a in apus[:MAX_FILAS_VISTA_PREVIA]:
+    for a in apus[:tope]:
         costo, incompleto = costos.get(a.id, (None, False))
         items.append({"id": a.id, "codigo": a.codigo, "nombre": a.nombre, "unidad": a.unidad, "grupo_id": a.grupo_id,
                       "lineas": int(lineas.get(a.id, 0)), "costo_directo": costo, "incompleto": incompleto})
-    return {"grupos": grupos, "items": items, "total_items": total, "truncado": total > MAX_FILAS_VISTA_PREVIA}
+    return {"grupos": grupos, "items": items, "total_items": total, "truncado": tope is not None and total > tope}
 
 
-def _contenido_proyecto(lector: Session, prid: int) -> dict:
+def _contenido_proyecto(lector: Session, prid: int, seleccion: Optional[Sequence[int]] = None, tope: Optional[int] = MAX_FILAS_VISTA_PREVIA) -> dict:
     modulos = lector.execute(select(_t(Modulo).id, _t(Modulo).codigo, _t(Modulo).nombre).where(_t(Modulo).proyecto_id == prid).order_by(_t(Modulo).orden)).all()
     mids = [m.id for m in modulos]
-    filas = lector.execute(select(_t(Item).id, _t(Item).modulo_id, _t(Item).descripcion, _t(Item).unidad, _t(Item).cantidad_texto)
-                           .where(_t(Item).modulo_id.in_(mids)).order_by(_t(Item).modulo_id, _t(Item).orden).limit(MAX_FILAS_VISTA_PREVIA + 1)).all() if mids else []
+    cond = [_t(Item).modulo_id.in_(mids)] + ([] if seleccion is None else [_t(Item).id.in_(seleccion)])
+    consulta = select(_t(Item).id, _t(Item).modulo_id, _t(Item).descripcion, _t(Item).unidad, _t(Item).cantidad_texto).where(*cond).order_by(_t(Item).modulo_id, _t(Item).orden)
+    filas = lector.execute(consulta if tope is None else consulta.limit(tope + 1)).all() if mids else []
     por_modulo: dict[int, list] = {}
-    for f in filas[:MAX_FILAS_VISTA_PREVIA]:
+    for f in filas[:tope]:
         por_modulo.setdefault(f.modulo_id, []).append({"id": f.id, "descripcion": f.descripcion, "unidad": f.unidad, "cantidad": f.cantidad_texto})
-    total = lector.scalar(select(func.count()).where(_t(Item).modulo_id.in_(mids))) if mids else 0
+    total = lector.scalar(select(func.count()).where(*cond)) if mids else 0
+    if seleccion is not None:
+        modulos = [m for m in modulos if m.id in por_modulo]
     return {"modulos": [{"id": m.id, "codigo": m.codigo, "nombre": m.nombre, "items": por_modulo.get(m.id, [])} for m in modulos],
-            "total_items": total or 0, "truncado": (total or 0) > MAX_FILAS_VISTA_PREVIA}
+            "total_items": total or 0, "truncado": tope is not None and (total or 0) > tope}
 
 
 def detalle(db: Session, pub_id: int, uid: Optional[int], es_admin: bool = False) -> dict:
     pub = obtener(db, pub_id, uid, es_admin)
     tarjeta = _tarjetas(db, [pub], uid)[0]
     with _lector(db) as lector:
-        contenido = _contenido_biblioteca(lector, pub.biblioteca_id) if pub.tipo == "biblioteca" else _contenido_proyecto(lector, pub.proyecto_id)
+        contenido = (_contenido_biblioteca(lector, pub.biblioteca_id, pub.seleccion) if pub.tipo == "biblioteca"
+                     else _contenido_proyecto(lector, pub.proyecto_id, pub.seleccion))
     es_autor = uid is not None and pub.usuario_id == uid
     distribucion = {str(i): 0 for i in range(1, 6)}
     for est, n in db.execute(select(Calificacion.estrellas, func.count()).where(Calificacion.publicacion_id == pub.id).group_by(Calificacion.estrellas)).all():
@@ -331,6 +366,7 @@ def detalle(db: Session, pub_id: int, uid: Optional[int], es_admin: bool = False
         "puede_reportar": uid is not None and not es_autor,
         "comentarios": comentarios, "motivo_retiro": pub.motivo_retiro if (es_autor or es_admin) else None,
         "con_acceso": con_acceso(db, pub) if es_autor else None,
+        "seleccion": pub.seleccion if es_autor else None,
     }
 
 
@@ -341,6 +377,30 @@ def con_acceso(db: Session, pub: Publicacion) -> list[dict]:
 
 
 # ---------------------------------------------------------------------------------------------------- publicar y editar
+def contenido_propio(db: Session, tipo: str, objeto_id: int) -> dict:
+    """Todo lo que tiene algo MÍO, para elegir qué compartir."""
+    if tipo == "biblioteca":
+        if db.get(Biblioteca, objeto_id) is None:
+            raise ErrorComunidad("Esa biblioteca no existe.", 404)
+        return _contenido_biblioteca(db, objeto_id, tope=None)
+    p = db.get(Proyecto, objeto_id)
+    if tipo not in TIPOS or p is None or p.es_plantilla != (tipo == "plantilla"):
+        raise ErrorComunidad("Eso no existe.", 404)
+    return _contenido_proyecto(db, objeto_id, tope=None)
+
+
+def _seleccion(db: Session, tipo: str, objeto_id: int, item_ids: Optional[Sequence[int]]) -> Optional[list[int]]:
+    """Valida lo que el autor eligió compartir: solo ids de ítems de ESE objeto. None = todo."""
+    if item_ids is None:
+        return None
+    contenido = contenido_propio(db, tipo, objeto_id)
+    filas = contenido["items"] if tipo == "biblioteca" else [i for m in contenido["modulos"] for i in m["items"]]
+    elegidos = sorted(set(item_ids) & {f["id"] for f in filas})
+    if not elegidos:
+        raise ErrorComunidad("Elige al menos un ítem para compartir.")
+    return elegidos
+
+
 def _datos(titulo, descripcion, visibilidad) -> tuple[str, Optional[str], str]:
     t = _limpio(titulo, 200)
     if not t:
@@ -374,7 +434,7 @@ def _region_de(db: Session, pub: Publicacion) -> Optional[str]:
 
 def publicar(db: Session, uid: int, tipo: str, objeto_id: int, titulo: str, descripcion: Optional[str], visibilidad: str,
              comentarios: bool = True, correos: Sequence[str] = (), precios_ciudad: Optional[str] = None, precios_moneda: Optional[str] = None,
-             precios_fecha: Optional[date] = None) -> Publicacion:
+             precios_fecha: Optional[date] = None, item_ids: Optional[Sequence[int]] = None) -> Publicacion:
     """Publica algo PROPIO (la sesión de `db` tiene dueño: lo ajeno no existe para ella)."""
     if tipo not in TIPOS:
         raise ErrorComunidad("Tipo desconocido: usa «biblioteca», «plantilla» o «proyecto».")
@@ -391,6 +451,7 @@ def publicar(db: Session, uid: int, tipo: str, objeto_id: int, titulo: str, desc
     if db.scalar(select(Publicacion.id).where(Publicacion.biblioteca_id == pub.biblioteca_id if tipo == "biblioteca" else Publicacion.proyecto_id == pub.proyecto_id)):
         raise ErrorComunidad("Eso ya está publicado: edita su publicación en lugar de crear otra.", 409)
     pub.titulo, pub.descripcion, pub.visibilidad, pub.comentarios_habilitados = t, d, v, bool(comentarios)
+    pub.seleccion = _seleccion(db, tipo, objeto_id, item_ids)
     ciudad, moneda, fecha = _precios(precios_ciudad, precios_moneda, precios_fecha)
     # Si no dice de qué ciudad son los precios se propone la de la región del objeto, y si no, la de su perfil de comunidad.
     pub.precios_ciudad = ciudad or _region_de(db, pub) or db.scalar(select(PerfilComunidad.ciudad).where(PerfilComunidad.usuario_id == uid))
@@ -415,6 +476,8 @@ def editar(db: Session, uid: int, pub_id: int, cambios: dict) -> Publicacion:
     t, d, v = _datos(cambios.get("titulo", pub.titulo), cambios["descripcion"] if "descripcion" in cambios else pub.descripcion,
                      cambios.get("visibilidad") or pub.visibilidad)
     pub.titulo, pub.descripcion, pub.visibilidad = t, d, v
+    if "item_ids" in cambios:   # ausente = no se toca; null = compartir todo
+        pub.seleccion = _seleccion(db, pub.tipo, pub.biblioteca_id if pub.tipo == "biblioteca" else pub.proyecto_id, cambios["item_ids"])
     if {"precios_ciudad", "precios_moneda", "precios_fecha"} & set(cambios):
         pub.precios_ciudad, pub.precios_moneda, pub.precios_fecha = _precios(
             cambios["precios_ciudad"] if "precios_ciudad" in cambios else pub.precios_ciudad,
@@ -531,7 +594,8 @@ def retirar(db: Session, pub_id: int, motivo: str, restaurar: bool = False) -> N
 
 
 # ---------------------------------------------------------------------------------------------------- llevar a mi cuenta
-def _copia_biblioteca(lector: Session, bid: int, item_ids: Optional[Sequence[int]], grupo_ids: Optional[Sequence[int]]) -> dict:
+def _copia_biblioteca(lector: Session, bid: int, item_ids: Optional[Sequence[int]], grupo_ids: Optional[Sequence[int]],
+                      seleccion: Optional[Sequence[int]] = None) -> dict:
     """Datos simples de una biblioteca (todo, o solo los ítems y grupos pedidos). Sin objetos de la sesión sin dueño."""
     b = lector.get(Biblioteca, bid)
     grupos = {g.id: {"id": g.id, "nombre": g.nombre, "padre_id": g.padre_id} for g in lector.scalars(select(GrupoApu).where(GrupoApu.biblioteca_id == bid)).all()}
@@ -548,12 +612,17 @@ def _copia_biblioteca(lector: Session, bid: int, item_ids: Optional[Sequence[int
                 pendientes += [h["id"] for h in grupos.values() if h["padre_id"] == g]
             pedidos |= set(lector.scalars(select(Apu.id).where(Apu.biblioteca_id == bid, Apu.grupo_id.in_(dentro))).all())
         consulta = consulta.where(Apu.id.in_(pedidos or {-1}))
+    if seleccion is not None:   # el límite del autor manda, pida lo que pida quien la trae
+        consulta = consulta.where(Apu.id.in_(seleccion))
     apus = []
     for a in lector.scalars(consulta).all():
         apus.append({"codigo": a.codigo, "nombre": a.nombre, "unidad": a.unidad, "grupo_id": a.grupo_id, "lineas": [
             {"tipo": l.tipo, "descripcion": l.descripcion, "unidad": l.unidad, "cantidad": l.cantidad, "precio_unitario": l.precio_unitario,
              "origen_rendimiento": l.origen_rendimiento, "estado": l.estado, "formula": l.formula, "fuente": l.fuente}
             for l in a.lineas]})
+    if seleccion is not None:
+        dentro = _con_ancestros(grupos, {a["grupo_id"] for a in apus})
+        grupos = {k: v for k, v in grupos.items() if k in dentro}
     return {"nombre": b.nombre, "grupos": grupos, "apus": apus}
 
 
@@ -605,13 +674,16 @@ def _insertar_en_biblioteca(db: Session, destino: Biblioteca, copia: dict) -> tu
     return agregados, omitidos
 
 
-def _copia_proyecto(lector: Session, prid: int, modulo_ids: Optional[Sequence[int]], item_ids: Optional[Sequence[int]]) -> dict:
+def _copia_proyecto(lector: Session, prid: int, modulo_ids: Optional[Sequence[int]], item_ids: Optional[Sequence[int]],
+                    seleccion: Optional[Sequence[int]] = None) -> dict:
     p = lector.get(Proyecto, prid)
     parcial = modulo_ids is not None or item_ids is not None
+    permitidos = None if seleccion is None else set(seleccion)
     modulos = []
     apus: dict[int, dict] = {}
     for m in lector.scalars(select(Modulo).where(Modulo.proyecto_id == prid).options(selectinload(Modulo.items)).order_by(Modulo.orden)).all():
         items = [i for i in m.items if not parcial or (m.id in set(modulo_ids or ())) or i.id in set(item_ids or ())]
+        items = [i for i in items if permitidos is None or i.id in permitidos]
         if not items:
             continue
         for i in items:
@@ -677,9 +749,9 @@ def llevar(db: Session, uid: int, es_admin: bool, pub_id: int, destino: str = "n
     firma = f"Traída de la comunidad: «{pub.titulo}», de {autor.nombre if autor else 'otra persona'}."
     parcial = item_ids is not None or grupo_ids is not None or modulo_ids is not None
     with _lector(db) as lector:
-        copia = (_copia_biblioteca(lector, pub.biblioteca_id, item_ids, grupo_ids) if pub.tipo == "biblioteca"
-                 else _copia_proyecto(lector, pub.proyecto_id, modulo_ids, item_ids))
-    if parcial and not (copia["apus"] if pub.tipo == "biblioteca" else copia["modulos"]):
+        copia = (_copia_biblioteca(lector, pub.biblioteca_id, item_ids, grupo_ids, pub.seleccion) if pub.tipo == "biblioteca"
+                 else _copia_proyecto(lector, pub.proyecto_id, modulo_ids, item_ids, pub.seleccion))
+    if (parcial or pub.seleccion is not None) and not (copia["apus"] if pub.tipo == "biblioteca" else copia["modulos"]):
         raise ErrorComunidad("Elige al menos un elemento que llevar.")
 
     if pub.tipo == "biblioteca":

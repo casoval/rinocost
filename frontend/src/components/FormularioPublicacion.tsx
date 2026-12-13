@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import type { Visibilidad } from '../tiposComunidad';
+import type { TipoPublicacion, Visibilidad } from '../tiposComunidad';
+import { SelectorCompartir } from './SelectorCompartir';
 
 export interface ValoresPublicacion {
   titulo: string;
@@ -12,11 +13,15 @@ export interface ValoresPublicacion {
   precios_ciudad: string;
   precios_moneda: string;
   precios_fecha: string;
+  /** Ítems que se comparten (null o ausente = todo). */
+  item_ids?: number[] | null;
 }
 
 export const hoyISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 interface Props {
+  tipo: TipoPublicacion;
+  objetoId: number;
   inicial: ValoresPublicacion;
   textoBoton: string;
   ocupado: boolean;
@@ -33,10 +38,10 @@ const OPCIONES: { id: Visibilidad; titulo: string; ayuda: string }[] = [
 export const separarCorreos = (texto: string) => [...new Set(texto.split(/[\s,;]+/).map((c) => c.trim().toLowerCase()).filter(Boolean))];
 
 /** Qué se publica y quién lo ve. Sirve para publicar por primera vez y para cambiar una publicación. */
-export function FormularioPublicacion({ inicial, textoBoton, ocupado, onGuardar, onCancelar }: Props) {
+export function FormularioPublicacion({ tipo, objetoId, inicial, textoBoton, ocupado, onGuardar, onCancelar }: Props) {
   const [v, setV] = useState({ ...inicial, correosTexto: inicial.correos.join('\n') });
   const cambiar = <K extends keyof typeof v>(k: K, valor: (typeof v)[K]) => setV((x) => ({ ...x, [k]: valor }));
-  const valido = v.titulo.trim().length > 0 && (v.precios_moneda === '' || /^[A-Z]{3}$/.test(v.precios_moneda));
+  const valido = v.titulo.trim().length > 0 && v.item_ids?.length !== 0 && (v.precios_moneda === '' || /^[A-Z]{3}$/.test(v.precios_moneda));
 
   return (
     <form className="form-pub" onSubmit={(e) => { e.preventDefault(); if (valido) onGuardar({ ...v, correos: v.visibilidad === 'usuarios' ? separarCorreos(v.correosTexto) : [] }); }}>
@@ -46,6 +51,7 @@ export function FormularioPublicacion({ inicial, textoBoton, ocupado, onGuardar,
       <label className="campo-bloque">Descripción <span className="tenue">(opcional: qué incluye, de dónde salen los datos, para qué sirve)</span>
         <textarea className="campo" rows={3} value={v.descripcion} maxLength={2000} onChange={(e) => cambiar('descripcion', e.target.value)} />
       </label>
+      <SelectorCompartir tipo={tipo} objetoId={objetoId} valor={v.item_ids ?? null} onCambio={(ids) => cambiar('item_ids', ids)} />
       <fieldset className="form-pub-precios">
         <legend>Sobre los precios</legend>
         <p className="tenue">Ayuda a quien la lleve a saber si le sirve: los precios cambian según la ciudad y el momento.</p>

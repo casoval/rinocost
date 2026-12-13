@@ -18,6 +18,8 @@ export interface PublicacionTarjeta {
   autor: AutorComunidad;
   precios: PreciosPublicacion;
   es_mia: boolean;
+  /** La autora comparte solo una parte. */
+  parcial?: boolean;
   calificacion: { promedio: number | null; total: number };
   llevadas: number;
   ya_llevada: boolean;
@@ -69,6 +71,8 @@ export interface PublicacionDetalle extends PublicacionTarjeta {
   motivo_retiro: string | null;
   /** Solo la autora ve con quién compartió. */
   con_acceso: PersonaConAcceso[] | null;
+  /** Solo la autora: ids de los ítems que comparte (null = todo). */
+  seleccion?: number[] | null;
 }
 
 export interface PublicarIn {
@@ -82,12 +86,16 @@ export interface PublicarIn {
   precios_ciudad?: string;
   precios_moneda?: string;
   precios_fecha?: string;
+  /** Compartir solo estos ítems. */
+  item_ids?: number[];
 }
 
 export interface EditarPublicacionIn {
   titulo?: string; descripcion?: string; visibilidad?: Visibilidad; comentarios_habilitados?: boolean;
   /** Vacío = quitarlo. */
   precios_ciudad?: string; precios_moneda?: string; precios_fecha?: string | null;
+  /** null = compartir todo. */
+  item_ids?: number[] | null;
 }
 
 /** Mi perfil en la comunidad (lo que yo edito). `nombre_real` solo lo veo yo. */

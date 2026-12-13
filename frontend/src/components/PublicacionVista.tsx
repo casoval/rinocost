@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api, mensajeDe } from '../api';
 import type { BibliotecaOut } from '../types';
 import { useUsuarioOpcional } from '../sesion';
 import { enlaces, recordarDestino } from '../ruta';
 import { usePublicaciones } from '../publicaciones';
-import type { ContenidoBiblioteca, ContenidoProyecto, ItemBibPrevia, LlevarOut, PublicacionDetalle } from '../tiposComunidad';
+import type { ContenidoBiblioteca, ContenidoProyecto, LlevarOut, PublicacionDetalle } from '../tiposComunidad';
 import { antiguedadPrecios, fechaCorta } from '../formatoComunidad';
 import { Avatar } from './Avatar';
 import { DialogoReporte, type ObjetivoReporte } from './DialogoReporte';
 import { EntradaEstrellas, Estrellas } from './Estrellas';
 import { FormularioPublicacion } from './FormularioPublicacion';
+import { ContenidoBib, ContenidoProy } from './ContenidoCompartido';
 import { IconoPin, IconoTipo, NOMBRE_TIPO, cifrasTexto } from './TarjetaPublicacion';
 import './comunidad.css';
 import './cmx.css';
@@ -19,7 +20,6 @@ const fecha = new Intl.DateTimeFormat('es-BO', { dateStyle: 'medium' });
 const fechaHora = new Intl.DateTimeFormat('es-BO', { dateStyle: 'medium', timeStyle: 'short' });
 interface Seleccion { items: Set<number>; modulos: Set<number> }
 const vacia = (): Seleccion => ({ items: new Set(), modulos: new Set() });
-const norm = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 interface Props {
   id: number;
@@ -220,6 +220,7 @@ function Contenido({ det, seleccion, onSeleccion }: { det: PublicacionDetalle; s
   return (
     <section className="panel" aria-labelledby="t-inc">
       <h3 id="t-inc">Qué incluye</h3>
+      {det.parcial && <p className="tenue">{det.es_mia ? 'Compartes solo una parte: esto es lo que ven las demás personas.' : 'La persona autora comparte solo una parte.'}</p>}
       {det.tipo === 'biblioteca'
         ? <ContenidoBib c={det.contenido as ContenidoBiblioteca} moneda={det.precios.moneda} items={items} filtro={filtro} setFiltro={setFiltro} puedeElegir={puedeElegir}
                         marcar={(ids, poner) => setItems((s) => alternar(s, ids, poner))} />
@@ -229,101 +230,6 @@ function Contenido({ det, seleccion, onSeleccion }: { det: PublicacionDetalle; s
   );
 }
 
-function ContenidoBib({ c, moneda, items, filtro, setFiltro, puedeElegir, marcar }: {
-  c: ContenidoBiblioteca; moneda: string | null; items: Set<number>; filtro: string; setFiltro: (t: string) => void; puedeElegir: boolean; marcar: (ids: number[], poner: boolean) => void;
-}) {
-  const visibles = useMemo(() => { const f = norm(filtro.trim()); return f ? c.items.filter((i) => norm(i.nombre).includes(f)) : c.items; }, [c.items, filtro]);
-  const porGrupo = useMemo(() => { const m = new Map<number | null, ItemBibPrevia[]>(); for (const i of visibles) { const l = m.get(i.grupo_id) ?? []; l.push(i); m.set(i.grupo_id, l); } return m; }, [visibles]);
-  const hijos = (padre: number | null) => c.grupos.filter((g) => g.padre_id === padre);
-  const dentro = (gid: number): ItemBibPrevia[] => [...(porGrupo.get(gid) ?? []), ...hijos(gid).flatMap((h) => dentro(h.id))];
-
-  const fila = (i: ItemBibPrevia) => (
-    <li key={i.id} className="fila-prev">
-      {puedeElegir && <input type="checkbox" aria-label={`Llevar ${i.nombre}`} checked={items.has(i.id)} onChange={(e) => marcar([i.id], e.target.checked)} />}
-      <span className="fp-nombre">{i.nombre}</span><span className="tenue">{i.unidad}</span>
-      <span className="tenue" title="Costo directo con los precios de la persona autora">{i.costo_directo ? `${!moneda || moneda === 'BOB' ? 'Bs' : moneda} ${Number(i.costo_directo).toLocaleString('es-BO', { minimumFractionDigits: 2 })}${i.incompleto ? '*' : ''}` : '—'}</span>
-    </li>
-  );
-  const grupo = (g: { id: number; nombre: string }): ReactElement | null => {
-    const todos = dentro(g.id);
-    if (filtro && todos.length === 0) return null;
-    const marcados = todos.filter((i) => items.has(i.id)).length;
-    return (
-      <li key={g.id}>
-        <details open={!!filtro}>
-          <summary>
-            {puedeElegir && <input type="checkbox" aria-label={`Llevar todo el grupo ${g.nombre}`} checked={todos.length > 0 && marcados === todos.length}
-                                   ref={(el) => { if (el) el.indeterminate = marcados > 0 && marcados < todos.length; }}
-                                   onClick={(e) => e.stopPropagation()} onChange={(e) => marcar(todos.map((i) => i.id), e.target.checked)} />}
-            <strong>{g.nombre}</strong> <span className="tenue">({todos.length})</span>
-          </summary>
-          <ul className="lista-prev">{(porGrupo.get(g.id) ?? []).map(fila)}{hijos(g.id).map(grupo)}</ul>
-        </details>
-      </li>
-    );
-  };
-  const sueltos = porGrupo.get(null) ?? [];
-  return (
-    <>
-      <div className="barra-prev">
-        <input type="search" className="campo" value={filtro} onChange={(e) => setFiltro(e.target.value)} placeholder="Buscar ítem…" aria-label="Buscar ítem" />
-        {puedeElegir && <><button type="button" className="boton chico" onClick={() => marcar(visibles.map((i) => i.id), true)}>Marcar todo</button>
-          <button type="button" className="boton chico" onClick={() => marcar(c.items.map((i) => i.id), false)}>Quitar marcas</button></>}
-      </div>
-      {!puedeElegir && <p className="tenue">Inicia sesión para marcar lo que quieras llevar.</p>}
-      {c.items.length === 0 ? <p className="tenue">Esta biblioteca no tiene ítems.</p> : (
-        <ul className="lista-prev raiz">
-          {hijos(null).map(grupo)}
-          {sueltos.length > 0 && <li><details open={!!filtro || c.grupos.length === 0}><summary><strong>Sin grupo</strong> <span className="tenue">({sueltos.length})</span></summary><ul className="lista-prev">{sueltos.map(fila)}</ul></details></li>}
-        </ul>
-      )}
-      <p className="tenue">Costo directo = suma de rendimiento × precio de cada línea, con los precios de quien publicó. * = le faltan datos a alguna línea.
-        {c.truncado && ` Se muestran los primeros ${c.items.length.toLocaleString('es-BO')} de ${c.total_items.toLocaleString('es-BO')}; «Llevar todo» trae todos.`}</p>
-    </>
-  );
-}
-
-function ContenidoProy({ c, items, modulos, filtro, setFiltro, puedeElegir, marcarItems, marcarModulo }: {
-  c: ContenidoProyecto; items: Set<number>; modulos: Set<number>; filtro: string; setFiltro: (t: string) => void; puedeElegir: boolean;
-  marcarItems: (ids: number[], poner: boolean) => void; marcarModulo: (id: number, poner: boolean) => void;
-}) {
-  const f = norm(filtro.trim());
-  return (
-    <>
-      <div className="barra-prev"><input type="search" className="campo" value={filtro} onChange={(e) => setFiltro(e.target.value)} placeholder="Buscar ítem…" aria-label="Buscar ítem" /></div>
-      {!puedeElegir && <p className="tenue">Inicia sesión para marcar lo que quieras llevar.</p>}
-      {c.modulos.length === 0 ? <p className="tenue">No tiene módulos.</p> : (
-        <ul className="lista-prev raiz">
-          {c.modulos.map((m) => {
-            const lista = f ? m.items.filter((i) => norm(i.descripcion).includes(f)) : m.items;
-            if (f && lista.length === 0) return null;
-            const entero = modulos.has(m.id);
-            return (
-              <li key={m.id}>
-                <details open={!!f}>
-                  <summary>
-                    {puedeElegir && <input type="checkbox" aria-label={`Llevar el módulo ${m.nombre}`} checked={entero} onClick={(e) => e.stopPropagation()} onChange={(e) => marcarModulo(m.id, e.target.checked)} />}
-                    <strong>{m.codigo ? `${m.codigo} · ` : ''}{m.nombre}</strong> <span className="tenue">({m.items.length})</span>
-                  </summary>
-                  <ul className="lista-prev">
-                    {lista.map((i) => (
-                      <li key={i.id} className="fila-prev">
-                        {puedeElegir && <input type="checkbox" aria-label={`Llevar ${i.descripcion}`} checked={entero || items.has(i.id)} disabled={entero} onChange={(e) => marcarItems([i.id], e.target.checked)} />}
-                        <span className="fp-nombre">{i.descripcion}</span><span className="tenue">{i.unidad}</span><span className="tenue">{i.cantidad}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      <p className="tenue">Las cantidades son las de la persona autora; tú las ajustas al usar la plantilla.{c.truncado && ` Se muestran los primeros ${MAX_PREVIA} ítems; «Llevar todo» trae todos.`}</p>
-    </>
-  );
-}
-const MAX_PREVIA = 3000;
 
 // ---------------------------------------------------------------------------------------------- comentarios
 function Comentarios({ det, usuario, onEntrar, accion, onReportar }: {
@@ -370,14 +276,17 @@ function Administrar({ det, accion, onAviso, onRecargarMias }: {
       <h3 id="t-adm">Administrar mi publicación</h3>
       <FormularioPublicacion
         key={`${det.actualizado_en}-${det.con_acceso?.length ?? 0}`}
-        inicial={{ titulo: det.titulo, descripcion: det.descripcion ?? '', visibilidad: det.visibilidad, comentarios_habilitados: det.comentarios_habilitados, correos: (det.con_acceso ?? []).map((p) => p.correo),
+        tipo={det.tipo} objetoId={det.objeto_id as number}
+        inicial={{ item_ids: det.seleccion ?? null, titulo: det.titulo, descripcion: det.descripcion ?? '', visibilidad: det.visibilidad, comentarios_habilitados: det.comentarios_habilitados, correos: (det.con_acceso ?? []).map((p) => p.correo),
                    precios_ciudad: det.precios.ciudad ?? '', precios_moneda: det.precios.moneda ?? '', precios_fecha: det.precios.fecha ?? '' }}
         textoBoton="Guardar cambios" ocupado={ocupado}
         onGuardar={async (v) => {
           setOcupado(true);
           try {
             await api.comunidadEditar(det.id, { titulo: v.titulo.trim(), descripcion: v.descripcion.trim(), visibilidad: v.visibilidad, comentarios_habilitados: v.comentarios_habilitados,
-              precios_ciudad: v.precios_ciudad.trim(), precios_moneda: v.precios_moneda, precios_fecha: v.precios_fecha || null });
+              precios_ciudad: v.precios_ciudad.trim(), precios_moneda: v.precios_moneda, precios_fecha: v.precios_fecha || null,
+              // Solo se manda si cambió qué se comparte.
+              ...(JSON.stringify(v.item_ids ?? null) === JSON.stringify(det.seleccion ?? null) ? {} : { item_ids: v.item_ids ?? null }) });
             let extra = '';
             if (v.visibilidad === 'usuarios') {
               const r = await api.comunidadAcceso(det.id, v.correos);

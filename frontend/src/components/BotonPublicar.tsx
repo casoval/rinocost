@@ -49,6 +49,7 @@ export function BotonPublicar({ tipo, objetoId, tituloInicial, descripcionInicia
           <h4>Publicar «{tituloInicial}»</h4>
           <p className="tenue">Se publica una ficha con lo que tienes ahora. Quien la lleve a su cuenta recibe una <strong>copia</strong>: no podrá cambiar la tuya.</p>
           <FormularioPublicacion
+            tipo={tipo} objetoId={objetoId}
             inicial={{ titulo: tituloInicial, descripcion: descripcionInicial ?? '', visibilidad: 'publica', comentarios_habilitados: true, correos: [], precios_ciudad: '', precios_moneda: 'BOB', precios_fecha: hoyISO() }}
             textoBoton="Publicar" ocupado={ocupado} onCancelar={() => setAbierto(false)}
             onGuardar={async (v) => {
@@ -56,7 +57,7 @@ export function BotonPublicar({ tipo, objetoId, tituloInicial, descripcionInicia
               try {
                 const p = await api.comunidadPublicar({ tipo, objeto_id: objetoId, titulo: v.titulo.trim(), descripcion: v.descripcion.trim() || undefined,
                   visibilidad: v.visibilidad, comentarios_habilitados: v.comentarios_habilitados, correos: v.correos,
-                  precios_ciudad: v.precios_ciudad.trim() || undefined, precios_moneda: v.precios_moneda || undefined, precios_fecha: v.precios_fecha || undefined });
+                  precios_ciudad: v.precios_ciudad.trim() || undefined, precios_moneda: v.precios_moneda || undefined, precios_fecha: v.precios_fecha || undefined, item_ids: v.item_ids ?? undefined });
                 await recargar();
                 setAbierto(false);
                 onMensaje(`«${p.titulo}» ya está publicada. Puedes verla y administrarla en Comunidad → Mis publicaciones.`);

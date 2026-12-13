@@ -11,7 +11,7 @@ import type {
 } from './types';
 import type {
   AccesoOut, CatalogoOut, EditarPublicacionIn, EstadoReporte, LlevarIn, LlevarOut, MiPerfilComunidad, OrdenCatalogo, PerfilEdicion, PerfilPublicoOut,
-  PublicacionDetalle, PublicacionTarjeta, PublicarIn, ReporteIn, ReportesOut, ResolverReporteIn, ResumenComunidad, TipoPublicacion,
+  PublicacionDetalle, PublicacionTarjeta, PublicarIn, ContenidoBiblioteca, ContenidoProyecto, ReporteIn, ReportesOut, ResolverReporteIn, ResumenComunidad, TipoPublicacion,
   CategoriaForo, EstadoTemaForo, FiltrosForo, ReporteForoIn, ResumenForo, TemaDetalle, TemasOut,
 } from './tiposComunidad';
 import type { ElementoCrudo } from './bim/extraerIfc';
@@ -157,6 +157,7 @@ export const api = {
   comunidadReportar: (d: ReporteIn) => pedir<{ id: number; mensaje: string }>('/comunidad/reportes', J('POST', d)),
   comunidadReportes: (estado: EstadoReporte | 'todos' = 'pendiente') => pedir<ReportesOut>(`/comunidad/reportes?estado=${estado}`),
   comunidadResolverReporte: (id: number, d: ResolverReporteIn) => pedir<{ id: number; estado: EstadoReporte }>(`/comunidad/reportes/${id}/resolver`, J('POST', d)),
+  comunidadContenidoPropio: (tipo: TipoPublicacion, objetoId: number) => pedir<ContenidoBiblioteca | ContenidoProyecto>(`/comunidad/mio/${tipo}/${objetoId}`),
   comunidadPublicar: (d: PublicarIn) => pedir<PublicacionDetalle>('/comunidad/publicaciones', J('POST', d)),
   comunidadEditar: (id: number, d: EditarPublicacionIn) => pedir<PublicacionDetalle>(`/comunidad/publicaciones/${id}`, J('PATCH', d)),
   comunidadDespublicar: (id: number) => pedir<void>(`/comunidad/publicaciones/${id}`, { method: 'DELETE' }),

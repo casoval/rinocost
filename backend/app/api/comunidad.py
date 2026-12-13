@@ -46,6 +46,7 @@ class PublicarIn(BaseModel):
     precios_ciudad: Optional[str] = Field(default=None, max_length=120)   # de qué ciudad son los precios (si no, la de la región o la del perfil)
     precios_moneda: Optional[str] = Field(default=None, max_length=3)
     precios_fecha: Optional[date] = None                                   # a qué fecha están al día (si no, hoy)
+    item_ids: Optional[list[int]] = Field(default=None, max_length=20000)  # compartir solo estos ítems (None = todo)
 
 
 class EditarPublicacionIn(BaseModel):
@@ -56,6 +57,7 @@ class EditarPublicacionIn(BaseModel):
     precios_ciudad: Optional[str] = Field(default=None, max_length=120)
     precios_moneda: Optional[str] = Field(default=None, max_length=3)
     precios_fecha: Optional[date] = None
+    item_ids: Optional[list[int]] = Field(default=None, max_length=20000)
 
 
 class PerfilIn(BaseModel):
@@ -167,10 +169,15 @@ def mias(db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
     return srv.mias(db, u.id)
 
 
+@router.get("/mio/{tipo}/{objeto_id}")
+def contenido_propio(tipo: str, objeto_id: int, db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
+    return _ok(lambda: srv.contenido_propio(db, tipo, objeto_id))
+
+
 @router.post("/publicaciones", status_code=201)
 def publicar(d: PublicarIn, db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
     pub = _ok(lambda: srv.publicar(db, u.id, d.tipo, d.objeto_id, d.titulo, d.descripcion, d.visibilidad, d.comentarios_habilitados, d.correos,
-                                   d.precios_ciudad, d.precios_moneda, d.precios_fecha))
+                                   d.precios_ciudad, d.precios_moneda, d.precios_fecha, d.item_ids))
     return srv.detalle(db, pub.id, u.id)
 
 

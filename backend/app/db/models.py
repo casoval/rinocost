@@ -806,6 +806,8 @@ class Publicacion(Base):
     precios_ciudad: Mapped[Optional[str]] = mapped_column(String(120))
     precios_moneda: Mapped[Optional[str]] = mapped_column(String(3))   # código de 3 letras: BOB, USD…
     precios_fecha: Mapped[Optional[date]] = mapped_column(Date)
+    # Compartir solo una parte: ids de los ítems (APU de la biblioteca o ítems del proyecto) que se comparten. NULL = todo.
+    seleccion: Mapped[Optional[list]] = mapped_column(JSON(none_as_null=True))
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
     actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
 

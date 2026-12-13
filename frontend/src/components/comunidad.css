@@ -111,3 +111,6 @@
   .fila-prev { grid-template-columns:auto 1fr auto; }
   .fila-prev > :nth-child(4) { display:none; }
 }
+
+/* Elegir qué compartir */
+.selector-compartir { max-height:40vh; overflow:auto; border:1px solid var(--linea); border-radius:10px; padding:8px; }

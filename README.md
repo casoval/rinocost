@@ -1387,3 +1387,8 @@ el total»); exportar la comparación de variantes a Excel/PDF; usar la antigüe
   **Hojas para pegar:** la primera hoja de cada renglón lleva la tabla y las que continúan, solo el Gantt a todo el ancho (`repetir_nombres: false`, ahora el valor por defecto de la pantalla; el de la API sigue en `true`).
   Las hojas de un mismo renglón dejan el mismo alto de título, así la escala y las filas quedan a la misma altura y, recortadas y pegadas, forman una sola hoja continua.
   Con un plazo muy corto (≈ menos de 33 días por semanas, 16 por días en carta horizontal) caben en una hoja y la vista previa dice qué parte del ancho ocupan. No hay marcas de recorte ni solape entre hojas: se pega a tope.
+
+## Comunidad: compartir o traer solo una parte
+
+- **Compartir:** al publicar (o desde la ficha publicada) se elige «Todo» o «Solo algunos ítems». Lo no elegido no se ve, no se cuenta y no se puede traer; lo que se agregue después no se comparte solo. Columna `publicacion.seleccion` (migración 0024).
+- **Traer:** en la ficha, «Elegir qué llevar» permite «Llevar todo» o «Llevar solo lo marcado».
