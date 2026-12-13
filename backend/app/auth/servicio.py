@@ -12,6 +12,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..db import alcance
@@ -48,7 +49,9 @@ def normalizar_correo(correo: str) -> str:
     return c
 
 
-def crear_usuario(db: Session, correo: str, nombre: str, clave: str, rol: str = "usuario") -> Usuario:
+def crear_usuario(db: Session, correo: str, nombre: str, clave: str, rol: str = "usuario", verificado: bool = False) -> Usuario:
+    """Crea la cuenta directamente (sin código al correo). La usan `crear_admin` (con verificado=True: lo crea alguien de confianza en la
+    consola del servidor), las pruebas y el registro antiguo reabierto con REGISTRO_SIN_VERIFICAR=1. El registro público usa `registro.py`."""
     if rol not in ROLES:
         raise ErrorCuenta(f"Rol desconocido: {rol}.")
     correo = normalizar_correo(correo)
@@ -59,11 +62,24 @@ def crear_usuario(db: Session, correo: str, nombre: str, clave: str, rol: str = 
         raise ErrorCuenta("El nombre es demasiado largo.")
     if (motivo := claves.validar_fuerza(clave)) is not None:
         raise ErrorCuenta(motivo)
+    return _guardar_usuario(db, correo, nombre, claves.hashear(clave), rol, verificado)
+
+
+def crear_usuario_verificado(db: Session, correo: str, nombre: str, clave_hash: str) -> Usuario:
+    """Cuenta que nace del registro con código: la contraseña ya viene con hash y el correo ya se confirmó."""
+    return _guardar_usuario(db, correo, nombre, clave_hash, "usuario", True)
+
+
+def _guardar_usuario(db: Session, correo: str, nombre: str, clave_hash: str, rol: str, verificado: bool) -> Usuario:
     if db.scalar(select(Usuario.id).where(Usuario.correo == correo)) is not None:
         raise ErrorCuenta("Ya existe una cuenta con ese correo.", 409)
-    u = Usuario(correo=correo, nombre=nombre, clave_hash=claves.hashear(clave), rol=rol)
+    u = Usuario(correo=correo, nombre=nombre, clave_hash=clave_hash, rol=rol, correo_verificado_en=_ahora() if verificado else None)
     db.add(u)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as e:  # dos registros del mismo correo a la vez: gana el primero
+        db.rollback()
+        raise ErrorCuenta("Ya existe una cuenta con ese correo.", 409) from e
     _sembrar_datos_iniciales(db, u)
     return u
 

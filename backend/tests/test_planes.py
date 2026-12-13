@@ -1,6 +1,8 @@
 """Planes, descuentos, promociones, suscripciones y límites (etapa 0.3)."""
 import importlib.util
+import os
 import unittest
+os.environ.setdefault("REGISTRO_SIN_VERIFICAR", "1")  # estas pruebas crean cuentas por el registro antiguo (sin código al correo)
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 

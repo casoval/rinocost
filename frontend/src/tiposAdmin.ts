@@ -38,6 +38,9 @@ export interface UsuarioAdmin {
   id: number; correo: string; nombre: string; rol: 'usuario' | 'admin'; activo: boolean; creado_en: string; ultimo_acceso: string | null;
   plan_codigo: string | null; plan_nombre: string | null; estado_plan: 'gratis' | 'vigente' | 'en_gracia'; plan_fin: string | null;
   uso: { proyectos: number; plantillas: number; bibliotecas: number };
+  correo_verificado: boolean;
+  /** Datos personales (null en cuentas que todavía no los completaron). La fecha de nacimiento no sale del servidor: solo la edad. */
+  perfil: { pais: string | null; ciudad: string | null; telefono: string | null; profesion: string | null; como_supo: string | null; empresa: string | null; edad: number | null; completo: boolean } | null;
 }
 export interface RegistroAuditoria {
   id: number; fecha: string; actor_id: number | null; accion: string; objeto: string | null; detalle: Record<string, unknown> | null; ip: string | null;

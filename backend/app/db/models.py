@@ -433,8 +433,61 @@ class Usuario(Base):
     ultimo_acceso: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     intentos_fallidos: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     bloqueado_hasta: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    correo_verificado_en: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))  # None = el correo nunca se confirmó con un código
 
     sesiones: Mapped[list["Sesion"]] = relationship(back_populates="usuario", cascade="all, delete-orphan")
+
+
+class PerfilUsuario(Base):
+    """Datos personales que se piden al registrarse (1 a 1 con la cuenta). Todo es opcional en la base porque las cuentas anteriores no lo tienen:
+    qué falta para considerarlo completo lo decide `auth/perfil.py`. El celular se guarda en formato internacional (E.164, «+59171234567»).
+    Aparte de `PerfilComunidad`, que es lo que se ve en público: estos datos NO se muestran a otras personas.
+    """
+
+    __tablename__ = "perfil_usuario"
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), primary_key=True)
+    nombres: Mapped[Optional[str]] = mapped_column(String(80))
+    apellidos: Mapped[Optional[str]] = mapped_column(String(80))
+    pais: Mapped[Optional[str]] = mapped_column(String(2))  # país de residencia, ISO 3166-1 alfa-2
+    ciudad: Mapped[Optional[str]] = mapped_column(String(120))
+    telefono: Mapped[Optional[str]] = mapped_column(String(20))  # E.164
+    telefono_pais: Mapped[Optional[str]] = mapped_column(String(2))  # el país elegido en el selector (+1 sirve para varios)
+    fecha_nacimiento: Mapped[Optional[date]] = mapped_column(Date)
+    profesion: Mapped[Optional[str]] = mapped_column(String(30))  # código de la lista de auth/opciones.py
+    profesion_otro: Mapped[Optional[str]] = mapped_column(String(80))
+    como_supo: Mapped[Optional[str]] = mapped_column(String(30))  # «¿Cómo supo de la aplicación?»: código de la lista
+    como_supo_detalle: Mapped[Optional[str]] = mapped_column(String(120))
+    empresa: Mapped[Optional[str]] = mapped_column(String(120))
+    acepta_novedades: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    acepto_terminos_en: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    version_terminos: Mapped[Optional[str]] = mapped_column(String(20))
+    actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+
+
+class RegistroPendiente(Base):
+    """Alguien que pidió crear su cuenta y todavía no escribió el código que le llegó al correo. La cuenta NO existe hasta entonces.
+
+    Guarda la contraseña ya con hash y del código solo un hash con sal (vive 10 minutos). Los contadores sirven para limitar los envíos
+    (por correo, por IP y en total) y los intentos de adivinar el código. Al verificar, la fila pierde la clave y el código pero se queda
+    24 horas (`verificado_en`) para que esos envíos sigan contando en los límites; después, las filas viejas se borran solas.
+    """
+
+    __tablename__ = "registro_pendiente"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    correo: Mapped[str] = mapped_column(String(254), unique=True)
+    nombres: Mapped[str] = mapped_column(String(80))
+    apellidos: Mapped[str] = mapped_column(String(80))
+    clave_hash: Mapped[str] = mapped_column(String(255))
+    sal: Mapped[str] = mapped_column(String(32))
+    codigo_hash: Mapped[str] = mapped_column(String(64))
+    expira_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    intentos: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # veces que se escribió mal el código vigente
+    envios_hora: Mapped[int] = mapped_column(Integer, default=1, server_default="1")  # correos enviados en la ventana de una hora
+    ventana_desde: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+    ultimo_envio_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora, index=True)
+    ip: Mapped[Optional[str]] = mapped_column(String(64), index=True)
+    verificado_en: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))  # ya se creó la cuenta: la fila queda 24 h solo para contar envíos
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
 
 
 class Sesion(Base):

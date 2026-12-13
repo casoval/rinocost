@@ -5,7 +5,9 @@ Se usan sesiones y cookies reales (aquí NO se usa usuario_de_prueba) sobre una 
 """
 import importlib.util
 import re
+import os
 import unittest
+os.environ.setdefault("REGISTRO_SIN_VERIFICAR", "1")  # estas pruebas crean cuentas por el registro antiguo (sin código al correo)
 
 HAY_DEPS = all(importlib.util.find_spec(m) for m in ("sqlalchemy", "pydantic", "fastapi", "httpx"))
 if HAY_DEPS:

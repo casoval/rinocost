@@ -4,7 +4,9 @@ Sesiones y cookies reales (no `usuario_de_prueba`) sobre una base SQLite en memo
 nada depende del borrado en cascada de la base.
 """
 import importlib.util
+import os
 import unittest
+os.environ.setdefault("REGISTRO_SIN_VERIFICAR", "1")  # estas pruebas crean cuentas por el registro antiguo (sin código al correo)
 
 HAY = all(importlib.util.find_spec(m) for m in ("sqlalchemy", "fastapi", "httpx"))
 if HAY:

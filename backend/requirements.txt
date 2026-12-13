@@ -19,3 +19,7 @@ alembic>=1.16
 google-genai>=2.8
 # Próximos pasos (aún sin usar):
 # rapidfuzz>=3.6
+
+# Cuentas con verificación de correo por código (registro público)
+phonenumbers>=8.13
+dnspython>=2.4

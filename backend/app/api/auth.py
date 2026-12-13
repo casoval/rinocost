@@ -2,9 +2,10 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
 
-from ..auth import ajustes, servicio
+from ..auth import ajustes, opciones, perfil, registro as registro_con_codigo, servicio
 from ..auth.dependencias import token_de, usuario_actual
-from ..auth.esquemas import CambiarClaveIn, LoginIn, RegistroIn, UsuarioOut
+from ..auth.esquemas import (CambiarClaveIn, EnvioOut, LoginIn, PerfilIn, PerfilOut, RegistroIn, ReenviarCodigoIn, SolicitarRegistroIn,
+                             UsuarioOut, VerificarCodigoIn)
 from ..db.models import Usuario
 from ..db.session import get_db
 
@@ -20,17 +21,69 @@ def _poner_cookie(resp: Response, token: str) -> None:
                     samesite="lax", secure=ajustes.cookie_segura(), path="/")
 
 
-def _abrir(db: Session, request: Request, resp: Response, u: Usuario) -> Usuario:
-    # La IP es la de la conexión. Detrás de un proxy habrá que leer su cabecera, y solo si es de confianza.
-    ip = request.client.host if request.client else None
-    _poner_cookie(resp, servicio.abrir_sesion(db, u, ajustes.dias_de_sesion(), ip, request.headers.get("user-agent")))
-    return u
+def _ip(request: Request) -> str | None:
+    # La IP es la de la conexión. Detrás de un proxy hay que arrancar uvicorn con --proxy-headers (viene activado) y que nginx mande
+    # X-Forwarded-For; si no, todas llegan como 127.0.0.1 y los límites por IP se ignoran (los límites por correo y total siguen).
+    return request.client.host if request.client else None
+
+
+def _salida(db: Session, u: Usuario) -> UsuarioOut:
+    return UsuarioOut(id=u.id, correo=u.correo, nombre=u.nombre, rol=u.rol, correo_verificado=u.correo_verificado_en is not None,
+                      perfil_completo=perfil.completo(perfil.de(db, u)))
+
+
+def _abrir(db: Session, request: Request, resp: Response, u: Usuario) -> UsuarioOut:
+    _poner_cookie(resp, servicio.abrir_sesion(db, u, ajustes.dias_de_sesion(), _ip(request), request.headers.get("user-agent")))
+    return _salida(db, u)
+
+
+def _exigir_registro_abierto() -> None:
+    if not ajustes.registro_abierto():
+        raise HTTPException(status_code=403, detail="El registro de cuentas nuevas está cerrado por ahora.")
+
+
+@router.get("/opciones-registro")
+def opciones_registro():
+    """Listas del formulario de registro (profesiones, «cómo supo de nosotros»), edad mínima y versión de los términos."""
+    return opciones.como_json()
+
+
+@router.post("/registro/solicitar", response_model=EnvioOut, status_code=202)
+def solicitar_registro(datos: SolicitarRegistroIn, request: Request, db: Session = Depends(get_db)):
+    """Paso 1: guarda la solicitud y manda un código de 6 dígitos al correo. La cuenta todavía no existe."""
+    _exigir_registro_abierto()
+    try:
+        return registro_con_codigo.solicitar(db, datos.correo, datos.nombres, datos.apellidos, datos.clave, _ip(request))
+    except servicio.ErrorCuenta as e:
+        raise _error(e) from e
+
+
+@router.post("/registro/reenviar", response_model=EnvioOut, status_code=202)
+def reenviar_codigo(datos: ReenviarCodigoIn, request: Request, db: Session = Depends(get_db)):
+    _exigir_registro_abierto()
+    try:
+        return registro_con_codigo.reenviar(db, datos.correo, _ip(request))
+    except servicio.ErrorCuenta as e:
+        raise _error(e) from e
+
+
+@router.post("/registro/verificar", response_model=UsuarioOut, status_code=201)
+def verificar_registro(datos: VerificarCodigoIn, request: Request, resp: Response, db: Session = Depends(get_db)):
+    """Paso 2: con el código correcto se crea la cuenta y queda la sesión abierta."""
+    _exigir_registro_abierto()
+    try:
+        u = registro_con_codigo.verificar(db, datos.correo, datos.codigo)
+    except servicio.ErrorCuenta as e:
+        raise _error(e) from e
+    return _abrir(db, request, resp, u)
 
 
 @router.post("/registro", response_model=UsuarioOut, status_code=201)
 def registro(datos: RegistroIn, request: Request, resp: Response, db: Session = Depends(get_db)):
-    if not ajustes.registro_abierto():
-        raise HTTPException(status_code=403, detail="El registro de cuentas nuevas está cerrado por ahora.")
+    """Registro antiguo, sin verificar el correo. Solo existe si REGISTRO_SIN_VERIFICAR=1 (desarrollo y pruebas)."""
+    _exigir_registro_abierto()
+    if not ajustes.registro_sin_verificar():
+        raise HTTPException(status_code=403, detail="Para crear una cuenta hay que verificar el correo: usa el registro con código.")
     try:
         u = servicio.crear_usuario(db, datos.correo, datos.nombre, datos.clave)
     except servicio.ErrorCuenta as e:
@@ -56,8 +109,31 @@ def logout(request: Request, resp: Response, db: Session = Depends(get_db)):
 
 
 @router.get("/yo", response_model=UsuarioOut)
-def yo(u: Usuario = Depends(usuario_actual)):
-    return u
+def yo(u: Usuario = Depends(usuario_actual), db: Session = Depends(get_db)):
+    return _salida(db, u)
+
+
+@router.get("/perfil", response_model=PerfilOut)
+def ver_perfil(u: Usuario = Depends(usuario_actual), db: Session = Depends(get_db)):
+    """Los datos personales de quien tiene la sesión. Si todavía no hay perfil, se ofrece su nombre como punto de partida."""
+    p = perfil.de(db, u)
+    if p is None:
+        return PerfilOut(nombres=u.nombre, faltan=perfil.faltantes(None))
+    falta = perfil.faltantes(p)
+    return PerfilOut(
+        nombres=p.nombres or "", apellidos=p.apellidos or "", pais=p.pais, ciudad=p.ciudad, telefono=p.telefono, telefono_pais=p.telefono_pais,
+        fecha_nacimiento=p.fecha_nacimiento, profesion=p.profesion, profesion_otro=p.profesion_otro, como_supo=p.como_supo,
+        como_supo_detalle=p.como_supo_detalle, empresa=p.empresa, acepta_novedades=p.acepta_novedades,
+        acepto_terminos="terminos" not in falta, completo=not falta, faltan=falta)
+
+
+@router.put("/perfil", response_model=UsuarioOut)
+def guardar_perfil(datos: PerfilIn, u: Usuario = Depends(usuario_actual), db: Session = Depends(get_db)):
+    try:
+        perfil.guardar(db, u, datos.model_dump())
+    except servicio.ErrorCuenta as e:
+        raise _error(e) from e
+    return _salida(db, u)
 
 
 @router.post("/cambiar-clave", status_code=204)

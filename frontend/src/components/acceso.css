@@ -13,3 +13,41 @@
 .acceso-tarjeta .boton { justify-self:stretch; }
 .acceso-cambio { all:unset; justify-self:center; cursor:pointer; color:var(--plano); font-size:.9rem; text-decoration:underline; }
 .acceso-cambio:focus-visible { outline:2px solid var(--plano); outline-offset:2px; }
+
+/* --- Registro con código y perfil personal --- */
+.acceso-tarjeta.ancha { max-width:520px; }
+.acceso-tarjeta select { padding:9px 10px; font:inherit; color:var(--tinta); background:var(--superficie); border:1px solid var(--linea); border-radius:6px; }
+.acceso-tarjeta select:focus-visible { outline:2px solid var(--plano); outline-offset:1px; }
+.acceso-tarjeta input[aria-invalid="true"] { border-color:var(--error); }
+.acceso-cuadricula { display:grid; grid-template-columns:1fr 1fr; gap:12px; align-items:start; }
+@media (max-width:359px) { .acceso-cuadricula { grid-template-columns:1fr; } }
+.acceso-cuadricula > * { min-width:0; }
+.campo { display:grid; gap:4px; }
+.campo-titulo { font-size:.9rem; color:var(--tinta-2); }
+.acceso-opcional { font-size:.8rem; opacity:.85; }
+.acceso-explica { margin:0; text-align:center; color:var(--tinta-2); font-size:.92rem; line-height:1.45; overflow-wrap:anywhere; }
+.acceso-explica strong { color:var(--tinta); }
+.acceso-info { margin:0; padding:8px 10px; border-radius:6px; background:var(--ok-fondo); color:var(--ok); font-size:.9rem; }
+.acceso-ayuda.centrado { margin:0; text-align:center; color:var(--tinta-2); }
+.acceso-error.chico { padding:6px 8px; font-size:.82rem; }
+
+.acceso-codigo { display:grid; gap:12px; }
+.acceso-tarjeta .acceso-codigo-campo { padding:12px 10px 12px calc(10px + .5em); text-align:center; font-size:1.7rem; letter-spacing:.5em; font-family:ui-monospace,Consolas,Menlo,monospace; }
+.acceso-acciones-codigo { display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.acceso-cambio:disabled { opacity:.5; cursor:not-allowed; text-decoration:none; }
+
+.clave-fila { display:grid; grid-template-columns:1fr auto; gap:8px; align-items:center; }
+.clave-fila input { min-width:0; }
+.clave-ver { padding:8px 10px; font:inherit; font-size:.85rem; color:var(--plano); background:none; border:1px solid var(--linea); border-radius:6px; cursor:pointer; }
+.clave-ver:hover { border-color:var(--plano); }
+.clave-ver:focus-visible { outline:2px solid var(--plano); outline-offset:1px; }
+
+.acceso-tarjeta label.casilla { display:flex; align-items:flex-start; gap:10px; font-size:.9rem; color:var(--tinta); line-height:1.35; cursor:pointer; }
+.acceso-tarjeta input[type="checkbox"] { flex:none; width:18px; height:18px; margin:1px 0 0; padding:0; accent-color:var(--plano); }
+
+.perfil-progreso { display:grid; gap:6px; font-size:.85rem; color:var(--tinta-2); }
+.perfil-barra { height:6px; border-radius:3px; background:var(--plano-suave); overflow:hidden; }
+.perfil-barra i { display:block; height:100%; background:var(--plano); }
+.perfil-botones { display:flex; gap:10px; }
+.perfil-botones .boton { flex:1; }
+@media (prefers-reduced-motion:no-preference) { .perfil-barra i { transition:width .25s; } }

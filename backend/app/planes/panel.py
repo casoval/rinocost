@@ -8,8 +8,9 @@ from typing import Optional
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from ..auth import opciones, perfil as perfil_personal
 from ..auth.servicio import con_zona
-from ..db.models import Biblioteca, Plan, Proyecto, Suscripcion, Usuario
+from ..db.models import Biblioteca, PerfilUsuario, Plan, Proyecto, Suscripcion, Usuario
 from . import servicio
 
 TOPE_LISTA = 500
@@ -25,6 +26,18 @@ def _usos(db: Session, ids: list[int]) -> dict[int, dict[str, int]]:
     for uid, n in db.execute(select(Biblioteca.usuario_id, func.count()).where(Biblioteca.usuario_id.in_(ids)).group_by(Biblioteca.usuario_id)):
         uso[uid]["bibliotecas"] = n
     return uso
+
+
+def _datos_de_perfil(p: Optional[PerfilUsuario]) -> Optional[dict]:
+    """Lo que el administrador ve del perfil personal. La fecha de nacimiento exacta no sale de la base: solo la edad."""
+    if p is None:
+        return None
+    profesion = p.profesion_otro if p.profesion == "otro" and p.profesion_otro else dict(opciones.PROFESIONES).get(p.profesion or "", p.profesion)
+    como = dict(opciones.COMO_SUPO).get(p.como_supo or "", p.como_supo)
+    if p.como_supo_detalle:
+        como = f"{como}: {p.como_supo_detalle}" if como else p.como_supo_detalle
+    return {"pais": p.pais, "ciudad": p.ciudad, "telefono": p.telefono, "profesion": profesion, "como_supo": como, "empresa": p.empresa,
+            "edad": perfil_personal.edad(p.fecha_nacimiento) if p.fecha_nacimiento else None, "completo": perfil_personal.completo(p)}
 
 
 def listar_usuarios(db: Session, texto: Optional[str] = None, rol: Optional[str] = None, activo: Optional[bool] = None,
@@ -47,6 +60,7 @@ def listar_usuarios(db: Session, texto: Optional[str] = None, rol: Optional[str]
             subs.setdefault(s.usuario_id, []).append(s)
     gratis = db.scalar(select(Plan).where(Plan.codigo == servicio.GRATIS))
     uso = _usos(db, ids)
+    perfiles = {p.usuario_id: p for p in db.scalars(select(PerfilUsuario).where(PerfilUsuario.usuario_id.in_(ids))).all()} if ids else {}
     salida = []
     for u in usuarios:
         s = servicio.elegir_vigente(subs.get(u.id, []), momento, gracia)
@@ -54,7 +68,8 @@ def listar_usuarios(db: Session, texto: Optional[str] = None, rol: Optional[str]
         estado = "gratis" if s is None else ("vigente" if momento < con_zona(s.fin) else "en_gracia")
         salida.append({"id": u.id, "correo": u.correo, "nombre": u.nombre, "rol": u.rol, "activo": u.activo, "creado_en": u.creado_en,
                        "ultimo_acceso": u.ultimo_acceso, "plan_codigo": plan.codigo if plan else None, "plan_nombre": plan.nombre if plan else None,
-                       "estado_plan": estado, "plan_fin": s.fin if s else None, "uso": uso[u.id]})
+                       "estado_plan": estado, "plan_fin": s.fin if s else None, "uso": uso[u.id],
+                       "correo_verificado": u.correo_verificado_en is not None, "perfil": _datos_de_perfil(perfiles.get(u.id))})
     return salida
 
 

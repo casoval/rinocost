@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { api, EVENTO_SESION_VENCIDA, type UsuarioActual } from './api';
+import { CompletarPerfil } from './components/CompletarPerfil';
 import { SitioPublico } from './components/SitioPublico';
 
 interface ContextoSesion { usuario: UsuarioActual; cerrarSesion: () => Promise<void> }
@@ -45,5 +46,7 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
 
   if (cargando) return <div className="acceso-fondo" role="status" aria-live="polite"><p className="acceso-cargando">Cargando…</p></div>;
   if (!usuario) return <SitioPublico aviso={aviso} onEntra={(u) => { setAviso(''); setUsuario(u); }} />;
+  // Cuenta recién creada, o anterior a los datos personales: se piden una vez antes de entrar a la app. (=== false: si el servidor no manda el dato, no se bloquea a nadie.)
+  if (usuario.perfil_completo === false) return <CompletarPerfil usuario={usuario} alTerminar={setUsuario} alSalir={() => void cerrarSesion()} />;
   return <Ctx.Provider value={{ usuario, cerrarSesion }}><CtxOpcional.Provider value={usuario}>{children}</CtxOpcional.Provider></Ctx.Provider>;
 }

@@ -4,6 +4,7 @@ import type { CotizacionOut, PlanAdmin, UsuarioAdmin } from '../../tiposAdmin';
 import { bs, diasHasta, fecha, fechaHora, textoMeses } from './formato';
 import { IconoAdmin } from './iconos';
 import { pedirTexto } from '../../avisos';
+import { nombrePais } from '../../paises';
 
 const ESTADO_PLAN: Record<UsuarioAdmin['estado_plan'], string> = { gratis: 'Gratis', vigente: 'Vigente', en_gracia: 'En gracia' };
 
@@ -79,9 +80,17 @@ function cumple(u: UsuarioAdmin, f: FiltroUsuarios): boolean {
 /** Texto para la celda de Excel: se entrecomilla y se neutraliza una fórmula (=, +, -, @) al inicio. */
 const celda = (v: string | number) => { let t = String(v); if (/^[=+\-@]/.test(t)) t = `'${t}`; return `"${t.replace(/"/g, '""')}"`; };
 
+/** El celular ya viene validado por el servidor («+» y dígitos): se escribe como texto para que Excel no le quite el «+», y sin el apóstrofo que pone `celda`. */
+const celdaTelefono = (t: string | null | undefined) => (t && /^\+\d{6,15}$/.test(t) ? `"=""${t}"""` : celda(t ?? ''));
+
 function exportarCsv(filas: UsuarioAdmin[]) {
-  const cab = ['Nombre', 'Correo', 'Rol', 'Estado', 'Plan', 'Estado del plan', 'Vence', 'Proyectos', 'Plantillas', 'Bibliotecas', 'Registro', 'Último acceso'];
-  const lineas = filas.map((u) => [u.nombre, u.correo, u.rol, u.activo ? 'Activa' : 'Suspendida', u.plan_nombre ?? '', u.estado_plan, fecha(u.plan_fin), u.uso.proyectos, u.uso.plantillas, u.uso.bibliotecas, fecha(u.creado_en), fechaHora(u.ultimo_acceso)].map(celda).join(','));
+  const cab = ['Nombre', 'Correo', 'Correo verificado', 'Celular', 'País', 'Ciudad', 'Profesión', 'Empresa', 'Edad', 'Cómo supo', 'Rol', 'Estado', 'Plan', 'Estado del plan', 'Vence', 'Proyectos', 'Plantillas', 'Bibliotecas', 'Registro', 'Último acceso'];
+  const lineas = filas.map((u) => {
+    const p = u.perfil;
+    return [u.nombre, u.correo, u.correo_verificado ? 'Sí' : 'No', null, p?.pais ? nombrePais(p.pais) : '', p?.ciudad ?? '', p?.profesion ?? '', p?.empresa ?? '', p?.edad ?? '', p?.como_supo ?? '',
+            u.rol, u.activo ? 'Activa' : 'Suspendida', u.plan_nombre ?? '', u.estado_plan, fecha(u.plan_fin), u.uso.proyectos, u.uso.plantillas, u.uso.bibliotecas, fecha(u.creado_en), fechaHora(u.ultimo_acceso)]
+      .map((v, i) => (i === 3 ? celdaTelefono(p?.telefono) : celda(v ?? ''))).join(',');
+  });
   const blob = new Blob(['\ufeff' + [cab.map(celda).join(','), ...lineas].join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -184,7 +193,8 @@ function FilaUsuario({ u, abierta, planes, meses, onAbrir, onSuspender, onReacti
             <span className={`adm-avatar${u.rol === 'admin' ? ' admin' : ''}`} aria-hidden="true">{iniciales(u.nombre)}</span>
             <div>
               <strong>{u.nombre}</strong>{u.rol === 'admin' && <span className="adm-etiqueta promo">Administrador</span>}{!u.activo && <span className="adm-etiqueta en_gracia">Suspendida</span>}
-              <div className="tenue">{u.correo}</div>
+              <div className="tenue">{u.correo}{!u.correo_verificado && <span className="adm-etiqueta en_gracia" title="Su correo nunca se confirmó con un código">Correo sin verificar</span>}</div>
+              <div className="tenue">{u.perfil ? ([u.perfil.profesion, u.perfil.pais ? nombrePais(u.perfil.pais) : '', u.perfil.telefono].filter(Boolean).join(' · ') || 'Perfil sin datos') : 'Perfil sin completar'}</div>
             </div>
           </div>
         </td>

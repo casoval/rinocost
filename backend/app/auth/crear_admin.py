@@ -57,7 +57,7 @@ def main(argv: list[str] | None = None) -> int:
             print("No coinciden.", file=sys.stderr)
             return 1
         try:
-            nuevo = servicio.crear_usuario(db, correo, args.nombre, clave, rol="admin")
+            nuevo = servicio.crear_usuario(db, correo, args.nombre, clave, rol="admin", verificado=True)
         except servicio.ErrorCuenta as e:
             print(e.mensaje, file=sys.stderr)
             return 1

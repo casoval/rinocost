@@ -5,6 +5,7 @@ Usan una base SQLite en memoria y el TestClient (con cookies reales: aquí NO se
 import importlib.util
 import os
 import unittest
+os.environ.setdefault("REGISTRO_SIN_VERIFICAR", "1")  # estas pruebas crean cuentas por el registro antiguo (sin código al correo)
 from datetime import timedelta
 
 HAY_DEPS = all(importlib.util.find_spec(m) for m in ("sqlalchemy", "pydantic", "fastapi", "httpx"))

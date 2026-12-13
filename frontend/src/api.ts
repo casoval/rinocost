@@ -131,7 +131,29 @@ function consultaPapel(opciones?: OpcionesPapel): string {
 
 export const URL_LOGO = `${BASE}/configuracion/empresa/logo`;
 
-export interface UsuarioActual { id: number; correo: string; nombre: string; rol: 'usuario' | 'admin' }
+export interface UsuarioActual {
+  id: number; correo: string; nombre: string; rol: 'usuario' | 'admin';
+  correo_verificado: boolean;
+  /** false: faltan datos personales y la app se los pide antes de seguir (cuentas nuevas y anteriores a la verificación del correo). */
+  perfil_completo: boolean;
+}
+
+// ---- Registro con verificación de correo y perfil personal ----
+export interface OpcionRegistro { codigo: string; texto: string }
+export interface OpcionesRegistro { profesiones: OpcionRegistro[]; como_supo: OpcionRegistro[]; edad_minima: number; version_terminos: string }
+export interface EnvioCodigo { correo: string; vence_en_seg: number; reenviar_en_seg: number }
+export interface SolicitudRegistro { correo: string; nombres: string; apellidos: string; clave: string }
+/** Lo que se envía al guardar el perfil. `telefono` va en formato internacional («+59171234567») y `telefono_pais` es el país elegido en el selector. */
+export interface PerfilEnvio {
+  nombres: string; apellidos: string; pais: string; ciudad: string; telefono: string; telefono_pais: string; fecha_nacimiento: string;
+  profesion: string; profesion_otro: string; como_supo: string; como_supo_detalle: string; empresa: string;
+  acepta_novedades: boolean; acepto_terminos: boolean;
+}
+export interface PerfilPersonal {
+  nombres: string; apellidos: string; pais: string | null; ciudad: string | null; telefono: string | null; telefono_pais: string | null;
+  fecha_nacimiento: string | null; profesion: string | null; profesion_otro: string | null; como_supo: string | null; como_supo_detalle: string | null;
+  empresa: string | null; acepta_novedades: boolean; acepto_terminos: boolean; completo: boolean; faltan: string[];
+}
 
 export const api = {
   // ---- Comunidad (mirar es público: no pide sesión) ----
@@ -203,7 +225,14 @@ export const api = {
   // Cuentas
   yo: () => pedir<UsuarioActual>('/auth/yo'),
   login: (correo: string, clave: string) => pedir<UsuarioActual>('/auth/login', J('POST', { correo, clave })),
-  registro: (correo: string, nombre: string, clave: string) => pedir<UsuarioActual>('/auth/registro', J('POST', { correo, nombre, clave })),
+  opcionesRegistro: () => pedir<OpcionesRegistro>('/auth/opciones-registro'),
+  /** Paso 1 del registro: guarda la solicitud y manda un código de 6 dígitos al correo (la cuenta todavía no existe). */
+  solicitarRegistro: (d: SolicitudRegistro) => pedir<EnvioCodigo>('/auth/registro/solicitar', J('POST', d)),
+  reenviarCodigo: (correo: string) => pedir<EnvioCodigo>('/auth/registro/reenviar', J('POST', { correo })),
+  /** Paso 2: con el código correcto se crea la cuenta y queda la sesión abierta. */
+  verificarRegistro: (correo: string, codigo: string) => pedir<UsuarioActual>('/auth/registro/verificar', J('POST', { correo, codigo })),
+  perfil: () => pedir<PerfilPersonal>('/auth/perfil'),
+  guardarPerfil: (d: PerfilEnvio) => pedir<UsuarioActual>('/auth/perfil', J('PUT', d)),
   logout: () => pedir<void>('/auth/logout', { method: 'POST' }),
   cambiarClave: (actual: string, nueva: string) => pedir<void>('/auth/cambiar-clave', J('POST', { actual, nueva })),
   // Mi plan
