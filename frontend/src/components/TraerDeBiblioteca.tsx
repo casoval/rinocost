@@ -3,8 +3,8 @@ import { api } from '../api';
 import type { ApuLibreOut, BibliotecaOut } from '../types';
 import { useBusqueda } from './useBusqueda';
 import './nuevo.css';
+import { importe } from '../moneda';
 
-const formato = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 interface Props {
   moduloNombre: string;
@@ -93,7 +93,7 @@ export function TraerDeBiblioteca({ moduloNombre, bibliotecas, onCerrar, onAgreg
                         <span>{a.nombre}</span>
                         <span className="tenue">
                           {a.unidad || 'sin unidad'} · {a.biblioteca} · {a.lineas} {a.lineas === 1 ? 'línea' : 'líneas'}
-                          {a.costo != null && ` · costo directo Bs ${formato.format(Number(a.costo))}`}
+                          {a.costo != null && ` · costo directo ${importe(a.costo)}`}
                         </span>
                       </span>
                       {marcado ? (

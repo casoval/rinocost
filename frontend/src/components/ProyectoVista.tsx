@@ -1,8 +1,11 @@
 import './plantillas.css';
 import { useCinta, type GrupoCinta, type IconoCinta } from '../cintaContexto';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { type CambioItem, type CambioLineas, api, mensajeDe } from '../api';
+import { type CambioItem, type CambioLineas, api, descargar, mensajeDe, nombreArchivo } from '../api';
 import type { BibliotecaOut, ColumnaOut, ModoRecursos, ProyectoDatos, ProyectoOut, ModeloCostos, RecursoProyectoOut, ValorExtra } from '../types';
+import { fijarVistaProyecto, importe, ladoDe, monedaDeEntrada, monto as bs, restaurarVistaUsuario, simbolo, vistaDeProyecto } from '../moneda';
+import { cambioDe, useMonedas } from '../monedaContexto';
+import { MonedaProyecto } from './MonedaProyecto';
 import type { SugerenciaCronograma } from '../tiposIa';
 import { CeldaPrecio } from './CeldaPrecio';
 import { CeldaCalculada } from './CeldaCalculada';
@@ -40,11 +43,8 @@ import { useBarraInferior } from '../barraInferior';
 import { confirmar } from '../avisos';
 
 const TITULO_GRUPO = { material: 'Materiales', mano_obra: 'Mano de obra', equipo: 'Equipo' } as const;
-const formatoBs = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const formatoNum = new Intl.NumberFormat('es-BO', { maximumFractionDigits: 4 });
 
-const formato = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const bs = (v: string | null) => (v == null ? '—' : formato.format(Number(v)));
 type Pestana = 'presupuesto' | 'apu' | 'precios' | 'calculo' | 'cronograma' | 'bim' | 'avisos';
 const ROTULO = { error: 'Error', advertencia: 'Advertencia', info: 'Información' } as const;
 const ORIGEN_ALERTA = { b1: '', especificaciones: ' (especificaciones)', apu: ' (APU)' } as const;
@@ -78,7 +78,7 @@ interface Props {
 function origenPrecioRecurso(r: RecursoProyectoOut): string {
   if (r.estado === 'sin_precio') return 'Sin precio: escríbelo aquí y se aplica a todos los ítems que usan este recurso.';
   if (r.estado === 'varios') {
-    const lineas = r.usado_en.map((u) => `Ítem ${u.item_numero}: ${u.precio == null ? 'sin precio' : formatoBs.format(Number(u.precio))}`);
+    const lineas = r.usado_en.map((u) => `Ítem ${u.item_numero}: ${u.precio == null ? 'sin precio' : bs(u.precio)}`);
     return `Precios distintos o incompletos entre ítems (usa «Unificar precios…» o escribe uno aquí).\n${lineas.join('\n')}`;
   }
   const u = r.usado_en[0];
@@ -113,6 +113,19 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   const estimar = forma === 'automatico'; // solo el automático estima; el semi pregunta y el manual lo haces tú
   const entradaEsp = useRef<HTMLInputElement>(null);
   const [editandoDatos, setEditandoDatos] = useState(false);
+  // Moneda: el proyecto se ve en la suya, con el cambio que quedó congelado. `referencia` = otra moneda solo para mirar (no se guarda nada).
+  const { defs, pref, cotizaciones, vistaUsuario } = useMonedas();
+  const [referencia, setReferencia] = useState<string | null>(null);
+  const vistaProyecto = useMemo(() => {
+    if (referencia) {
+      const lado = ladoDe(defs.find((d) => d.codigo === referencia), cambioDe(referencia, pref, cotizaciones));
+      if (lado) return { principal: lado, secundaria: null };
+    }
+    return vistaDeProyecto(proyecto.moneda ?? 'BOB', proyecto.tc_valor ?? null, defs, vistaUsuario);
+  }, [referencia, defs, pref, cotizaciones, vistaUsuario, proyecto.moneda, proyecto.tc_valor]);
+  fijarVistaProyecto(vistaProyecto); // sin avisar: este componente ya vuelve a dibujar a sus hijos
+  useEffect(() => () => restaurarVistaUsuario(), []);
+  useEffect(() => setReferencia(null), [proyecto.id]);
   const [ajustando, setAjustando] = useState(false); // ventana «Ajustar presupuesto»
   const [formModulo, setFormModulo] = useState<'nuevo' | number | null>(null); // 'nuevo' = módulo nuevo; número = renombrar ese módulo
   const [nombreModulo, setNombreModulo] = useState('');
@@ -178,7 +191,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   async function fijarPrecio(itemId: number, valor: string | null) {
     try {
       setError('');
-      onCambioItem(await api.cambiarPrecioItem(itemId, valor));
+      onCambioItem(await api.cambiarPrecioItem(itemId, valor, monedaDeEntrada()));
     } catch (e) {
       setError(mensajeDe(e));
       throw e;
@@ -188,7 +201,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   async function fijarPrecioRecurso(clave: string, valor: string | null) {
     try {
       setError('');
-      onActualizar(await api.fijarPrecioRecurso(proyecto.id, clave, valor));
+      onActualizar(await api.fijarPrecioRecurso(proyecto.id, clave, valor, monedaDeEntrada()));
     } catch (e) {
       setError(mensajeDe(e));
       throw e;
@@ -558,10 +571,12 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
           </div>
           <div className="total-proyecto">
             <span className="tenue">Total del proyecto</span>
-            <strong>Bs {bs(proyecto.total)}</strong>
+            <strong>{importe(proyecto.total)}</strong>
           </div>
         </div>
       </header>
+
+      {!esPlantilla && <MonedaProyecto proyecto={proyecto} referencia={referencia} onReferencia={setReferencia} onActualizar={onActualizar} />}
 
       {editandoDatos && (
         <DatosProyecto proyecto={proyecto} guardando={ocupado} onGuardar={(c) => void guardarDatos(c)} onCancelar={() => setEditandoDatos(false)} />
@@ -656,7 +671,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
               <thead>
                 <tr>
                   <th className="num">N°</th><th>Descripción</th><th>Unidad</th>
-                  <th className="num">Cantidad</th><th className="num">Precio unitario</th><th className="num">Total (Bs)</th>
+                  <th className="num">Cantidad</th><th className="num">Precio unitario</th><th className="num">Total ({simbolo()})</th>
                   {cols.map((c, i) => (
                     <EncabezadoColumna key={c.id} columna={c} primera={i === 0} ultima={i === cols.length - 1} ocupado={ocupado}
                                        onEditar={() => setVentanaColumna(c)} onMover={(d) => void moverColumna(c, d)}
@@ -703,7 +718,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                             ) : !sinModulos && (
                               <button type="button" className="boton chico" onClick={() => setBorradorMod({ id: m.id, nombre: m.nombre })}>Editar</button>
                             )}
-                            <span className="resumen-modulo">{m.items_con_precio}/{m.items.length} con precio · Bs {bs(m.total)}</span>
+                            <span className="resumen-modulo">{m.items_con_precio}/{m.items.length} con precio · {importe(m.total)}</span>
                             <div className="modulo-acciones">
                               <button type="button" className="boton chico" title="Agregar un ítem escrito por ti a este módulo"
                                       onClick={() => { setFormModulo(null); setFormItem({ moduloId: m.id }); setCerrados((c) => { const n = new Set(c); n.delete(m.id); return n; }); }}>＋ Ítem</button>
@@ -806,10 +821,10 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                                 {it.modo_precio === 'apu' ? (
                                   <span title={it.precio_unitario == null ? 'El APU tiene líneas pendientes' : 'Calculado con el APU'}>{bs(it.precio_unitario)}</span>
                                 ) : (
-                                  <CeldaPrecio valor={it.precio_unitario} onGuardar={(v) => fijarPrecio(it.id, v)} />
+                                  <CeldaPrecio valor={it.precio_unitario} convertir soloLectura={!!referencia} onGuardar={(v) => fijarPrecio(it.id, v)} />
                                 )}
                               </td>
-                              <td className="num" data-et="Total (Bs)">{bs(it.total)}</td>
+                              <td className="num" data-et={`Total (${simbolo()})`}>{bs(it.total)}</td>
                               {cols.map((c) => (
                                 <td key={c.id} data-et={c.titulo} className={`celda-extra${esCalculada(c) ? ' celda-calculada' : ''} ${colorDe(c, esCalculada(c) ? it.calculados?.[c.clave] : it.extras?.[c.clave]) ? `color-${colorDe(c, esCalculada(c) ? it.calculados?.[c.clave] : it.extras?.[c.clave])}` : ''}`}>
                                   {esCalculada(c)
@@ -830,7 +845,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                             {abierto && (
                               <tr className="detalle">
                                 <td colSpan={nCols}>
-                                  <DetalleItem item={it} modo={modo} bibliotecaIds={bibliotecaIds} onActualizar={onActualizar} onCambioLineas={onCambioItem} proyecto={proyecto} />
+                                  <DetalleItem item={it} modo={modo} bibliotecaIds={bibliotecaIds} onActualizar={onActualizar} onCambioLineas={onCambioItem} proyecto={proyecto} soloLectura={!!referencia} />
                                 </td>
                               </tr>
                             )}
@@ -976,7 +991,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                   <div className="tabla-caja">
                     <table className="tabla-apu">
                       <thead>
-                        <tr><th>Recurso</th><th>Unidad</th><th>Usado en</th><th className="num">Precio (Bs)</th></tr>
+                        <tr><th>Recurso</th><th>Unidad</th><th>Usado en</th><th className="num">Precio ({simbolo()})</th></tr>
                       </thead>
                       <tbody>
                         {grupo.map((r) => {
@@ -992,7 +1007,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                                   </button>
                                 </td>
                                 <td className="num" title={origenPrecioRecurso(r)}>
-                                  <CeldaPrecio valor={r.precio} grupo="recurso" ancho={104} etiqueta={`Precio de ${r.nombre}`}
+                                  <CeldaPrecio valor={r.precio} grupo="recurso" ancho={104} etiqueta={`Precio de ${r.nombre}`} convertir soloLectura={!!referencia}
                                                onGuardar={(v) => fijarPrecioRecurso(r.clave, v)}
                                                valorBase={r.precio_base}
                                                tituloRestablecer={r.precio_restablecible
@@ -1007,21 +1022,21 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                                   <td colSpan={4}>
                                     <table className="tabla-apu uso-tabla">
                                       <thead>
-                                        <tr><th>Ítem</th><th className="num">Cantidad</th><th className="num">Precio (Bs)</th><th className="num">Importe (Bs)</th><th><span className="solo-lector">Confianza</span></th></tr>
+                                        <tr><th>Ítem</th><th className="num">Cantidad</th><th className="num">Precio ({simbolo()})</th><th className="num">Importe ({simbolo()})</th><th><span className="solo-lector">Confianza</span></th></tr>
                                       </thead>
                                       <tbody>
                                         {r.usado_en.map((u) => (
                                           <tr key={u.linea_id} className={u.importe == null ? 'pendiente' : ''}>
                                             <td><b>{u.item_numero}</b> {u.item_descripcion}</td>
                                             <td className="num" title={u.origen_cantidad ? `Cantidad — ${u.origen_cantidad}` : undefined}>{u.cantidad == null ? '—' : `${formatoNum.format(Number(u.cantidad))} ${u.unidad}`}</td>
-                                            <td className="num" title={u.origen_precio ? `Precio — ${u.origen_precio}` : undefined}>{u.precio == null ? '—' : formatoBs.format(Number(u.precio))}</td>
-                                            <td className="num" title="Cantidad × precio de esta línea, sin indirectos.">{u.importe == null ? '—' : formatoBs.format(Number(u.importe))}</td>
+                                            <td className="num" title={u.origen_precio ? `Precio — ${u.origen_precio}` : undefined}>{bs(u.precio)}</td>
+                                            <td className="num" title="Cantidad × precio de esta línea, sin indirectos.">{bs(u.importe)}</td>
                                             <td><ChipSemaforo valor={u.confianza} /></td>
                                           </tr>
                                         ))}
                                       </tbody>
                                       {r.importe_total != null && (
-                                        <tfoot><tr><td colSpan={3} className="num">Total del recurso en el proyecto</td><td className="num">{formatoBs.format(Number(r.importe_total))}</td><td /></tr></tfoot>
+                                        <tfoot><tr><td colSpan={3} className="num">Total del recurso en el proyecto</td><td className="num">{bs(r.importe_total)}</td><td /></tr></tfoot>
                                       )}
                                     </table>
                                   </td>

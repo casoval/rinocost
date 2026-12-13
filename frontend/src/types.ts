@@ -237,6 +237,12 @@ export interface ProyectoOut {
   cuce?: string | null;
   columnas?: ColumnaOut[];
   totales_extras?: Record<string, TotalValor>;
+  // Moneda del proyecto: los montos que entrega la API siguen en bolivianos y la pantalla los convierte con `tc_valor` (congelado).
+  moneda?: string;
+  tc_valor?: string | null;
+  tc_fecha?: string | null;
+  tc_fuente?: string | null;
+  avisos_moneda?: { codigo: string; nivel: 'advertencia' | 'informacion'; mensaje: string }[];
 }
 
 /** Plantilla de proyecto: módulos e ítems con cantidades fijas y su análisis de precio, para empezar proyectos nuevos. */
@@ -259,7 +265,9 @@ export interface ProyectoResumen {
   creado_en: string;
   total_modulos: number;
   total_items: number;
-  total: string;
+  total: string; // siempre en bolivianos
+  moneda?: string;
+  tc_valor?: string | null; // bolivianos por unidad de `moneda`, congelado en el proyecto
 }
 
 export interface BibliotecaOut {

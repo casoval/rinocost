@@ -5,6 +5,7 @@ import { CintaProvider } from './cintaContexto';
 import { CapaAvisos } from './components/CapaAvisos';
 import { IndicadorActividad } from './components/IndicadorActividad';
 import { ProveedorSesion } from './sesion';
+import { ProveedorMoneda } from './monedaContexto';
 import './styles.css';
 import './estilos-tematicos.css';
 import './animaciones.css';
@@ -14,9 +15,11 @@ import './movil.css';
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ProveedorSesion>
-      <CintaProvider>
-        <App />
-      </CintaProvider>
+      <ProveedorMoneda>
+        <CintaProvider>
+          <App />
+        </CintaProvider>
+      </ProveedorMoneda>
       {/* Mensajes de la app (avisos y cuadros de diálogo) y aviso de espera: una sola vez, para toda la app */}
       <CapaAvisos />
       <IndicadorActividad />

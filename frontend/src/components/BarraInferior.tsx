@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { IconoC } from '../cintaContexto';
 import type { VistaModulos } from '../vistaModulos';
 import './barra-inferior.css';
+import { importe } from '../moneda';
 
 export interface ModuloBarra {
   id: number;
@@ -38,9 +39,7 @@ interface Props {
   esPlantilla: boolean;
 }
 
-const fmt = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const pct = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: 'exceptZero' });
-const bs = (v: string) => fmt.format(Number(v));
 
 function estadoModulo(m: ModuloBarra): 'ok' | 'parcial' | 'vacio' {
   if (m.items === 0) return 'vacio';
@@ -159,7 +158,7 @@ export function BarraInferior(p: Props) {
               return (
                 <button key={m.id} type="button" role="tab" data-modulo={m.id} aria-selected={sel} tabIndex={sel ? 0 : -1}
                         className={['bi-tab', sel && 'activa', p.modulos.length > 0 && m.coincidencias === 0 && 'sin'].filter(Boolean).join(' ')}
-                        title={`${m.codigo ? `${m.codigo} ` : ''}${m.nombre}\n${m.conPrecio} de ${m.items} ítems con precio (${TEXTO_ESTADO[estado]})\nBs ${bs(m.total)}`}
+                        title={`${m.codigo ? `${m.codigo} ` : ''}${m.nombre}\n${m.conPrecio} de ${m.items} ítems con precio (${TEXTO_ESTADO[estado]})\n${importe(m.total)}`}
                         onClick={() => p.onModulo(m.id)}>
                   <span className={`bi-punto ${estado}`} aria-hidden="true" />
                   {m.codigo && <span className="bi-tab-cod">{m.codigo}</span>}
@@ -201,17 +200,17 @@ export function BarraInferior(p: Props) {
           </button>
         )}
         {!p.esPlantilla && ref != null && difRef != null && (
-          <span className="bi-dato bi-ref" title={`Precio referencial: Bs ${fmt.format(ref)}`}>
+          <span className="bi-dato bi-ref" title={`Precio referencial: ${importe(ref)}`}>
             Referencial <strong className={difRef > 0 ? 'sobre' : undefined}>{pct.format(difRef)}%</strong>
           </span>
         )}
         {enPestanas && activo && (
           <span className="bi-dato bi-modulo" title={`Total del módulo ${activo.nombre}`}>
-            Módulo <strong>Bs {bs(activo.total)}</strong>
+            Módulo <strong>{importe(activo.total)}</strong>
           </span>
         )}
         <span className="bi-total" title="Total del proyecto">
-          <span className="bi-etq">Total</span><strong>Bs {bs(p.total)}</strong>
+          <span className="bi-etq">Total</span><strong>{importe(p.total)}</strong>
         </span>
       </div>
 
@@ -230,7 +229,7 @@ export function BarraInferior(p: Props) {
                     <span className={`bi-punto ${estado}`} aria-hidden="true" />
                     <span className="bi-menu-nom">{m.codigo && <b>{m.codigo} </b>}{m.nombre}</span>
                     <span className="bi-menu-det">{m.conPrecio}/{m.items}</span>
-                    <span className="bi-menu-tot">Bs {bs(m.total)}</span>
+                    <span className="bi-menu-tot">{importe(m.total)}</span>
                   </button>
                 </li>
               );

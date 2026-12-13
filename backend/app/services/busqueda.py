@@ -249,6 +249,7 @@ def _aplicar(db: Session, item: Item, tipo: str, nombre: str, unidad: str, canti
             apu_srv._dato_de_la_persona(existente, "cantidad")
         if prec_nuevo is not None:
             existente.precio_unitario = prec_nuevo
+            existente.moneda_origen = existente.monto_origen = None
             apu_srv._dato_de_la_persona(existente, "precio")
         if not existente.unidad:
             existente.unidad = (unidad or unidad_por_defecto(tipo))[:20]

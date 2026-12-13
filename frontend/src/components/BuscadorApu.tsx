@@ -3,9 +3,8 @@ import { api, mensajeDe } from '../api';
 import type { AgregarOut, ApuBusquedaOut, ItemOut, ModoRecursos, ProyectoOut } from '../types';
 import { useBusqueda } from './useBusqueda';
 import { confirmar } from '../avisos';
+import { importe, monto as bs, simbolo } from '../moneda';
 
-const formato = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const bs = (v: string | null) => (v == null ? '—' : formato.format(Number(v)));
 const num = (v: string | null) => (v == null ? '—' : new Intl.NumberFormat('es-BO', { maximumFractionDigits: 4 }).format(Number(v)));
 const TIPO = { material: 'Material', mano_obra: 'Mano de obra', equipo: 'Equipo' } as const;
 
@@ -95,7 +94,7 @@ export function BuscadorApu({ item, modo, bibliotecaIds, ocupado, version, onAct
                     </span>
                   )}
                   <span className="chip" title="Líneas con cantidad y precio">{Math.round(r.completitud * 100)} % completo</span>
-                  {r.costo && <span className="tenue res-costo">Bs {bs(r.costo)}</span>}
+                  {r.costo && <span className="tenue res-costo">{importe(r.costo)}</span>}
                 </span>
               </button>
               {abierta && (
@@ -103,7 +102,7 @@ export function BuscadorApu({ item, modo, bibliotecaIds, ocupado, version, onAct
                   {r.criterios.length > 0 && <ul className="res-criterios">{r.criterios.map((c, i) => <li key={i}>{c}</li>)}</ul>}
                   <table className="tabla-apu res-tabla">
                     <thead>
-                      <tr><th><span className="solo-lector">Añadir</span></th><th>Recurso</th><th>Unidad</th><th className="num">Cantidad</th><th className="num">Precio (Bs)</th></tr>
+                      <tr><th><span className="solo-lector">Añadir</span></th><th>Recurso</th><th>Unidad</th><th className="num">Cantidad</th><th className="num">Precio ({simbolo()})</th></tr>
                     </thead>
                     <tbody>
                       {r.lineas.map((l) => (

@@ -57,7 +57,7 @@ export function ConflictosRupe({ proyecto, onActualizar }: Props) {
                     {d.precios.map((x) => (
                       <button key={x.precio} type="button" className="boton" disabled={ocupado} onClick={() => void unificar(d.clave as string, x.precio)}
                               title={`Aplicar este precio a todos los ítems que usan «${d.nombre}»`}>
-                        Usar {Number(x.precio).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 5 })} en todos <span className="tenue">(hoy en ítem {lista(x.items)})</span>
+                        Usar Bs {Number(x.precio).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 5 })} en todos <span className="tenue">(hoy en ítem {lista(x.items)})</span>
                       </button>
                     ))}
                   </div>

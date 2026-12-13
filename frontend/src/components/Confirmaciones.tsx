@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, mensajeDe } from '../api';
 import type { ConfirmacionOut } from '../types';
+import { importe } from '../moneda';
 
 const formato = new Intl.NumberFormat('es-BO', { maximumFractionDigits: 4 });
 
@@ -32,7 +33,7 @@ export function Confirmaciones() {
               <span>
                 <strong>{c.nombre}</strong>{' '}
                 {c.dato === 'precio'
-                  ? <>cuesta <strong>Bs {formato.format(Number(c.valor))}</strong>{c.unidad ? ` por ${c.unidad}` : ''}</>
+                  ? <>cuesta <strong>{importe(c.valor)}</strong>{c.unidad ? ` por ${c.unidad}` : ''}</>
                   : <>usa <strong>{formato.format(Number(c.valor))} {c.unidad ?? ''}</strong> en «{c.contexto}»</>}
               </span>
               <button type="button" className="quitar" aria-label={`Borrar lo confirmado de ${c.nombre}`} onClick={() => void borrar(c.id)}>×</button>

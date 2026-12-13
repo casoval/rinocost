@@ -298,7 +298,7 @@ def aplicar_ajuste(proyecto_id: int, datos: AjusteIn, db: Session = Depends(get_
 def fijar_precio(item_id: int, datos: PrecioIn, parcial: bool = False, db: Session = Depends(get_db)):
     def cambiar():
         try:
-            return srv.actualizar_precio(db, item_id, datos.precio_unitario)
+            return srv.actualizar_precio(db, item_id, datos.precio_unitario, datos.moneda)
         except LookupError as e:
             raise HTTPException(status_code=404, detail=str(e)) from e
         except ValueError as e:
@@ -543,7 +543,7 @@ def agregar_linea(item_id: int, datos: LineaNuevaIn, db: Session = Depends(get_d
     item = _item_o_404(db, item_id)
     proyecto_id = _convertir_errores(lambda: apu_srv.agregar_linea(
         db, item, datos.tipo, datos.descripcion, datos.unidad, datos.cantidad, datos.precio_unitario,
-        origen_rendimiento=datos.origen_rendimiento, formula=datos.formula, estimacion=datos.estimacion))
+        origen_rendimiento=datos.origen_rendimiento, formula=datos.formula, estimacion=datos.estimacion, moneda=datos.moneda))
     return _proyecto_actualizado(db, proyecto_id)
 
 
@@ -551,7 +551,7 @@ def agregar_linea(item_id: int, datos: LineaNuevaIn, db: Session = Depends(get_d
 def precio_recurso(proyecto_id: int, datos: PrecioRecursoIn, db: Session = Depends(get_db)):
     """Fija el precio de un recurso en todos los APU del proyecto que lo usan."""
     proyecto = _o_404(db, proyecto_id)
-    _convertir_errores(lambda: apu_srv.fijar_precio_recurso(db, proyecto, datos.clave, datos.precio_unitario))
+    _convertir_errores(lambda: apu_srv.fijar_precio_recurso(db, proyecto, datos.clave, datos.precio_unitario, datos.moneda))
     return _proyecto_actualizado(db, proyecto_id)
 
 

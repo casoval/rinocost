@@ -1,4 +1,5 @@
 import type { ResumenConfianzaOut, Semaforo } from '../types';
+import { importe } from '../moneda';
 
 export const SEMAFORO_ROTULO: Record<Semaforo, string> = {
   verde: 'confiable',
@@ -13,7 +14,6 @@ export const SEMAFORO_AYUDA: Record<Semaforo, string> = {
   rojo: 'Sin respaldo suficiente: se usó un valor general (otra unidad o solo el tipo de recurso). Revísalo.',
 };
 
-const formato = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export function ChipSemaforo({ valor, titulo }: { valor: Semaforo | null; titulo?: string }) {
   if (!valor) return null;
@@ -31,7 +31,7 @@ export function ResumenConfianza({ resumen }: { resumen: ResumenConfianzaOut | n
       {colores.map((c) => (
         <div key={c} className={`tarjeta-sem ${c}`} title={SEMAFORO_AYUDA[c]}>
           <span>{SEMAFORO_ROTULO[c]}</span>
-          <strong>Bs {formato.format(Number(resumen.montos[c]))}</strong>
+          <strong>{importe(resumen.montos[c])}</strong>
           <span>{resumen.items[c]} {resumen.items[c] === 1 ? 'ítem' : 'ítems'}</span>
         </div>
       ))}

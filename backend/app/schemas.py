@@ -270,6 +270,12 @@ class CambioLineasOut(BaseModel):
     parcial: Literal[True] = True
     cambios: list[CambioItemOut]
     recursos: list[RecursoProyectoOut]
+    # Moneda del proyecto y su cambio congelado. Todos los montos de este objeto siguen en BOLIVIANOS: la pantalla los convierte con `tc_valor`.
+    moneda: str = "BOB"
+    tc_valor: Optional[str] = None
+    tc_fecha: Optional[date] = None
+    tc_fuente: Optional[str] = None
+    avisos_moneda: list[dict] = []
 
 
 class ProyectoResumen(BaseModel):
@@ -282,10 +288,13 @@ class ProyectoResumen(BaseModel):
     total_modulos: int
     total_items: int
     total: str
+    moneda: str = "BOB"  # moneda del proyecto; `total` sigue en bolivianos
+    tc_valor: Optional[str] = None  # bolivianos por unidad de `moneda`, congelado en el proyecto
 
 
 class PrecioIn(BaseModel):
     precio_unitario: Optional[str] = None
+    moneda: Optional[str] = None  # moneda en la que se escribió el precio (vacío = bolivianos)
 
 
 class BibliotecaOut(BaseModel):
@@ -712,6 +721,7 @@ class LineaEditIn(BaseModel):
     formula: Optional[str] = None  # cómo se calculó la cantidad (si vino de una calculadora)
     estimacion: Optional[dict] = None  # {minimo, maximo, n?, nota?}: marca la cantidad como estimación (valor elegido de una tabla de referencia)
     aplicar_precio_a_recurso: bool = True
+    moneda: Optional[str] = None  # moneda en la que se escribió el precio (vacío = bolivianos)
 
 
 class LineaRestablecerIn(BaseModel):
@@ -730,11 +740,13 @@ class LineaNuevaIn(BaseModel):
     origen_rendimiento: Optional[str] = None  # «calculado» o «referencial» cuando la línea nace de una calculadora
     formula: Optional[str] = None
     estimacion: Optional[dict] = None  # {minimo, maximo, n?, nota?}
+    moneda: Optional[str] = None  # moneda en la que se escribió el precio (vacío = bolivianos)
 
 
 class PrecioRecursoIn(BaseModel):
     clave: str
     precio_unitario: Optional[str] = None
+    moneda: Optional[str] = None  # moneda en la que se escribió el precio (vacío = bolivianos)
 
 
 class CronogramaIn(BaseModel):

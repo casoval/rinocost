@@ -1,0 +1,22 @@
+.panel-monedas { max-width: 980px; }
+.mon-bloque { margin: 18px 0 26px; }
+.mon-bloque h3 { margin: 0 0 6px; }
+.mon-fila { display: flex; flex-wrap: wrap; gap: 16px; align-items: end; margin: 8px 0; }
+.mon-fila label { display: grid; gap: 4px; font-size: .92rem; }
+.mon-check { display: flex !important; grid-auto-flow: column; align-items: center; gap: 6px !important; padding-bottom: 6px; }
+.mon-acciones { margin: 10px 0; }
+.mon-tabla td { vertical-align: top; }
+.mon-manual { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.mon-manual input { width: 130px; text-align: right; }
+.mon-error { color: var(--error); font-size: .85rem; margin-top: 4px; }
+.chip.mon-oficial { background: var(--info-fondo); margin-left: 6px; }
+.chip.mon-cruzado { margin-left: 6px; opacity: .85; }
+.chip.mon-viejo { background: var(--error-fondo); color: var(--error); margin-left: 6px; }
+.mon-proyecto { margin: 10px 0 14px; padding: 12px 14px; border: 1px solid var(--linea); border-radius: 6px; background: var(--superficie); }
+.mon-proyecto h4 { margin: 0 0 8px; }
+.mon-proyecto fieldset { border: 0; padding: 0; margin: 8px 0; display: grid; gap: 6px; }
+.mon-proyecto legend { font-weight: 600; margin-bottom: 4px; }
+.mon-proyecto label.opcion { display: flex; gap: 8px; align-items: baseline; }
+.mon-proyecto input[type="text"] { width: 120px; text-align: right; }
+.mon-chip-proyecto { margin-left: 8px; }
+.num-dual { display: block; font-size: .78rem; opacity: .75; }

@@ -2,6 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { type CambioItem, type CambioLineas, api, mensajeDe } from './api';
 import { aplicarCambioItem } from './cambioItem';
 import { mostrarInformeDeImportacion } from './informeImportacion';
+import { importeEn, useVistaMoneda } from './moneda';
+import { useMonedas } from './monedaContexto';
+import { PanelMonedas } from './components/PanelMonedas';
 import { Bibliotecas } from './components/Bibliotecas';
 import { EditorBiblioteca } from './components/EditorBiblioteca';
 import { Configuracion } from './components/Configuracion';
@@ -26,10 +29,10 @@ import { useCinta, type GrupoCinta } from './cintaContexto';
 import BarraArchivo from './components/BarraArchivo';
 import { avisar, cerrarAvisoDe, confirmar, pedirTexto } from './avisos';
 
-const formato = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export default function App() {
   const { usuario } = useSesion();
+  useVistaMoneda(); // si la persona cambia de moneda (o llegan sus preferencias), toda la app se vuelve a dibujar
   const [lista, setLista] = useState<ProyectoResumen[]>([]);
   const [bibliotecas, setBibliotecas] = useState<BibliotecaOut[]>([]);
   const [actual, setActual] = useState<ProyectoOut | null>(null);
@@ -330,6 +333,7 @@ export default function App() {
         {vista === 'modelos' && <Modelos modelos={modelos} onCambio={() => void recargarModelos()} />}
         {vista === 'diseno' && <DisenoFormularios proyectos={lista} onIrAConfiguracion={() => cambiarVista('configuracion')} />}
         {vista === 'configuracion' && <Configuracion onIrADiseno={() => cambiarVista('diseno')} />}
+        {vista === 'monedas' && <PanelMonedas />}
         {vista === 'plan' && <MiPlan />}
         {vista === 'asistente' && <Asistente proyectos={lista} />}
         {vista !== 'asistente' && (
@@ -373,6 +377,7 @@ const fechaCorta = new Intl.DateTimeFormat('es-BO', { day: '2-digit', month: 'sh
 function Inicio({ proyectos, onAbrir, onNuevo, onDuplicar, onMensaje }: {
   onMensaje: (texto: string, error?: boolean) => void; proyectos: ProyectoResumen[]; onAbrir: (id: number) => void; onNuevo: () => void; onDuplicar: (id: number) => void;
 }) {
+  const { defs } = useMonedas();
   const [busqueda, setBusqueda] = useState('');
   const q = busqueda.trim().toLowerCase();
   const visibles = q ? proyectos.filter((p) => `${p.nombre} ${p.entidad ?? ''}`.toLowerCase().includes(q)) : proyectos;
@@ -410,7 +415,7 @@ function Inicio({ proyectos, onAbrir, onNuevo, onDuplicar, onMensaje }: {
       <div className="tabla-caja">
         <table className="tabla-lista">
           <thead>
-            <tr><th>Proyecto</th><th>Cliente o entidad</th><th className="num">Módulos</th><th className="num">Ítems</th><th className="num">Total (Bs)</th><th>Creado</th><th><span className="sr-only">Acciones</span></th></tr>
+            <tr><th>Proyecto</th><th>Cliente o entidad</th><th className="num">Módulos</th><th className="num">Ítems</th><th className="num">Total</th><th>Creado</th><th><span className="sr-only">Acciones</span></th></tr>
           </thead>
           <tbody>
             {visibles.map((p) => (
@@ -419,7 +424,7 @@ function Inicio({ proyectos, onAbrir, onNuevo, onDuplicar, onMensaje }: {
                 <td className="tenue">{p.entidad || '—'}</td>
                 <td className="num">{p.total_modulos}</td>
                 <td className="num">{p.total_items}</td>
-                <td className="num">{formato.format(Number(p.total))}</td>
+                <td className="num" title={p.moneda && p.moneda !== 'BOB' ? `Presupuesto en ${p.moneda} al cambio guardado en el proyecto` : undefined}>{importeEn(p.total, p.moneda, p.tc_valor, defs)}</td>
                 <td className="tenue">{fechaCorta.format(new Date(p.creado_en))}</td>
                 <td><button type="button" className="enlace" aria-label={`Duplicar ${p.nombre}`} onClick={() => onDuplicar(p.id)}>Duplicar</button>{' '}<BotonPublicar tipo="proyecto" objetoId={p.id} tituloInicial={p.nombre} onMensaje={onMensaje} chico /></td>
               </tr>

@@ -786,6 +786,7 @@ def aplicar(db: Session, proyecto: Proyecto, ajuste: AjusteIn) -> AjusteAplicado
                 m = f.precio.get("directo", _UNO)
                 if m != _UNO:
                     obj.precio_unitario = (it.precio_actual * m).quantize(_DOS, rounding=ROUND_HALF_UP)
+                    obj.moneda_origen = obj.monto_origen = None  # el precio ya no es el que la persona escribió
                     items_cambiados += 1
                 continue
             lineas = {l.id: l for l in obj.apu.lineas}
@@ -803,6 +804,7 @@ def aplicar(db: Session, proyecto: Proyecto, ajuste: AjusteIn) -> AjusteAplicado
                 if precio != l.precio:
                     if linea.fecha_precio or "fecha_precio" in linea.__dict__: flag_modified(linea, "fecha_precio")  # ajustar el presupuesto no es cotizar
                     linea.precio_unitario = precio
+                    linea.moneda_origen = linea.monto_origen = None  # el precio ya no es el que la persona escribió
                     apu_srv._dato_de_la_persona(linea, "precio")
                 apu_srv._estado_linea(linea)
                 lineas_cambiadas += 1

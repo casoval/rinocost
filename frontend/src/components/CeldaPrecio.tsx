@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { BotonRestablecer } from './BotonRestablecer';
+import { nombreMoneda, textoEditable, vistaActual } from '../moneda';
 
 interface Props {
   valor: string | null; // "10.50" tal como lo devuelve la API
@@ -12,24 +13,31 @@ interface Props {
   onRestablecer?: () => Promise<void>;
   /** Texto de la flecha cuando no hay un único valor que mostrar (p. ej. cada línea vuelve al suyo). */
   tituloRestablecer?: string;
+  /** Es un PRECIO en bolivianos que se muestra (y se escribe) en la moneda de la pantalla. Solo en el proyecto: ahí el servidor sabe convertir lo escrito. */
+  convertir?: boolean;
+  /** Se ve pero no se edita (vista de referencia en otra moneda). */
+  soloLectura?: boolean;
 }
 
 const aTexto = (v: string | null) => (v == null ? '' : v.replace('.', ','));
 
 /** Celda numérica editable: guarda al salir o con Enter; Esc deshace. Coma o punto decimal. */
-export function CeldaPrecio({ valor, onGuardar, etiqueta = 'Precio unitario en bolivianos', grupo = 'precio', ancho, valorBase, onRestablecer, tituloRestablecer }: Props) {
-  const [texto, setTexto] = useState(aTexto(valor));
-  useEffect(() => setTexto(aTexto(valor)), [valor]);
+export function CeldaPrecio({ valor, onGuardar, etiqueta, grupo = 'precio', ancho, valorBase, onRestablecer, tituloRestablecer, convertir = false, soloLectura = false }: Props) {
+  const lado = vistaActual().principal;
+  const mostrar = (v: string | null) => (convertir ? textoEditable(v) : aTexto(v));
+  const [texto, setTexto] = useState(mostrar(valor));
+  useEffect(() => setTexto(mostrar(valor)), [valor, convertir, lado.codigo, lado.tc]); // eslint-disable-line react-hooks/exhaustive-deps
+  etiqueta ??= convertir ? `Precio unitario en ${nombreMoneda()}` : 'Precio unitario en bolivianos';
   const descartar = useRef(false);  // Esc: al salir de la celda todavía se ve el texto escrito, así que hay que saltarse el guardado
 
   async function guardar() {
     if (descartar.current) { descartar.current = false; return; }
     const limpio = texto.trim();
-    if (limpio === aTexto(valor)) return;
+    if (soloLectura || limpio === mostrar(valor)) return;
     try {
       await onGuardar(limpio === '' ? null : limpio);
     } catch {
-      setTexto(aTexto(valor)); // el error ya se muestra arriba; se vuelve al valor anterior
+      setTexto(mostrar(valor)); // el error ya se muestra arriba; se vuelve al valor anterior
     }
   }
 
@@ -44,7 +52,7 @@ export function CeldaPrecio({ valor, onGuardar, etiqueta = 'Precio unitario en b
       e.preventDefault();
       campos[i - 1]?.focus();
     } else if (e.key === 'Escape') {
-      setTexto(aTexto(valor));
+      setTexto(mostrar(valor));
       descartar.current = true;
       e.currentTarget.blur();
     }
@@ -56,6 +64,7 @@ export function CeldaPrecio({ valor, onGuardar, etiqueta = 'Precio unitario en b
       className="precio"
       inputMode="decimal"
       value={texto}
+      readOnly={soloLectura}
       placeholder="—"
       aria-label={etiqueta}
       style={ancho ? { width: ancho } : undefined}
@@ -69,7 +78,7 @@ export function CeldaPrecio({ valor, onGuardar, etiqueta = 'Precio unitario en b
   return (
     <span className="celda-restablecible">
       {campo}
-      <BotonRestablecer titulo={tituloRestablecer ?? `Volver al valor por defecto: ${aTexto(valorBase ?? null)}`}
+      <BotonRestablecer titulo={tituloRestablecer ?? `Volver al valor por defecto: ${mostrar(valorBase ?? null)}`}
                         onClick={() => { onRestablecer().catch(() => undefined); }} />
     </span>
   );

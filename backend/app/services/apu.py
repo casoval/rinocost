@@ -20,6 +20,7 @@ from . import confirmaciones as confirmaciones_srv
 from ..matching import semaforo as semaforo_mod
 from ..schemas import RecursoProyectoOut, UsoRecursoOut
 from . import costos as costos_srv
+from . import monedas as monedas_srv
 from . import equivalencias as equivalencias_srv
 from . import origen as origen_mod
 from ..matching.apu_modos import unidad_por_defecto
@@ -481,6 +482,7 @@ def _restaurar_base(linea: ApuLinea, campo: str) -> bool:
         linea.origen_rendimiento = b.get("origen_rendimiento") or "biblioteca"
     else:
         linea.precio_unitario = valor
+        linea.moneda_origen = linea.monto_origen = None  # el valor por defecto no se escribió en otra moneda
     linea.valores_base = estimacion_mod.guardar(base)
     # Lo que ya está en su valor por defecto no necesita seguir anotado; lo que la persona sigue cambiando, sí.
     for otro in [c for c in base if origen_mod.valor_base(linea, c) is None]:
@@ -562,6 +564,8 @@ def editar_linea(db: Session, linea_id: int, cambios: dict, aplicar_precio_a_rec
         linea.origen_rendimiento = origen
     if "precio_unitario" in cambios:
         nuevo = _num(cambios["precio_unitario"], _CUATRO, "El precio")
+        # Escrito en otra moneda («moneda»: «USD»): se guarda en bolivianos y se recuerda lo que escribió (ver services/monedas.py).
+        nuevo, moneda_origen, monto_origen = monedas_srv.convertir_entrada(db, db.get(Proyecto, proyecto_id), nuevo, cambios.get("moneda"))
         objetivo = [linea]
         if aplicar_precio_a_recurso and nuevo is not None:
             clave = clave_recurso(linea.tipo, linea.descripcion)
@@ -569,6 +573,7 @@ def editar_linea(db: Session, linea_id: int, cambios: dict, aplicar_precio_a_rec
         for l in objetivo:
             _guardar_base(l)
             l.precio_unitario = nuevo
+            l.moneda_origen, l.monto_origen = moneda_origen, monto_origen
             _estado_linea(l)
             _dato_de_la_persona(l, "precio")
             afectados.add(l.apu_id)
@@ -654,6 +659,7 @@ def agregar_linea(
     db: Session, item: Item, tipo: str, descripcion: str, unidad: str = "",
     cantidad: Optional[str] = None, precio: Optional[str] = None,
     origen_rendimiento: Optional[str] = None, formula: Optional[str] = None, estimacion: Optional[dict] = None,
+    moneda: Optional[str] = None,
 ) -> int:
     """Agrega un recurso propio al APU del ítem (si el ítem no tiene APU, se crea uno vacío del proyecto).
     Si no se da precio y el mismo recurso ya tiene precio en el proyecto, se reutiliza.
@@ -668,6 +674,7 @@ def agregar_linea(
     cant = _num(cantidad, _SEIS, "La cantidad")
     prec = _num(precio, _CUATRO, "El precio")
     proyecto = item.modulo.proyecto
+    prec, moneda_origen, monto_origen = monedas_srv.convertir_entrada(db, proyecto, prec, moneda)
 
     if item.apu is None:
         apu = Apu(proyecto_id=proyecto.id, nombre=item.descripcion, nombre_normalizado=" ".join(preparar(item.descripcion).tokens),
@@ -685,7 +692,7 @@ def agregar_linea(
                 break
     linea = ApuLinea(
         tipo=tipo, descripcion=descripcion, unidad=((unidad or "").strip() or unidad_por_defecto(tipo))[:20],
-        cantidad=cant, precio_unitario=prec, fecha_precio=None if prec is None else date.today(),
+        cantidad=cant, precio_unitario=prec, fecha_precio=None if prec is None else date.today(), moneda_origen=moneda_origen, monto_origen=monto_origen,
         origen_dato="manual", origen_rendimiento=(origen_rendimiento or "manual") if cant is not None else "pendiente",
         requerido_por_pliego=False,
         formula=(str(formula or "").strip()[:500] or None) if cant is not None else None,
@@ -709,12 +716,13 @@ def eliminar_linea(db: Session, linea_id: int) -> int:
     return proyecto_id
 
 
-_CAMPOS_FOTO = ("cantidad", "precio_unitario", "origen_rendimiento", "formula", "confianza", "estimacion", "valores_base", "estado")
+_CAMPOS_FOTO = ("cantidad", "precio_unitario", "origen_rendimiento", "formula", "confianza", "estimacion", "valores_base", "estado", "moneda_origen", "monto_origen")
+_NUMERICOS_FOTO = ("cantidad", "precio_unitario", "monto_origen")
 
 
 def instantanea_linea(linea: ApuLinea) -> dict:
     """Foto de una línea (lo que cambia al editar su cantidad) para poder devolverla EXACTAMENTE como estaba: con su origen, su marca de confianza y su valor por defecto."""
-    return {c: (None if getattr(linea, c) is None else (format(Decimal(str(getattr(linea, c))).normalize(), "f") if c in ("cantidad", "precio_unitario") else getattr(linea, c)))
+    return {c: (None if getattr(linea, c) is None else (format(Decimal(str(getattr(linea, c))).normalize(), "f") if c in _NUMERICOS_FOTO else getattr(linea, c)))
             for c in _CAMPOS_FOTO}
 
 
@@ -723,7 +731,7 @@ def restaurar_linea(db: Session, linea_id: int, foto: dict) -> int:
     linea = _linea_editable(db, linea_id)
     for c in _CAMPOS_FOTO:
         v = foto.get(c)
-        setattr(linea, c, Decimal(v) if (v is not None and c in ("cantidad", "precio_unitario")) else v)
+        setattr(linea, c, Decimal(v) if (v is not None and c in _NUMERICOS_FOTO) else v)
     apu = linea.apu
     proyecto_id = apu.proyecto_id
     _recalcular_apus(db, {apu.id})
@@ -746,15 +754,17 @@ def restablecer_precio_recurso(db: Session, proyecto: Proyecto, clave: str) -> N
     db.commit()
 
 
-def fijar_precio_recurso(db: Session, proyecto: Proyecto, clave: str, texto: Optional[str]) -> None:
-    """Pone (o quita) el precio de UN recurso en todas las líneas del proyecto que lo usan."""
+def fijar_precio_recurso(db: Session, proyecto: Proyecto, clave: str, texto: Optional[str], moneda: Optional[str] = None) -> None:
+    """Pone (o quita) el precio de UN recurso en todas las líneas del proyecto que lo usan. Con `moneda` el precio se escribió en esa moneda."""
     precio = _num(texto, _CUATRO, "El precio")
+    precio, moneda_origen, monto_origen = monedas_srv.convertir_entrada(db, proyecto, precio, moneda)
     lineas = [l for l in _lineas_del_proyecto(db, proyecto.id) if clave_recurso(l.tipo, l.descripcion) == clave]
     if not lineas:
         raise LookupError("Ese recurso no está en los APU del proyecto.")
     for l in lineas:
         _guardar_base(l)
         l.precio_unitario = precio
+        l.moneda_origen, l.monto_origen = moneda_origen, monto_origen
         _estado_linea(l)
         _dato_de_la_persona(l, "precio")
     _recalcular_apus(db, {l.apu_id for l in lineas})

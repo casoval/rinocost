@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { api, mensajeDe } from '../api';
 import type { BibliotecaOut, ResultadoBusqueda, TipoBusqueda } from '../types';
+import { importe } from '../moneda';
 
 const QUE: Record<TipoBusqueda, string> = { item: 'ítems', material: 'materiales', mano_obra: 'mano de obra', equipo: 'equipo' };
-const bs = (t: string | null) => (t == null ? 'sin precio' : `Bs ${Number(t).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+const bs = (t: string | null) => importe(t, 'sin precio');
 
 interface Props {
   bid: number;                                  // la biblioteca que se está editando (a la que se trae)

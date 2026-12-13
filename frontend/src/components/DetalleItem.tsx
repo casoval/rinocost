@@ -1,5 +1,6 @@
 import { meses } from '../fechas';
 import { useEffect, useRef, useState } from 'react';
+import { importe, monedaDeEntrada, monto as bs, simbolo } from '../moneda';
 import { api, mensajeDe, type CambioLineas } from '../api';
 import type { HojaB2Out, ItemOut, LineaApuOut, ModoRecursos, ProyectoOut } from '../types';
 import { BuscadorApu } from './BuscadorApu';
@@ -13,8 +14,6 @@ import './hojab2.css';
 import './buscador.css';
 import { confirmar } from '../avisos';
 
-const formato = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const bs = (v: string | null) => (v == null ? '—' : formato.format(Number(v)));
 const TIPOS = { material: 'Materiales', mano_obra: 'Mano de obra', equipo: 'Equipo' } as const;
 const ORIGEN: Record<string, string> = {
   pliego: 'Pliego', biblioteca: 'Mi biblioteca', ambos: 'Pliego + biblioteca', manual: 'Agregado por mí',
@@ -52,6 +51,8 @@ interface Props {
   onCambioLineas: (c: CambioLineas | ProyectoOut) => void;
   /** El proyecto del ítem: con él aparece «✨ Con IA» (vincular APU y revisar rendimientos de este ítem). Sin él (o en una plantilla) no se ofrece. */
   proyecto?: ProyectoOut;
+  /** Vista de referencia en otra moneda: los precios se ven pero no se editan. */
+  soloLectura?: boolean;
 }
 
 interface NuevaLinea { descripcion: string; unidad: string; cantidad: string; precio: string }
@@ -93,7 +94,7 @@ function AgregarRecurso({ tipo, ocupado, onAgregar }: { tipo: LineaApuOut['tipo'
   );
 }
 
-export function DetalleItem({ item, modo, bibliotecaIds, onActualizar, onCambioLineas, proyecto }: Props) {
+export function DetalleItem({ item, modo, bibliotecaIds, onActualizar, onCambioLineas, proyecto, soloLectura = false }: Props) {
   const [buscando, setBuscando] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState('');
@@ -145,7 +146,7 @@ export function DetalleItem({ item, modo, bibliotecaIds, onActualizar, onCambioL
     ejecutar(async () => {
       onActualizar(await api.agregarLinea(item.id, {
         tipo, descripcion: d.descripcion, unidad: d.unidad,
-        cantidad: d.cantidad.trim() || null, precio_unitario: d.precio.trim() || null,
+        cantidad: d.cantidad.trim() || null, precio_unitario: d.precio.trim() || null, moneda: monedaDeEntrada(),
       }));
     });
 
@@ -166,7 +167,7 @@ export function DetalleItem({ item, modo, bibliotecaIds, onActualizar, onCambioL
           )}
           {item.apu && (
             <span className="apu-precio">
-              {item.apu.precio != null ? <>Precio unitario <strong>Bs {bs(item.apu.precio)}</strong> por {item.unidad}</> : <span className="tenue">Precio pendiente</span>}
+              {item.apu.precio != null ? <>Precio unitario <strong>{importe(item.apu.precio)}</strong> por {item.unidad}</> : <span className="tenue">Precio pendiente</span>}
               {' '}
               <button type="button" className="boton" onClick={() => setVerHoja(true)}>Ver hoja B-2</button>
               {' '}
@@ -184,7 +185,7 @@ export function DetalleItem({ item, modo, bibliotecaIds, onActualizar, onCambioL
                 <div className="cat-cab">
                   <h5>{TIPOS[tipo]} <span className="tenue">({lineas.length})</span></h5>
                   <span className="cat-sub" title="Suma de cantidad × precio de esta categoría">
-                    Subtotal Bs {bs(hoja?.subtotal_por_tipo[tipo] ?? null)}
+                    Subtotal {importe(hoja?.subtotal_por_tipo[tipo] ?? null)}
                   </span>
                 </div>
                 {lineas.some((l) => l.semaforo && l.semaforo !== 'verde') && (
@@ -204,8 +205,8 @@ export function DetalleItem({ item, modo, bibliotecaIds, onActualizar, onCambioL
                           <th>Recurso</th>
                           <th>Unidad</th>
                           <th className="num" title="Consumo o rendimiento por cada unidad del ítem. Ejemplos: kg de cemento por m²; horas-hombre por m².">Cantidad</th>
-                          <th className="num">Precio (Bs)</th>
-                          <th className="num">Importe (Bs)</th>
+                          <th className="num">Precio ({simbolo()})</th>
+                          <th className="num">Importe ({simbolo()})</th>
                           <th>Origen del rendimiento</th>
                           <th><span className="solo-lector">Quitar</span></th>
                         </tr>
@@ -240,9 +241,9 @@ export function DetalleItem({ item, modo, bibliotecaIds, onActualizar, onCambioL
                                          onRestablecer={() => guardarLinea(() => api.restablecerLineaParcial(l.id, ['cantidad'])).then(() => undefined)} />
                           </td>
                           <td className="num" title={l.origen_precio ? `Precio — ${l.origen_precio}` : undefined}>
-                            <CeldaPrecio valor={l.precio_unitario} grupo={`prec-${item.id}`} ancho={96}
+                            <CeldaPrecio valor={l.precio_unitario} convertir soloLectura={soloLectura} grupo={`prec-${item.id}`} ancho={96}
                                          etiqueta={`Precio de ${l.descripcion}`}
-                                         onGuardar={(v) => guardarLinea(() => api.editarLineaParcial(l.id, { precio_unitario: v, aplicar_precio_a_recurso: aplicarPrecio })).then(() => undefined)}
+                                         onGuardar={(v) => guardarLinea(() => api.editarLineaParcial(l.id, { precio_unitario: v, moneda: monedaDeEntrada(), aplicar_precio_a_recurso: aplicarPrecio })).then(() => undefined)}
                                          valorBase={l.precio_base}
                                          onRestablecer={() => guardarLinea(() => api.restablecerLineaParcial(l.id, ['precio_unitario'], aplicarPrecio)).then(() => undefined)} />
                             {l.fecha_precio && (

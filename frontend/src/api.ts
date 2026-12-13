@@ -1,5 +1,6 @@
 import { rastrear } from './actividad';
 import type { ConjuntoColumnas, RupeVerificacion } from './types';
+import type { ActualizacionCotizaciones, CambioEfectivo, CotizacionMoneda, EstadoMonedaProyecto, MonedaDef, PreferenciaMoneda } from './moneda';
 import type {
   AgregarOut, ApuBusquedaOut, CompletarOut, ConfirmacionOut, PreguntasOut, RespuestaOut, BibliotecaOut, CandidatoOut, RecursoBusquedaOut, Confianza, CronogramaIn, CronogramaOut, CronogramaPdfIn, ImportacionBibliotecaOut, ModoRecursos, ProyectoOut, ProyectoResumen, ProyectoNuevo, ProyectoDatos, ApuLibreOut,
   ModeloCostos, ConfigColumna, FormulaAyuda, FormulaPrueba, TipoColumna, ValorExtra, AjusteIn, AjusteOut, AjusteAplicadoOut, PlanPdfOut, OpcionesPapel, PlantillaOut, ProbarModeloOut, ApuOtraOut, ItemUsoOut, ResultadoBusqueda, TipoBusqueda, ResultadoCopiaOut, CalculoItemOut, VincularAutoOut, UnidadOut, EquivalenciaRecursoOut, GrupoOut, ApuResumenOut, RecursoBibOut, ApuBibDetalleOut, LineaNueva, TipoRecurso, HojaB2Out,
@@ -156,6 +157,8 @@ export interface PerfilPersonal {
 }
 
 export interface CambiosLinea {
+  /** Moneda en la que se ESCRIBIÓ el precio (vacío = bolivianos). Solo para lo que teclea la persona. */
+  moneda?: string;
   cantidad?: string | null;
   precio_unitario?: string | null;
   unidad?: string;
@@ -186,8 +189,8 @@ export const api = {
   cambiarItem: (id: number, cambios: { descripcion?: string; unidad?: string; cantidad?: string }, bloqueado: boolean) =>
     bloqueado ? pedir<CambioItem | ProyectoOut>(`/proyectos/items/${id}/corregir?parcial=true`, J('POST', cambios))
       : pedir<CambioItem | ProyectoOut>(`/proyectos/items/${id}?parcial=true`, J('PATCH', cambios)),
-  cambiarPrecioItem: (id: number, precio: string | null) =>
-    pedir<CambioItem | ProyectoOut>(`/proyectos/items/${id}/precio?parcial=true`, J('PATCH', { precio_unitario: precio })),
+  cambiarPrecioItem: (id: number, precio: string | null, moneda?: string) =>
+    pedir<CambioItem | ProyectoOut>(`/proyectos/items/${id}/precio?parcial=true`, J('PATCH', { precio_unitario: precio, moneda })),
   // ---- Comunidad (mirar es público: no pide sesión) ----
   comunidadResumen: () => pedir<ResumenComunidad>('/comunidad/resumen'),
   comunidadCatalogo: (f: { q?: string; tipo?: TipoPublicacion | ''; orden?: OrdenCatalogo; ciudad?: string; pagina?: number; por_pagina?: number }) => {
@@ -548,6 +551,8 @@ export const api = {
     itemId: number,
     cuerpo: {
       tipo: string; descripcion: string; unidad: string; cantidad: string | null; precio_unitario: string | null;
+      /** Moneda en la que se escribió el precio (vacío = bolivianos). */
+      moneda?: string;
       /** Cuando la línea nace de una calculadora. */
       origen_rendimiento?: string; formula?: string; estimacion?: { minimo: string; maximo: string; n?: number; nota?: string };
     },
@@ -555,9 +560,9 @@ export const api = {
     pedir<ProyectoOut>(`/proyectos/items/${itemId}/lineas`, {
       method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(cuerpo),
     }),
-  fijarPrecioRecurso: (proyectoId: number, clave: string, precio: string | null) =>
+  fijarPrecioRecurso: (proyectoId: number, clave: string, precio: string | null, moneda?: string) =>
     pedir<ProyectoOut>(`/proyectos/${proyectoId}/precio-recurso`, {
-      method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ clave, precio_unitario: precio }),
+      method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ clave, precio_unitario: precio, moneda }),
     }),
   restablecerPrecioRecurso: (proyectoId: number, clave: string) =>
     pedir<ProyectoOut>(`/proyectos/${proyectoId}/precio-recurso/restablecer`, {
@@ -642,12 +647,17 @@ export const api = {
     pedir<VincularAutoOut>(`/proyectos/${proyectoId}/vincular-auto`, {
       method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(cuerpo),
     }),
-  fijarPrecio: (itemId: number, precio: string | null) =>
-    pedir<ProyectoOut>(`/proyectos/items/${itemId}/precio`, {
-      method: 'PATCH',
-      headers: JSON_HEADERS,
-      body: JSON.stringify({ precio_unitario: precio }),
-    }),
+
+  // --- Monedas y cotizaciones (todo se guarda en bolivianos; esto solo decide cómo se ve y cómo se escribe) ---
+  monedas: () => pedir<MonedaDef[]>('/monedas'),
+  cotizaciones: () => pedir<{ cotizaciones: CotizacionMoneda[]; preferencia: PreferenciaMoneda }>('/cotizaciones'),
+  actualizarCotizaciones: () => pedir<ActualizacionCotizaciones>('/cotizaciones/actualizar', { method: 'POST' }),
+  cambioEfectivo: (moneda: string) => pedir<CambioEfectivo>(`/cotizaciones/efectiva?moneda=${encodeURIComponent(moneda)}`),
+  preferenciaMoneda: () => pedir<PreferenciaMoneda>('/configuracion/moneda'),
+  guardarPreferenciaMoneda: (c: { moneda: string; secundaria: string | null; ver_ambas: boolean }) => pedir<PreferenciaMoneda>('/configuracion/moneda', J('PUT', c)),
+  fijarCambioManual: (moneda: string, valor: string | null) => pedir<PreferenciaMoneda>('/configuracion/moneda/cambio', J('PUT', { moneda, valor })),
+  monedaProyecto: (id: number) => pedir<EstadoMonedaProyecto>(`/proyectos/${id}/moneda`),
+  fijarMonedaProyecto: (id: number, c: { moneda: string; valor?: string | null; mantener?: 'bs' | 'origen' }) => pedir<EstadoMonedaProyecto>(`/proyectos/${id}/moneda`, J('PUT', c)),
 
   // --- Modelos BIM (IFC): el navegador lee el archivo y manda solo lo extraído, por lotes ---
   modelosBim: (proyectoId: number) => pedir<ModeloBimOut[]>(`/proyectos/${proyectoId}/bim`),

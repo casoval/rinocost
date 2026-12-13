@@ -4,8 +4,9 @@ import { api, mensajeDe, urlExportarBiblioteca } from '../api';
 import type { ApuOtraOut } from '../types';
 import { hoy } from '../fechas';
 import { mostrarInforme } from '../avisos';
+import { importe } from '../moneda';
 
-const bs = (t: string | null) => (t == null ? 'sin costo' : `Bs ${Number(t).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+const bs = (t: string | null) => importe(t, 'sin costo');
 
 interface Props {
   bid: number;

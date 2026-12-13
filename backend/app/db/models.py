@@ -53,6 +53,12 @@ class Proyecto(Base):
     # Formulario 100). En la virtual cada ítem lleva el código del SICOES y el presupuesto se devuelve en los formatos del RUPE.
     modalidad: Mapped[str] = mapped_column(String(10), default="fisica", server_default="fisica")
     cuce: Mapped[Optional[str]] = mapped_column(String(40))  # código único de contratación (ej.: 26-0389-00-1698236-2-1)
+    # Moneda en la que se trabaja y presenta el proyecto. TODO se guarda en bolivianos; esto solo decide cómo se ve y cómo se escribe.
+    # `tc_valor` = bolivianos por 1 unidad de `moneda`, congelado al elegirla (cambia solo si la persona lo actualiza). BOB: sin cambio.
+    moneda: Mapped[str] = mapped_column(String(3), default="BOB", server_default="BOB")
+    tc_valor: Mapped[Optional[float]] = mapped_column(Numeric(24, 10))
+    tc_fecha: Mapped[Optional[date]] = mapped_column(Date)  # fecha del dato (o en que la persona lo escribió)
+    tc_fuente: Mapped[Optional[str]] = mapped_column(String(60))  # «BCB», «BCB+BCRP», «manual»…
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
     # Una plantilla es un proyecto «de molde» (módulos e ítems con cantidades fijas): no sale en la lista de proyectos y se
     # administra desde Bibliotecas → Plantillas. Su descripción se guarda en `notas`.
@@ -123,6 +129,9 @@ class Item(Base):
     origen: Mapped[str] = mapped_column(String(20), default="b1")  # b1 | biblioteca | manual | ifc | plantilla
     modo_precio: Mapped[str] = mapped_column(String(20), default="pendiente")  # pendiente | directo | apu | global
     precio_unitario: Mapped[Optional[float]] = mapped_column(Numeric(18, 4))
+    # Si la persona escribió el precio directo en otra moneda: cuál y cuánto escribió (el precio en bolivianos sale de ahí). Vacío = en Bs.
+    moneda_origen: Mapped[Optional[str]] = mapped_column(String(3))
+    monto_origen: Mapped[Optional[float]] = mapped_column(Numeric(18, 4))
     apu_id: Mapped[Optional[int]] = mapped_column(ForeignKey("apu.id", ondelete="SET NULL"), index=True)
     vinculo_confianza: Mapped[Optional[str]] = mapped_column(String(10))  # alta | media | baja (del vínculo con la biblioteca)
     vinculo_confirmado: Mapped[bool] = mapped_column(Boolean, default=False)  # True si la persona lo eligió o confirmó
@@ -306,6 +315,10 @@ class ApuLinea(Base):
     unidad: Mapped[str] = mapped_column(String(20))
     cantidad: Mapped[Optional[float]] = mapped_column(Numeric(18, 6))  # consumo o rendimiento
     precio_unitario: Mapped[Optional[float]] = mapped_column(Numeric(18, 4))
+    # Si la persona escribió el precio en otra moneda: cuál y cuánto escribió. Permite, al actualizar el cambio del proyecto, mantener
+    # ese precio en la moneda original (p. ej. un equipo importado cotizado en USD). Vacío = lo escribió en Bs o no lo escribió ella.
+    moneda_origen: Mapped[Optional[str]] = mapped_column(String(3))
+    monto_origen: Mapped[Optional[float]] = mapped_column(Numeric(18, 4))
     origen_dato: Mapped[str] = mapped_column(String(20), default="manual")  # pliego | biblioteca | ambos | manual
     origen_rendimiento: Mapped[str] = mapped_column(String(20), default="pendiente")
     # biblioteca | medido | calculado | similar | comunitario | referencial | manual | pendiente
@@ -1068,3 +1081,32 @@ def _fechar_precio(_mapper, _conexion, linea: ApuLinea) -> None:
     if nuevo is not None and viejo is not None and float(nuevo) == float(viejo):
         return
     linea.fecha_precio = None if nuevo is None else date.today()
+# ---------------------------------------------------------------- monedas y cotizaciones
+class TipoCambio(Base):
+    """Cotización de una moneda en bolivianos, tal como la publica (o se calcula desde) un banco central. Es una tabla COMPARTIDA: la misma
+    para todos; lo que cada persona escribe a mano vive en `PreferenciaMoneda.cambios_manuales`. Se guarda cada dato con su fuente y fecha."""
+
+    __tablename__ = "tipo_cambio"
+    __table_args__ = (UniqueConstraint("moneda", "fecha", "fuente", name="uq_tipo_cambio_moneda_fecha_fuente"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    moneda: Mapped[str] = mapped_column(String(3), index=True)
+    bob_por_unidad: Mapped[float] = mapped_column(Numeric(24, 10))  # bolivianos por 1 unidad de la moneda
+    fecha: Mapped[date] = mapped_column(Date)  # fecha del dato según el banco central
+    fuente: Mapped[str] = mapped_column(String(40))  # «BCB», «BCB+BCRP»…
+    tipo: Mapped[str] = mapped_column(String(10), default="oficial")  # oficial (lo publica el BCB) | cruzado (se calcula pasando por el dólar)
+    detalle: Mapped[Optional[str]] = mapped_column(String(400))  # cómo se obtuvo, para mostrarlo a la persona
+    obtenido_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+
+
+class PreferenciaMoneda(Base):
+    """Cómo ve los montos cada persona: moneda principal, una secundaria opcional y los cambios que escribió ella misma.
+    Si no hay cambio manual para una moneda, se usa la última cotización oficial."""
+
+    __tablename__ = "preferencia_moneda"
+    __table_args__ = (UniqueConstraint("usuario_id", name="uq_preferencia_moneda_usuario"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), index=True)
+    moneda: Mapped[str] = mapped_column(String(3), default="BOB", server_default="BOB")  # la que ve en primer lugar
+    secundaria: Mapped[Optional[str]] = mapped_column(String(3))
+    ver_ambas: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")  # True: principal y secundaria, una al lado de la otra
+    cambios_manuales: Mapped[Optional[dict]] = mapped_column(JSON)  # {"USD": "11.50"}: bolivianos por unidad

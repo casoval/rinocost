@@ -23,6 +23,7 @@ from .bibliotecas import costo_apu
 from . import columnas as columnas_srv
 from . import formulas as fm
 from . import costos as costos_srv
+from . import monedas as monedas_srv
 from . import origen as origen_mod
 from ..matching import LineaApuNueva, costos_directos, semaforo as semaforo_mod
 from ..matching import estimacion as estimacion_mod
@@ -301,7 +302,14 @@ def a_proyecto_out(p: Proyecto) -> ProyectoOut:
         columnas=[ColumnaOut(id=c.id, clave=c.clave, titulo=c.titulo, tipo=c.tipo, orden=c.orden, config=c.config, en_uso=usos[c.clave])
                   for c in columnas],
         totales_extras=columnas_srv.totales([it for m in p.modulos for it in m.items], columnas, calc),
+        **_campos_moneda(p),
     )
+
+
+def _campos_moneda(p: Proyecto) -> dict:
+    e = monedas_srv.estado_proyecto(p)
+    return {"moneda": e["moneda"], "tc_valor": e["tc_valor"], "tc_fecha": p.tc_fecha if e["moneda"] != "BOB" else None,
+            "tc_fuente": e["tc_fuente"], "avisos_moneda": e["avisos"]}
 
 
 def datos_b2_item(proyecto: Proyecto, item: Item) -> tuple[dict, dict]:
@@ -335,23 +343,27 @@ def listar_resumenes(db: Session) -> list[ProyectoResumen]:
     return [
         ProyectoResumen(id=p.id, modalidad=p.modalidad or "fisica", nombre=p.nombre, entidad=p.entidad, archivo_b1=p.archivo_b1, creado_en=p.creado_en,
                         total_modulos=por_proyecto.get(p.id, 0), total_items=n_items.get(p.id, 0),
-                        total=_dos(totales.get(p.id, Decimal("0"))) or "0.00")
+                        total=_dos(totales.get(p.id, Decimal("0"))) or "0.00",
+                        moneda=p.moneda or "BOB", tc_valor=monedas_srv.estado_proyecto(p)["tc_valor"])
         for p in proyectos
     ]
 
 
-def actualizar_precio(db: Session, item_id: int, texto: Optional[str]) -> Item:
-    """Fija el precio unitario directo de un ítem (2 decimales). Vacío = quitar precio."""
+def actualizar_precio(db: Session, item_id: int, texto: Optional[str], moneda: Optional[str] = None) -> Item:
+    """Fija el precio unitario directo de un ítem (2 decimales). Vacío = quitar precio. Con `moneda` el precio se escribió en esa moneda:
+    se guarda en bolivianos y se recuerda lo que la persona escribió."""
     item = db.get(Item, item_id)
     if item is None:
         raise LookupError(f"No existe el ítem {item_id}.")
     if texto is None or texto.strip() == "":
         item.precio_unitario, item.modo_precio = None, "pendiente"
+        item.moneda_origen = item.monto_origen = None
     else:
         valor = parse_cantidad(texto)
         if valor is None or valor < 0:
             raise ValueError("Precio no válido. Usa solo números, con coma para los decimales (por ejemplo 12,50).")
-        item.precio_unitario, item.modo_precio = _redondear(valor), "directo"
+        bob, item.moneda_origen, item.monto_origen = monedas_srv.convertir_entrada(db, item.modulo.proyecto, valor, moneda)
+        item.precio_unitario, item.modo_precio = _redondear(bob), "directo"
     db.commit()
     return item
 

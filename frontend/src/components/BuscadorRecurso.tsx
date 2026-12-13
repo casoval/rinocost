@@ -3,9 +3,9 @@ import { api, mensajeDe } from '../api';
 import type { ItemOut, ProyectoOut, RecursoBusquedaOut } from '../types';
 import { resumenAgregado } from './BuscadorApu';
 import { useBusqueda } from './useBusqueda';
+import { importe } from '../moneda';
 
-const formato = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const bs = (v: string | null) => (v == null ? 'sin precio' : `Bs ${formato.format(Number(v))}`);
+const bs = (v: string | null) => importe(v, 'sin precio');
 const num = (v: string | null) => (v == null ? '' : new Intl.NumberFormat('es-BO', { maximumFractionDigits: 4 }).format(Number(v)));
 const ROTULO = { material: 'material', mano_obra: 'mano de obra', equipo: 'equipo' } as const;
 

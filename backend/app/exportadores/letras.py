@@ -1,4 +1,4 @@
-"""Importe en letras en el formato del B-1: 'Doce 50/100 Bolivianos'."""
+"""Importe en letras en el formato del B-1: 'Doce 50/100 Bolivianos' (o en otra moneda: 'Doce 50/100 Dólares Americanos')."""
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Union
 
@@ -9,6 +9,11 @@ _UNIDADES = ["cero", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "
 _DECENAS = {3: "treinta", 4: "cuarenta", 5: "cincuenta", 6: "sesenta", 7: "setenta", 8: "ochenta", 9: "noventa"}
 _CENTENAS = {1: "ciento", 2: "doscientos", 3: "trescientos", 4: "cuatrocientos", 5: "quinientos", 6: "seiscientos",
              7: "setecientos", 8: "ochocientos", 9: "novecientos"}
+
+
+def _nombre_moneda(codigo: str) -> str:
+    from ..monedas.catalogo import obtener  # import local: este módulo se usa también sin el resto de la app
+    return obtener(codigo).letras
 
 
 def _apocopar(texto: str) -> str:
@@ -51,11 +56,11 @@ def _entero(n: int) -> str:
     return " ".join(partes)
 
 
-def numero_a_letras(valor: Union[Decimal, float, int, str]) -> str:
+def numero_a_letras(valor: Union[Decimal, float, int, str], moneda: str = "BOB") -> str:
     v = Decimal(str(valor)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     if v < 0:
         raise ValueError("El importe no puede ser negativo.")
     entero = int(v)
     centavos = int((v - entero) * 100)
     texto = _apocopar(_entero(entero))
-    return f"{texto[0].upper()}{texto[1:]} {centavos:02d}/100 Bolivianos"
+    return f"{texto[0].upper()}{texto[1:]} {centavos:02d}/100 {_nombre_moneda(moneda)}"
