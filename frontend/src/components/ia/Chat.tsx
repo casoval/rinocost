@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, mensajeDe } from '../../api';
-import type { ConsentimientoIa, EstimacionIa, NivelModelo, SaldoIa, SesionIa } from '../../tiposIa';
+import type { ConsentimientoIa, EstimacionIa, NivelModelo, PropuestaIa, SaldoIa, SesionIa } from '../../tiposIa';
 import type { ProyectoResumen } from '../../types';
 import { fecha } from '../admin/formato';
 import { HERRAMIENTAS, NIVELES, creditos } from './formatoIa';
 import { TextoAsistente } from './TextoAsistente';
 import { confirmar } from '../../avisos';
 import { BotonVoz } from './BotonVoz';
+import { PropuestaTarjeta } from './PropuestaTarjeta';
 import { PanelLlamada } from './Llamada';
 
 interface Mensaje { rol: 'user' | 'model'; texto: string; usadas?: string[]; costo?: number }
@@ -16,16 +17,24 @@ interface Props {
   proyectos: ProyectoResumen[];
   onSaldo: (nuevo: number) => void;
   onVerCreditos: () => void;
+  /** En la ventana flotante: sin la lista de conversaciones y con el proyecto que está abierto ya elegido. */
+  compacto?: boolean;
+  proyectoActual?: number | null;
+  /** Se aplicó o deshizo una propuesta: hay que volver a leer ese proyecto. */
+  onCambio?: (proyectoId: number) => void;
 }
 
 /** Conversación con el asistente: lista de conversaciones a la izquierda, mensajes y cuadro de escribir a la derecha. */
-export function Chat({ saldo, consentimiento, proyectos, onSaldo, onVerCreditos }: Props) {
+export function Chat({ saldo, consentimiento, proyectos, onSaldo, onVerCreditos, compacto = false, proyectoActual = null, onCambio }: Props) {
   const [sesiones, setSesiones] = useState<SesionIa[]>([]);
   const [sesionId, setSesionId] = useState<number | null>(null);
   const [mensajes, setMensajes] = useState<Mensaje[]>([]);
   const [texto, setTexto] = useState('');
   const [nivel, setNivel] = useState<NivelModelo>(saldo.niveles[0] ?? 'rapido');
-  const [proyectoId, setProyectoId] = useState('');
+  const elegido = proyectoActual && !consentimiento.proyectos_excluidos.includes(proyectoActual) ? String(proyectoActual) : '';
+  const [proyectoId, setProyectoId] = useState(elegido);
+  const [propuestas, setPropuestas] = useState<PropuestaIa[]>([]);
+  const [resolviendo, setResolviendo] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState('');
   const [estimacion, setEstimacion] = useState<EstimacionIa | null>(null);
@@ -56,13 +65,32 @@ export function Chat({ saldo, consentimiento, proyectos, onSaldo, onVerCreditos 
     voz.speak(u);
   };
 
-  const nueva = () => { setSesionId(null); setMensajes([]); setError(''); setProyectoId(''); };
+  const nueva = () => { setSesionId(null); setMensajes([]); setError(''); setPropuestas([]); setProyectoId(elegido); };
+  // Al abrir otro proyecto, la ventana empieza una conversación sobre ese (la anterior queda guardada).
+  useEffect(() => { if (compacto && elegido && elegido !== proyectoId) nueva(); }, [elegido]);
+
+  /** Suma a la conversación las propuestas recién creadas, para revisarlas aquí mismo. */
+  async function traerPropuestas(ids: number[], pid: number) {
+    try {
+      const nuevas = (await api.iaPropuestas(pid)).filter((p) => ids.includes(p.id));
+      setPropuestas((antes) => [...antes.filter((p) => !ids.includes(p.id)), ...nuevas]);
+    } catch (e) { setError(mensajeDe(e)); }
+  }
+
+  async function resolver(accion: (id: number) => Promise<PropuestaIa>, p: PropuestaIa, cambiaDatos: boolean) {
+    setResolviendo(true); setError('');
+    try {
+      const r = await accion(p.id);
+      setPropuestas((todas) => todas.map((x) => (x.id === r.id ? r : x)));
+      if (cambiaDatos && proyectoId) onCambio?.(Number(proyectoId));
+    } catch (e) { setError(mensajeDe(e)); } finally { setResolviendo(false); }
+  }
 
   async function abrir(s: SesionIa) {
     setError('');
     try {
       const ms = await api.iaMensajes(s.id);
-      setSesionId(s.id); setProyectoId(s.proyecto_id ? String(s.proyecto_id) : '');
+      setPropuestas([]); setSesionId(s.id); setProyectoId(s.proyecto_id ? String(s.proyecto_id) : '');
       setMensajes(ms.map((m) => ({ rol: m.rol, texto: m.texto })));
     } catch (e) { setError(mensajeDe(e)); }
   }
@@ -72,10 +100,11 @@ export function Chat({ saldo, consentimiento, proyectos, onSaldo, onVerCreditos 
     try { await api.iaBorrarSesion(s.id); if (sesionId === s.id) nueva(); await cargarSesiones(); } catch (e) { setError(mensajeDe(e)); }
   }
 
-  async function enviar() {
-    const t = texto.trim();
+  /** `dicho` es un mensaje de voz ya transcrito: se envía directo, sin tocar lo que haya en el cuadro. */
+  async function enviar(dicho?: string) {
+    const t = (dicho ?? texto).trim().slice(0, 4000);
     if (!t || enviando) return;
-    setError(''); setEnviando(true); setTexto('');
+    setError(''); setEnviando(true); if (dicho === undefined) setTexto('');
     setMensajes((m) => [...m, { rol: 'user', texto: t }]);
     try {
       const r = await api.iaChat({ mensaje: t, sesion_id: sesionId, proyecto_id: sesionId === null && proyectoId ? Number(proyectoId) : null, nivel });
@@ -83,6 +112,7 @@ export function Chat({ saldo, consentimiento, proyectos, onSaldo, onVerCreditos 
       setMensajes((m) => [...m, { rol: 'model', texto: r.respuesta, usadas: r.herramientas_usadas, costo: r.creditos }]);
       onSaldo(r.saldo);
       void cargarSesiones();
+      if (r.propuestas?.length && proyectoId) void traerPropuestas(r.propuestas, Number(proyectoId));
     } catch (e) {
       setMensajes((m) => m.slice(0, -1)); // la pregunta no se envió: vuelve al cuadro para reintentar
       setTexto(t); setError(mensajeDe(e));
@@ -95,7 +125,10 @@ export function Chat({ saldo, consentimiento, proyectos, onSaldo, onVerCreditos 
   const sinLectura = consentimiento.nivel_acceso === 0;
 
   return (
-    <div className="ia-chat">
+    <div className={compacto ? 'ia-chat compacto' : 'ia-chat'}>
+      {compacto ? (
+        <button type="button" className="enlace ia-nueva" onClick={nueva}>＋ Nueva conversación</button>
+      ) : (
       <aside className="ia-sesiones" aria-label="Conversaciones">
         <button type="button" className="boton primario" onClick={nueva}>＋ Nueva conversación</button>
         <ul>
@@ -110,6 +143,7 @@ export function Chat({ saldo, consentimiento, proyectos, onSaldo, onVerCreditos 
           {sesiones.length === 0 && <li className="tenue ia-vacia">Aquí aparecerán tus conversaciones.</li>}
         </ul>
       </aside>
+      )}
 
       <section className="ia-hilo" aria-label="Conversación">
         {!saldo.ia_disponible && <p className="mensaje error" role="status">El asistente no está disponible por ahora. La administración debe activarlo.</p>}
@@ -144,6 +178,10 @@ export function Chat({ saldo, consentimiento, proyectos, onSaldo, onVerCreditos 
             </article>
           ))}
           {enviando && <div className="ia-msg ia pensando" role="status"><span className="ia-msg-quien">Asistente</span><div className="ia-puntos" aria-label="Pensando"><i /><i /><i /></div></div>}
+          {propuestas.map((p) => (
+            <PropuestaTarjeta key={p.id} propuesta={p} ocupado={resolviendo} onAplicar={(x) => void resolver(api.iaAplicarPropuesta, x, true)}
+                              onRechazar={(x) => void resolver(api.iaRechazarPropuesta, x, false)} onDeshacer={(x) => void resolver(api.iaDeshacerPropuesta, x, true)} />
+          ))}
           <div ref={fin} />
         </div>
 
@@ -167,7 +205,7 @@ export function Chat({ saldo, consentimiento, proyectos, onSaldo, onVerCreditos 
             <button type="button" className="boton" disabled={bloqueado || enviando} onClick={() => setLlamando(true)} title="Habla en vivo con el asistente sobre el proyecto elegido">📞 Llamar</button>
             {estimacion && <span className="tenue ia-costo" title="Es el máximo que se aparta antes de responder; lo normal es que cueste bastante menos. Lo no usado se devuelve.">Cuesta hasta {creditos(estimacion.creditos_maximo)} créditos</span>}
           </div>
-          <BotonVoz disabled={bloqueado || enviando} onTexto={(t) => setTexto((a) => (a ? `${a} ${t}` : t).slice(0, 4000))} onSaldo={onSaldo} />
+          <BotonVoz directo disabled={bloqueado || enviando} onTexto={(t) => void enviar(t)} onSaldo={onSaldo} />
           <div className="ia-escribir">
             <textarea value={texto} rows={2} maxLength={4000} placeholder={bloqueado ? 'El asistente no está disponible' : 'Escribe tu pregunta… (Enter envía, Shift+Enter hace un salto de línea)'}
                       aria-label="Tu mensaje" disabled={bloqueado || enviando} onChange={(e) => setTexto(e.target.value)}
@@ -177,7 +215,7 @@ export function Chat({ saldo, consentimiento, proyectos, onSaldo, onVerCreditos 
         </div>
       </section>
       {llamando && <PanelLlamada proyecto={sinLectura ? null : visibles.find((p) => String(p.id) === proyectoId) ?? null}
-                                onSaldo={onSaldo} onTermino={() => void cargarSesiones()} onCerrar={() => setLlamando(false)} />}
+                                onSaldo={onSaldo} onCambio={onCambio} onTermino={() => void cargarSesiones()} onCerrar={() => setLlamando(false)} />}
     </div>
   );
 }

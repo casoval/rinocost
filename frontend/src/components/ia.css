@@ -123,3 +123,20 @@
 .ia-llamada-mandos .boton.ia-colgar { background:#b3261e; border-color:#b3261e; color:#fff; }
 .ia-llamada-texto { display:grid; gap:6px; }
 .ia-llamada-texto p { margin:0; }
+
+/* Ventana flotante del asistente */
+.ia-burbuja { position:fixed; z-index:36; right:16px; bottom:calc(var(--barra-inf-h, 0px) + 16px + env(safe-area-inset-bottom, 0px)); min-height:48px; padding:0 18px; border:0; border-radius:999px; background:var(--btn-prim, #1d4f91); color:#fff; font:inherit; font-weight:600; cursor:pointer; box-shadow:0 8px 24px rgba(0,0,0,.28); }
+.ia-ventana { position:fixed; z-index:55; right:16px; bottom:calc(var(--barra-inf-h, 0px) + 16px); width:420px; max-width:calc(100vw - 32px); height:min(680px, calc(100vh - 100px)); display:flex; flex-direction:column; background:var(--superficie); border:1px solid var(--linea); border-radius:16px; box-shadow:0 16px 48px rgba(0,0,0,.3); overflow:hidden; }
+.ia-ventana[hidden] { display:none; }
+.ia-ventana > header { display:flex; align-items:center; justify-content:space-between; padding:10px 12px; border-bottom:1px solid var(--linea); }
+.ia-ventana > header h2 { margin:0; font-size:1.05rem; }
+.ia-compacto { flex:1; min-height:0; overflow:auto; display:flex; flex-direction:column; gap:8px; padding:10px 12px; }
+.ia-chat.compacto { flex:1; min-height:0; display:flex; flex-direction:column; gap:6px; }
+.ia-chat.compacto .ia-nueva { align-self:flex-end; font-size:.85rem; }
+.ia-chat.compacto .ia-hilo { flex:1; min-height:0; display:flex; flex-direction:column; gap:8px; }
+.ia-chat.compacto .ia-mensajes { flex:1; min-height:120px; max-height:none; padding:10px; }
+.ia-chat.compacto .ia-opciones { gap:8px; }
+.ia-chat.compacto .ia-opciones select { min-width:0; max-width:160px; }
+.ia-chat.compacto .ia-costo { display:none; }
+.ia-chat.compacto .ia-escribir { grid-template-columns:minmax(0, 1fr) auto; }
+@media (max-width: 600px) { .ia-ventana { inset:0; width:auto; max-width:none; height:auto; border-radius:0; border:0; } }

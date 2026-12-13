@@ -11,11 +11,12 @@ interface Props {
   /** Al colgar: para refrescar la lista de conversaciones. */
   onTermino: () => void;
   onCerrar: () => void;
+  onCambio?: (proyectoId: number) => void;
 }
 
 const FIN = { colgada: 'Llamada terminada.', tiempo: 'La llamada llegó a su tiempo máximo.', error: 'La llamada se cortó por un problema con el servicio de voz.', audio_invalido: 'La llamada se cortó porque llegó audio no válido.' };
 
-export function PanelLlamada({ proyecto, onSaldo, onTermino, onCerrar }: Props) {
+export function PanelLlamada({ proyecto, onSaldo, onTermino, onCerrar, onCambio }: Props) {
   const [estado, setEstado] = useState<LlamadaEstado | null>(null);
   const [fase, setFase] = useState<'antes' | 'conectando' | 'hablando' | 'despues'>('antes');
   const [segundos, setSegundos] = useState(0);
@@ -72,7 +73,7 @@ export function PanelLlamada({ proyecto, onSaldo, onTermino, onCerrar }: Props) 
 
   async function sobre(accion: (id: number) => Promise<PropuestaIa>, p: PropuestaIa) {
     setOcupado(true); setError('');
-    try { await accion(p.id); } catch (e) { setError(mensajeDe(e)); } finally { setOcupado(false); void cargarPropuestas(); }
+    try { await accion(p.id); if (proyecto && accion !== api.iaRechazarPropuesta) onCambio?.(proyecto.id); } catch (e) { setError(mensajeDe(e)); } finally { setOcupado(false); void cargarPropuestas(); }
   }
 
   const enCurso = fase === 'conectando' || fase === 'hablando';

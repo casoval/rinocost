@@ -13,7 +13,14 @@ type Pestana = 'chat' | 'creditos' | 'privacidad';
 const PESTANAS: { id: Pestana; texto: string }[] = [{ id: 'chat', texto: 'Conversar' }, { id: 'creditos', texto: 'Mis créditos' }, { id: 'privacidad', texto: 'Privacidad y acceso' }];
 
 /** El asistente de IA: conversación, créditos y permisos. Es opcional: solo funciona si la persona lo acepta y tiene créditos. */
-export function Asistente({ proyectos }: { proyectos: ProyectoResumen[] }) {
+interface Props {
+  proyectos: ProyectoResumen[];
+  compacto?: boolean;
+  proyectoActual?: number | null;
+  onCambio?: (proyectoId: number) => void;
+}
+
+export function Asistente({ proyectos, compacto = false, proyectoActual = null, onCambio }: Props) {
   const [pestana, setPestana] = useState<Pestana>('chat');
   const [saldo, setSaldo] = useState<SaldoIa | null>(null);
   const [consent, setConsent] = useState<ConsentimientoIa | null>(null);
@@ -26,6 +33,22 @@ export function Asistente({ proyectos }: { proyectos: ProyectoResumen[] }) {
   useEffect(() => { void cargar(); }, [cargar]);
 
   const alSaldo = (nuevo: number) => { setSaldo((s) => (s ? { ...s, saldo: nuevo } : s)); setVersion((v) => v + 1); };
+
+  // Ventana flotante: solo la conversación (o, la primera vez, lo que hay que aceptar).
+  if (compacto) {
+    return (
+      <div className="ia ia-compacto">
+        {error && <p className="mensaje error" role="alert">{error} <button type="button" className="enlace" onClick={() => void cargar()}>Reintentar</button></p>}
+        {saldo && consent && (consent.aceptado ? (
+          <>
+            <small className="tenue">Saldo: {creditos(saldo.saldo)} créditos</small>
+            <Chat compacto proyectoActual={proyectoActual} onCambio={onCambio} saldo={saldo} consentimiento={consent} proyectos={proyectos} onSaldo={alSaldo} onVerCreditos={() => {}} />
+          </>
+        ) : <Privacidad consentimiento={consent} proyectos={proyectos} inicial onGuardado={(c) => setConsent(c)} />)}
+        {!saldo && !error && <p className="tenue" role="status">Cargando…</p>}
+      </div>
+    );
+  }
 
   return (
     <section aria-labelledby="t-ia" className="adm ia">

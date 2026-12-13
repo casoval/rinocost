@@ -1323,7 +1323,8 @@ La IA es **opcional y de pago por uso**: sin saldo o con la IA apagada, el resto
 
 ### 2.5 · Voz: dictado y llamada en vivo
 
-- **Dictar** (🎤, en el Asistente y en «Hacer con IA»): máximo 1 minuto. `POST /ia/voz` transcribe con el modelo del nivel «Rápido», cobra los tokens reales y devuelve **texto para revisar**; nada se envía solo y el audio no se guarda.
+- **Ventana flotante** («✨ Asistente», en las pantallas de la app): texto, mensaje de voz y llamada, sobre el proyecto abierto. Las propuestas se aprueban dentro del chat.
+- **Voz** (máximo 1 minuto): `POST /ia/voz` transcribe con el modelo del nivel «Rápido», cobra los tokens reales y no guarda el audio. En el chat el **mensaje de voz se envía solo**; en «Hacer con IA» el dictado queda como texto para revisar.
 - **Escuchar** una respuesta: usa la voz del propio navegador (gratis).
 - **Llamar** (📞, en el Asistente): navegador ↔ RinoCost (WebSocket `/ia/llamada/ws`) ↔ Gemini Live (`gemini-3.8-live`). La clave no sale del servidor, las herramientas usan los permisos de la persona y los cambios siguen siendo **propuestas que se aprueban en pantalla**.
 - **Cobro por tiempo**, medido en el servidor: se reserva el máximo, se cobran los segundos usados y se devuelve el resto. Si la voz no respondió no se cobra. Una llamada por persona y 5 a la vez en el servidor.

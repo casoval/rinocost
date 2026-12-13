@@ -6,13 +6,14 @@ export const MAX_SEGUNDOS = 60;
 
 interface Props {
   disabled?: boolean;
-  /** El texto transcrito: se agrega al cuadro de escribir para que la persona lo revise antes de enviar. */
+  /** El texto transcrito. Con `directo` se envía tal cual (mensaje de voz); sin él se agrega al cuadro para revisarlo. */
+  directo?: boolean;
   onTexto: (texto: string) => void;
   onSaldo?: (saldo: number) => void;
 }
 
-/** Nota de voz: tocar para grabar, tocar otra vez para transcribir (o descartar). Nunca envía solo. */
-export function BotonVoz({ disabled, onTexto, onSaldo }: Props) {
+/** Nota de voz: tocar para grabar, tocar otra vez para terminar (o descartar). */
+export function BotonVoz({ disabled, directo, onTexto, onSaldo }: Props) {
   const [grabando, setGrabando] = useState(false);
   const [segundos, setSegundos] = useState(0);
   const [transcribiendo, setTranscribiendo] = useState(false);
@@ -58,7 +59,8 @@ export function BotonVoz({ disabled, onTexto, onSaldo }: Props) {
       const r = await api.iaVoz(audio);
       onSaldo?.(r.saldo);
       if (r.texto) onTexto(r.texto);
-      setAviso(r.texto ? `Revisa el texto antes de enviarlo. Costó ${creditos(r.creditos)} créditos.` : 'No se entendió la grabación. Intenta de nuevo.');
+      const nota = directo ? 'Enviado.' : 'Revisa el texto antes de enviarlo.';
+      setAviso(r.texto ? `${nota} La transcripción costó ${creditos(r.creditos)} créditos.` : 'No se entendió la grabación. Intenta de nuevo.');
     } catch (e) { setAviso(mensajeDe(e)); } finally { setTranscribiendo(false); }
   }
 
@@ -66,12 +68,12 @@ export function BotonVoz({ disabled, onTexto, onSaldo }: Props) {
     <span className="ia-voz">
       {grabando ? (
         <>
-          <button type="button" className="boton primario ia-grabando" onClick={() => terminar(false)}>■ Listo ({segundos} s)</button>
+          <button type="button" className="boton primario ia-grabando" onClick={() => terminar(false)}>{directo ? '➤ Enviar' : '■ Listo'} ({segundos} s)</button>
           <button type="button" className="boton" onClick={() => terminar(true)}>Descartar</button>
         </>
       ) : (
-        <button type="button" className="boton" disabled={disabled || transcribiendo} onClick={() => void empezar()} title="Dicta tu mensaje (máximo 1 minuto)">
-          {transcribiendo ? 'Transcribiendo…' : '🎤 Dictar'}
+        <button type="button" className="boton" disabled={disabled || transcribiendo} onClick={() => void empezar()} title="Máximo 1 minuto">
+          {transcribiendo ? 'Transcribiendo…' : directo ? '🎤 Mensaje de voz' : '🎤 Dictar'}
         </button>
       )}
       {aviso && <small className="tenue" role="status">{aviso}</small>}

@@ -12,6 +12,7 @@ import { gruposCintaArchivo } from './archivo';
 import { Administracion } from './components/Administracion';
 import { MiPlan } from './components/MiPlan';
 import { Asistente } from './components/Asistente';
+import { VentanaAsistente } from './components/VentanaAsistente';
 import { ComunidadShell } from './components/ComunidadShell';
 import { BotonPublicar } from './components/BotonPublicar';
 import { ProveedorPublicaciones } from './publicaciones';
@@ -319,6 +320,10 @@ export default function App() {
         {vista === 'configuracion' && <Configuracion onIrADiseno={() => cambiarVista('diseno')} />}
         {vista === 'plan' && <MiPlan />}
         {vista === 'asistente' && <Asistente proyectos={lista} />}
+        {vista !== 'asistente' && (
+          <VentanaAsistente proyectos={lista} proyectoActual={vista === 'proyectos' && actual && !actual.es_plantilla ? actual.id : null}
+            onCambio={(id) => { void api.obtener(id).then((p) => { if (actual?.id === id) proyectoActualizado(p); }).catch((e) => setMensaje({ texto: mensajeDe(e), error: true })); }} />
+        )}
         {vista === 'admin' && usuario.rol === 'admin' && <Administracion />}
         {vista === 'nuevo' && (
           <NuevoProyecto modelos={modelos} ocupado={creando} onCrearBlanco={(d) => void crearEnBlanco(d)}
