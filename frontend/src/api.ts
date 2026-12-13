@@ -127,6 +127,7 @@ function consultaPapel(opciones?: OpcionesPapel): string {
   if (!opciones) return '';
   const q = new URLSearchParams({ papel: opciones.papel, diseno: opciones.diseno });
   if (opciones.orientacion !== 'auto') q.set('orientacion', opciones.orientacion);
+  if (opciones.moneda) q.set('moneda', opciones.moneda);
   return `?${q}`;
 }
 
@@ -586,7 +587,7 @@ export const api = {
     descargaBlob(`/proyectos/${proyectoId}/exportar`, {
       method: 'POST', headers: JSON_HEADERS,
       body: JSON.stringify({
-        cronograma, solo, papel: opciones?.papel, diseno: opciones?.diseno,
+        cronograma, solo, papel: opciones?.papel, diseno: opciones?.diseno, moneda: opciones?.moneda,
         orientacion: opciones && opciones.orientacion !== 'auto' ? opciones.orientacion : null,
       }),
     }),

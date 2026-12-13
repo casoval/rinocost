@@ -13,9 +13,13 @@ const FORMULARIOS: { id: Formulario; titulo: string; detalle: string }[] = [
 
 /** Menú «Descargar»: cada formulario en PDF (listo para imprimir, formato del DBC) o en Excel, y el libro completo.
  *  El papel (carta, A4, oficio, doble carta) y la orientación elegidos arriba valen para todo lo que se descargue desde aquí. */
-export function DescargasFormularios({ proyecto }: { proyecto: Pick<ProyectoOut, 'id' | 'nombre'> & { modalidad?: ProyectoOut['modalidad'] } }) {
+export function DescargasFormularios({ proyecto }: { proyecto: Pick<ProyectoOut, 'id' | 'nombre'> & { modalidad?: ProyectoOut['modalidad']; moneda?: string } }) {
   const [abierto, setAbierto] = useState(false);
-  const [papel, setPapel] = usePapelFormularios();
+  const [papelBase, setPapel] = usePapelFormularios();
+  // Un proyecto en otra moneda se descarga en ella; aquí se puede pedir en bolivianos (p. ej. para presentar un formulario oficial).
+  const [enBolivianos, setEnBolivianos] = useState(false);
+  const otraMoneda = !!proyecto.moneda && proyecto.moneda !== 'BOB';
+  const papel = { ...papelBase, moneda: otraMoneda && enBolivianos ? 'BOB' : undefined };
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [error, setError] = useState('');
   const raiz = useRef<HTMLDivElement>(null);
@@ -99,8 +103,15 @@ export function DescargasFormularios({ proyecto }: { proyecto: Pick<ProyectoOut,
           <div className="descarga-grupo">
             <strong>Hoja y diseño</strong>
             <span className="tenue">Papel, orientación y diseño del PDF y del Excel</span>
-            <SelectorPapel opciones={papel} onCambiar={setPapel} />
+            <SelectorPapel opciones={papelBase} onCambiar={setPapel} />
           </div>
+          {otraMoneda && (
+            <div className="descarga-grupo">
+              <strong>Moneda de los documentos</strong>
+              <label className="descarga-moneda"><input type="radio" name="desc-moneda" checked={!enBolivianos} onChange={() => setEnBolivianos(false)} /> En {proyecto.moneda} <span className="tenue">(la del proyecto, con su cambio)</span></label>
+              <label className="descarga-moneda"><input type="radio" name="desc-moneda" checked={enBolivianos} onChange={() => setEnBolivianos(true)} /> En bolivianos <span className="tenue">(formularios oficiales)</span></label>
+            </div>
+          )}
           {FORMULARIOS.map((f) => (
             <div className="descarga-grupo" key={f.id}>
               <strong>{f.titulo}</strong>

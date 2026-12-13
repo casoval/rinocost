@@ -25,3 +25,5 @@
 .descargas-menu .selector-papel { display:grid; gap:6px; }
 .descargas-menu .selector-papel label { justify-content:space-between; }
 .descargas-menu .selector-papel select { width:11.5rem; }
+
+.descarga-moneda { display: flex; gap: 6px; align-items: baseline; margin: 2px 0; }

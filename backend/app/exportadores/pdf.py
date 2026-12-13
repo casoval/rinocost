@@ -31,6 +31,7 @@ from reportlab.platypus import (HRFlowable, KeepTogether, PageBreak, Paragraph, 
 from ..costos import ModeloCostos, calcular, obtener_predefinido
 from .diseno import FUENTES, DisenoDef, contexto_texto, predefinido, rellenar
 from .letras import numero_a_letras
+from .moneda_doc import codigo_moneda, nombre_moneda, nota_cambio
 from .papel import tamano_pagina
 
 ROJO = colors.HexColor("#B3261E")
@@ -436,7 +437,7 @@ def exportar_b1_pdf(proyecto: dict, papel: str = "carta", orientacion: str = "ve
         historia: list = [
             _p("FORMULARIO B-1", est["titulo"]),
             _p("PRESUPUESTO POR ÍTEMS Y GENERAL DE LA OBRA", est["titulo"]),
-            _p("(En bolivianos)", est["titulo"]),
+            _p(f"(En {nombre_moneda(proyecto)})", est["titulo"]),
             Spacer(1, 4),
             Paragraph(f"<b>Proyecto:</b> {_esc(proyecto['nombre'], t.normal)}", est["celda"]),
             Spacer(1, 6),
@@ -468,7 +469,7 @@ def exportar_b1_pdf(proyecto: dict, papel: str = "carta", orientacion: str = "ve
                     _p(it.get("etiqueta", it["numero"]), est["celda_c"]), _p(it["descripcion"], est["celda"]), _p(it["unidad"], est["celda_c"]),
                     _p(_cant(it.get("cantidad"), it.get("cantidad_texto", "")), est["celda_d"]),
                     _p(_num(pu), est["celda_d"]),
-                    _p(numero_a_letras(Decimal(pu)) if pu is not None else "—", est["celda"]),
+                    _p(numero_a_letras(Decimal(pu), codigo_moneda(proyecto)) if pu is not None else "—", est["celda"]),
                     _p(_num(it.get("total")), est["celda_d"]),
                 ])
                 if t.d.filas_alternas and k % 2 == 1:
@@ -478,13 +479,15 @@ def exportar_b1_pdf(proyecto: dict, papel: str = "carta", orientacion: str = "ve
         r = len(filas) - 1
         estilo += [("SPAN", (0, r), (5, r)), ("BACKGROUND", (0, r), (5, r), t.cabecera)]
         filas.append([_p("PRECIO TOTAL (Literal)", est["negrita_d"])] + [""] * 4
-                     + [_p(numero_a_letras(Decimal(total)) if total is not None else "—", est["celda"]), ""])
+                     + [_p(numero_a_letras(Decimal(total), codigo_moneda(proyecto)) if total is not None else "—", est["celda"]), ""])
         r = len(filas) - 1  # el literal ocupa las dos últimas columnas para que no quede apretado
         estilo += [("SPAN", (0, r), (4, r)), ("SPAN", (5, r), (6, r)), ("BACKGROUND", (0, r), (4, r), t.cabecera)]
         tabla = Table(filas, colWidths=anchos, repeatRows=1)
         tabla.setStyle(TableStyle(estilo))
         historia.append(tabla)
         historia += [Spacer(1, 6), _p(NOTA_B1, est["nota"])]
+        if nota_cambio(proyecto):
+            historia += [Spacer(1, 4), _p(nota_cambio(proyecto), est["nota"])]
         if sin_precio:
             historia += [Spacer(1, 4), _p(
                 f"Atención: {sin_precio} ítem(s) todavía no tienen precio unitario; el precio total es parcial. "
@@ -524,7 +527,7 @@ def _bloque_b2(p: dict, it: dict, modelo: dict, est: dict, ancho: float, t: Tema
         + [[_p(k + " :", est["negrita_d"]), _p(v, est["celda"])] for k, v in (
             ("Proyecto", p["nombre"]), ("Actividad", f"{it.get('etiqueta', it['numero'])}. {it['descripcion']}"),
             ("Cantidad", _cant(it.get("cantidad"), it.get("cantidad_texto", ""))), ("Unidad", it["unidad"]),
-            ("Moneda", "Bolivianos"))],
+            ("Moneda", (p.get("moneda_doc") or {}).get("letras") or "Bolivianos"))],
         colWidths=[110, ancho - 110])
     datos.setStyle(TableStyle([
         ("SPAN", (0, 0), (1, 0)), ("BACKGROUND", (0, 0), (1, 0), t.principal),
@@ -600,6 +603,8 @@ def _bloque_b2(p: dict, it: dict, modelo: dict, est: dict, ancho: float, t: Tema
     ]))
     out += [Spacer(1, 3), cierre, Spacer(1, 4),
             _p("(*) El proponente deberá señalar los porcentajes pertinentes a cada rubro", est["nota"]), _p(NOTA_B2, est["nota"])]
+    if nota_cambio(p):
+        out += [Spacer(1, 3), _p(nota_cambio(p), est["nota"])]
     if hay_pendientes or precio is None:
         out += [Spacer(1, 4), _p("Atención: este análisis tiene líneas sin cantidad o sin precio (—); el precio unitario "
                                   "no se puede calcular hasta completarlas.", est["aviso"])]

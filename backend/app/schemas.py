@@ -959,6 +959,7 @@ class ExportarIn(BaseModel):
     papel: PapelFormulario = "carta"  # papel de impresión de las hojas
     orientacion: Optional[OrientacionPagina] = None  # None = la habitual de cada hoja (B-1 vertical, análisis apaisado)
     diseno: Optional[str] = None  # predefinido:<codigo> | propio:<id>; None = Clásico
+    moneda: Optional[str] = None  # None = la moneda del proyecto; «BOB» = bolivianos aunque el proyecto esté en otra moneda
 
 
 # ---- proyectos en blanco y edición de sus datos, módulos e ítems

@@ -1019,6 +1019,29 @@ que puedan **bajarla completa**; el sistema debe poder retirar una biblioteca. N
 ---
 
 ## 17. Registro de cambios
+**13-dic-2026 — Monedas: cotizaciones de bancos centrales, vista en otra moneda, cambio congelado por proyecto y exportación en esa moneda**
+- **Regla de oro:** todo se sigue guardando y calculando en **bolivianos**. La moneda solo decide cómo se ve y cómo se interpreta lo que se escribe. Cambio siempre = «bolivianos por 1 unidad».
+- **Datos (migración `0016`):** `tipo_cambio` (cotización compartida: moneda, fecha del dato, fuente, `oficial`|`cruzado`, detalle), `preferencia_moneda` (por persona: principal, secundaria, ver ambas,
+  cambios manuales), `proyecto.moneda/tc_valor/tc_fecha/tc_fuente` (cambio **congelado**) y `item`/`apu_linea` `.moneda_origen/.monto_origen` (lo que la persona escribió en otra moneda). El catálogo
+  de monedas vive en código (`app/monedas/catalogo.py`): BOB, USD, EUR, PEN, CLP, ARS, BRL, PYG, COP, MXN, VES.
+- **Fuentes (`app/monedas/fuentes.py`):** BCB (página del TCO, HTML: es el precio de **compra**; desde jun-2026 se fija a diario), BCRP, BCRA, Banco Central do Brasil (PTAX) y BCE. Solo el BCB da bolivianos,
+  y solo contra el dólar: las demás se calculan **en cruz por el dólar** y se marcan `cruzado`. Cada fuente tiene un `parsear_*` puro (probado sin internet) y una descarga; si una falla o cambia de formato se
+  informa por fuente y no se inventa nada. CLP, PYG, COP y VES: solo manual por ahora (Chile pide clave; Paraguay no tiene API). **Las conexiones reales no se probaron desde el entorno de desarrollo: probar «Actualizar» en el servidor.**
+- **API (`api/monedas.py`):** `GET /monedas`, `GET /cotizaciones`, `POST /cotizaciones/actualizar` (no consulta de nuevo si se hizo hace <10 min), `GET /cotizaciones/efectiva`, `GET|PUT /configuracion/moneda`,
+  `PUT /configuracion/moneda/cambio`, `GET|PUT /proyectos/{id}/moneda` (`mantener: bs|origen`). Cambio efectivo de una persona = el suyo manual si lo escribió; si no, el último oficial.
+- **Precios escritos en otra moneda:** `PrecioIn`/`LineaEditIn`/`LineaNuevaIn`/`PrecioRecursoIn` aceptan `moneda`. Se guarda el precio en bolivianos **y** lo que se escribió (`moneda_origen`, `monto_origen`).
+  Al actualizar el cambio del proyecto: `bs` deja fijos los bolivianos; `origen` recalcula los bolivianos de lo escrito en la moneda del proyecto (lo escrito en otra moneda no se toca y se avisa).
+  Lo que la app cambia por su cuenta (restablecer, ajustar presupuesto, buscar) borra el origen. Pendiente: preguntas, editor de bibliotecas e importadores no guardan origen.
+- **Avisos:** un proyecto con CUCE, modalidad virtual o B-1 importado que se pone en otra moneda muestra el aviso de que los formularios oficiales se presentan en bolivianos (no bloquea).
+  Aviso informativo si el cambio del proyecto tiene 7 días o más.
+- **Exportar (`exportadores/moneda_doc.py`):** Excel, B-1 y B-2 (PDF) salen en la moneda del proyecto (o en bolivianos con `moneda=BOB`). **Se convierte el precio de cada recurso y se recalcula todo con el motor
+  de la app**, así el B-1 y el B-2 coinciden y las sumas cuadran; el total puede diferir en centavos de «total en bolivianos ÷ cambio» y el documento lo dice en una nota. `numero_a_letras(valor, moneda)`.
+  Siguen en bolivianos: propuesta virtual/RUPE, hoja B-2 en pantalla, preguntas, ajuste del presupuesto, editor de bibliotecas.
+- **Frontend:** `src/moneda.ts` (vista, formato, entrada de precios) reemplaza a varias copias de `bs()`; `monedaContexto.tsx`; pantalla «Monedas» (`PanelMonedas`); control `MonedaProyecto` con vista de referencia
+  temporal (no guarda y no deja editar). **Regla: nunca mostrar un número convertido donde lo que se escribe se interpreta como bolivianos.**
+- **Al desplegar:** `alembic upgrade head` (`0016`), pulsar «Actualizar» en la pantalla Monedas y **revisar `ConfiguracionIa.tipo_cambio_bob_usd`** (el valor por defecto 6,96 está desactualizado: el dólar oficial pasó de 11).
+- **Pruebas:** `tests/test_monedas_fuentes.py`, `test_monedas_api.py`, `test_monedas_exportar.py`, `src/moneda.test.ts`. `test_calculadoras_ampliadas` falla desde antes (401 sin sesión); no es de esta función.
+
 
 **10-dic-2026 — Primer despliegue en producción de la versión con cuentas (servidor Linux, PostgreSQL)**
 - Se actualizó el servidor (`rinocost.casoval.com`) desde el código del 26-nov a `a129095` (cuentas, planes, BIM, cronograma, calculadoras, etc.). Base de producción **vacía a propósito**

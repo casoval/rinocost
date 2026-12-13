@@ -16,6 +16,7 @@ from ..schemas import (
     VincularAutoOut, VincularIn,
 )
 from ..exportadores.excel import exportar_xlsx
+from ..exportadores.moneda_doc import convertir_item_solo, convertir_proyecto
 from ..exportadores.papel import OrientacionPagina, PapelFormulario
 from ..exportadores.pdf import exportar_b1_pdf, exportar_b2_item_pdf, exportar_b2_pdf
 from ..exportadores.pdf import _cargar_logo
@@ -618,6 +619,24 @@ def cronograma_pdf_plan(proyecto_id: int, datos: CronogramaPdfIn, db: Session = 
     return plan_cronograma_pdf(crono, datos.papel, datos.orientacion, datos.escala, datos.repetir_nombres, extra_superior(diseno, hay_logo))
 
 
+def _moneda_del_documento(proyecto: Proyecto, moneda: Optional[str]) -> Optional[tuple[str, object, Optional[str], Optional[str]]]:
+    """(código, cambio, fuente, fecha) si el documento debe salir en otra moneda; None si va en bolivianos. Por defecto sale en la moneda del
+    proyecto; con «BOB» sale en bolivianos aunque el proyecto esté en otra. Solo se admite la moneda del proyecto (su cambio está congelado):
+    otra vista distinta sería un número que nadie guardó."""
+    propia = (proyecto.moneda or "BOB").upper()
+    pedida = (moneda or propia).strip().upper()
+    if pedida == "BOB":
+        return None
+    if pedida != propia or not proyecto.tc_valor:
+        raise HTTPException(status_code=422, detail=f"Este proyecto solo se puede descargar en su moneda ({propia}) o en bolivianos.")
+    return pedida, proyecto.tc_valor, proyecto.tc_fuente, proyecto.tc_fecha.isoformat() if proyecto.tc_fecha else None
+
+
+def _datos_en_moneda(proyecto: Proyecto, datos: dict, moneda: Optional[str]) -> dict:
+    m = _moneda_del_documento(proyecto, moneda)
+    return datos if m is None else convertir_proyecto(datos, *m)
+
+
 @router.post("/{proyecto_id}/exportar")
 def exportar(proyecto_id: int, datos: ExportarIn, db: Session = Depends(get_db)):
     """Excel con el B-1 lleno (precios y literal), resumen, análisis de precios, recursos y, si se pide, cronograma."""
@@ -627,7 +646,7 @@ def exportar(proyecto_id: int, datos: ExportarIn, db: Session = Depends(get_db))
         crono = _convertir_errores(lambda: crono_srv.calcular_cronograma(proyecto, datos.cronograma)).model_dump(mode="json")
     datos_proyecto = srv.a_proyecto_out(proyecto).model_dump(mode="json")
     datos_proyecto["variables_filas"] = columnas_srv.variables_para_excel(proyecto, srv.variables_item)  # lo del APU que usan las fórmulas
-    contenido = exportar_xlsx(datos_proyecto, crono, datos.solo,
+    contenido = exportar_xlsx(_datos_en_moneda(proyecto, datos_proyecto, datos.moneda), crono, datos.solo,
                               datos.papel, datos.orientacion, _diseno_o_404(db, datos.diseno), config_srv.empresa_para_exportar(db))
     nombre = _nombre_seguro(proyecto.nombre)
     prefijo = {"b1": "formulario-B1", "b2": "formulario-B2"}.get(datos.solo or "", "presupuesto")
@@ -647,12 +666,12 @@ def _diseno_o_404(db: Session, clave: Optional[str]):
 
 @router.get("/{proyecto_id}/pdf/{formulario}")
 def exportar_pdf(proyecto_id: int, formulario: Literal["b1", "b2"], papel: PapelFormulario = "carta",
-                 orientacion: OrientacionPagina = "vertical", diseno: Optional[str] = None, db: Session = Depends(get_db)):
+                 orientacion: OrientacionPagina = "vertical", diseno: Optional[str] = None, moneda: Optional[str] = None, db: Session = Depends(get_db)):
     """PDF listo para imprimir del Formulario B-1 (presupuesto) o B-2 (análisis de precios, uno por ítem), con el formato del DBC.
     `papel`: carta | a4 | oficio | doble_carta. `orientacion`: vertical | horizontal.
     `diseno`: predefinido:<codigo> | propio:<id> (sin él, el Clásico). Usa los datos de la empresa de Configuración."""
     proyecto = _o_404(db, proyecto_id)
-    datos = srv.a_proyecto_out(proyecto).model_dump(mode="json")
+    datos = _datos_en_moneda(proyecto, srv.a_proyecto_out(proyecto).model_dump(mode="json"), moneda)  # en la moneda del proyecto, o «BOB»
     exportar = exportar_b1_pdf if formulario == "b1" else exportar_b2_pdf
     contenido = exportar(datos, papel, orientacion, _diseno_o_404(db, diseno), config_srv.empresa_para_exportar(db))
     return Response(
@@ -672,11 +691,14 @@ def hoja_b2_del_item(item_id: int, db: Session = Depends(get_db)):
 
 @router.get("/items/{item_id}/pdf-b2")
 def pdf_b2_del_item(item_id: int, papel: PapelFormulario = "carta", orientacion: OrientacionPagina = "vertical",
-                    diseno: Optional[str] = None, db: Session = Depends(get_db)):
+                    diseno: Optional[str] = None, moneda: Optional[str] = None, db: Session = Depends(get_db)):
     """PDF de la hoja B-2 de un ítem; se abre en el visor del navegador (inline)."""
     item = _item_o_404(db, item_id)
     proyecto = db.get(Proyecto, item.modulo.proyecto_id)
     datos, fila = srv.datos_b2_item(proyecto, item)
+    m = _moneda_del_documento(proyecto, moneda)
+    if m is not None:
+        datos, fila = convertir_item_solo(datos, fila, *m)
     return Response(
         content=exportar_b2_item_pdf(datos, fila, papel, orientacion, _diseno_o_404(db, diseno), config_srv.empresa_para_exportar(db)),
         media_type="application/pdf",

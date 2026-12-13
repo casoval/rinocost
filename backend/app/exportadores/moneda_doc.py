@@ -1,0 +1,143 @@
+"""Presentar un presupuesto en otra moneda (Excel y PDF: B-1, B-2, análisis de precios, recursos).
+
+Convertir solo el total o dividir cada cifra por el cambio haría que el documento NO sume: el evaluador sumaría las líneas y le saldría otro
+número. Por eso aquí se hace como lo haría un presupuestista a mano:
+
+  1. Se convierte el precio de CADA recurso (línea de APU) a la moneda nueva, a 4 decimales.
+  2. Con esos precios se vuelve a calcular cada análisis con el MISMO motor de la app (subtotales, cargas sociales, utilidad, IVA…).
+     El precio unitario del ítem es el que sale de ahí, así el B-1 y el B-2 coinciden exactamente.
+  3. Los ítems con precio directo (sin análisis) se convierten y se redondean a los decimales de la moneda.
+  4. Total del ítem = cantidad × precio unitario; total del módulo = suma de sus ítems; total del proyecto = suma de los módulos.
+
+Consecuencia (y se dice en el documento): el total puede diferir en centavos de «total en bolivianos ÷ cambio». Es lo correcto: el documento
+es coherente consigo mismo. Nada se guarda: esto trabaja sobre una copia.
+"""
+from copy import deepcopy
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Optional
+
+from ..costos import ModeloCostos, calcular, obtener_predefinido
+from ..matching import LineaApuNueva, costo_unitario, costos_directos
+from ..monedas import catalogo, conversion
+
+D = Decimal
+_CUATRO = D("0.0001")
+
+
+def _q(valor: Decimal, decimales: int) -> Decimal:
+    return conversion.redondear(valor, decimales)
+
+
+def _txt(valor: Decimal, decimales: Optional[int] = None) -> str:
+    return f"{valor:.{decimales}f}" if decimales is not None else format(valor.normalize(), "f")
+
+
+def _dos(valor: Optional[Decimal], decimales: int) -> Optional[str]:
+    return None if valor is None else _txt(valor, decimales)
+
+
+def _modelo(p: dict) -> ModeloCostos:
+    return ModeloCostos.desde_dict(p.get("modelo_costos") or obtener_predefinido("costo_directo").a_dict())
+
+
+def _lineas_nuevas(apu: dict) -> list[LineaApuNueva]:
+    return [LineaApuNueva(l["tipo"], l["descripcion"], l["unidad"], None if l.get("cantidad") is None else D(l["cantidad"]),
+                          None if l.get("precio_unitario") is None else D(l["precio_unitario"]), l.get("origen_dato", "manual"),
+                          l.get("origen_rendimiento", "manual"), bool(l.get("requerido_por_pliego")), l.get("estado", "completo")) for l in apu["lineas"]]
+
+
+def convertir_item(it: dict, modelo: ModeloCostos, tc: D, decimales: int) -> None:
+    """Pone el ítem (un diccionario de `ItemOut`) en la otra moneda, en el lugar. Vuelve a calcular su análisis de precios."""
+    apu = it.get("apu")
+    precio: Optional[D] = None
+    if apu and apu.get("lineas"):
+        for l in apu["lineas"]:
+            if l.get("precio_unitario") is not None:
+                l["precio_unitario"] = _txt(conversion.bob_a_moneda(l["precio_unitario"], tc, 4))
+            if l.get("precio_base") is not None:
+                l["precio_base"] = _txt(conversion.bob_a_moneda(l["precio_base"], tc, 4))
+        lineas = _lineas_nuevas(apu)
+        directos = costos_directos(lineas, modelo.decimales_lineas)
+        res = None if directos is None else calcular(modelo, directos["material"], directos["mano_obra"], directos["equipo"])
+        costo = costo_unitario(lineas)[0]
+        apu["costo"] = None if costo is None else _txt(costo, 2)
+        apu["precio"] = None if res is None else _txt(res.precio, 2)
+        apu["desglose"] = None if res is None else [
+            {"codigo": l.codigo, "etiqueta": l.etiqueta, "porcentaje": None if l.porcentaje is None else _txt(l.porcentaje), "valor": _txt(l.valor, 2)}
+            for l in res.lineas]
+        if it.get("modo_precio") == "apu":
+            precio = None if res is None else res.precio  # ya viene con los decimales del modelo (los mismos que usa el B-2)
+    if precio is None and it.get("modo_precio") != "apu" and it.get("precio_unitario") is not None:
+        precio = conversion.bob_a_moneda(it["precio_unitario"], tc, decimales)  # precio escrito directo en el ítem
+    it["precio_unitario"] = None if precio is None else format(precio, "f")  # ya viene redondeado (decimales del modelo o de la moneda)
+    cant = it.get("cantidad")
+    it["total"] = None if (precio is None or cant is None) else format(_q(D(cant) * precio, decimales), "f")
+
+
+def info_moneda(codigo: str, tc: D, fuente: Optional[str] = None, fecha: Optional[str] = None) -> dict:
+    m = catalogo.obtener(codigo)
+    return {"codigo": m.codigo, "nombre": m.nombre, "simbolo": m.simbolo, "letras": m.letras, "decimales": m.decimales,
+            "tc": _txt(tc), "fuente": fuente, "fecha": fecha}
+
+
+def convertir_proyecto(p: dict, codigo: str, tc, fuente: Optional[str] = None, fecha: Optional[str] = None) -> dict:
+    """Copia del proyecto (dict de `ProyectoOut`) puesto en `codigo` al cambio `tc` (bolivianos por unidad). BOB: lo devuelve igual."""
+    if codigo == catalogo.BASE:
+        return p
+    tc = conversion.validar_tc(tc)
+    m = catalogo.obtener(codigo)
+    out = deepcopy(p)
+    modelo = _modelo(out)
+    total = D(0)
+    hay_total = False
+    for mod in out["modulos"]:
+        sub = D(0)
+        for it in mod["items"]:
+            convertir_item(it, modelo, tc, m.decimales)
+            if it.get("total") is not None:
+                sub += D(it["total"])
+                hay_total = True
+        mod["total"] = _txt(sub, m.decimales)
+        total += sub
+    out["total"] = _txt(total, m.decimales) if hay_total or out["modulos"] else None
+    rc = out.get("resumen_confianza")
+    if rc and rc.get("montos"):  # monto de los ítems por color del semáforo: solo se muestra, se convierte tal cual
+        rc["montos"] = {k: _txt(conversion.bob_a_moneda(v, tc, m.decimales), m.decimales) for k, v in rc["montos"].items()}
+    out["moneda_doc"] = info_moneda(codigo, tc, fuente, fecha)
+    return out
+
+
+def convertir_item_solo(proyecto: dict, item: dict, codigo: str, tc, fuente: Optional[str] = None, fecha: Optional[str] = None) -> tuple[dict, dict]:
+    """Lo mismo para el B-2 de un solo ítem (`datos_b2_item` entrega el proyecto reducido y el ítem)."""
+    if codigo == catalogo.BASE:
+        return proyecto, item
+    tc = conversion.validar_tc(tc)
+    p, it = deepcopy(proyecto), deepcopy(item)
+    convertir_item(it, _modelo(p), tc, catalogo.obtener(codigo).decimales)
+    p["moneda_doc"] = info_moneda(codigo, tc, fuente, fecha)
+    return p, it
+
+
+def nota_cambio(p: dict) -> Optional[str]:
+    """La frase que va al pie del documento cuando está en otra moneda."""
+    m = p.get("moneda_doc")
+    if not m:
+        return None
+    origen = f" ({m['fuente']}{', ' + '/'.join(reversed(m['fecha'].split('-'))) if m.get('fecha') else ''})" if m.get("fuente") else ""
+    return (f"Importes expresados en {m['letras'].lower()}, al tipo de cambio de Bs {Decimal(m['tc']):.4f} por {m['simbolo']}{origen}. "
+            f"El precio de cada recurso se convirtió desde bolivianos y los análisis, ítems y totales se recalcularon con esos precios, "
+            f"por lo que pueden diferir en centavos de dividir el total en bolivianos por el cambio.")
+
+
+def nombre_moneda(p: dict) -> str:
+    """«bolivianos» o «dólares americanos»… (en minúsculas, para «(En …)»)."""
+    m = p.get("moneda_doc")
+    return m["letras"].lower() if m else "bolivianos"
+
+
+def codigo_moneda(p: dict) -> str:
+    return p["moneda_doc"]["codigo"] if p.get("moneda_doc") else catalogo.BASE
+
+
+def simbolo_moneda(p: dict) -> str:
+    return p["moneda_doc"]["simbolo"] if p.get("moneda_doc") else "Bs"

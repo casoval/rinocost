@@ -70,12 +70,15 @@ def _anchos(ws, anchos: list[float]) -> None:
         ws.column_dimensions[get_column_letter(i)].width = a
 
 
+from .moneda_doc import codigo_moneda, nombre_moneda, nota_cambio, simbolo_moneda  # noqa: E402
+
+
 def _hoja_b1(wb: Workbook, p: dict) -> dict[int, tuple[int, int]]:
     ws = wb.active
     ws.title = "Formulario B-1"
     ws["A1"] = "FORMULARIO B-1"
     ws["A1"].font = Font(bold=True, size=14)
-    ws["A2"] = "PRESUPUESTO POR ÍTEMS Y GENERAL DE LA OBRA (En bolivianos)"
+    ws["A2"] = f"PRESUPUESTO POR ÍTEMS Y GENERAL DE LA OBRA (En {nombre_moneda(p)})"
     ws["A3"] = f"Proyecto: {p['nombre']}"
     _cabecera(ws, 5, ["Ítem", "Descripción", "Unidad", "Cantidad", "Precio Unitario (Numeral)",
                       "Precio Unitario (Literal)", "Precio Total (Numeral)"])
@@ -95,7 +98,7 @@ def _hoja_b1(wb: Workbook, p: dict) -> dict[int, tuple[int, int]]:
             pu = _f(it.get("precio_unitario"))
             if pu is not None:
                 ws.cell(r, 5, pu)
-                ws.cell(r, 6, numero_a_letras(Decimal(it["precio_unitario"]))).alignment = Alignment(wrap_text=True, vertical="top")
+                ws.cell(r, 6, numero_a_letras(Decimal(it["precio_unitario"]), codigo_moneda(p))).alignment = Alignment(wrap_text=True, vertical="top")
             ws.cell(r, 5).number_format = _DINERO
             ws.cell(r, 7, f'=IF(ISNUMBER(E{r}),ROUND(D{r}*E{r},2),"")').number_format = _DINERO
             for c in range(1, 8):
@@ -106,6 +109,8 @@ def _hoja_b1(wb: Workbook, p: dict) -> dict[int, tuple[int, int]]:
     total = ws.cell(r + 1, 7, f"=SUM(G6:G{max(r - 1, 6)})")  # hasta la última fila de ítems
     total.font, total.number_format = Font(bold=True), _DINERO
     ws.cell(r + 3, 1, "El precio en letras se genera al exportar: si cambias un precio en Excel, actualiza su literal.").font = Font(italic=True, color="7F7F7F")
+    if nota_cambio(p):
+        ws.cell(r + 4, 1, nota_cambio(p)).font = Font(italic=True, color="7F7F7F")
     _anchos(ws, [7, 62, 10, 12, 18, 34, 18])
     ws.freeze_panes = "A6"
     return rangos
@@ -377,7 +382,7 @@ def _hoja_resumen(wb: Workbook, p: dict, rangos: dict[int, tuple[int, int]]) -> 
     ws = wb.create_sheet("Resumen")
     ws["A1"] = "RESUMEN POR MÓDULO"
     ws["A1"].font = Font(bold=True, size=14)
-    _cabecera(ws, 3, ["Módulo", "Nombre", "Ítems", "Ítems con precio", "Total (Bs)"])
+    _cabecera(ws, 3, ["Módulo", "Nombre", "Ítems", "Ítems con precio", f"Total ({simbolo_moneda(p)})"])
     r = 4
     for m in p["modulos"]:
         a, b = rangos[m["id"]]
@@ -410,7 +415,7 @@ def _hoja_apu(wb: Workbook, p: dict) -> None:
                 continue
             _banda(ws, r, f"ÍTEM {it.get('etiqueta', it['numero'])} — {it['descripcion']}   [{it['unidad']}]", 9)
             r += 1
-            _cabecera(ws, r, ["Tipo", "Recurso", "Unidad", "Cantidad por unidad del ítem", "Precio (Bs)", "Parcial (Bs)",
+            _cabecera(ws, r, ["Tipo", "Recurso", "Unidad", "Cantidad por unidad del ítem", f"Precio ({simbolo_moneda(p)})", f"Parcial ({simbolo_moneda(p)})",
                               "Origen del rendimiento", "Origen del recurso", "Confianza"])
             ws.row_dimensions[r].height = 32
             r += 1
@@ -468,7 +473,7 @@ def _hoja_supuestos(wb: Workbook, p: dict) -> None:
     r = 4
     res = p.get("resumen_confianza")
     if res:
-        _cabecera(ws, r, ["Confianza del precio del ítem", "Ítems", "Monto (Bs)"])
+        _cabecera(ws, r, ["Confianza del precio del ítem", "Ítems", f"Monto ({simbolo_moneda(p)})"])
         r += 1
         for clave, (rotulo, color) in _SEMAFORO.items():
             ws.cell(r, 1, rotulo).fill = PatternFill("solid", fgColor=color)
@@ -528,7 +533,7 @@ def _hoja_materiales(wb: Workbook, p: dict) -> None:
                 g["items"].add(it["id"])
                 if l["precio_unitario"] is not None:
                     g["precios"].add(Decimal(l["precio_unitario"]))
-    _cabecera(ws, 3, ["Tipo", "Recurso", "Unidad", "Cantidad total", "Precio (Bs)", "Costo (Bs)", "Usado en"])
+    _cabecera(ws, 3, ["Tipo", "Recurso", "Unidad", "Cantidad total", f"Precio ({simbolo_moneda(p)})", f"Costo ({simbolo_moneda(p)})", "Usado en"])
     r = 4
     for g in sorted(grupos.values(), key=lambda g: (_ORDEN_TIPO.get(g["tipo"], 9), g["nombre"].lower())):
         ws.cell(r, 1, _TIPO.get(g["tipo"], g["tipo"]))
