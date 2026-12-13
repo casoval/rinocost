@@ -29,7 +29,7 @@ def _grupo(db, biblioteca_id, ruta):
     return padre
 
 
-def completar(db, b, resultado, previos=frozenset()) -> None:
+def completar(db, b, resultado, previos=frozenset(), recursos_previos=frozenset()) -> None:
     """Tras importar: pone código, grupo y fechas a los ítems NUEVOS (los de `previos` no se tocan) y a sus recursos."""
     nuevos = {(_clave(a.nombre), a.unidad_normalizada): a for a in b.apus if a.id not in previos}
     for imp in resultado.apus:
@@ -46,7 +46,8 @@ def completar(db, b, resultado, previos=frozenset()) -> None:
                 continue
             r.codigo = r.codigo or dato.codigo
             r.grupo = r.grupo or dato.grupo
-            r.fecha_cotizacion = r.fecha_cotizacion or dato.fecha
+            if r.id not in recursos_previos:  # a un precio que ya estaba no se le inventa fecha
+                r.fecha_cotizacion = r.fecha_cotizacion or dato.fecha
     db.commit()
 
 

@@ -18,7 +18,7 @@ from ..costos import ModeloCostos
 from . import editor_biblioteca
 from . import excel_biblioteca
 from ..db.models import Apu, ApuLinea, Biblioteca, Recurso
-from ..importers.biblioteca_excel import COLUMNAS, ResultadoBiblioteca
+from ..importers.biblioteca_excel import COLUMNAS, ResultadoBiblioteca, hoja_recursos
 from ..importers.b1_parser import normalizar_unidad
 from ..matching import LineaApuNueva, costos_directos
 from .bibliotecas import costo_apu as costos_directos_apu
@@ -46,7 +46,8 @@ def exportar_excel(b: Biblioteca, db: Session, modelo) -> bytes:
         c.fill = PatternFill("solid", fgColor="1D4F91")
     for a in b.apus:
         if not a.lineas:
-            ws.append([a.nombre, a.unidad, None, None, None, None, None, None, a.codigo, excel_biblioteca.ruta_grupo(db, a.grupo_id), a.fecha])
+            ws.append([a.nombre, a.unidad, None, None, None, None, None, None, a.codigo, excel_biblioteca.ruta_grupo(db, a.grupo_id), a.fecha,
+                       None, None, None, 1])
             continue
         for i, l in enumerate(a.lineas):
             ws.append([
@@ -55,16 +56,22 @@ def exportar_excel(b: Biblioteca, db: Session, modelo) -> bytes:
                 l.origen_rendimiento, a.codigo if i == 0 else None,
                 excel_biblioteca.ruta_grupo(db, a.grupo_id) if i == 0 else None, a.fecha if i == 0 else None,
                 l.recurso.codigo if l.recurso else None, l.recurso.grupo if l.recurso else None, l.fecha_del_precio(),
+                1 if i == 0 else None,
             ])
-    for i, ancho in enumerate([46, 14, 16, 30, 10, 12, 16, 22, 12, 24, 12, 16, 18, 16], start=1):
+    for i, ancho in enumerate([46, 14, 16, 30, 10, 12, 16, 22, 12, 24, 12, 16, 18, 16, 18, 22], start=1):
         ws.column_dimensions[get_column_letter(i)].width = ancho
     ws.freeze_panes = "A2"
     excel_biblioteca.hojas_b1_b2(db, wb, b, modelo, calculo_item)
+    usados = {l.recurso_id for a in b.apus for l in a.lineas}
+    hoja_recursos(wb, [(r.codigo, NOMBRE_TIPO.get(r.tipo, r.tipo), r.nombre, r.grupo, r.unidad,
+                        None if r.precio_referencia is None else float(r.precio_referencia), r.fecha_cotizacion)
+                       for r in b.recursos if r.id not in usados])
     info = wb.create_sheet("Instrucciones")
     for linea in [
         f"Biblioteca «{b.nombre}» exportada de RinoCost.",
         "Para traerla a otra base: Bibliotecas → «Importar biblioteca (Excel)», o dentro de otra biblioteca → «Traer de un Excel».",
         "Una fila por cada recurso de cada ítem; si la celda APU está vacía, la fila sigue en el ítem de arriba.",
+        "La hoja «Recursos» lleva los materiales, mano de obra y equipo que ningún ítem usa todavía.",
         "Solo está el costo directo (materiales, mano de obra y equipo): los indirectos los pone el modelo de cálculo de quien la use.",
     ]:
         info.append([linea])
@@ -121,6 +128,37 @@ def fusionar_excel(db: Session, destino: Biblioteca, resultado: ResultadoBibliot
         r.precio_referencia = precio_mas_usado(precios.get(id(r), []))
     db.commit()
     return agregados, omitidos
+
+
+def agregar_recursos(db: Session, destino: Biblioteca, resultado: ResultadoBiblioteca, previos=frozenset()) -> tuple[int, list[str]]:
+    """Hoja «Recursos»: crea los que faltan y completa los datos vacíos. A un recurso que YA estaba (`previos`) no se le cambia
+    el precio ni la fecha. Devuelve (recursos nuevos sin ítem, avisos)."""
+    agregados, avisos = 0, []
+    for x in resultado.recursos:
+        unidad = x.unidad or unidad_por_defecto(x.tipo)
+        if x.unidad:
+            r = _recurso_en(destino, x.tipo, x.nombre, unidad)
+        else:
+            nn = _nombre_normalizado(x.nombre) or x.nombre.lower()
+            r = next((y for y in destino.recursos if y.tipo == x.tipo and y.nombre_normalizado == nn), None)
+        if r is None:
+            r = Recurso(tipo=x.tipo, nombre=x.nombre[:200], nombre_normalizado=_nombre_normalizado(x.nombre) or x.nombre.lower(), unidad=unidad)
+            destino.recursos.append(r)
+            unidades.registrar(db, x.tipo, unidad)
+            agregados += 1
+        r.codigo, r.grupo = r.codigo or x.codigo, r.grupo or x.grupo
+        precio = None if x.precio_unitario is None else float(x.precio_unitario)
+        if r.id is not None and r.id in previos:
+            if precio is not None and (r.precio_referencia is None or float(r.precio_referencia) != precio):
+                avisos.append(f"«{r.nombre}» ya estaba en esta biblioteca: no se cambió su precio.")
+            continue
+        if precio is not None:
+            if r.precio_referencia is not None and float(r.precio_referencia) != precio:
+                avisos.append(f"«{r.nombre}»: en los ítems tiene otro precio; como precio del recurso queda el de la hoja «Recursos».")
+            r.precio_referencia, r.fecha_cotizacion = x.precio_unitario, x.fecha
+        r.fecha_cotizacion = r.fecha_cotizacion or x.fecha
+    db.commit()
+    return agregados, avisos
 
 
 def copiar_apus(db: Session, destino: Biblioteca, apu_ids: Sequence[int]) -> tuple[list[Apu], list[str]]:

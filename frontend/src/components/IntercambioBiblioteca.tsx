@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, mensajeDe, urlExportarBiblioteca } from '../api';
 import type { ApuOtraOut } from '../types';
+import { hoy } from '../fechas';
 
 const bs = (t: string | null) => (t == null ? 'sin costo' : `Bs ${Number(t).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 
@@ -20,6 +21,7 @@ export function IntercambioBiblioteca({ bid, nombre, onCambio, onMensaje, onCerr
   const [ocupado, setOcupado] = useState(false);
   const [buscado, setBuscado] = useState(false);
   const archivo = useRef<HTMLInputElement>(null);
+  const [fecha, setFecha] = useState(hoy);
 
   useEffect(() => {
     if (q.trim().length < 2) { setResultados([]); setBuscado(false); return; }
@@ -50,8 +52,9 @@ export function IntercambioBiblioteca({ bid, nombre, onCambio, onMensaje, onCerr
     setOcupado(true);
     try {
       onMensaje(`Leyendo ${f.name}…`);
-      const r = await api.edFusionarExcel(bid, f);
-      resumen(r.agregados, r.omitidos, 'ítem(s)');
+      const r = await api.edFusionarExcel(bid, f, fecha);
+      const sueltos = r.recursos_agregados ?? 0;
+      resumen(r.agregados, r.omitidos, sueltos ? `ítem(s) y ${sueltos} recurso(s) sin ítem` : 'ítem(s)');
       onCambio();
     } catch (e) { onMensaje(mensajeDe(e), true); } finally { setOcupado(false); }
   }
@@ -94,6 +97,10 @@ export function IntercambioBiblioteca({ bid, nombre, onCambio, onMensaje, onCerr
           <div className="intercambio-bloque">
             <strong>Desde un Excel</strong>
             <span className="tenue">Suma los ítems de un Excel a esta biblioteca (sin crear otra). Sirve para traer lo que exportaste de otra base.</span>
+            <label className="tenue">
+              Fecha para precios sin cotización{' '}
+              <input type="date" className="campo" value={fecha} onChange={(e) => setFecha(e.target.value)} />
+            </label>
             <button type="button" className="boton" disabled={ocupado} onClick={() => archivo.current?.click()}>Elegir archivo Excel…</button>
             <input ref={archivo} type="file" accept=".xlsx,.xlsm" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void traerExcel(f); e.target.value = ''; }} />
           </div>

@@ -305,9 +305,10 @@ export const api = {
   edItemsDeRecurso: (id: number) => pedir<ItemUsoOut[]>(`/bibliotecas/recursos/${id}/items`),
   edApusDeOtras: (bid: number, q: string) => pedir<ApuOtraOut[]>(`/bibliotecas/${bid}/apus-de-otras?q=${encodeURIComponent(q)}`),
   edCopiarItems: (bid: number, apu_ids: number[]) => pedir<ResultadoCopiaOut>(`/bibliotecas/${bid}/apus/copiar`, J('POST', { apu_ids })),
-  edFusionarExcel: (bid: number, archivo: File) => {
+  edFusionarExcel: (bid: number, archivo: File, fecha?: string) => {
     const form = new FormData();
     form.append('archivo', archivo);
+    if (fecha) form.append('fecha', fecha);
     return pedir<ResultadoCopiaOut>(`/bibliotecas/${bid}/fusionar-excel`, { method: 'POST', body: form });
   },
   edRecursosDe: (bid: number, tipo?: TipoRecurso) => pedir<RecursoBibOut[]>(`/bibliotecas/${bid}/recursos${tipo ? `?tipo=${tipo}` : ''}`),
@@ -496,9 +497,10 @@ export const api = {
     }),
   /** PDF listo para imprimir del Formulario B-1 (presupuesto) o B-2 (análisis de precios), formato del DBC. */
   bibliotecas: () => pedir<BibliotecaOut[]>('/bibliotecas'),
-  importarBiblioteca: (archivo: File) => {
+  importarBiblioteca: (archivo: File, fecha?: string) => {
     const form = new FormData();
     form.append('archivo', archivo);
+    if (fecha) form.append('fecha', fecha);
     return pedir<ImportacionBibliotecaOut>('/bibliotecas/importar-excel', { method: 'POST', body: form });
   },
   borrarBiblioteca: (id: number) => pedir<void>(`/bibliotecas/${id}`, { method: 'DELETE' }),

@@ -63,7 +63,7 @@ def leer_biblioteca_subida(archivo: UploadFile) -> ResultadoBiblioteca:
         resultado = leer_biblioteca_excel(contenido)
     except Exception as exc:
         raise HTTPException(status_code=422, detail=f"No se pudo leer el Excel: {exc}") from exc
-    if not resultado.apus:
+    if not resultado.apus and not resultado.recursos:
         primero = resultado.alertas[0].mensaje if resultado.alertas else "No se encontraron APU."
         raise HTTPException(status_code=422, detail=primero)
     return resultado

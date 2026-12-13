@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { useCinta } from '../cintaContexto';
 import { URL_PLANTILLA, urlExportarBiblioteca } from '../api';
+import { hoy } from '../fechas';
 import type { BibliotecaOut } from '../types';
 import { Confirmaciones } from './Confirmaciones';
 import { EquivalenciasRecursos } from './EquivalenciasRecursos';
@@ -9,7 +10,7 @@ import './bibliotecas.css';
 
 interface Props {
   bibliotecas: BibliotecaOut[];
-  onImportar: (archivo: File) => void;
+  onImportar: (archivo: File, fecha?: string) => void;
   onBorrar: (b: BibliotecaOut) => void;
   onMensaje?: (texto: string, error?: boolean) => void;
   onCrear: (nombre: string) => void;
@@ -32,6 +33,7 @@ function Dato({ clase, valor, etiqueta }: { clase: string; valor: number; etique
 
 export function Bibliotecas({ bibliotecas, onImportar, onBorrar, onMensaje, onCrear, onAbrir, onOrden }: Props) {
   const entrada = useRef<HTMLInputElement>(null);
+  const [fecha, setFecha] = useState(hoy);
   const [nombre, setNombre] = useState('');
   const campoNombre = useRef<HTMLInputElement>(null);
   const ids = bibliotecas.map((b) => b.id);
@@ -75,6 +77,10 @@ export function Bibliotecas({ bibliotecas, onImportar, onBorrar, onMensaje, onCr
           <div className="agregar-opcion">
             <strong>Importar desde Excel</strong>
             <span className="tenue">Trae una biblioteca completa de otra base o de otro programa. Se crea como una biblioteca nueva.</span>
+            <label className="tenue">
+              Fecha para precios sin cotización{' '}
+              <input type="date" className="campo" value={fecha} onChange={(e) => setFecha(e.target.value)} />
+            </label>
             <div className="acciones">
               <button type="button" className="boton primario" onClick={() => entrada.current?.click()}>Elegir archivo Excel…</button>
               <a className="enlace-simple" href={URL_PLANTILLA}>Descargar plantilla</a>
@@ -82,7 +88,7 @@ export function Bibliotecas({ bibliotecas, onImportar, onBorrar, onMensaje, onCr
           </div>
         </div>
         <input ref={entrada} type="file" accept=".xlsx,.xlsm" hidden
-          onChange={(e) => { const f = e.target.files?.[0]; if (f) onImportar(f); e.target.value = ''; }} />
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) onImportar(f, fecha); e.target.value = ''; }} />
       </div>
 
       <div className="cab-lista">

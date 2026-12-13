@@ -206,10 +206,10 @@ export default function App() {
     void recargar();
   }
 
-  async function importarBiblioteca(archivo: File) {
+  async function importarBiblioteca(archivo: File, fecha?: string) {
     try {
       setMensaje({ texto: `Leyendo ${archivo.name}…`, error: false });
-      const r = await api.importarBiblioteca(archivo);
+      const r = await api.importarBiblioteca(archivo, fecha);
       await recargar();
       const problemas = r.alertas.filter((a) => a.nivel !== 'info');
       const detalle = problemas.slice(0, 3).map((a) => (a.fila ? `fila ${a.fila}: ${a.mensaje}` : a.mensaje)).join(' · ');
@@ -307,7 +307,7 @@ export default function App() {
             onMensaje={(texto, error = false) => setMensaje({ texto, error })} />
         )}
         {vista === 'bibliotecas' && !bibAbierta && bibTab === 'bibliotecas' && (
-          <Bibliotecas bibliotecas={bibliotecas} onMensaje={(texto, error = false) => setMensaje({ texto, error })} onImportar={(f) => void importarBiblioteca(f)} onBorrar={(b) => void borrarBiblioteca(b)}
+          <Bibliotecas bibliotecas={bibliotecas} onMensaje={(texto, error = false) => setMensaje({ texto, error })} onImportar={(f, fecha) => void importarBiblioteca(f, fecha)} onBorrar={(b) => void borrarBiblioteca(b)}
             onAbrir={setBibAbierta}
             onOrden={(ids) => { api.ordenarBibliotecas(ids).then(() => recargar()).catch((e) => setMensaje({ texto: mensajeDe(e), error: true })); }}
             onCrear={(nombre) => { api.edCrearBiblioteca(nombre).then(async (b) => { await recargar(); setBibAbierta(b); }).catch((e) => setMensaje({ texto: mensajeDe(e), error: true })); }} />

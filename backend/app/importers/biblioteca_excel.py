@@ -2,6 +2,9 @@
 
 Columnas (el orden no importa; los nombres se reconocen con variantes):
   APU | Unidad del APU | Tipo | Recurso | Unidad | Cantidad | Precio unitario | Origen del rendimiento | Código
+  y, opcionales: Grupo, Fecha, Código/Grupo recurso, Fecha cotización, Cantidad del APU, Costo directo del APU.
+La hoja opcional «Recursos» lleva recursos que aún no usa ningún ítem (y datos de los que sí se usan):
+  Código | Tipo | Nombre | Grupo | Unidad | Precio unitario | Fecha cotización
 - Si la celda "APU" está vacía, la fila sigue en el APU anterior (como en una planilla con celdas combinadas).
 - Tipo: material, mano de obra o equipo.
 - Cantidad = consumo o rendimiento por unidad del APU (p. ej. kg de cemento por m²).
@@ -51,6 +54,8 @@ class ApuImportado:
 
     grupo: Optional[str] = None
     fecha: Optional[date] = None
+    cantidad: Decimal = Decimal(1)  # para cuántas unidades están escritas las cantidades (hoja unitaria = 1)
+    costo_control: Optional[Decimal] = None  # solo para comprobar; el precio siempre se calcula desde los recursos
 
     @property
     def unidad_normalizada(self) -> str:
@@ -58,10 +63,24 @@ class ApuImportado:
 
 
 @dataclass
+class RecursoImportado:
+    """Una fila de la hoja «Recursos»: existe en la biblioteca aunque ningún ítem lo use."""
+    tipo: str
+    nombre: str
+    unidad: str
+    precio_unitario: Optional[Decimal]
+    fila: int
+    codigo: Optional[str] = None
+    grupo: Optional[str] = None
+    fecha: Optional[date] = None
+
+
+@dataclass
 class ResultadoBiblioteca:
     apus: list[ApuImportado] = field(default_factory=list)
     alertas: list[AlertaFila] = field(default_factory=list)
     hoja: str = ""
+    recursos: list[RecursoImportado] = field(default_factory=list)
 
     @property
     def total_lineas(self) -> int:
@@ -73,7 +92,9 @@ class ResultadoBiblioteca:
 
 
 COLUMNAS = ["APU", "Unidad del APU", "Tipo", "Recurso", "Unidad", "Cantidad", "Precio unitario",
-            "Origen del rendimiento", "Código", "Grupo", "Fecha", "Código recurso", "Grupo recurso", "Fecha cotización"]
+            "Origen del rendimiento", "Código", "Grupo", "Fecha", "Código recurso", "Grupo recurso", "Fecha cotización",
+            "Cantidad del APU", "Costo directo del APU"]
+COLUMNAS_RECURSOS = ["Código", "Tipo", "Nombre", "Grupo", "Unidad", "Precio unitario", "Fecha cotización"]
 
 _ALIAS = {
     "apu": ["apu", "nombredelapu", "analisis", "descripciondelapu", "item", "partida"],
@@ -88,6 +109,17 @@ _ALIAS = {
 }
 _ALIAS.update({"grupo": ["grupo", "grupodelitem"], "fecha": ["fecha", "fechadelitem"], "codigo_recurso": ["codigorecurso"],
                "grupo_recurso": ["gruporecurso"], "fecha_cotizacion": ["fechacotizacion", "fechadecotizacion"]})
+_ALIAS.update({"cantidad_apu": ["cantidaddelapu", "cantidadapu", "cantidaddelitem", "cantidaditem"],
+               "costo_apu": ["costodirectodelapu", "costodirecto", "preciodelapu", "preciodelitem"]})
+_ALIAS_RECURSOS = {
+    "codigo": ["codigo", "cod", "codigorecurso"],
+    "tipo": _ALIAS["tipo"],
+    "nombre": ["nombre", "recurso", "insumo", "descripcion", "nombredelrecurso"],
+    "grupo": ["grupo", "gruporecurso"],
+    "unidad": _ALIAS["unidad"],
+    "precio": _ALIAS["precio"],
+    "fecha": ["fecha", "fechacotizacion", "fechadecotizacion"],
+}
 _TIPOS = {
     "material": "material", "materiales": "material", "mat": "material",
     "manodeobra": "mano_obra", "mo": "mano_obra", "obra": "mano_obra", "personal": "mano_obra",
@@ -148,6 +180,116 @@ def _detectar_cabecera(filas: list[tuple[int, list[Any]]]) -> Optional[tuple[int
     return None
 
 
+def _fecha_celda(res: ResultadoBiblioteca, v: Any, fila: int, hoja: str = "") -> Optional[date]:
+    d = _dia(v)
+    if d is None and _texto(v):
+        res.alertas.append(AlertaFila("advertencia", "fecha_ilegible",
+                                      f"{hoja}Fecha '{_texto(v)}' ilegible (usa día/mes/año): se usa la fecha por defecto.", fila))
+    return d
+
+
+def _leer_recursos(res: ResultadoBiblioteca, filas: list[tuple[int, list[Any]]]) -> None:
+    col: Optional[dict[str, int]] = None
+    vistos: set[tuple[str, str, str]] = set()
+    hoja = "Hoja «Recursos»: "
+
+    def error(codigo: str, mensaje: str, fila: int, nivel: str = "error") -> None:
+        res.alertas.append(AlertaFila(nivel, codigo, hoja + mensaje, fila))
+
+    for nfila, fila in filas:
+        if col is None:
+            encontrado: dict[str, int] = {}
+            for idx, c in enumerate(fila):
+                k = _clave(_texto(c))
+                for campo, alias in _ALIAS_RECURSOS.items():
+                    if k in alias and campo not in encontrado:
+                        encontrado[campo] = idx
+                        break
+            if "tipo" in encontrado and "nombre" in encontrado:
+                col = encontrado
+            continue
+        if not any(_texto(c) for c in fila):
+            continue
+        v = {campo: fila[i] if i < len(fila) else None for campo, i in col.items()}
+        nombre = _texto(v.get("nombre"))
+        if not nombre:
+            error("sin_recurso", "falta el nombre del recurso. Fila omitida.", nfila)
+            continue
+        tipo = _TIPOS.get(_clave(_texto(v.get("tipo"))))
+        if tipo is None:
+            error("tipo_desconocido", f"tipo '{_texto(v.get('tipo'))}' no reconocido en '{nombre}'. Fila omitida.", nfila)
+            continue
+        precio, ok = _numero(v.get("precio"))
+        if not ok:
+            error("precio_ilegible", f"precio ilegible en '{nombre}': queda pendiente.", nfila, "advertencia")
+        if precio is not None and precio < 0:
+            error("valor_negativo", f"precio negativo en '{nombre}'. Fila omitida.", nfila)
+            continue
+        unidad = _texto(v.get("unidad"))[:20]
+        clave = (tipo, _clave(nombre), normalizar_unidad(unidad))
+        if clave in vistos:
+            error("recurso_repetido", f"'{nombre}' está repetido: se usa la primera fila.", nfila, "advertencia")
+            continue
+        vistos.add(clave)
+        res.recursos.append(RecursoImportado(tipo, nombre, unidad, precio, nfila, _texto(v.get("codigo"))[:40] or None,
+                                             _texto(v.get("grupo"))[:100] or None, _fecha_celda(res, v.get("fecha"), nfila, hoja)))
+    if col is None and any(any(_texto(c) for c in f) for _, f in filas):
+        res.alertas.append(AlertaFila("error", "sin_encabezado", hoja + "faltan los encabezados «Tipo» y «Nombre»."))
+
+
+def _completar_con_catalogo(res: ResultadoBiblioteca) -> None:
+    """Lo que una línea deja vacío (unidad, precio, código, grupo, fecha) se toma de la hoja «Recursos»."""
+    catalogo: dict[tuple[str, str], list[RecursoImportado]] = {}
+    for r in res.recursos:
+        catalogo.setdefault((r.tipo, _clave(r.nombre)), []).append(r)
+    for a in res.apus:
+        for l in a.lineas:
+            posibles = catalogo.get((l.tipo, _clave(l.recurso)), [])
+            if l.unidad:
+                posibles = [r for r in posibles if not r.unidad or normalizar_unidad(r.unidad) == normalizar_unidad(l.unidad)]
+            if len(posibles) != 1:
+                continue  # no está, o hay varias unidades posibles: no se adivina
+            r = posibles[0]
+            l.unidad = l.unidad or r.unidad
+            if l.precio_unitario is None:
+                l.precio_unitario, l.fecha = r.precio_unitario, l.fecha or r.fecha
+            l.codigo, l.grupo = l.codigo or r.codigo, l.grupo or r.grupo
+
+
+def _ajustar_cantidades(res: ResultadoBiblioteca) -> None:
+    for a in res.apus:
+        if a.cantidad != 1:
+            for l in a.lineas:
+                if l.cantidad is not None:
+                    l.cantidad = (l.cantidad / a.cantidad).quantize(Decimal("0.000001"))
+            res.alertas.append(AlertaFila("advertencia", "cantidad_apu_distinta",
+                f"'{a.nombre}' estaba escrito para {a.cantidad} unidades: las cantidades de sus recursos se dividieron entre {a.cantidad}.", a.fila))
+        if a.costo_control is None:
+            continue
+        if not a.lineas or any(l.cantidad is None or l.precio_unitario is None for l in a.lineas):
+            res.alertas.append(AlertaFila("advertencia", "costo_no_comprobado",
+                f"'{a.nombre}': no se pudo comprobar el costo directo (faltan recursos, cantidades o precios). Ese costo no se guarda.", a.fila))
+            continue
+        suma = sum(l.cantidad * l.precio_unitario for l in a.lineas)
+        esperado = a.costo_control / a.cantidad
+        if abs(suma - esperado) > Decimal("0.05"):
+            res.alertas.append(AlertaFila("advertencia", "costo_distinto",
+                f"'{a.nombre}': los recursos suman {suma:.2f} por unidad y tu costo directo es {esperado:.2f}. Se usan los recursos.", a.fila))
+
+
+def aplicar_fecha(res: ResultadoBiblioteca, por_defecto: date) -> None:
+    """Pone fecha a lo que no la trae: primero la que el mismo recurso tenga en otra fila con ese precio; si no, `por_defecto`."""
+    todo = [(l.tipo, l.recurso, l) for a in res.apus for l in a.lineas] + [(r.tipo, r.nombre, r) for r in res.recursos]
+    conocidas: dict[tuple, date] = {}
+    for tipo, nombre, x in todo:
+        if x.fecha:
+            conocidas.setdefault((tipo, _clave(nombre), x.precio_unitario), x.fecha)
+    for tipo, nombre, x in todo:
+        x.fecha = x.fecha or conocidas.get((tipo, _clave(nombre), x.precio_unitario), por_defecto)
+    for a in res.apus:
+        a.fecha = a.fecha or por_defecto
+
+
 def leer_biblioteca_excel(fuente: Union[str, Path, BinaryIO, bytes]) -> ResultadoBiblioteca:
     from openpyxl import load_workbook  # import perezoso
 
@@ -162,8 +304,13 @@ def leer_biblioteca_excel(fuente: Union[str, Path, BinaryIO, bytes]) -> Resultad
     hoja = libro["Biblioteca"] if "Biblioteca" in libro.sheetnames else libro[libro.sheetnames[0]]
     res.hoja = hoja.title
     filas = [(i, list(r)) for i, r in enumerate(hoja.iter_rows(values_only=True), start=1)]
+    extra = next((n for n in libro.sheetnames if _clave(n) == "recursos"), None)
+    filas_extra = [(i, list(r)) for i, r in enumerate(libro[extra].iter_rows(values_only=True), start=1)] if extra else []
     libro.close()    
+    _leer_recursos(res, filas_extra)
     cab = _detectar_cabecera(filas)
+    if cab is None and res.recursos:
+        return res  # Excel solo con recursos
     if cab is None:
         res.alertas.append(AlertaFila(
             "error", "sin_encabezado",
@@ -188,7 +335,16 @@ def leer_biblioteca_excel(fuente: Union[str, Path, BinaryIO, bytes]) -> Resultad
             res.alertas.append(AlertaFila("error", "fila_sin_apu", "Fila sin APU: no hay un APU anterior al que pertenezca.", nfila))
             continue
         actual.grupo = actual.grupo or _texto(celda(fila, "grupo")) or None
-        actual.fecha = actual.fecha or _dia(celda(fila, "fecha"))
+        actual.fecha = actual.fecha or _fecha_celda(res, celda(fila, "fecha"), nfila)
+        cant_apu, ok = _numero(celda(fila, "cantidad_apu"))
+        if not ok or (cant_apu is not None and cant_apu <= 0):
+            res.alertas.append(AlertaFila("advertencia", "cantidad_apu_invalida",
+                                          f"«Cantidad del APU» no válida en '{actual.nombre}': se toma 1.", nfila))
+        elif cant_apu is not None:
+            actual.cantidad = cant_apu
+        control, ok = _numero(celda(fila, "costo_apu"))
+        if ok and control is not None:
+            actual.costo_control = control
         unidad_apu = _texto(celda(fila, "unidad_apu"))
         if unidad_apu and not actual.unidad:
             actual.unidad = unidad_apu
@@ -222,8 +378,10 @@ def leer_biblioteca_excel(fuente: Union[str, Path, BinaryIO, bytes]) -> Resultad
             origen = "manual"
         actual.lineas.append(LineaImportada(tipo, recurso, _texto(celda(fila, "unidad")), cantidad, precio, origen, nfila,
                                             _texto(celda(fila, "codigo_recurso"))[:40] or None, _texto(celda(fila, "grupo_recurso"))[:100] or None,
-                                            _dia(celda(fila, "fecha_cotizacion"))))
+                                            _fecha_celda(res, celda(fila, "fecha_cotizacion"), nfila)))
 
+    _completar_con_catalogo(res)
+    _ajustar_cantidades(res)
     vistos: dict[str, int] = {}
     for a in res.apus:
         if not a.lineas:
@@ -254,6 +412,27 @@ _EJEMPLO = [
 ]
 
 
+_EJEMPLO_RECURSOS = [
+    ("MAT-010", "Material", "Ladrillo 6 huecos", "Cerámicos", "pza", 1.1, "01/12/2026"),
+    ("EQ-005", "Equipo", "Vibradora de concreto", "Maquinaria", "h", 18, None),
+]
+
+
+def hoja_recursos(wb, filas) -> None:
+    from openpyxl.styles import Font, PatternFill
+
+    ws = wb.create_sheet("Recursos")
+    ws.append(COLUMNAS_RECURSOS)
+    for c in ws[1]:
+        c.font = Font(bold=True, color="FFFFFF")
+        c.fill = PatternFill("solid", fgColor="1D4F91")
+    for fila in filas:
+        ws.append(list(fila))
+    for letra, ancho in zip("ABCDEFG", [14, 16, 40, 20, 10, 16, 18]):
+        ws.column_dimensions[letra].width = ancho
+    ws.freeze_panes = "A2"
+
+
 def crear_plantilla_bytes() -> bytes:
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill
@@ -266,11 +445,16 @@ def crear_plantilla_bytes() -> bytes:
     for c in ws[1]:
         c.font = Font(bold=True, color="FFFFFF")
         c.fill = PatternFill("solid", fgColor="1D4F91")
+    inicios = set()
     for fila in _EJEMPLO:
         ws.append(list(fila))
-    for i, ancho in enumerate([46, 14, 16, 30, 10, 12, 16, 22, 12, 24, 12, 16, 18, 16], start=1):
+        if fila[0] and fila[0] not in inicios:  # primera fila de cada ítem: cantidad 1
+            inicios.add(fila[0])
+            ws.cell(ws.max_row, COLUMNAS.index("Cantidad del APU") + 1, 1)
+    for i, ancho in enumerate([46, 14, 16, 30, 10, 12, 16, 22, 12, 24, 12, 16, 18, 16, 18, 22], start=1):
         ws.column_dimensions[get_column_letter(i)].width = ancho
     ws.freeze_panes = "A2"
+    hoja_recursos(wb, _EJEMPLO_RECURSOS)
 
     info = wb.create_sheet("Instrucciones")
     for linea in [
@@ -280,6 +464,10 @@ def crear_plantilla_bytes() -> bytes:
         "Cantidad: consumo o rendimiento POR UNIDAD DEL APU (por ejemplo, kg de cemento por m²).",
         "Origen del rendimiento (opcional): biblioteca, medido, calculado, similar, referencial o manual.",
         "Código, grupo y fechas son opcionales. Subgrupos con «/» (Obra gruesa / Hormigones). Fechas como día/mes/año.",
+        "Cantidad del APU (opcional): 1 en una hoja unitaria. Si escribes otra, las cantidades de los recursos se dividen entre ella.",
+        "Costo directo del APU (opcional): solo sirve para comprobar la suma de materiales, mano de obra y equipo. El precio se calcula en la app.",
+        "Hoja «Recursos» (opcional): recursos que todavía no usa ningún ítem. Si uno se usa, lo que dejes vacío en el ítem se toma de ahí.",
+        "Si no escribes una fecha, se usa la que elijas al importar (por defecto, la de hoy).",
         "Usa coma o punto para los decimales. Los precios son en bolivianos.",
         "Los valores de las filas de ejemplo son solo ilustrativos: reemplázalos por los tuyos.",
     ]:
@@ -304,7 +492,7 @@ def _main(argv: Optional[list[str]] = None) -> int:
     if not args.xlsx:
         ap.error("indica un .xlsx o usa --plantilla")
     r = leer_biblioteca_excel(args.xlsx)
-    print(f"Hoja '{r.hoja}': {len(r.apus)} APU, {r.total_lineas} líneas")
+    print(f"Hoja '{r.hoja}': {len(r.apus)} APU, {r.total_lineas} líneas, {len(r.recursos)} recursos en «Recursos»")
     for a in r.apus:
         print(f"  {a.nombre} [{a.unidad}] — {len(a.lineas)} líneas")
     for al in r.alertas:

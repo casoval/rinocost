@@ -14,7 +14,8 @@ from sqlalchemy import func, select
 
 from ..db.models import Apu, ApuLinea, Biblioteca, GrupoApu, Recurso
 from ..db.session import get_db
-from ..importers.biblioteca_excel import crear_plantilla_bytes
+from ..importers.biblioteca_excel import AlertaFila
+from ..importers.biblioteca_excel import aplicar_fecha, crear_plantilla_bytes
 from ..schemas import (AlertaFilaOut, ApuBibDetalleOut, ApuBibIn, ApuOtraOut, ApuResumenOut, BibliotecaCambios, BibliotecaIn, BibliotecaOut,
                        CalculoItemOut, CopiarApusIn, GrupoIn, GrupoOut, ImportacionBibliotecaOut, LineaBibIn, LineaBibOut,
                        ItemRefOut, ItemUsoOut, OrdenBibliotecasIn, RecursoBibIn, RecursoBibOut, ResultadoBusquedaOut, ResultadoCopiaOut)
@@ -41,11 +42,16 @@ def plantilla():
 
 
 @router.post("/importar-excel", response_model=ImportacionBibliotecaOut, status_code=201)
-def importar_excel(archivo: UploadFile = File(...), nombre: Optional[str] = Form(None), db: Session = Depends(get_db)):
+def importar_excel(archivo: UploadFile = File(...), nombre: Optional[str] = Form(None), fecha: Optional[date] = Form(None),
+                   db: Session = Depends(get_db)):
+    """`fecha`: la que se pone a lo que el Excel trae sin fecha (si no se envía, la de hoy)."""
     resultado = leer_biblioteca_subida(archivo)
+    aplicar_fecha(resultado, fecha or date.today())
     titulo = (nombre or "").strip() or Path(archivo.filename or "Biblioteca").stem
     biblioteca = srv.crear_desde_excel(db, titulo, resultado)
     excel_biblioteca.completar(db, biblioteca, resultado)
+    _, avisos = intercambio.agregar_recursos(db, biblioteca, resultado)
+    resultado.alertas.extend(AlertaFila("advertencia", "recurso_con_otro_precio", m) for m in avisos)
     return ImportacionBibliotecaOut(
         biblioteca=srv.a_biblioteca_out(biblioteca),
         alertas=[AlertaFilaOut(nivel=a.nivel, codigo=a.codigo, mensaje=a.mensaje, fila=a.fila) for a in resultado.alertas],
@@ -341,15 +347,19 @@ def exportar(biblioteca_id: int, modelo: Optional[str] = None, db: Session = Dep
 
 
 @router.post("/{biblioteca_id}/fusionar-excel", response_model=ResultadoCopiaOut, status_code=201)
-def fusionar_excel(biblioteca_id: int, archivo: UploadFile = File(...), db: Session = Depends(get_db)):
+def fusionar_excel(biblioteca_id: int, archivo: UploadFile = File(...), fecha: Optional[date] = Form(None), db: Session = Depends(get_db)):
     """Trae a ESTA biblioteca los ítems de un Excel. Los que ya existen (mismo nombre y unidad) se omiten y se avisan."""
     b = _o_404(db, biblioteca_id)
     resultado = leer_biblioteca_subida(archivo)
+    aplicar_fecha(resultado, fecha or date.today())
     previos = {a.id for a in b.apus}
+    recursos_previos = {r.id for r in b.recursos}
     agregados, omitidos = intercambio.fusionar_excel(db, b, resultado)
-    excel_biblioteca.completar(db, b, resultado, previos)
+    excel_biblioteca.completar(db, b, resultado, previos, recursos_previos)
+    sueltos, avisos_recursos = intercambio.agregar_recursos(db, b, resultado, recursos_previos)
+    omitidos += avisos_recursos
     avisos = [a.mensaje for a in resultado.alertas if a.nivel != "info"][:20]
-    return ResultadoCopiaOut(agregados=agregados, omitidos=omitidos + avisos, biblioteca=srv.a_biblioteca_out(b))
+    return ResultadoCopiaOut(agregados=agregados, recursos_agregados=sueltos, omitidos=omitidos + avisos, biblioteca=srv.a_biblioteca_out(b))
 
 
 @router.get("/{biblioteca_id}/apus-de-otras", response_model=list[ApuOtraOut])

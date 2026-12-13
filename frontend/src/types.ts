@@ -506,7 +506,8 @@ export interface UnidadOut { id: number; tipo: string; simbolo: string; nombre: 
 export interface GrupoOut { id: number; nombre: string; padre_id: number | null; orden: number; items: number }
 export interface ApuResumenOut { id: number; nombre: string; unidad: string; codigo: string | null; lineas: number; costo: string | null; grupo_id: number | null; precio: string | null }
 export interface ApuOtraOut { id: number; nombre: string; unidad: string; lineas: number; costo: string | null; biblioteca_id: number; biblioteca_nombre: string }
-export interface ResultadoCopiaOut { agregados: number; omitidos: string[]; biblioteca: BibliotecaOut }
+export interface ResultadoCopiaOut {
+  recursos_agregados?: number; agregados: number; omitidos: string[]; biblioteca: BibliotecaOut }
 export interface CalculoLinea { codigo: string; etiqueta: string; porcentaje: string | null; base: string | null; valor: string; seccion: string }
 export interface CalculoItemOut { modelo_clave: string | null; modelo_nombre: string; completo: boolean; directos: Record<TipoRecurso, string> | null; desglose: CalculoLinea[] | null; precio: string | null }
 export interface ItemRefOut { id: number; nombre: string }

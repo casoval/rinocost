@@ -375,6 +375,7 @@ class CopiarApusIn(BaseModel):
 
 class ResultadoCopiaOut(BaseModel):
     agregados: int
+    recursos_agregados: int = 0  # de la hoja «Recursos» (sin ítem)
     omitidos: list[str]
     biblioteca: BibliotecaOut
 
