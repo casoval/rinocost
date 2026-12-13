@@ -139,7 +139,25 @@ export function formularioDeSugerencia(p: Record<string, string | number | boole
 /** Una sugerencia de la IA para cargar en el formulario; `n` cambia con cada una, para que la misma sugerencia se pueda volver a probar. */
 export interface SugerenciaParaProbar { n: number; s: SugerenciaCronograma }
 
-export function Cronograma({ proyecto, sugerencia, onSugerencia }: { proyecto: ProyectoOut; sugerencia?: SugerenciaParaProbar | null; onSugerencia?: (s: SugerenciaCronograma) => void }) {
+type PropsCrono = { proyecto: ProyectoOut; sugerencia?: SugerenciaParaProbar | null; onSugerencia?: (s: SugerenciaCronograma) => void };
+
+/** Antes de dibujar, trae las opciones guardadas del proyecto (sobreviven a recargar o cerrar el navegador). */
+export function Cronograma(props: PropsCrono) {
+  const id = props.proyecto.id;
+  const [listo, setListo] = useState(ALMACEN.has(id));
+  useEffect(() => {
+    if (ALMACEN.has(id)) return;
+    let vigente = true;
+    api.opcionesCronograma(id)
+      .then((o) => { if (vigente && Object.keys(o).length) ALMACEN.set(id, new Map(Object.entries(o))); })
+      .catch(() => undefined)  // sin opciones guardadas se empieza de cero
+      .finally(() => { if (vigente) setListo(true); });
+    return () => { vigente = false; };
+  }, [id]);
+  return listo ? <PanelCronograma {...props} /> : <p className="tenue">Cargando cronograma…</p>;
+}
+
+function PanelCronograma({ proyecto, sugerencia, onSugerencia }: PropsCrono) {
   const [inicio, setInicio] = useEstadoCrono(proyecto.id, 'inicio', '');  // vacío = sin fecha: el plazo se cuenta en días (la mayoría de las propuestas no trae fecha)
   const [horas, setHoras] = useEstadoCrono(proyecto.id, 'horas', '8');
   const [personasDef, setPersonasDef] = useEstadoCrono(proyecto.id, 'personasDef', '2');
@@ -253,6 +271,19 @@ export function Cronograma({ proyecto, sugerencia, onSugerencia }: { proyecto: P
       hitos: Object.fromEntries(Object.entries(hitosUsados).filter(([, f]) => f)) as Record<number, string>,
     };
   }
+
+  // si ya se había calculado, se recalcula solo con las mismas opciones y el presupuesto de hoy
+  useEffect(() => {
+    if (!resultado && ALMACEN.get(proyecto.id)?.get('calculado')) void calcular();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    const opciones = ALMACEN.get(proyecto.id);
+    if (!resultado || !opciones) return;
+    opciones.set('calculado', true);
+    const guardar = Object.fromEntries([...opciones].filter(([k]) => k !== 'resultado' && k !== 'firmaCalculada'));
+    void api.guardarOpcionesCronograma(proyecto.id, guardar).catch(() => undefined);
+  }, [proyecto.id, resultado]);
 
   async function calcular(cambios?: Cambios) {
     try {
@@ -778,7 +809,7 @@ export function Cronograma({ proyecto, sugerencia, onSugerencia }: { proyecto: P
                           </tr>
                           {acts.map((a) => (
                             <tr key={a.item_id} title={a.nota || undefined}>
-                              <td className="c-num">{a.numero}</td>
+                              <td className="c-num">{a.etiqueta || a.numero}</td>
                               <td className="c-act">
                                 {a.nombre}
                                 {resultado.frentes > 1 && a.frente > 0 && <span className="crono-chip frente"> F{a.frente}</span>}

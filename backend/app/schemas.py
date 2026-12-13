@@ -687,6 +687,7 @@ class CronogramaIn(BaseModel):
 
 
 class ActividadCronoOut(BaseModel):
+    etiqueta: str = ""  # número como se muestra, según la numeración del proyecto
     item_id: int
     numero: int
     nombre: str

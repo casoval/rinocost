@@ -110,6 +110,19 @@ class VistaPreviaIn(BaseModel):
     papel: PapelFormulario = "carta"
     orientacion: OrientacionPagina = "vertical"
     proyecto_id: Optional[int] = None  # None = proyecto de ejemplo
+    muestra: bool = True  # solo los primeros ítems del proyecto (más rápido)
+
+
+def _recortar(proyecto: dict, maximo: int) -> None:
+    """Deja los primeros `maximo` ítems (para ver el diseño sin generar el proyecto entero)."""
+    modulos, quedan = [], maximo
+    for m in proyecto["modulos"]:
+        if quedan <= 0:
+            break
+        m["items"] = m["items"][:quedan]
+        quedan -= len(m["items"])
+        modulos.append(m)
+    proyecto["modulos"] = modulos
 
 
 @router.post("/disenos/vista-previa")
@@ -128,6 +141,8 @@ def vista_previa(datos: VistaPreviaIn, db: Session = Depends(get_db)) -> Respons
         if fila is None:
             raise HTTPException(status_code=404, detail="Ese proyecto ya no existe.")
         proyecto = proy_srv.a_proyecto_out(fila).model_dump(mode="json")
+        if datos.muestra:
+            _recortar(proyecto, 2 if datos.formulario == "b2" else 10)
     exportar = exportar_b1_pdf if datos.formulario == "b1" else exportar_b2_pdf
     contenido = exportar(proyecto, datos.papel, datos.orientacion, diseno, srv.empresa_para_exportar(db))
     return Response(content=contenido, media_type="application/pdf", headers={"Content-Disposition": 'inline; filename="vista-previa.pdf"'})
@@ -145,6 +160,10 @@ def _vista_previa_cronograma(datos: VistaPreviaIn, diseno: DisenoDef, db: Sessio
             raise HTTPException(status_code=404, detail="Ese proyecto ya no existe.")
         try:
             crono = crono_srv.calcular_cronograma(fila, CronogramaIn()).model_dump(mode="json")
+            if datos.muestra:  # se calcula con todo y se dibujan las primeras tareas
+                crono["actividades"] = crono["actividades"][:12]
+                usados = {a["modulo_id"] for a in crono["actividades"]}
+                crono["modulos"] = [m for m in crono["modulos"] if m["id"] in usados]
         except (ValueError, LookupError) as e:
             raise HTTPException(status_code=422, detail=f"No se pudo calcular el cronograma de ese proyecto: {e}") from e
         proyecto = {"nombre": fila.nombre, "entidad": getattr(fila, "entidad", "") or ""}

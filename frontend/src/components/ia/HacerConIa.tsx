@@ -5,6 +5,7 @@ import type { ProyectoOut } from '../../types';
 import { NIVELES, creditos } from './formatoIa';
 import { PropuestaTarjeta } from './PropuestaTarjeta';
 import { TextoAsistente } from './TextoAsistente';
+import { BotonVoz } from './BotonVoz';
 import '../ia.css';
 
 /** Las tareas que la IA puede hacer aquí. Cada una es un agente distinto en el servidor, con sus propias operaciones permitidas. */
@@ -244,6 +245,8 @@ function Panel({ proyecto, onActualizar, tarea: tareaInicial = 'presupuesto', it
               <textarea rows={3} maxLength={4000} value={texto} disabled={trabajando} onChange={(e) => setTexto(e.target.value)}
                         placeholder={cfg.placeholder} />
             </label>
+            <BotonVoz disabled={trabajando || saldo.saldo <= 0} onTexto={(t) => setTexto((a) => (a ? `${a} ${t}` : t).slice(0, 4000))}
+                      onSaldo={(n) => setSaldo((s) => (s ? { ...s, saldo: n } : s))} />
             <ul className="ia-ejemplos">{cfg.ejemplos.map((e) => <li key={e}><button type="button" className="boton chico" disabled={trabajando} onClick={() => setTexto(e)}>{e}</button></li>)}</ul>
             <div className="ia-opciones">
               <label>Nivel

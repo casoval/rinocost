@@ -47,10 +47,16 @@ tr.formulario-fila td { padding:8px 9px; background:var(--plano-suave); }
 .form-item.con-codigo { grid-template-columns:8.5em minmax(220px,3fr) minmax(70px,.7fr) minmax(90px,.8fr) auto; }
 @media (max-width:800px) { .form-item.con-codigo { grid-template-columns:1fr 1fr; } .form-item.con-codigo label:nth-of-type(2) { grid-column:1 / -1; } .form-item label.campo-sicoes:first-child { grid-column:auto; } }
 
-/* edición en el mismo lugar */
-.celda-editable { display:inline-flex; align-items:center; gap:4px; max-width:100%; }
-.celda-editable .valor { all:unset; cursor:text; border-bottom:1px dashed transparent; overflow-wrap:anywhere; }
-.celda-editable .valor:hover, .celda-editable .valor:focus-visible { border-bottom-color:var(--tinta-2); }
+/* edición en el mismo lugar, con botón */
+.celda-editable { display:inline-flex; flex-direction:column; gap:4px; max-width:100%; }
 .celda-editable .campo { min-width:6em; }
 .celda-editable .area-nombre { min-width:22em; }
-.celda-editable .restaurar { all:unset; cursor:pointer; color:var(--plano); font-weight:700; padding:0 3px; }
+.celda-editable .restaurar { all:unset; cursor:pointer; color:var(--plano); font-weight:700; padding:0 5px; }
+tr.modulo .modulo-toggle { flex:0 0 auto; }
+tr.modulo .modulo-linea { gap:8px; }
+tr.modulo .resumen-modulo { margin-left:auto; }
+
+/* nombre del módulo pegado a su numeración y resaltado (más específico que styles.css) */
+tr.modulo .modulo-linea > .modulo-toggle { flex:0 0 auto; padding-right:2px; }
+tr.modulo .modulo-linea > .modulo-nombre { font-weight:600; font-size:1rem; color:var(--plano); }
+:root[data-tema="mixto"] tr.modulo .modulo-linea > .modulo-nombre { color:var(--dk-tinta); }

@@ -126,7 +126,7 @@ def _armar_filas(crono: dict) -> tuple[list[_Fila], int]:
                            ini=dia(m["inicio"]), fin=dia(m["fin"]), preds=[], critica=False, item_id=None, sangria=0))
         siguiente += 1
         for a in acts:
-            f = _Fila(id=siguiente, tipo="tarea", nombre=f"{a['numero']}. {a['nombre']}", dur=a.get("duracion_total") or a["duracion_dias"],
+            f = _Fila(id=siguiente, tipo="tarea", nombre=f"{a.get('etiqueta') or a['numero']}. {a['nombre']}", dur=a.get("duracion_total") or a["duracion_dias"],
                       dur_trabajo=a["duracion_dias"], fin_trabajo=dia(a["fin"]),
                       ini=dia(a["inicio"]), fin=dia(a.get("fin_total") or a["fin"]), preds=list(a.get("predecesoras") or []),
                       critica=bool(a["critica"]), item_id=a["item_id"], sangria=1,

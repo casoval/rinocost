@@ -12,13 +12,13 @@ const MARGEN = 16;   // aire alrededor de cada hoja, en px
  * El visor integrado de Chrome/Edge calcula mal el ajuste cuando la página tiene zoom (la app se ve al 85 %) y corta la hoja por la derecha.
  * Al actualizarse el PDF (cada cambio de color o letra) se conserva el punto donde se estaba leyendo.
  */
-export function VisorPdf({ blob, nombre = 'vista-previa.pdf' }: { blob: Blob | null; nombre?: string }) {
+export function VisorPdf({ blob, nombre = 'vista-previa.pdf', ajusteInicial = 'ancho' }: { blob: Blob | null; nombre?: string; ajusteInicial?: Ajuste }) {
   const caja = useRef<HTMLDivElement>(null);
   const hojas = useRef<HTMLDivElement>(null);
   const doc = useRef<PDFDocumentProxy | null>(null);
   const [docListo, setDocListo] = useState(0);        // cambia cada vez que se carga un PDF nuevo
   const [paginas, setPaginas] = useState(0);
-  const [ajuste, setAjuste] = useState<Ajuste>('ancho');
+  const [ajuste, setAjuste] = useState<Ajuste>(ajusteInicial);
   const [zoom, setZoom] = useState(100);              // % sobre el ajuste elegido
   const [ancho, setAncho] = useState(0);
   const [alto, setAlto] = useState(0);

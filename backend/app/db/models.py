@@ -35,6 +35,7 @@ class Region(Base):
 
 class Proyecto(Base):
     __tablename__ = "proyecto"
+    cronograma_form: Mapped[Optional[dict]] = mapped_column(JSON)  # opciones del último cronograma calculado
     numeracion: Mapped[Optional[dict]] = mapped_column(JSON)  # None = estándar (M01, ítems corridos)
     id: Mapped[int] = mapped_column(primary_key=True)
     usuario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"), index=True)  # dueño; None = sin dueño (aún no asignado)
@@ -566,6 +567,12 @@ class ConfiguracionIa(Base):
     tope_solicitud_creditos: Mapped[float] = mapped_column(Numeric(12, 4), default=20)  # una sola tarea no puede costar más (estimado)
     tope_dia_creditos: Mapped[float] = mapped_column(Numeric(12, 4), default=100)  # tope diario por persona
     bono_bienvenida_creditos: Mapped[float] = mapped_column(Numeric(12, 4), default=0)  # se acredita una vez al crear la cuenta
+    # Llamada de voz en vivo (se cobra por tiempo). Arranca APAGADA: el administrador revisa el precio y la enciende.
+    llamada_activa: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    llamada_modelo: Mapped[str] = mapped_column(String(80), default="gemini-3.8-live", server_default="gemini-3.8-live")
+    llamada_voz: Mapped[str] = mapped_column(String(40), default="Charon", server_default="Charon")
+    llamada_usd_minuto: Mapped[float] = mapped_column(Numeric(10, 4), default=0.03, server_default="0.03")  # costo real por minuto, en USD
+    llamada_max_minutos: Mapped[int] = mapped_column(Integer, default=5, server_default="5")
 
 
 class ModeloIa(Base):

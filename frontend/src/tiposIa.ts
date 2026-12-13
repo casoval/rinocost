@@ -23,10 +23,14 @@ export interface SesionIa { id: number; proyecto_id: number | null; titulo: stri
 export interface MensajeIa { id: number; rol: 'user' | 'model'; texto: string; creado_en: string }
 export interface EstimacionIa { nivel: NivelModelo; tokens_entrada: number; tokens_salida: number; creditos_maximo: number; saldo: number }
 
+export interface Transcripcion { texto: string; creditos: number; saldo: number }
+export interface LlamadaEstado { disponible: boolean; creditos_por_minuto: number; max_minutos: number; saldo: number }
+
 // Administración
 export interface ConfiguracionIaAdmin {
   ia_activa: boolean; tipo_cambio_bob_usd: number; margen: number; bs_por_credito: number;
   tope_solicitud_creditos: number; tope_dia_creditos: number; bono_bienvenida_creditos: number;
+  llamada_activa: boolean; llamada_modelo: string; llamada_voz: string; llamada_usd_minuto: number; llamada_max_minutos: number;
 }
 export interface ModeloIaAdmin {
   nivel: NivelModelo; proveedor: 'gemini'; modelo_id: string; precio_entrada_usd: number; precio_salida_usd: number; activo: boolean; nota: string | null;

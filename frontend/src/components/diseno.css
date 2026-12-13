@@ -36,3 +36,13 @@
   .dis-vista { position:static; }
   .dis-marco { height:70vh; }
 }
+
+/* un menú de secciones y una sola abierta: sin desplazar la columna para encontrar una opción */
+.dis-menu { display:flex; flex-wrap:wrap; gap:6px; padding:8px; border:1px solid var(--linea); border-radius:6px; background:var(--superficie); }
+.dis-grupo[hidden] { display:none; }
+.dis-grupo > summary { list-style:none; cursor:default; }
+.dis-grupo > summary::-webkit-details-marker { display:none; }
+@media (min-width:981px) {
+  .dis-controles { position:sticky; top:8px; max-height:calc(100vh - 140px); overflow:auto; align-content:start; }
+  .dis-marco { height:calc(100vh - 175px); min-height:420px; }
+}

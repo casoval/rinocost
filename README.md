@@ -1321,6 +1321,16 @@ La IA es **opcional y de pago por uso**: sin saldo o con la IA apagada, el resto
 - Pruebas: 16 de backend (`tests/test_ia_calculo_bim.py`, con un modelo IFC de prueba armado en la base) y 2 de interfaz.
 - **Falta**: voz (mensajes y llamada en vivo); botón en «Ajustar presupuesto» y en Comparar con el B-1 para «usar la cantidad del modelo» (acción que hoy solo hace la persona); prueba real contra Gemini y PostgreSQL; recorrido con navegador real de las etapas 2.1–2.4.
 
+### 2.5 · Voz: dictado y llamada en vivo
+
+- **Dictar** (🎤, en el Asistente y en «Hacer con IA»): máximo 1 minuto. `POST /ia/voz` transcribe con el modelo del nivel «Rápido», cobra los tokens reales y devuelve **texto para revisar**; nada se envía solo y el audio no se guarda.
+- **Escuchar** una respuesta: usa la voz del propio navegador (gratis).
+- **Llamar** (📞, en el Asistente): navegador ↔ RinoCost (WebSocket `/ia/llamada/ws`) ↔ Gemini Live (`gemini-3.8-live`). La clave no sale del servidor, las herramientas usan los permisos de la persona y los cambios siguen siendo **propuestas que se aprueban en pantalla**.
+- **Cobro por tiempo**, medido en el servidor: se reserva el máximo, se cobran los segundos usados y se devuelve el resto. Si la voz no respondió no se cobra. Una llamada por persona y 5 a la vez en el servidor.
+- **Activarla (una vez):** 1) desplegar con `/opt/rinocost/deploy.sh` (migración 0022); 2) pegar `tools/deploy/nginx-llamada.conf` en el sitio de nginx y `nginx -t && systemctl reload nginx`; 3) Administración → IA: revisar «Costo real por minuto» y marcar «Permitir llamadas de voz». Arranca apagada.
+- **Precio de partida:** US$ 0,03 por minuto, una estimación (Google cobra por tokens y vuelve a cobrar el historial en cada turno). Tras las primeras llamadas, compara con `tokens_entrada/salida` en el consumo y ajusta.
+- Probado con un Gemini Live falso que habla el protocolo real (`tests/gemini_live_falso.py`) y en Chromium con micrófono simulado. **Falta:** Gemini real, PostgreSQL, iPhone/Android reales y el ruido y eco de un micrófono de verdad.
+
 **Cómo probar con Gemini real**
 1. En `backend/.env` pon `GEMINI_API_KEY=` con tu clave y reinicia el backend.
 2. Entra como administrador → Administración → **IA**. En el nivel «Rápido» escribe el identificador de modelo y los precios (USD por millón de tokens) de la lista vigente de Google, marca «Disponible», **Guardar nivel** y **Probar**. La prueba no se cobra a nadie y muestra los tokens y el costo reales.

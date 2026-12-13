@@ -114,6 +114,8 @@ function Lista({ ruta, titulo, opcs }: { ruta: Ruta; titulo: string; opcs: { val
  *  Con vista previa en vivo (el PDF real) y diseños que se guardan para elegirlos al descargar. */
 export function DisenoFormularios({ proyectos, onIrAConfiguracion }: { proyectos: ProyectoResumen[]; onIrAConfiguracion: () => void }) {
   const [opciones, setOpciones] = usePapelFormularios();
+  const [seccion, setSeccion] = useState('Letra');
+  const [muestra, setMuestra] = useState(true);
   const [disenos, setDisenos] = useState<DisenoOut[]>([]);
   const [variables, setVariables] = useState<Variable[]>([]);
   const [clave, setClave] = useState(opciones.diseno);
@@ -159,7 +161,7 @@ export function DisenoFormularios({ proyectos, onIrAConfiguracion }: { proyectos
     setCargandoVista(true);
     const espera = setTimeout(async () => {
       try {
-        const blob = await api.vistaPrevia({ definicion: def, formulario, papel: opciones.papel, orientacion, proyecto_id: proyectoId });
+        const blob = await api.vistaPrevia({ definicion: def, formulario, papel: opciones.papel, orientacion, proyecto_id: proyectoId, muestra });
         if (mio !== turno.current) return;
         setPdfVista(new Blob([blob], { type: 'application/pdf' }));
         setErrorVista('');
@@ -170,7 +172,7 @@ export function DisenoFormularios({ proyectos, onIrAConfiguracion }: { proyectos
       }
     }, 600);
     return () => clearTimeout(espera);
-  }, [def, formulario, opciones.papel, orientacion, proyectoId]);
+  }, [def, formulario, opciones.papel, orientacion, proyectoId, muestra]);
 
   const cambiar = (ruta: Ruta, valor: unknown) => { setDef((d) => (d ? poner(d, ruta, valor) : d)); setAviso(''); };
 
@@ -228,8 +230,8 @@ export function DisenoFormularios({ proyectos, onIrAConfiguracion }: { proyectos
   }
 
   const zona = (clave_: 'encabezado' | 'pie', titulo: string) => (
-    <details className="dis-grupo" open>
-      <summary>{titulo}</summary>
+    <details className="dis-grupo" open hidden={seccion !== titulo}>
+      <summary onClick={(e) => e.preventDefault()}>{titulo}</summary>
       <Casilla ruta={[clave_, 'mostrar']} titulo={`Mostrar el ${titulo.toLowerCase()}`} />
       {def![clave_].mostrar && (
         <>
@@ -321,16 +323,22 @@ export function DisenoFormularios({ proyectos, onIrAConfiguracion }: { proyectos
         <div className="dis-controles">
           {def && (
             <Contexto.Provider value={{ def, cambiar, foco }}>
-              <details className="dis-grupo" open>
-                <summary>Letra</summary>
+              <div className="dis-menu" role="tablist" aria-label="Opciones de diseño">
+                {['Letra', 'Colores', 'Tablas y márgenes', 'Encabezado', 'Pie de página', 'Marca de agua', 'Firma'].map((t) => (
+                  <button key={t} type="button" role="tab" aria-selected={seccion === t} className={seccion === t ? 'boton chico primario' : 'boton chico'}
+                          onClick={() => setSeccion(t)}>{t}</button>
+                ))}
+              </div>
+              <details className="dis-grupo" open hidden={seccion !== 'Letra'}>
+                <summary onClick={(e) => e.preventDefault()}>Letra</summary>
                 <Lista ruta={['letra']} titulo="Tipo de letra" opcs={LETRAS} />
                 <Numero ruta={['tamano']} titulo="Tamaño del texto de las tablas" min={6} max={14} paso={0.5} unidad="pt" />
                 <Numero ruta={['tamano_titulo']} titulo="Tamaño de los títulos" min={8} max={22} paso={0.5} unidad="pt" />
                 <p className="tenue">Son letras de Windows y Office: si tu equipo no tiene una, el PDF usa una parecida. En Excel, «Arial» usa Calibri, la letra habitual del libro.</p>
               </details>
 
-              <details className="dis-grupo" open>
-                <summary>Colores</summary>
+              <details className="dis-grupo" open hidden={seccion !== 'Colores'}>
+                <summary onClick={(e) => e.preventDefault()}>Colores</summary>
                 <div className="dis-colores">
                   <Color ruta={['color_principal']} titulo="Bandas y bordes" />
                   <Color ruta={['color_texto_banda']} titulo="Texto de las bandas" />
@@ -346,8 +354,8 @@ export function DisenoFormularios({ proyectos, onIrAConfiguracion }: { proyectos
                 <p className="tenue">«Bandas y bordes» se ve sobre todo en el B-2; el B-1 usa el color del encabezado de tabla. El fondo de la hoja y las filas alternadas solo se ven en el PDF.</p>
               </details>
 
-              <details className="dis-grupo">
-                <summary>Tablas y márgenes</summary>
+              <details className="dis-grupo" open hidden={seccion !== 'Tablas y márgenes'}>
+                <summary onClick={(e) => e.preventDefault()}>Tablas y márgenes</summary>
                 <Numero ruta={['grosor_lineas']} titulo="Grosor de las líneas" min={0.2} max={2} paso={0.1} unidad="pt" />
                 <Numero ruta={['margen_mm']} titulo="Margen de la hoja" min={6} max={30} paso={0.5} unidad="mm" />
               </details>
@@ -355,8 +363,8 @@ export function DisenoFormularios({ proyectos, onIrAConfiguracion }: { proyectos
               {zona('encabezado', 'Encabezado')}
               {zona('pie', 'Pie de página')}
 
-              <details className="dis-grupo">
-                <summary>Variables para los textos</summary>
+              <details className="dis-grupo" open hidden={seccion !== 'Encabezado' && seccion !== 'Pie de página'}>
+                <summary onClick={(e) => e.preventDefault()}>Variables para los textos</summary>
                 <p className="tenue">Haz clic en un texto del encabezado, del pie o de la marca de agua y luego en una variable: se inserta donde está el cursor.</p>
                 <div className="dis-variables">
                   {variables.map((v) => (
@@ -365,8 +373,8 @@ export function DisenoFormularios({ proyectos, onIrAConfiguracion }: { proyectos
                 </div>
               </details>
 
-              <details className="dis-grupo">
-                <summary>Marca de agua</summary>
+              <details className="dis-grupo" open hidden={seccion !== 'Marca de agua'}>
+                <summary onClick={(e) => e.preventDefault()}>Marca de agua</summary>
                 <Lista ruta={['marca_agua', 'tipo']} titulo="Marca de agua" opcs={TIPOS_MARCA} />
                 {def.marca_agua.tipo === 'texto' && <Texto ruta={['marca_agua', 'texto']} titulo="Texto" ayuda="Ej.: BORRADOR, COPIA, {empresa}" />}
                 {def.marca_agua.tipo === 'logo' && !tieneLogo && (
@@ -383,8 +391,8 @@ export function DisenoFormularios({ proyectos, onIrAConfiguracion }: { proyectos
                 <p className="tenue">La marca de agua solo se imprime en el PDF.</p>
               </details>
 
-              <details className="dis-grupo">
-                <summary>Firma</summary>
+              <details className="dis-grupo" open hidden={seccion !== 'Firma'}>
+                <summary onClick={(e) => e.preventDefault()}>Firma</summary>
                 <Casilla ruta={['firma']} titulo="Al final del B-1: datos del proponente y espacio para la firma y el sello" />
                 <p className="tenue">Usa la empresa y el profesional de Configuración.</p>
               </details>
@@ -418,14 +426,18 @@ export function DisenoFormularios({ proyectos, onIrAConfiguracion }: { proyectos
                 {proyectos.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
               </select>
             </label>
+            {proyectoId != null && (
+              <label title="Los totales de la muestra no son los del proyecto">
+                <input type="checkbox" checked={muestra} onChange={(e) => setMuestra(e.target.checked)} /> Muestra rápida (pocos ítems)
+              </label>
+            )}
           </div>
           <div className="dis-marco">
-            {pdfVista && <VisorPdf blob={pdfVista} nombre={`vista-previa-${formulario}.pdf`} />}
+            {pdfVista && <VisorPdf ajusteInicial="pagina" blob={pdfVista} nombre={`vista-previa-${formulario}.pdf`} />}
             {cargandoVista && <span className="dis-cargando" role="status">Actualizando…</span>}
             {!pdfVista && !cargandoVista && !errorVista && <p className="tenue">Cargando el diseño…</p>}
           </div>
           {errorVista && <p className="mensaje error" role="alert">{errorVista}</p>}
-          <p className="tenue">La vista previa usa los datos guardados en Configuración. Se ve la hoja completa; con «Abrir en otra pestaña» o «Descargar PDF» la ves en el visor de tu navegador.</p>
         </div>
       </div>
     </section>

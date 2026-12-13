@@ -609,3 +609,15 @@ def numeracion(proyecto_id: int, datos: NumeracionIn, db: Session = Depends(get_
     proyecto.numeracion = datos.model_dump()
     db.commit()
     return srv.a_proyecto_out(proyecto)
+
+
+@router.get("/{proyecto_id}/cronograma/opciones")
+def leer_opciones_cronograma(proyecto_id: int, db: Session = Depends(get_db)):
+    return _o_404(db, proyecto_id).cronograma_form or {}
+
+
+@router.put("/{proyecto_id}/cronograma/opciones")
+def guardar_opciones_cronograma(proyecto_id: int, datos: dict, db: Session = Depends(get_db)):
+    _o_404(db, proyecto_id).cronograma_form = datos
+    db.commit()
+    return datos

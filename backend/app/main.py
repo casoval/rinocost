@@ -14,7 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import FileResponse, JSONResponse
 
-from .api import (admin, admin_ia, ia as api_ia, archivos, auth, bibliotecas, bim, bim_vinculos, comunidad, configuracion, confirmaciones, equivalencias, foro, modelos,
+from .api import (admin, admin_ia, ia as api_ia, ia_llamada as api_ia_llamada, archivos, auth, bibliotecas, bim, bim_vinculos, comunidad, configuracion, confirmaciones, equivalencias, foro, modelos,
                   planes as api_planes, plantillas, proyectos, rendimientos, unidades)
 from .api.subida import leer_b1_subido
 from .auth.dependencias import usuario_actual
@@ -56,6 +56,7 @@ _protegido = [Depends(usuario_actual)]
 for _router in (proyectos.router, bim.router, bim_vinculos.router, plantillas.router, bibliotecas.router, modelos.router, archivos.router,
                 configuracion.router, unidades.router, equivalencias.router, confirmaciones.router, rendimientos.router, api_planes.router, api_ia.router):
     app.include_router(_router, dependencies=_protegido)
+app.include_router(api_ia_llamada.router)  # WebSocket de voz: comprueba sesión y origen por su cuenta
 app.include_router(admin.router)  # cada ruta exige rol admin
 app.include_router(admin_ia.router)  # administración de la IA: también solo admin
 app.include_router(foro.router)  # el foro de la comunidad: mirar es público; abrir temas, responder y reportar piden sesión (lo decide cada ruta)

@@ -13,12 +13,14 @@ function Configuracion({ inicial, onGuardado }: { inicial: ConfiguracionIaAdmin;
   const [e, setE] = useState({
     activa: inicial.ia_activa, cambio: String(inicial.tipo_cambio_bob_usd), margen: String(inicial.margen), bs: String(inicial.bs_por_credito),
     tope: String(inicial.tope_solicitud_creditos), dia: String(inicial.tope_dia_creditos), bono: String(inicial.bono_bienvenida_creditos),
+    llamadas: inicial.llamada_activa, modelo: inicial.llamada_modelo, voz: inicial.llamada_voz, minuto: String(inicial.llamada_usd_minuto), maximo: String(inicial.llamada_max_minutos),
   });
   const [msg, setMsg] = useState<Mensaje>(null);
   const campo = <K extends keyof typeof e>(k: K, v: (typeof e)[K]) => { setE((a) => ({ ...a, [k]: v })); setMsg(null); };
   async function guardar() {
     const c: ConfiguracionIaAdmin = { ia_activa: e.activa, tipo_cambio_bob_usd: num(e.cambio), margen: num(e.margen), bs_por_credito: num(e.bs),
-      tope_solicitud_creditos: num(e.tope), tope_dia_creditos: num(e.dia), bono_bienvenida_creditos: num(e.bono) };
+      tope_solicitud_creditos: num(e.tope), tope_dia_creditos: num(e.dia), bono_bienvenida_creditos: num(e.bono),
+      llamada_activa: e.llamadas, llamada_modelo: e.modelo.trim(), llamada_voz: e.voz.trim(), llamada_usd_minuto: num(e.minuto), llamada_max_minutos: num(e.maximo) };
     if (Object.values(c).some((v) => typeof v === 'number' && !Number.isFinite(v))) { setMsg({ texto: 'Revisa los números: algún campo no es válido.', error: true }); return; }
     try { onGuardado(await api.adminIaGuardarConfiguracion(c)); setMsg({ texto: 'Guardado.', error: false }); } catch (x) { setMsg({ texto: mensajeDe(x), error: true }); }
   }
@@ -33,6 +35,12 @@ function Configuracion({ inicial, onGuardado }: { inicial: ConfiguracionIaAdmin;
       <label>Tope por día y persona (créditos) <input inputMode="decimal" value={e.dia} onChange={(ev) => campo('dia', ev.target.value)} /></label>
       <label>Bono de bienvenida (créditos) <input inputMode="decimal" value={e.bono} onChange={(ev) => campo('bono', ev.target.value)} /></label>
       <p className="tenue ancho">Créditos = costo real en dólares × tipo de cambio × margen ÷ Bs por crédito. Con margen 2 y 1 Bs por crédito, cobras el doble de lo que te cuesta.</p>
+      <label className="adm-check ancho"><input type="checkbox" checked={e.llamadas} onChange={(ev) => campo('llamadas', ev.target.checked)} /> <strong>Permitir llamadas de voz</strong></label>
+      <label>Modelo de la llamada <input value={e.modelo} onChange={(ev) => campo('modelo', ev.target.value)} /></label>
+      <label>Voz <input value={e.voz} onChange={(ev) => campo('voz', ev.target.value)} /></label>
+      <label>Costo real por minuto (USD) <input inputMode="decimal" value={e.minuto} onChange={(ev) => campo('minuto', ev.target.value)} /></label>
+      <label>Duración máxima (minutos, hasta 10) <input inputMode="numeric" value={e.maximo} onChange={(ev) => campo('maximo', ev.target.value)} /></label>
+      <p className="tenue ancho">La llamada se cobra por segundo con este costo, el tipo de cambio y el margen. Compara con los tokens reales en «Consumo» y ajusta el precio.</p>
       <div className="adm-pie-fila"><button type="button" className="boton primario" onClick={() => void guardar()}>Guardar ajustes</button><Linea m={msg} /></div>
     </fieldset>
   );

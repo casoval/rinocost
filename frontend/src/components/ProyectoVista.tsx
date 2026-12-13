@@ -217,13 +217,42 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
 
   const mover = (hacer: () => Promise<ProyectoOut>) => ejecutar(async () => onActualizar(await hacer()));
 
-  const AVISO = 'Importado: debe coincidir con el documento de la convocatoria.';
-  const campoItem = (it: ProyectoOut['modulos'][number]['items'][number], campo: 'descripcion' | 'unidad' | 'cantidad', largo?: boolean) => (
+  type Item = ProyectoOut['modulos'][number]['items'][number];
+  const [borrador, setBorrador] = useState<{ id: number; descripcion: string; unidad: string; cantidad: string; codigo: string } | null>(null);
+  const [borradorMod, setBorradorMod] = useState<{ id: number; nombre: string } | null>(null);
+  const editarEnLinea = (it: Item) => {
+    setFormItem(null);
+    setBorrador({ id: it.id, descripcion: it.descripcion, unidad: it.unidad, cantidad: it.cantidad_texto, codigo: it.codigo ?? '' });
+  };
+  const aceptarItem = (it: Item) => {
+    if (!borrador) return;
+    const cambios: { descripcion?: string; unidad?: string; cantidad?: string } = {};
+    if (borrador.descripcion.trim() !== it.descripcion) cambios.descripcion = borrador.descripcion.trim();
+    if (borrador.unidad.trim() !== it.unidad) cambios.unidad = borrador.unidad.trim();
+    if (borrador.cantidad.trim() !== it.cantidad_texto) cambios.cantidad = borrador.cantidad.trim();
+    const codigo = borrador.codigo.trim();
+    const hayCodigo = codigo !== (it.codigo ?? '');
+    setBorrador(null);
+    if (!hayCodigo && Object.keys(cambios).length === 0) return;
+    void mover(async () => {
+      let salida = proyecto;
+      if (Object.keys(cambios).length) salida = await (it.bloqueado ? api.corregirItem(it.id, cambios) : api.editarItem(it.id, cambios));
+      if (hayCodigo) salida = await api.codigoItem(it.id, codigo);
+      return salida;
+    });
+  };
+  const aceptarModulo = () => {
+    const b = borradorMod;
+    setBorradorMod(null);
+    if (b && b.nombre.trim()) void mover(() => api.editarModulo(b.id, { nombre: b.nombre.trim() }));
+  };
+  const campoItem = (it: Item, campo: 'descripcion' | 'unidad' | 'cantidad', largo?: boolean) => (
     <CeldaEditable largo={largo} etiqueta={{ descripcion: 'Descripción', unidad: 'Unidad', cantidad: 'Cantidad' }[campo]}
-      valor={campo === 'cantidad' ? it.cantidad_texto : it[campo]} aviso={it.bloqueado ? AVISO : undefined}
+      valor={campo === 'cantidad' ? it.cantidad_texto : it[campo]}
+      nuevo={borrador?.id === it.id ? borrador[campo] : undefined}
+      onCambiar={(v) => setBorrador((b) => b && { ...b, [campo]: v })} onAceptar={() => aceptarItem(it)} onCancelar={() => setBorrador(null)}
       original={it.original && (campo === 'cantidad' ? it.original.cantidad_texto : it.original[campo])}
-      onRestaurar={() => void mover(() => api.restaurarItem(it.id, campo))}
-      onGuardar={(v) => void mover(() => (it.bloqueado ? api.corregirItem(it.id, { [campo]: v }) : api.editarItem(it.id, { [campo]: v })))} />
+      onRestaurar={() => void mover(() => api.restaurarItem(it.id, campo))} />
   );
 
   const borrarItem = async (id: number, numero: number) => {
@@ -538,20 +567,28 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                               <div className="modulo-toggle fijo">
                                 <span>{sinModulos ? '' : m.codigo || '—'}</span>
                                 
-                                <span className="resumen-modulo">{m.items_con_precio}/{m.items.length} con precio · Bs {bs(m.total)}</span>
                               </div>
                             ) : (
                               <button type="button" className="modulo-toggle" aria-expanded={!cerrado} onClick={() => alternar(cerrados, setCerrados, m.id)}>
                                 <span>{cerrado ? '▸' : '▾'} {sinModulos ? '' : m.codigo || '—'}</span>
                                 
-                                <span className="resumen-modulo">{m.items_con_precio}/{m.items.length} con precio · Bs {bs(m.total)}</span>
                               </button>
                             )}
                             {sinModulos ? <span>Ítems</span> : (
-                              <CeldaEditable etiqueta="Nombre del módulo" valor={m.nombre} original={m.nombre_original}
-                                onRestaurar={() => void mover(() => api.editarModulo(m.id, { nombre: m.nombre_original! }))}
-                                onGuardar={(v) => v && void mover(() => api.editarModulo(m.id, { nombre: v }))} />
+                              <span className="modulo-nombre"><CeldaEditable etiqueta="Nombre del módulo" valor={m.nombre} original={m.nombre_original}
+                                nuevo={borradorMod?.id === m.id ? borradorMod.nombre : undefined}
+                                onCambiar={(v) => setBorradorMod({ id: m.id, nombre: v })} onAceptar={aceptarModulo} onCancelar={() => setBorradorMod(null)}
+                                onRestaurar={() => void mover(() => api.editarModulo(m.id, { nombre: m.nombre_original! }))} /></span>
                             )}
+                            {borradorMod?.id === m.id ? (
+                              <>
+                                <button type="button" className="boton chico primario" disabled={ocupado} onClick={aceptarModulo}>Aceptar</button>
+                                <button type="button" className="boton chico" onClick={() => setBorradorMod(null)}>Cancelar</button>
+                              </>
+                            ) : !sinModulos && (
+                              <button type="button" className="boton chico" onClick={() => setBorradorMod({ id: m.id, nombre: m.nombre })}>Editar</button>
+                            )}
+                            <span className="resumen-modulo">{m.items_con_precio}/{m.items.length} con precio · Bs {bs(m.total)}</span>
                             <div className="modulo-acciones">
                               <button type="button" className="boton chico" title="Agregar un ítem escrito por ti a este módulo"
                                       onClick={() => { setFormModulo(null); setFormItem({ moduloId: m.id }); setCerrados((c) => { const n = new Set(c); n.delete(m.id); return n; }); }}>＋ Ítem</button>
@@ -563,7 +600,6 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                                           title="Subir un lugar" onClick={() => void mover(() => api.moverModulo(m.id, 'arriba'))}>▲</button>
                                   <button type="button" className="boton chico" disabled={ocupado || mi === proyecto.modulos.length - 1} aria-label={`Bajar el módulo ${m.nombre}`}
                                           title="Bajar un lugar" onClick={() => void mover(() => api.moverModulo(m.id, 'abajo'))}>▼</button>
-                                  <button type="button" className="boton chico" onClick={() => abrirFormModulo(m.id, m.nombre)}>Renombrar</button>
                                   <button type="button" className="boton chico peligro" onClick={() => void borrarModulo(m.id, m.nombre, m.items.length)}>Borrar</button>
                                 </>
                               )}
@@ -613,13 +649,21 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                                     {it.original && (
                                       <button type="button" className="enlace" onClick={() => void mover(() => api.restaurarItem(it.id))}>Restaurar todo</button>
                                     )}
-                                    {proyecto.modalidad === 'virtual' && (!it.bloqueado || !it.codigo) && (
-                                      <CeldaEditable etiqueta="Código SICOES" valor={it.codigo ?? ''} vacio="+ Código SICOES"
-                                        onGuardar={(v) => void mover(() => api.codigoItem(it.id, v))} />
+                                    {borrador?.id === it.id ? (
+                                      <>
+                                        {proyecto.modalidad === 'virtual' && (!it.bloqueado || !it.codigo) && (
+                                          <input className="campo" style={{ width: '9em' }} placeholder="Código SICOES" aria-label="Código SICOES" maxLength={20}
+                                                 value={borrador.codigo} onChange={(e) => setBorrador({ ...borrador, codigo: e.target.value })} />
+                                        )}
+                                        <button type="button" className="boton chico primario" disabled={ocupado} onClick={() => aceptarItem(it)}>Aceptar</button>
+                                        <button type="button" className="boton chico" onClick={() => setBorrador(null)}>Cancelar</button>
+                                        {it.bloqueado && <small className="tenue">Debe coincidir con la convocatoria.</small>}
+                                      </>
+                                    ) : (
+                                      <button type="button" className="enlace" onClick={() => editarEnLinea(it)}>Editar</button>
                                     )}
                                     {!it.bloqueado && (
                                       <>
-                                        <button type="button" className="enlace" onClick={() => { setFormModulo(null); setFormItem({ itemId: it.id }); }}>Editar</button>
                                         <button type="button" className="enlace quitar-fila" onClick={() => void borrarItem(it.id, it.numero)}>Quitar</button>
                                         <span className="fila-extra">
                                           <button type="button" className="enlace" disabled={ocupado || m.items[0] === it} aria-label={`Subir el ítem ${it.numero}`}

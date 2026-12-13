@@ -1,7 +1,7 @@
 """IA para la persona: consentimiento y acceso a datos, chat, sesiones, saldo, movimientos y consumo."""
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -9,9 +9,9 @@ from ..auth.dependencias import usuario_actual
 from ..db.models import AgenteMensaje, AgenteSesion, ConsentimientoIa, CreditoMovimiento, ModeloIa, Proyecto, PropuestaIa, UsoIa, Usuario
 from ..db.session import get_db
 from ..ia import creditos as libro
-from ..ia import agentes, propuestas
+from ..ia import agentes, llamada, propuestas, voz
 from ..ia.esquemas import (ChatIn, ChatOut, ConsentimientoIn, ConsentimientoOut, EstimacionOut, MensajeOut, MovimientoOut, Nivel, PropuestaOut, SaldoOut, SesionOut,
-                           UsoOut)
+                           LlamadaEstadoOut, TranscripcionOut, UsoOut)
 from ..ia.medicion import configuracion, estimar
 
 router = APIRouter(prefix="/ia", tags=["ia"])
@@ -88,6 +88,19 @@ def estimar_costo(nivel: Nivel = "rapido", caracteres: int = Query(500, ge=0, le
 def chat(datos: ChatIn, db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
     r = agentes.conversar(db, u.id, datos.mensaje, sesion_id=datos.sesion_id, proyecto_id=datos.proyecto_id, nivel_modelo=datos.nivel, agente=datos.agente)
     return ChatOut(**{**r, "creditos": float(r["creditos"]), "saldo": float(r["saldo"])})
+
+
+@router.post("/voz", response_model=TranscripcionOut)
+def nota_de_voz(audio: UploadFile = File(...), db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
+    """Transcribe una nota de voz (máx. 1 minuto). Devuelve el texto para que la persona lo revise; no guarda el audio."""
+    r = voz.transcribir(db, u.id, audio.file.read(voz.MAX_BYTES + 1), audio.content_type or "")
+    return TranscripcionOut(texto=r["texto"], creditos=float(r["creditos"]), saldo=float(r["saldo"]))
+
+
+@router.get("/llamada", response_model=LlamadaEstadoOut)
+def estado_de_llamada(db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
+    """Si hay llamadas de voz y cuánto cuestan. La llamada en sí va por el WebSocket /ia/llamada/ws."""
+    return llamada.estado(db, u.id)
 
 
 @router.get("/sesiones", response_model=list[SesionOut])

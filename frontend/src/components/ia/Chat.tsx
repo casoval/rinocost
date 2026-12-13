@@ -6,6 +6,8 @@ import { fecha } from '../admin/formato';
 import { HERRAMIENTAS, NIVELES, creditos } from './formatoIa';
 import { TextoAsistente } from './TextoAsistente';
 import { confirmar } from '../../avisos';
+import { BotonVoz } from './BotonVoz';
+import { PanelLlamada } from './Llamada';
 
 interface Mensaje { rol: 'user' | 'model'; texto: string; usadas?: string[]; costo?: number }
 interface Props {
@@ -28,6 +30,7 @@ export function Chat({ saldo, consentimiento, proyectos, onSaldo, onVerCreditos 
   const [error, setError] = useState('');
   const [estimacion, setEstimacion] = useState<EstimacionIa | null>(null);
   const fin = useRef<HTMLDivElement>(null);
+  const [llamando, setLlamando] = useState(false);
 
   const cargarSesiones = useCallback(async () => { try { setSesiones(await api.iaSesiones()); } catch (e) { setError(mensajeDe(e)); } }, []);
   useEffect(() => { void cargarSesiones(); }, [cargarSesiones]);
@@ -42,6 +45,16 @@ export function Chat({ saldo, consentimiento, proyectos, onSaldo, onVerCreditos 
     const t = window.setTimeout(() => { api.iaEstimar(nivel, Math.min(largo, 49_000)).then((e) => { if (vivo) setEstimacion(e); }).catch(() => { if (vivo) setEstimacion(null); }); }, 400);
     return () => { vivo = false; window.clearTimeout(t); };
   }, [nivel, largo, saldo.niveles]);
+
+  // Lee una respuesta con la voz del navegador (gratis: no usa créditos).
+  useEffect(() => () => window.speechSynthesis?.cancel(), []);
+  const escuchar = (t: string) => {
+    const voz = window.speechSynthesis;
+    if (voz.speaking) { voz.cancel(); return; }
+    const u = new SpeechSynthesisUtterance(t.replace(/[*#`_]/g, ''));
+    u.lang = 'es-US';
+    voz.speak(u);
+  };
 
   const nueva = () => { setSesionId(null); setMensajes([]); setError(''); setProyectoId(''); };
 
@@ -120,6 +133,9 @@ export function Chat({ saldo, consentimiento, proyectos, onSaldo, onVerCreditos 
             <article key={i} className={m.rol === 'user' ? 'ia-msg yo' : 'ia-msg ia'}>
               <span className="ia-msg-quien">{m.rol === 'user' ? 'Tú' : 'Asistente'}</span>
               <div className="ia-msg-texto">{m.rol === 'user' ? <p>{m.texto}</p> : <TextoAsistente texto={m.texto} />}</div>
+              {m.rol === 'model' && typeof window !== 'undefined' && 'speechSynthesis' in window && (
+                <button type="button" className="enlace ia-escuchar" onClick={() => escuchar(m.texto)}>🔊 Escuchar o detener</button>
+              )}
               {m.rol === 'model' && m.costo !== undefined && (
                 <small className="tenue ia-msg-pie">
                   {m.usadas && m.usadas.length > 0 && <>Consultó: {[...new Set(m.usadas)].map((h) => HERRAMIENTAS[h] ?? h).join(', ')} · </>}Costó {creditos(m.costo)} créditos
@@ -148,8 +164,10 @@ export function Chat({ saldo, consentimiento, proyectos, onSaldo, onVerCreditos 
                 {saldo.niveles.length === 0 && <option value={nivel}>No disponible</option>}
               </select>
             </label>
+            <button type="button" className="boton" disabled={bloqueado || enviando} onClick={() => setLlamando(true)} title="Habla en vivo con el asistente sobre el proyecto elegido">📞 Llamar</button>
             {estimacion && <span className="tenue ia-costo" title="Es el máximo que se aparta antes de responder; lo normal es que cueste bastante menos. Lo no usado se devuelve.">Cuesta hasta {creditos(estimacion.creditos_maximo)} créditos</span>}
           </div>
+          <BotonVoz disabled={bloqueado || enviando} onTexto={(t) => setTexto((a) => (a ? `${a} ${t}` : t).slice(0, 4000))} onSaldo={onSaldo} />
           <div className="ia-escribir">
             <textarea value={texto} rows={2} maxLength={4000} placeholder={bloqueado ? 'El asistente no está disponible' : 'Escribe tu pregunta… (Enter envía, Shift+Enter hace un salto de línea)'}
                       aria-label="Tu mensaje" disabled={bloqueado || enviando} onChange={(e) => setTexto(e.target.value)}
@@ -158,6 +176,8 @@ export function Chat({ saldo, consentimiento, proyectos, onSaldo, onVerCreditos 
           </div>
         </div>
       </section>
+      {llamando && <PanelLlamada proyecto={sinLectura ? null : visibles.find((p) => String(p.id) === proyectoId) ?? null}
+                                onSaldo={onSaldo} onTermino={() => void cargarSesiones()} onCerrar={() => setLlamando(false)} />}
     </div>
   );
 }

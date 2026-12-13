@@ -15,6 +15,7 @@ export default defineConfig({
       '/api': {
         target: 'http://127.0.0.1:8000',
         changeOrigin: true,
+        ws: true,  // la llamada de voz va por WebSocket
         rewrite: (ruta) => ruta.replace(/^\/api/, ''),
       },
     },

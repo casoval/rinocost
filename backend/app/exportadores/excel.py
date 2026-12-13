@@ -334,7 +334,7 @@ def _hoja_cronograma(wb: Workbook, c: dict) -> None:
         r += 1
         for a in acts:
             ini, fi = _fecha(a["inicio"]), _fecha(a.get("fin_total") or a["fin"])  # el ítem incluye su espera de curado
-            valores = [a["numero"], a["nombre"], a["personas"], float(a["horas_hombre"]), a.get("duracion_total") or a["duracion_dias"],
+            valores = [a.get("etiqueta") or a["numero"], a["nombre"], a["personas"], float(a["horas_hombre"]), a.get("duracion_total") or a["duracion_dias"],
                        dia(ini) if sin_f else ini, dia(fi) if sin_f else fi,
                        a["holgura_dias"], "Sí" if a["critica"] else "", a["nota"]]
             for i, v in enumerate(valores, start=1):

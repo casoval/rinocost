@@ -45,6 +45,11 @@ class ConfiguracionIaIn(BaseModel):
     tope_solicitud_creditos: float = Field(gt=0)
     tope_dia_creditos: float = Field(gt=0)
     bono_bienvenida_creditos: float = Field(ge=0)
+    llamada_activa: bool = False
+    llamada_modelo: str = Field("gemini-3.8-live", min_length=2, max_length=80)
+    llamada_voz: str = Field("Charon", min_length=2, max_length=40)
+    llamada_usd_minuto: float = Field(0.03, gt=0, le=10)
+    llamada_max_minutos: int = Field(5, ge=1, le=10)  # menos de 15: ver HUERFANA_MIN en medicion.py
 
 
 class ConfiguracionIaOut(ConfiguracionIaIn):
@@ -142,6 +147,19 @@ class MensajeOut(BaseModel):
     rol: str
     texto: str
     creado_en: datetime
+
+
+class TranscripcionOut(BaseModel):
+    texto: str
+    creditos: float
+    saldo: float
+
+
+class LlamadaEstadoOut(BaseModel):
+    disponible: bool
+    creditos_por_minuto: float
+    max_minutos: int
+    saldo: float
 
 
 class EstimacionOut(BaseModel):

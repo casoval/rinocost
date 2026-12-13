@@ -113,3 +113,13 @@
 .ia-prop > footer { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
 .ia-prop-resultado ul { margin:4px 0 0; padding-left:1.2em; }
 @media (max-width: 600px) { .ia-panel { padding:12px; } .ia-panel > header { flex-direction:column; } }
+
+/* Voz: notas y llamada */
+.ia-voz { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.ia-grabando { font-variant-numeric:tabular-nums; }
+.ia-escuchar { justify-self:start; font-size:.85rem; }
+.ia-llamada-mandos { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+.ia-llamada-reloj { font-size:2rem; font-variant-numeric:tabular-nums; margin-right:auto; }
+.ia-llamada-mandos .boton.ia-colgar { background:#b3261e; border-color:#b3261e; color:#fff; }
+.ia-llamada-texto { display:grid; gap:6px; }
+.ia-llamada-texto p { margin:0; }

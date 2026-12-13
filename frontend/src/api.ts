@@ -22,7 +22,7 @@ import type {
 
 import type {
   AgenteIa, ChatEnvio, ChatRespuesta, PropuestaIa, ConfiguracionIaAdmin, ConsentimientoEnvio, ConsentimientoIa, ConsumoIaAdmin, CreditosEnvio, EstimacionIa, MensajeIa, ModeloIaAdmin,
-  ModeloIaEnvio, MovimientoIa, NivelModelo, ProbarModeloIa, SaldoIa, SesionIa, UsoIa,
+  ModeloIaEnvio, MovimientoIa, NivelModelo, ProbarModeloIa, SaldoIa, SesionIa, UsoIa, LlamadaEstado, Transcripcion,
 } from './tiposIa';
 
 const BASE = '/api';
@@ -238,6 +238,12 @@ export const api = {
   iaAplicarPropuesta: (id: number) => pedir<PropuestaIa>(`/ia/propuestas/${id}/aplicar`, { method: 'POST' }),
   iaRechazarPropuesta: (id: number) => pedir<PropuestaIa>(`/ia/propuestas/${id}/rechazar`, { method: 'POST' }),
   iaDeshacerPropuesta: (id: number) => pedir<PropuestaIa>(`/ia/propuestas/${id}/deshacer`, { method: 'POST' }),
+  iaVoz: (audio: Blob) => {
+    const cuerpo = new FormData();
+    cuerpo.append('audio', audio, 'nota');
+    return pedir<Transcripcion>('/ia/voz', { method: 'POST', body: cuerpo });
+  },
+  iaLlamadaEstado: () => pedir<LlamadaEstado>('/ia/llamada'),
   iaChat: (c: ChatEnvio) => pedir<ChatRespuesta>('/ia/chat', J('POST', c)),
   iaSesiones: () => pedir<SesionIa[]>('/ia/sesiones'),
   iaMensajes: (id: number) => pedir<MensajeIa[]>(`/ia/sesiones/${id}/mensajes`),
@@ -467,6 +473,9 @@ export const api = {
     }),
   unificarRecursos: (proyectoId: number) =>
     pedir<ProyectoOut>(`/proyectos/${proyectoId}/unificar-recursos`, { method: 'POST' }),
+  opcionesCronograma: (proyectoId: number) => pedir<Record<string, unknown>>(`/proyectos/${proyectoId}/cronograma/opciones`),
+  guardarOpcionesCronograma: (proyectoId: number, datos: Record<string, unknown>) =>
+    pedir<Record<string, unknown>>(`/proyectos/${proyectoId}/cronograma/opciones`, J('PUT', datos)),
   cronograma: (proyectoId: number, cuerpo: CronogramaIn) =>
     pedir<CronogramaOut>(`/proyectos/${proyectoId}/cronograma`, {
       method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(cuerpo),

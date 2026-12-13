@@ -51,11 +51,14 @@ class Mensaje:
     texto: str = ""
     llamadas: Optional[list[Llamada]] = None  # (rol model) herramientas que pidió
     resultados: Optional[list[Resultado]] = None  # (rol user) lo que respondieron
+    audio: Optional[tuple[bytes, str]] = None  # (contenido, tipo MIME) de una nota de voz
     crudo: object = None  # la respuesta original del proveedor: Gemini 3 exige devolverla íntegra (firmas de razonamiento) en el turno siguiente
 
     def tamano(self) -> int:
         """Caracteres, para estimar tokens antes de llamar."""
         n = len(self.texto)
+        if self.audio:
+            n += len(self.audio[0]) // 40  # ≈ 1 token cada 120 bytes de audio comprimido (estimación prudente)
         for l in self.llamadas or ():
             n += len(l.nombre) + len(json.dumps(l.args, ensure_ascii=False, default=str))
         for r in self.resultados or ():
@@ -116,7 +119,10 @@ class GeminiProveedor:
             return m.crudo  # el turno del modelo tal cual llegó (con sus firmas de razonamiento)
         if m.resultados:
             return types.Content(role="user", parts=[types.Part.from_function_response(name=r.nombre, response=r.contenido) for r in m.resultados])
-        return types.Content(role=m.rol, parts=[types.Part(text=m.texto)])
+        partes = [types.Part(text=m.texto)]
+        if m.audio:
+            partes.append(types.Part.from_bytes(data=m.audio[0], mime_type=m.audio[1]))
+        return types.Content(role=m.rol, parts=partes)
 
     def generar(self, *, modelo_id, nivel, sistema, mensajes, max_salida, temperatura, herramientas=None) -> RespuestaIA:
         from google.genai import types

@@ -393,6 +393,7 @@ export interface ForzadoOut {
 }
 
 export interface ActividadCronoOut {
+  etiqueta: string;
   item_id: number;
   numero: number;
   nombre: string;
@@ -732,7 +733,7 @@ export interface DisenoDef {
 export interface DisenoOut { clave: string; nombre: string; descripcion: string; propio: boolean; id: number | null; definicion: DisenoDef }
 export interface DisenosOut { disenos: DisenoOut[]; variables: { nombre: string; descripcion: string }[] }
 export interface VistaPreviaIn {
-  definicion: DisenoDef; formulario: 'b1' | 'b2' | 'cronograma'; papel: PapelFormulario; orientacion: OrientacionPagina; proyecto_id: number | null;
+  definicion: DisenoDef; formulario: 'b1' | 'b2' | 'cronograma'; papel: PapelFormulario; orientacion: OrientacionPagina; proyecto_id: number | null; muestra?: boolean;
 }
 
 // --- Modelos BIM (IFC) ---

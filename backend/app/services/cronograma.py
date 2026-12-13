@@ -174,8 +174,15 @@ def calcular_cronograma(proyecto: Proyecto, datos: CronogramaIn) -> CronogramaOu
         return dias_del_plazo(e.resultado, datos.fecha_inicio, datos.tipo_plazo) <= datos.plazo_maximo
 
     nombre_modulo = {m.id: m for m in proyecto.modulos}
+    from .proyectos import codigo_de_modulo  # numeración configurada: la misma que en el presupuesto
+    conf = getattr(proyecto, "numeracion", None) or {}
+    codigos, etiquetas = {}, {}
+    for n_mod, m in enumerate(proyecto.modulos, start=1):
+        codigos[m.id] = codigo_de_modulo(conf.get("modulo", "M01"), n_mod, m.codigo)
+        for n_it, i in enumerate(m.items, start=1):
+            etiquetas[i.id] = f"{n_mod}.{n_it}" if conf.get("items") == "por_modulo" else str(i.numero)
     modulos = [
-        ModuloCronoOut(id=m.id, codigo=nombre_modulo[m.id].codigo, nombre=nombre_modulo[m.id].nombre, inicio=m.inicio,
+        ModuloCronoOut(id=m.id, codigo=codigos[m.id], nombre=nombre_modulo[m.id].nombre, inicio=m.inicio,
                        fin=m.fin, hito=m.hito, atraso_dias=m.atraso_dias, dias_habiles=m.dias_habiles)
         for m in res.modulos
     ]
@@ -317,7 +324,7 @@ def calcular_cronograma(proyecto: Proyecto, datos: CronogramaIn) -> CronogramaOu
         actividades=[
             ActividadCronoOut(
                 item_id=c.actividad.id, numero=c.actividad.numero, nombre=c.actividad.nombre,
-                modulo_id=c.actividad.modulo, modulo_codigo=nombre_modulo[c.actividad.modulo].codigo,
+                modulo_id=c.actividad.modulo, modulo_codigo=codigos[c.actividad.modulo], etiqueta=etiquetas[c.actividad.id],
                 horas_hombre=f"{c.actividad.horas_hombre:.2f}", personas=c.actividad.personas,
                 duracion_dias=c.duracion, inicio=c.inicio, fin=c.fin, holgura_dias=c.holgura, critica=c.critica,
                 espera_dias=c.actividad.espera_calendario, espera_fin=c.espera_fin, duracion_total=c.duracion + (c.espera_laborables if c.espera_fin else 0),

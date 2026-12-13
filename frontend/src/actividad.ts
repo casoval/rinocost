@@ -25,6 +25,7 @@ const SOLO_AL_ESCRIBIR = new Set<RegExp>([CALCULO_ACERO, CALCULO_RENDIMIENTO, CO
 
 /** [mientras trabaja, al terminar, frases que se alternan]; `null` al terminar = no se avisa. El orden importa: gana la primera que coincide. */
 const ETIQUETAS: [RegExp, [string, string | null, string[]?]][] = [
+  [/^\/ia\/voz/, ['Transcribiendo tu nota de voz', null]],
   [/\/cronograma\/pdf/, ['Preparando el PDF del cronograma', 'PDF del cronograma listo', ['Dibujando el diagrama de barras', 'Ajustando las páginas', 'Casi listo, armando el archivo']]],
   [/\/cronograma/, ['Calculando el cronograma', 'Cronograma calculado', ['Ordenando las actividades', 'Buscando la ruta crítica', 'Repartiendo las cuadrillas', 'Ajustando el plazo de la obra']]],
   [/\/exportar/, ['Preparando el Excel', 'Excel listo', ['Armando las hojas del presupuesto', 'Calculando los totales', 'Dando formato a las tablas']]],

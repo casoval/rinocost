@@ -36,7 +36,7 @@ export function Privacidad({ consentimiento, proyectos, inicial = false, onGuard
     <div className="ia-privacidad panel">
       {inicial && <h3>Antes de empezar</h3>}
       <p>
-        Para responderte, el asistente envía a <strong>Google (Gemini)</strong> lo que le escribes y, según el acceso que elijas abajo, los datos de tus
+        Para responderte, el asistente envía a <strong>Google (Gemini)</strong> lo que le escribes o le dices (notas de voz y llamadas) y, según el acceso que elijas abajo, los datos de tus
         proyectos que necesite consultar. Tú decides cuánto puede ver; puedes cambiarlo o desactivarlo cuando quieras.
       </p>
       <p className="tenue">El asistente <strong>nunca cambia nada por su cuenta</strong>. Si le permites proponer, deja propuestas que tú revisas y apruebas, y puedes deshacerlas.</p>
