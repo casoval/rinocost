@@ -30,7 +30,7 @@ class TestIntercambio(Base_):
         r = self.c.get(f"/bibliotecas/{bid}/exportar.xlsx")
         self.assertEqual(r.status_code, 200)
         self.assertIn("Origen.xlsx", r.headers["content-disposition"])
-        filas = list(load_workbook(io.BytesIO(r.content)).active.iter_rows(values_only=True))
+        filas = list(load_workbook(io.BytesIO(r.content))["Biblioteca"].iter_rows(values_only=True))
         self.assertEqual(filas[1][:5], ("MURO DE LADRILLO", "m2", "Material", "Ladrillo", "Pza"))
         self.assertIsNone(filas[2][0])  # el nombre del ítem solo va en su primera fila
 

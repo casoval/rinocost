@@ -1,4 +1,5 @@
 from pathlib import Path
+from datetime import date
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
@@ -20,7 +21,7 @@ from ..schemas import (AlertaFilaOut, ApuBibDetalleOut, ApuBibIn, ApuOtraOut, Ap
 from ..services import bibliotecas as srv
 from ..services import costos as costos_srv
 from ..services import editor_biblioteca as ed
-from ..services import intercambio
+from ..services import excel_biblioteca, intercambio
 from .subida import leer_biblioteca_subida
 
 router = APIRouter(prefix="/bibliotecas", tags=["bibliotecas"])
@@ -44,6 +45,7 @@ def importar_excel(archivo: UploadFile = File(...), nombre: Optional[str] = Form
     resultado = leer_biblioteca_subida(archivo)
     titulo = (nombre or "").strip() or Path(archivo.filename or "Biblioteca").stem
     biblioteca = srv.crear_desde_excel(db, titulo, resultado)
+    excel_biblioteca.completar(db, biblioteca, resultado)
     return ImportacionBibliotecaOut(
         biblioteca=srv.a_biblioteca_out(biblioteca),
         alertas=[AlertaFilaOut(nivel=a.nivel, codigo=a.codigo, mensaje=a.mensaje, fila=a.fila) for a in resultado.alertas],
@@ -119,7 +121,7 @@ def _detalle(a: Apu, avisos: Optional[list[str]] = None) -> ApuBibDetalleOut:
         lineas.append(LineaBibOut(id=l.id, recurso_id=l.recurso_id, tipo=l.tipo, descripcion=l.descripcion, unidad=l.unidad,
                                   cantidad=_txt(l.cantidad), precio_unitario=_txt(l.precio_unitario), importe=imp,
                                   origen_rendimiento=l.origen_rendimiento))
-    return ApuBibDetalleOut(id=a.id, biblioteca_id=a.biblioteca_id, codigo=a.codigo, nombre=a.nombre, unidad=a.unidad, grupo_id=a.grupo_id,
+    return ApuBibDetalleOut(fecha=a.fecha, id=a.id, biblioteca_id=a.biblioteca_id, codigo=a.codigo, nombre=a.nombre, unidad=a.unidad, grupo_id=a.grupo_id,
                             costo_directo=None if costo is None else f"{costo:.2f}", lineas=lineas, avisos=avisos or [])
 
 
@@ -128,7 +130,7 @@ MAX_ITEMS_POR_RECURSO = 5  # vista rápida en la fila; la lista completa se pide
 
 def _recurso_out(r: Recurso, usos: int = 0, biblioteca: Optional[str] = None, items: Optional[list] = None) -> RecursoBibOut:
     items = items or []
-    return RecursoBibOut(id=r.id, tipo=r.tipo, nombre=r.nombre, unidad=r.unidad, precio_referencia=_txt(r.precio_referencia),
+    return RecursoBibOut(id=r.id, tipo=r.tipo, nombre=r.nombre, unidad=r.unidad, precio_referencia=_txt(r.precio_referencia), codigo=r.codigo, grupo=r.grupo, fecha_cotizacion=r.fecha_cotizacion,
                          usos=usos, biblioteca_nombre=biblioteca, en_items_total=len(items),
                          en_items=[ItemRefOut(id=i, nombre=n) for i, n in items[:MAX_ITEMS_POR_RECURSO]])
 
@@ -140,6 +142,9 @@ class GrupoCambios(BaseModel):
 
 
 class RecursoCambios(BaseModel):
+    codigo: Optional[str] = None
+    grupo: Optional[str] = None
+    fecha_cotizacion: Optional[date] = None
     nombre: Optional[str] = None
     unidad: Optional[str] = None
     precio_referencia: Optional[Decimal] = None
@@ -216,7 +221,7 @@ def recursos(biblioteca_id: int, tipo: Optional[str] = None, q: Optional[str] = 
 @router.post("/{biblioteca_id}/recursos", response_model=RecursoBibOut, status_code=201)
 def crear_recurso(biblioteca_id: int, datos: RecursoBibIn, db: Session = Depends(get_db)):
     with _errores():
-        return _recurso_out(ed.crear_recurso(db, _o_404(db, biblioteca_id), datos.tipo, datos.nombre, datos.unidad, datos.precio_referencia))
+        return _recurso_out(ed.crear_recurso(db, _o_404(db, biblioteca_id), datos.tipo, datos.nombre, datos.unidad, datos.precio_referencia, datos.codigo, datos.grupo, datos.fecha_cotizacion))
 
 
 @router.get("/{biblioteca_id}/recursos-de-otras", response_model=list[RecursoBibOut])
@@ -236,7 +241,8 @@ def copiar_recurso(biblioteca_id: int, datos: CopiarRecursoIn, db: Session = Dep
 def cambiar_recurso(recurso_id: int, datos: RecursoCambios, db: Session = Depends(get_db)):
     r = _recurso_404(db, recurso_id)
     with _errores():
-        ed.actualizar_recurso(db, r, datos.nombre, datos.unidad, datos.precio_referencia, "precio_referencia" in datos.model_fields_set)
+        ed.actualizar_recurso(db, r, datos.nombre, datos.unidad, datos.precio_referencia, "precio_referencia" in datos.model_fields_set,
+                              datos.model_dump(exclude_unset=True, include={"codigo", "grupo", "fecha_cotizacion"}))
     return _recurso_out(r)
 
 
@@ -251,7 +257,7 @@ def borrar_recurso(recurso_id: int, forzar: bool = False, db: Session = Depends(
 @router.post("/{biblioteca_id}/apus", response_model=ApuBibDetalleOut, status_code=201)
 def crear_apu(biblioteca_id: int, datos: ApuBibIn, db: Session = Depends(get_db)):
     with _errores():
-        return _detalle(ed.crear_apu(db, _o_404(db, biblioteca_id), datos.nombre, datos.unidad, datos.grupo_id, datos.codigo))
+        return _detalle(ed.crear_apu(db, _o_404(db, biblioteca_id), datos.nombre, datos.unidad, datos.grupo_id, datos.codigo, datos.fecha))
 
 
 @router.get("/apus/{apu_id}", response_model=ApuBibDetalleOut)
@@ -264,6 +270,9 @@ def cambiar_apu(apu_id: int, datos: ApuCambios, db: Session = Depends(get_db)):
     a = _apu_404(db, apu_id)
     with _errores():
         ed.actualizar_apu(db, a, datos.nombre, datos.unidad, datos.grupo_id, "grupo_id" in datos.model_fields_set, datos.codigo)
+        if "fecha" in datos.model_fields_set:
+            a.fecha = datos.fecha
+            db.commit()
     return _detalle(a)
 
 
@@ -321,11 +330,13 @@ def ordenar(datos: OrdenBibliotecasIn, db: Session = Depends(get_db)):
 
 
 @router.get("/{biblioteca_id}/exportar.xlsx")
-def exportar(biblioteca_id: int, db: Session = Depends(get_db)):
+def exportar(biblioteca_id: int, modelo: Optional[str] = None, db: Session = Depends(get_db)):
     """Excel de la biblioteca en el mismo formato que importa la app (para llevarla a otra base)."""
     b = _o_404(db, biblioteca_id)
     seguro = "".join(c if c.isalnum() or c in " -_" else "_" for c in b.nombre).strip() or "biblioteca"
-    return Response(content=intercambio.exportar_excel(b), media_type=XLSX,
+    with _errores():
+        m = costos_srv.resolver_modelo(db, modelo or "predefinido:bolivia_b2")
+    return Response(content=intercambio.exportar_excel(b, db, m), media_type=XLSX,
                     headers={"Content-Disposition": f'attachment; filename="{seguro}.xlsx"'})
 
 
@@ -334,7 +345,9 @@ def fusionar_excel(biblioteca_id: int, archivo: UploadFile = File(...), db: Sess
     """Trae a ESTA biblioteca los ítems de un Excel. Los que ya existen (mismo nombre y unidad) se omiten y se avisan."""
     b = _o_404(db, biblioteca_id)
     resultado = leer_biblioteca_subida(archivo)
+    previos = {a.id for a in b.apus}
     agregados, omitidos = intercambio.fusionar_excel(db, b, resultado)
+    excel_biblioteca.completar(db, b, resultado, previos)
     avisos = [a.mensaje for a in resultado.alertas if a.nivel != "info"][:20]
     return ResultadoCopiaOut(agregados=agregados, omitidos=omitidos + avisos, biblioteca=srv.a_biblioteca_out(b))
 

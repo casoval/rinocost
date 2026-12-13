@@ -6,12 +6,14 @@ generales y utilidad los calcula el modelo de cálculo de cada usuario.
 Al agregar una línea a un ítem se puede elegir un recurso de la biblioteca o ESCRIBIRLO libremente: si no existe, se crea en el
 catálogo de recursos de la biblioteca con su unidad (y la unidad se agrega a las unidades de la persona).
 """
+from datetime import date
 from decimal import Decimal
 from typing import Optional
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from . import codigos
 from ..db.models import Apu, ApuLinea, Biblioteca, GrupoApu, Recurso
 from ..importers.b1_parser import normalizar_unidad
 from ..matching import LineaApuNueva, costo_unitario
@@ -149,7 +151,7 @@ def _buscar_recurso(b: Biblioteca, tipo: str, nombre: str, unidad: str) -> Optio
     return None
 
 
-def crear_recurso(db: Session, b: Biblioteca, tipo: str, nombre: str, unidad: str, precio=None) -> Recurso:
+def crear_recurso(db: Session, b: Biblioteca, tipo: str, nombre: str, unidad: str, precio=None, codigo=None, grupo=None, fecha=None) -> Recurso:
     if tipo not in TIPOS_RECURSO:
         raise ValueError("El tipo debe ser material, mano_obra o equipo.")
     nombre = _texto(nombre, "el nombre del recurso", 200)
@@ -157,14 +159,15 @@ def crear_recurso(db: Session, b: Biblioteca, tipo: str, nombre: str, unidad: st
     if _buscar_recurso(b, tipo, nombre, unidad) is not None:
         raise ValueError(f"Ya existe «{nombre}» ({unidad}) en esta biblioteca.")
     r = Recurso(biblioteca_id=b.id, tipo=tipo, nombre=nombre, nombre_normalizado=_nn(nombre), unidad=unidad,
-                precio_referencia=_no_negativo(precio, "el precio"))
+                precio_referencia=_no_negativo(precio, "el precio"),
+                codigo=codigo_recurso(db, b.id, tipo) if codigo is None else codigo.strip()[:40] or None, grupo=(grupo or "").strip()[:100] or None, fecha_cotizacion=fecha or date.today())
     db.add(r)
     db.commit()
     return r
 
 
 def actualizar_recurso(db: Session, r: Recurso, nombre: Optional[str] = None, unidad: Optional[str] = None,
-                       precio=None, cambiar_precio: bool = False) -> Recurso:
+                       precio=None, cambiar_precio: bool = False, extra: Optional[dict] = None) -> Recurso:
     """Cambia el recurso y lo propaga a las líneas de los ítems de ESTA biblioteca que lo usan (los proyectos ya creados conservan
     su copia). El precio solo se propaga si se envía."""
     b = db.get(Biblioteca, r.biblioteca_id)
@@ -176,7 +179,15 @@ def actualizar_recurso(db: Session, r: Recurso, nombre: Optional[str] = None, un
     r.nombre, r.nombre_normalizado, r.unidad = nuevo_nombre, _nn(nuevo_nombre), nueva_unidad
     nuevo_precio = _no_negativo(precio, "el precio") if cambiar_precio else None
     if cambiar_precio:
+        if nuevo_precio != (None if r.precio_referencia is None else Decimal(str(r.precio_referencia))):
+            r.fecha_cotizacion = date.today()
         r.precio_referencia = nuevo_precio
+    extra = extra or {}
+    for campo, maximo in (("codigo", 40), ("grupo", 100)):
+        if campo in extra:
+            setattr(r, campo, (extra[campo] or "").strip()[:maximo] or None)
+    if "fecha_cotizacion" in extra:
+        r.fecha_cotizacion = extra["fecha_cotizacion"]
     for l in db.scalars(select(ApuLinea).join(Apu, Apu.id == ApuLinea.apu_id).where(ApuLinea.recurso_id == r.id, Apu.biblioteca_id == b.id)).all():
         l.descripcion, l.unidad = r.nombre, r.unidad
         if cambiar_precio:
@@ -218,7 +229,7 @@ def copiar_recurso(db: Session, b: Biblioteca, origen_id: int) -> Recurso:
     if existente is not None:
         return existente
     r = Recurso(biblioteca_id=b.id, tipo=o.tipo, nombre=o.nombre, nombre_normalizado=o.nombre_normalizado, unidad=o.unidad,
-                precio_referencia=o.precio_referencia)
+                precio_referencia=o.precio_referencia, codigo=codigo_recurso(db, b.id, o.tipo) or o.codigo, grupo=o.grupo, fecha_cotizacion=o.fecha_cotizacion)
     db.add(r)
     db.commit()
     return r
@@ -230,12 +241,13 @@ def _validar_apu_en(db: Session, b: Biblioteca, a: Apu) -> None:
         raise LookupError("Ese ítem no está en esta biblioteca.")
 
 
-def crear_apu(db: Session, b: Biblioteca, nombre: str, unidad: str = "", grupo_id: Optional[int] = None, codigo: Optional[str] = None) -> Apu:
+def crear_apu(db: Session, b: Biblioteca, nombre: str, unidad: str = "", grupo_id: Optional[int] = None, codigo: Optional[str] = None, fecha=None) -> Apu:
     _grupo_de(db, b, grupo_id)
     nombre = _texto(nombre, "el nombre del ítem", 300)
     unidad = unidades.resolver(db, "item", unidad)
     a = Apu(biblioteca_id=b.id, nombre=nombre, nombre_normalizado=_nn(nombre), unidad=unidad,
-            unidad_normalizada=normalizar_unidad(unidad), grupo_id=grupo_id, codigo=(codigo or "").strip()[:40] or None)
+            unidad_normalizada=normalizar_unidad(unidad), grupo_id=grupo_id, fecha=fecha or date.today(),
+            codigo=codigo_item(db, b.id, grupo_id) if codigo is None else codigo.strip()[:40] or None)
     db.add(a)
     db.commit()
     return a
@@ -265,7 +277,7 @@ def borrar_apu(db: Session, a: Apu) -> None:
 
 def duplicar_apu(db: Session, a: Apu) -> Apu:
     copia = Apu(biblioteca_id=a.biblioteca_id, nombre=f"{a.nombre} (copia)"[:300], nombre_normalizado=_nn(f"{a.nombre} copia"),
-                unidad=a.unidad, unidad_normalizada=a.unidad_normalizada, grupo_id=a.grupo_id, origen_apu_id=a.id)
+                unidad=a.unidad, unidad_normalizada=a.unidad_normalizada, grupo_id=a.grupo_id, origen_apu_id=a.id, fecha=a.fecha, codigo=codigo_item(db, a.biblioteca_id, a.grupo_id))
     for l in a.lineas:
         copia.lineas.append(ApuLinea(recurso_id=l.recurso_id, tipo=l.tipo, descripcion=l.descripcion, unidad=l.unidad, cantidad=l.cantidad,
                                      precio_unitario=l.precio_unitario, origen_dato="manual", origen_rendimiento=l.origen_rendimiento,
@@ -302,7 +314,7 @@ def agregar_linea(db: Session, a: Apu, *, recurso_id: Optional[int] = None, tipo
         if r is None:
             parecido = next((x for x in b.recursos if x.tipo == tipo and x.nombre_normalizado == _nn(nombre)), None)
             r = Recurso(biblioteca_id=b.id, tipo=tipo, nombre=nombre, nombre_normalizado=_nn(nombre), unidad=unidad,
-                        precio_referencia=_no_negativo(precio, "el precio"))
+                        precio_referencia=_no_negativo(precio, "el precio"), fecha_cotizacion=date.today(), codigo=codigo_recurso(db, b.id, tipo))
             db.add(r)
             db.flush()
             avisos.append(f"Se agregó «{nombre}» ({unidad}) a tus {'materiales' if tipo == 'material' else 'mano de obra' if tipo == 'mano_obra' else 'equipos'}.")
@@ -337,3 +349,14 @@ def actualizar_linea(db: Session, l: ApuLinea, cantidad=None, precio=None, orige
 def borrar_linea(db: Session, l: ApuLinea) -> None:
     db.delete(l)
     db.commit()
+
+
+def codigo_item(db: Session, biblioteca_id: int, grupo_id: Optional[int] = None) -> Optional[str]:
+    filas = db.execute(select(Apu.codigo, Apu.grupo_id).where(Apu.biblioteca_id == biblioteca_id)).all()
+    return codigos.siguiente([c for c, g in filas if g == grupo_id], [c for c, _ in filas])
+
+
+def codigo_recurso(db: Session, biblioteca_id: int, tipo: str) -> Optional[str]:
+    filas = db.execute(select(Recurso.codigo, Recurso.tipo).where(Recurso.biblioteca_id == biblioteca_id)).all()
+    return codigos.siguiente([c for c, t in filas if t == tipo], [c for c, _ in filas])
+

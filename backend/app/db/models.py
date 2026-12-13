@@ -12,7 +12,7 @@ La prueba tests/test_migraciones.py falla si olvidas la migración. Empezar de c
 from datetime import date, datetime, timezone
 from typing import Optional
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Integer, LargeBinary, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import event, inspect, JSON, Boolean, Date, DateTime, ForeignKey, Integer, LargeBinary, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base
@@ -35,6 +35,7 @@ class Region(Base):
 
 class Proyecto(Base):
     __tablename__ = "proyecto"
+    numeracion: Mapped[Optional[dict]] = mapped_column(JSON)  # None = estándar (M01, ítems corridos)
     id: Mapped[int] = mapped_column(primary_key=True)
     usuario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"), index=True)  # dueño; None = sin dueño (aún no asignado)
     nombre: Mapped[str] = mapped_column(String(200))
@@ -67,6 +68,7 @@ class Proyecto(Base):
 
 class Modulo(Base):
     __tablename__ = "modulo"
+    nombre_original: Mapped[Optional[str]] = mapped_column(String(200))  # el leído del documento, si se corrigió
     id: Mapped[int] = mapped_column(primary_key=True)
     proyecto_id: Mapped[int] = mapped_column(ForeignKey("proyecto.id", ondelete="CASCADE"), index=True)
     codigo: Mapped[str] = mapped_column(String(20))
@@ -96,6 +98,8 @@ class Item(Base):
     cantidad_texto: Mapped[str] = mapped_column(String(40))
     pagina: Mapped[int] = mapped_column(Integer, default=1)
     bloqueado: Mapped[bool] = mapped_column(Boolean, default=True)
+    codigo_interno: Mapped[Optional[str]] = mapped_column(String(40))  # el de la biblioteca (distinto del SICOES)
+    original: Mapped[Optional[dict]] = mapped_column(JSON)  # lo leído del documento, antes de «Corregir» (None = sin correcciones)
     origen: Mapped[str] = mapped_column(String(20), default="b1")  # b1 | biblioteca | manual | ifc | plantilla
     modo_precio: Mapped[str] = mapped_column(String(20), default="pendiente")  # pendiente | directo | apu | global
     precio_unitario: Mapped[Optional[float]] = mapped_column(Numeric(18, 4))
@@ -202,6 +206,10 @@ class Recurso(Base):
     unidad: Mapped[str] = mapped_column(String(20))
     # precio con el que se propone el recurso al agregarlo a un ítem (las listas de precios por ciudad llegan después)
     precio_referencia: Mapped[Optional[float]] = mapped_column(Numeric(18, 4))
+    codigo: Mapped[Optional[str]] = mapped_column(String(40))
+    grupo: Mapped[Optional[str]] = mapped_column(String(100))
+    fecha_cotizacion: Mapped[Optional[date]] = mapped_column(Date)
+    actualizado_en: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), default=_ahora, onupdate=_ahora)
 
 
 class Unidad(Base):
@@ -256,6 +264,8 @@ class Apu(Base):
     unidad: Mapped[str] = mapped_column(String(20), default="")
     unidad_normalizada: Mapped[str] = mapped_column(String(20), default="")
     grupo_id: Mapped[Optional[int]] = mapped_column(ForeignKey("grupo_apu.id", ondelete="SET NULL"))
+    fecha: Mapped[Optional[date]] = mapped_column(Date)
+    actualizado_en: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), default=_ahora, onupdate=_ahora)
 
     proyecto: Mapped[Optional["Proyecto"]] = relationship(back_populates="apus", foreign_keys="Apu.proyecto_id")
     lineas: Mapped[list["ApuLinea"]] = relationship(
@@ -291,7 +301,16 @@ class ApuLinea(Base):
     valores_base: Mapped[Optional[str]] = mapped_column(Text)
 
     apu: Mapped["Apu"] = relationship(back_populates="lineas")
+    fecha_precio: Mapped[Optional[date]] = mapped_column(Date)  # cuándo se puso o cotizó el precio (None = no se sabe)
     recurso: Mapped[Optional["Recurso"]] = relationship()
+
+    def fecha_del_precio(self) -> Optional[date]:
+        """La de la cotización del recurso si la línea usa ese mismo precio; si no, la de la propia línea."""
+        r = self.recurso
+        if r is not None and r.fecha_cotizacion and r.precio_referencia is not None and self.precio_unitario is not None \
+                and float(r.precio_referencia) == float(self.precio_unitario):
+            return r.fecha_cotizacion
+        return self.fecha_precio
 
 
 class EquivalenciaRecurso(Base):
@@ -912,3 +931,16 @@ class ForoMeSirve(Base):
     usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), index=True)
     tema_id: Mapped[Optional[int]] = mapped_column(ForeignKey("foro_tema.id", ondelete="CASCADE"), index=True)
     respuesta_id: Mapped[Optional[int]] = mapped_column(ForeignKey("foro_respuesta.id", ondelete="CASCADE"), index=True)
+
+
+@event.listens_for(ApuLinea, "before_update")
+def _fechar_precio(_mapper, _conexion, linea: ApuLinea) -> None:
+    """Si cambia el precio y nadie fijó la fecha, es de hoy."""
+    estado = inspect(linea)
+    h = estado.attrs.precio_unitario.history
+    if not h.added or estado.attrs.fecha_precio.history.has_changes():
+        return
+    nuevo, viejo = h.added[0], h.deleted[0] if h.deleted else None
+    if nuevo is not None and viejo is not None and float(nuevo) == float(viejo):
+        return
+    linea.fecha_precio = None if nuevo is None else date.today()

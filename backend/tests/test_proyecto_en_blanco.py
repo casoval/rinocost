@@ -181,7 +181,9 @@ class TestB1QuedaBloqueado(Base_):
         self.assertFalse(p["modulos"][0]["editable"])
         self.assertEqual(self.c.patch(f"/proyectos/items/{iid}", json={"descripcion": "x"}).status_code, 422)
         self.assertEqual(self.c.delete(f"/proyectos/items/{iid}").status_code, 422)
-        self.assertEqual(self.c.patch(f"/proyectos/modulos/{mid}", json={"nombre": "x"}).status_code, 422)
+        r = self.c.patch(f"/proyectos/modulos/{mid}", json={"nombre": "x"})  # corregible: se guarda lo leído
+        self.assertEqual((r.status_code, r.json()["modulos"][0]["nombre_original"]), (200, p["modulos"][0]["nombre"]))
+        self.assertEqual(self.c.patch(f"/proyectos/modulos/{mid}", json={"codigo": "Z9"}).status_code, 422)
         self.assertEqual(self.c.delete(f"/proyectos/modulos/{mid}").status_code, 422)
         self.assertEqual(self.c.get(f"/proyectos/{pid}").json()["modulos"][0]["items"][0]["descripcion"], "RETIRO")
 

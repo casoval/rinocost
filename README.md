@@ -200,6 +200,15 @@ solas (ver sección 8). Ya no se usa `create_all` ni `_agregar_columnas_faltante
 
 ---
 
+### Códigos, grupos, fechas y correcciones (dic. 2026) — [POR PROBAR] en pantalla
+
+- **Opcionales:** código, grupo y fecha en ítems y recursos de biblioteca. Los códigos nuevos siguen el patrón existente (`cod-0001` → `cod-0002`); sin patrón no se inventa.
+- **Dos códigos distintos:** el SICOES (`item.codigo`, solo propuestas virtuales) y el interno de la biblioteca (`item.codigo_interno`).
+- **Fecha de precio** (`apu_linea.fecha_precio`): cambia al cambiar el precio; desde 6 meses se avisa en el análisis. «Ajustar presupuesto» no la renueva.
+- **Ítems importados (B-1 / F-100):** siguen bloqueados; «Corregir» permite arreglar errores de lectura y «Restaurar» devuelve lo leído (`item.original`). Cambio acordado a «el B-1 manda».
+- **Guardar en biblioteca:** un botón en el proyecto, con revisión de ítems y recursos (nuevo, igual, parecido, precio distinto) antes de guardar.
+- **Excel de biblioteca:** hojas B-1, B-2 y «Biblioteca» (la única que se reimporta).
+
 ## 3. Estado actual: resumen
 
 Estado de cada módulo: **[HECHO]** implementado y con pruebas automáticas · **[POR PROBAR]** implementado, falta que el

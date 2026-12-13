@@ -16,10 +16,14 @@ export function DatosProyecto({ proyecto, guardando, onGuardar, onCancelar }: Pr
   const [ubicacion, setUbicacion] = useState(proyecto.ubicacion ?? '');
   const [notas, setNotas] = useState(proyecto.notas ?? '');
 
+  const [modalidad, setModalidad] = useState(proyecto.modalidad);
+  const [cuce, setCuce] = useState(proyecto.cuce ?? '');
+
   function enviar(e: FormEvent) {
     e.preventDefault();
     if (nombre.trim() === '') return;
-    onGuardar({ nombre: nombre.trim(), entidad: entidad.trim() || null, ubicacion: ubicacion.trim() || null, notas: notas.trim() || null });
+    onGuardar({ nombre: nombre.trim(), entidad: entidad.trim() || null, ubicacion: ubicacion.trim() || null, notas: notas.trim() || null,
+      modalidad: modalidad === 'virtual' ? 'virtual' : 'fisica', cuce: cuce.trim() || null });
   }
 
   return (
@@ -37,6 +41,21 @@ export function DatosProyecto({ proyecto, guardando, onGuardar, onCancelar }: Pr
           <span>Ubicación</span>
           <input className="campo" value={ubicacion} onChange={(e) => setUbicacion(e.target.value)} maxLength={200} />
         </label>
+      </div>
+      <div className="nuevo-fila">
+        <label className="nuevo-campo">
+          <span>Modalidad de la propuesta</span>
+          <select className="campo" value={modalidad} onChange={(e) => setModalidad(e.target.value as 'fisica' | 'virtual')}>
+            <option value="fisica">Física (impresa)</option>
+            <option value="virtual">Virtual (SICOES / RUPE)</option>
+          </select>
+        </label>
+        {modalidad === 'virtual' && (
+          <label className="nuevo-campo">
+            <span>CUCE</span>
+            <input className="campo" value={cuce} onChange={(e) => setCuce(e.target.value)} maxLength={40} />
+          </label>
+        )}
       </div>
       <label className="nuevo-campo">
         <span>Notas</span>

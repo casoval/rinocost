@@ -1,0 +1,29 @@
+diff --git a/backend/app/services/proyectos.py b/backend/app/services/proyectos.py
+index 1f2efbd..fb78bbe 100644
+--- a/backend/app/services/proyectos.py
++++ b/backend/app/services/proyectos.py
+@@ -668,6 +668,10 @@ def mover_modulo(db: Session, modulo_id: int, direccion: str) -> int:
+     _vecino(lista, modulo, direccion)
+     for orden, m in enumerate(lista, start=1):
+         m.orden = orden
++    # los códigos automáticos (M01, M02…) siguen el nuevo orden; los puestos a mano y los proyectos con ítems del B-1 no se tocan
++    if all(re.match(r"^M\d+$", m.codigo or "") for m in lista) and not any(it.bloqueado for m in lista for it in m.items):
++        for orden, m in enumerate(lista, start=1):
++            m.codigo = f"M{orden:02d}"
+     db.flush()
+     _renumerar_si_manual(db, modulo.proyecto_id)
+     db.commit()
+diff --git a/backend/tests/test_numeracion.py b/backend/tests/test_numeracion.py
+index 0afc885..83dd6a9 100644
+--- a/backend/tests/test_numeracion.py
++++ b/backend/tests/test_numeracion.py
+@@ -18,6 +18,9 @@ class Numeracion(unittest.TestCase):
+             db.expire_all()
+             o = srv.a_proyecto_out(p)
+             self.assertEqual([(m.codigo, m.items[0].etiqueta) for m in o.modulos], [("M01", "1"), ("M02", "2")])
++            srv.mover_modulo(db, p.modulos[1].id, "arriba")
++            db.expire_all()
++            self.assertEqual([(m.codigo, m.nombre) for m in srv.a_proyecto_out(p).modulos], [("M01", "B"), ("M02", "A")])
+             p.numeracion = {"modulo": "Mod-01", "items": "por_modulo"}
+             o = srv.a_proyecto_out(p)
+             self.assertEqual([(m.codigo, m.items[0].etiqueta) for m in o.modulos], [("Mod-01", "1.1"), ("Mod-02", "2.1")])

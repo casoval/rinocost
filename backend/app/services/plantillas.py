@@ -139,7 +139,7 @@ def aplicar(db: Session, plantilla: Proyecto, nombre: str, entidad: Optional[str
         p.alertas.clear()
         for m in p.modulos:
             for it in m.items:
-                it.origen, it.bloqueado = "plantilla", False
+                it.origen, it.bloqueado, it.original = "plantilla", False, None
 
     nuevo = proyectos_srv.duplicar(db, plantilla, titulo, ajustar=ajustar)
     db.execute(delete(PreguntaOmitida).where(PreguntaOmitida.proyecto_id == nuevo.id))   # las respuestas «omitir» eran de otro proyecto

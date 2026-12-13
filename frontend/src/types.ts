@@ -17,6 +17,7 @@ export interface ResumenConfianzaOut {
 export interface EquivalenciaRecursoOut { id: number; tipo: TipoRecurso; nombre_a: string; nombre_b: string }
 
 export interface LineaApuOut {
+  fecha_precio: string | null;
   id: number;
   tipo: 'material' | 'mano_obra' | 'equipo';
   descripcion: string;
@@ -102,6 +103,9 @@ export interface DatoTecnicoOut {
 }
 
 export interface ItemOut {
+  etiqueta: string;
+  codigo_interno: string | null;
+  original: { descripcion: string; unidad: string; cantidad_texto: string } | null;
   id: number;
   numero: number;
   /** Código del ítem en el SICOES (solo propuestas virtuales). */
@@ -129,6 +133,7 @@ export interface ItemOut {
 }
 
 export interface ModuloOut {
+  nombre_original: string | null;
   id: number;
   codigo: string;
   nombre: string;
@@ -149,6 +154,7 @@ export interface AlertaOut {
 }
 
 export interface ProyectoOut {
+  numeracion: Numeracion;
   id: number;
   nombre: string;
   entidad: string | null;
@@ -504,12 +510,12 @@ export interface CalculoLinea { codigo: string; etiqueta: string; porcentaje: st
 export interface CalculoItemOut { modelo_clave: string | null; modelo_nombre: string; completo: boolean; directos: Record<TipoRecurso, string> | null; desglose: CalculoLinea[] | null; precio: string | null }
 export interface ItemRefOut { id: number; nombre: string }
 /** `en_items`: ítems distintos de la biblioteca donde se usa (solo los primeros, vista rápida); `en_items_total` es el total; la lista completa se pide con `edItemsDeRecurso`. */
-export interface RecursoBibOut { id: number; tipo: TipoRecurso; nombre: string; unidad: string; precio_referencia: string | null; usos: number; biblioteca_nombre: string | null; en_items: ItemRefOut[]; en_items_total: number }
+export interface RecursoBibOut { codigo: string | null; grupo: string | null; fecha_cotizacion: string | null; id: number; tipo: TipoRecurso; nombre: string; unidad: string; precio_referencia: string | null; usos: number; biblioteca_nombre: string | null; en_items: ItemRefOut[]; en_items_total: number }
 export interface ItemUsoOut { id: number; nombre: string; codigo: string | null; unidad: string; lineas: number; cantidad: string | null }
 export type TipoBusqueda = 'item' | TipoRecurso
 export interface ResultadoBusqueda { tipo: TipoBusqueda; id: number; nombre: string; unidad: string; biblioteca_id: number; biblioteca_nombre: string; es_de_esta: boolean; ya_esta: boolean; valor: string | null; detalle: string }
 export interface LineaBibOut { id: number; recurso_id: number | null; tipo: TipoRecurso; descripcion: string; unidad: string; cantidad: string | null; precio_unitario: string | null; importe: string | null; origen_rendimiento: string }
-export interface ApuBibDetalleOut { id: number; biblioteca_id: number; codigo: string | null; nombre: string; unidad: string; grupo_id: number | null; costo_directo: string | null; lineas: LineaBibOut[]; avisos: string[] }
+export interface ApuBibDetalleOut { fecha: string | null; id: number; biblioteca_id: number; codigo: string | null; nombre: string; unidad: string; grupo_id: number | null; costo_directo: string | null; lineas: LineaBibOut[]; avisos: string[] }
 export interface LineaNueva { recurso_id?: number; tipo?: TipoRecurso; nombre?: string; unidad?: string; cantidad?: string | null; precio_unitario?: string | null; origen_rendimiento?: string }
 
 export interface HojaB2Linea { n: number; id: number | null; descripcion: string; unidad: string; cantidad: string | null; precio_unitario: string | null; costo: string | null }
@@ -556,6 +562,8 @@ export interface CompletarOut { lineas: number; items: number; sin_base: number;
 export interface ConfirmacionOut { id: number; dato: 'precio' | 'cantidad'; nombre: string; contexto: string; valor: string; unidad: string | null }
 
 export interface ProyectoNuevo {
+  modalidad?: 'fisica' | 'virtual';
+  cuce?: string;
   nombre: string;
   entidad?: string;
   ubicacion?: string;
@@ -564,6 +572,8 @@ export interface ProyectoNuevo {
 }
 
 export interface ProyectoDatos {
+  modalidad?: 'fisica' | 'virtual';
+  cuce?: string | null;
   nombre?: string;
   entidad?: string | null;
   ubicacion?: string | null;
@@ -792,3 +802,10 @@ export interface RupeVerificacion {
   problemas: RupeProblema[];
   archivos: { clave: string; nombre: string }[];
 }
+
+export interface RevisionBib {
+  items: { item_id: number; numero: number; descripcion: string; unidad: string; estado: 'nuevo' | 'existe' | 'parecido'; en_biblioteca: string | null; lineas: number }[];
+  recursos: { clave: string; tipo: string; nombre: string; unidad: string; precio: string | null; estado: 'nuevo' | 'igual' | 'precio_distinto' | 'parecido'; en_biblioteca: string | null; precio_biblioteca: string | null }[];
+}
+
+export interface Numeracion { modulo: string; items: 'corrido' | 'por_modulo'; ocultar_modulos: boolean }

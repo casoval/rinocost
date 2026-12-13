@@ -456,15 +456,16 @@ def exportar_b1_pdf(proyecto: dict, papel: str = "carta", orientacion: str = "ve
         for m in proyecto["modulos"]:
             if not m["items"]:
                 continue
-            filas.append([_p(f"{m['codigo']}  {m['nombre']}", est["modulo"])] + [""] * 6)
-            r = len(filas) - 1
-            estilo += [("SPAN", (0, r), (-1, r)), ("BACKGROUND", (0, r), (-1, r), t.modulo)]
+            if not (proyecto.get("numeracion", {}).get("ocultar_modulos") and len(proyecto["modulos"]) == 1):
+                filas.append([_p(f"{m['codigo']}  {m['nombre']}", est["modulo"])] + [""] * 6)
+                r = len(filas) - 1
+                estilo += [("SPAN", (0, r), (-1, r)), ("BACKGROUND", (0, r), (-1, r), t.modulo)]
             for k, it in enumerate(m["items"]):
                 pu = it.get("precio_unitario")
                 if pu is None:
                     sin_precio += 1
                 filas.append([
-                    _p(it["numero"], est["celda_c"]), _p(it["descripcion"], est["celda"]), _p(it["unidad"], est["celda_c"]),
+                    _p(it.get("etiqueta", it["numero"]), est["celda_c"]), _p(it["descripcion"], est["celda"]), _p(it["unidad"], est["celda_c"]),
                     _p(_cant(it.get("cantidad"), it.get("cantidad_texto", "")), est["celda_d"]),
                     _p(_num(pu), est["celda_d"]),
                     _p(numero_a_letras(Decimal(pu)) if pu is not None else "—", est["celda"]),
@@ -521,7 +522,7 @@ def _bloque_b2(p: dict, it: dict, modelo: dict, est: dict, ancho: float, t: Tema
     datos = Table(
         [[_p("DATOS GENERALES", est["banda"]), ""]]
         + [[_p(k + " :", est["negrita_d"]), _p(v, est["celda"])] for k, v in (
-            ("Proyecto", p["nombre"]), ("Actividad", f"{it['numero']}. {it['descripcion']}"),
+            ("Proyecto", p["nombre"]), ("Actividad", f"{it.get('etiqueta', it['numero'])}. {it['descripcion']}"),
             ("Cantidad", _cant(it.get("cantidad"), it.get("cantidad_texto", ""))), ("Unidad", it["unidad"]),
             ("Moneda", "Bolivianos"))],
         colWidths=[110, ancho - 110])
@@ -642,7 +643,7 @@ def exportar_b2_pdf(proyecto: dict, papel: str = "carta", orientacion: str = "ve
         for m in proyecto["modulos"]:
             for it in m["items"]:
                 if not it.get("apu") or not it["apu"].get("lineas"):
-                    omitidos.append(f"{it['numero']}. {it['descripcion']}")
+                    omitidos.append(f"{it.get('etiqueta', it['numero'])}. {it['descripcion']}")
                     continue
                 if historia:
                     historia.append(PageBreak())
@@ -666,13 +667,13 @@ def exportar_b2_item_pdf(proyecto: dict, item: dict, papel: str = "carta", orien
     t = Tema.de(diseno)
     est = _estilos(t)
     modelo = proyecto.get("modelo_costos") or obtener_predefinido("costo_directo").a_dict()
-    ctx = contexto_texto(empresa, {**proyecto, "nombre": f"{proyecto['nombre']} · ítem {item['numero']}"}, "b2")
+    ctx = contexto_texto(empresa, {**proyecto, "nombre": f"{proyecto['nombre']} · ítem {item.get('etiqueta', item['numero'])}"}, "b2")
 
     def historia_de(ancho: float) -> list:
         if item.get("apu") and item["apu"].get("lineas"):
             return _bloque_b2(proyecto, item, modelo, est, ancho, t)
         return [_p("FORMULARIO B-2", est["titulo"]), _p("ANÁLISIS DE PRECIOS UNITARIOS", est["titulo"]), Spacer(1, 12),
-                _p(f"El ítem {item['numero']}. {item['descripcion']} todavía no tiene recursos. "
+                _p(f"El ítem {item.get('etiqueta', item['numero'])}. {item['descripcion']} todavía no tiene recursos. "
                    "Vincula un APU o agrega recursos y vuelve a abrir la hoja.", est["celda"])]
 
-    return _generar(f"Formulario B-2 – ítem {item['numero']} – {proyecto['nombre']}", pag, t, ctx, empresa, historia_de)
+    return _generar(f"Formulario B-2 – ítem {item.get('etiqueta', item['numero'])} – {proyecto['nombre']}", pag, t, ctx, empresa, historia_de)

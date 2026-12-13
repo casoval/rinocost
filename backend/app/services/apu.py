@@ -1,5 +1,6 @@
 """Vinculación de ítems del proyecto con APU de la biblioteca, según el modo de recursos."""
 import logging
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Optional, Sequence
 
@@ -184,6 +185,10 @@ def vincular_item(
             requerido_por_pliego=l.requerido_por_pliego, estado=l.estado, fuente=l.fuente, confianza=l.confianza,
             estimacion=estimacion_mod.guardar(l.estimacion or {}),
         ))
+    for x in nuevo.lineas:  # se guarda la fecha de cotización que tenía al traerlo
+        r = db.get(Recurso, x.recurso_id) if x.recurso_id else None
+        if r is not None and x.precio_unitario is not None and r.precio_referencia is not None and float(x.precio_unitario) == float(r.precio_referencia):
+            x.fecha_precio = r.fecha_cotizacion
     db.add(nuevo)
     db.flush()
 
@@ -664,7 +669,7 @@ def agregar_linea(
                 break
     linea = ApuLinea(
         tipo=tipo, descripcion=descripcion, unidad=((unidad or "").strip() or unidad_por_defecto(tipo))[:20],
-        cantidad=cant, precio_unitario=prec,
+        cantidad=cant, precio_unitario=prec, fecha_precio=None if prec is None else date.today(),
         origen_dato="manual", origen_rendimiento=(origen_rendimiento or "manual") if cant is not None else "pendiente",
         requerido_por_pliego=False,
         formula=(str(formula or "").strip()[:500] or None) if cant is not None else None,

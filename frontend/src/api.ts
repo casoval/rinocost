@@ -7,7 +7,7 @@ import type {
   ResultadoCalculoOut, OpcionesCalculoOut, DatosPliegoOut, RangoBibliotecaOut, ResistenciaOut, OpcionesExtraOut,
   EmpresaIn, EmpresaOut, DisenoDef, DisenoOut, DisenosOut, VistaPreviaIn,
   ModeloBimOut, LoteBimOut, ResumenBimGrupo, ElementosBimPagina,
-  ComparacionBimOut, VinculoBimIn, VinculoBimOut, FiltroBim, PrevisualizacionBim, OpcionesBim, CoberturaBim,
+  ComparacionBimOut, RevisionBib, VinculoBimIn, VinculoBimOut, FiltroBim, PrevisualizacionBim, OpcionesBim, CoberturaBim,
 } from './types';
 import type {
   AccesoOut, CatalogoOut, EditarPublicacionIn, EstadoReporte, LlevarIn, LlevarOut, MiPerfilComunidad, OrdenCatalogo, PerfilEdicion, PerfilPublicoOut,
@@ -64,7 +64,8 @@ async function pedirSinRastro<T>(ruta: string, init?: RequestInit): Promise<T> {
 
 export const URL_PLANTILLA = `${BASE}/bibliotecas/plantilla.xlsx`;
 /** Excel de una biblioteca (mismo formato que se importa), para llevarla a otra base. */
-export const urlExportarBiblioteca = (id: number) => `${BASE}/bibliotecas/${id}/exportar.xlsx`;
+export const urlExportarBiblioteca = (id: number, modelo?: string) =>
+  `${BASE}/bibliotecas/${id}/exportar.xlsx${modelo ? `?modelo=${encodeURIComponent(modelo)}` : ''}`;
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
@@ -305,14 +306,14 @@ export const api = {
   edRecursosDe: (bid: number, tipo?: TipoRecurso) => pedir<RecursoBibOut[]>(`/bibliotecas/${bid}/recursos${tipo ? `?tipo=${tipo}` : ''}`),
   edCrearRecurso: (bid: number, r: { tipo: TipoRecurso; nombre: string; unidad: string; precio_referencia: string | null }) =>
     pedir<RecursoBibOut>(`/bibliotecas/${bid}/recursos`, J('POST', r)),
-  edCambiarRecurso: (rid: number, cambios: { nombre?: string; unidad?: string; precio_referencia?: string | null }) =>
+  edCambiarRecurso: (rid: number, cambios: { nombre?: string; unidad?: string; precio_referencia?: string | null; codigo?: string; grupo?: string; fecha_cotizacion?: string | null }) =>
     pedir<RecursoBibOut>(`/bibliotecas/recursos/${rid}`, J('PATCH', cambios)),
   edBorrarRecurso: (rid: number, forzar: boolean) => pedir<void>(`/bibliotecas/recursos/${rid}?forzar=${forzar}`, { method: 'DELETE' }),
   edRecursosDeOtras: (bid: number, q: string, tipo: TipoRecurso) => pedir<RecursoBibOut[]>(`/bibliotecas/${bid}/recursos-de-otras?q=${encodeURIComponent(q)}&tipo=${tipo}`),
   edCopiarRecurso: (bid: number, recurso_id: number) => pedir<RecursoBibOut>(`/bibliotecas/${bid}/recursos/copiar`, J('POST', { recurso_id })),
   edCrearItem: (bid: number, d: { nombre: string; unidad: string; grupo_id: number | null }) => pedir<ApuBibDetalleOut>(`/bibliotecas/${bid}/apus`, J('POST', d)),
   edDetalleItem: (id: number) => pedir<ApuBibDetalleOut>(`/bibliotecas/apus/${id}`),
-  edCambiarItem: (id: number, c: { nombre?: string; unidad?: string; grupo_id?: number | null; codigo?: string }) => pedir<ApuBibDetalleOut>(`/bibliotecas/apus/${id}`, J('PATCH', c)),
+  edCambiarItem: (id: number, c: { nombre?: string; unidad?: string; grupo_id?: number | null; codigo?: string; fecha?: string | null }) => pedir<ApuBibDetalleOut>(`/bibliotecas/apus/${id}`, J('PATCH', c)),
   edBorrarItem: (id: number) => pedir<void>(`/bibliotecas/apus/${id}`, { method: 'DELETE' }),
   edDuplicarItem: (id: number) => pedir<ApuBibDetalleOut>(`/bibliotecas/apus/${id}/duplicar`, J('POST')),
   edAgregarLinea: (id: number, l: LineaNueva) => pedir<ApuBibDetalleOut>(`/bibliotecas/apus/${id}/lineas`, J('POST', l)),
@@ -344,6 +345,8 @@ export const api = {
   simularAjuste: (id: number, cuerpo: AjusteIn) => pedir<AjusteOut>(`/proyectos/${id}/ajuste/simular`, J('POST', cuerpo)),
   aplicarAjuste: (id: number, cuerpo: AjusteIn) => pedir<AjusteAplicadoOut>(`/proyectos/${id}/ajuste/aplicar`, J('POST', cuerpo)),
   editarDatos: (id: number, cambios: ProyectoDatos) => pedir<ProyectoOut>(`/proyectos/${id}`, J('PATCH', cambios)),
+  numeracion: (id: number, datos: { modulo: string; items: string; ocultar_modulos: boolean }) =>
+    pedir<ProyectoOut>(`/proyectos/${id}/numeracion`, J('PUT', datos)),
   crearModulo: (proyectoId: number, nombre: string, codigo?: string) =>
     pedir<ProyectoOut>(`/proyectos/${proyectoId}/modulos`, J('POST', { nombre, codigo: codigo || null })),
   editarModulo: (moduloId: number, cambios: { nombre?: string; codigo?: string }) =>
@@ -351,8 +354,17 @@ export const api = {
   borrarModulo: (moduloId: number) => pedir<ProyectoOut>(`/proyectos/modulos/${moduloId}`, J('DELETE')),
   crearItem: (moduloId: number, d: { descripcion: string; unidad: string; cantidad: string }) =>
     pedir<ProyectoOut>(`/proyectos/modulos/${moduloId}/items`, J('POST', d)),
-  editarItem: (itemId: number, cambios: { descripcion?: string; unidad?: string; cantidad?: string }) =>
+  editarItem: (itemId: number, cambios: { codigo?: string; descripcion?: string; unidad?: string; cantidad?: string }) =>
     pedir<ProyectoOut>(`/proyectos/items/${itemId}`, J('PATCH', cambios)),
+  codigoItem: (id: number, codigo: string) => pedir<ProyectoOut>(`/proyectos/items/${id}/codigo`, J('PUT', { codigo })),
+  corregirItem: (id: number, cambios: { descripcion?: string; unidad?: string; cantidad?: string }) =>
+    pedir<ProyectoOut>(`/proyectos/items/${id}/corregir`, J('POST', cambios)),
+  restaurarItem: (id: number, campo?: 'descripcion' | 'unidad' | 'cantidad') =>
+    pedir<ProyectoOut>(`/proyectos/items/${id}/restaurar${campo ? `?campo=${campo}` : ''}`, J('POST', {})),
+  revisarABiblioteca: (pid: number, biblioteca_id: number, item_ids: number[]) =>
+    pedir<RevisionBib>(`/proyectos/${pid}/a-biblioteca`, J('POST', { biblioteca_id, item_ids })),
+  guardarABiblioteca: (pid: number, biblioteca_id: number, acciones_items: Record<number, string>, acciones_recursos: Record<string, string>) =>
+    pedir<{ guardados: number }>(`/proyectos/${pid}/a-biblioteca`, J('POST', { biblioteca_id, acciones_items, acciones_recursos })),
   moverModulo: (moduloId: number, direccion: 'arriba' | 'abajo') =>
     pedir<ProyectoOut>(`/proyectos/modulos/${moduloId}/mover`, J('POST', { direccion })),
   moverItem: (itemId: number, destino: { direccion: 'arriba' | 'abajo' } | { modulo_id: number }) =>

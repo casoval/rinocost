@@ -10,6 +10,7 @@ Nada se corrige en silencio: lo dudoso se reporta como alerta con su número de 
 from __future__ import annotations
 
 import io
+from datetime import date, datetime
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
@@ -35,6 +36,9 @@ class LineaImportada:
     precio_unitario: Optional[Decimal]
     origen_rendimiento: str
     fila: int
+    codigo: Optional[str] = None
+    grupo: Optional[str] = None
+    fecha: Optional[date] = None
 
 
 @dataclass
@@ -44,6 +48,9 @@ class ApuImportado:
     codigo: Optional[str]
     fila: int
     lineas: list[LineaImportada] = field(default_factory=list)
+
+    grupo: Optional[str] = None
+    fecha: Optional[date] = None
 
     @property
     def unidad_normalizada(self) -> str:
@@ -66,7 +73,7 @@ class ResultadoBiblioteca:
 
 
 COLUMNAS = ["APU", "Unidad del APU", "Tipo", "Recurso", "Unidad", "Cantidad", "Precio unitario",
-            "Origen del rendimiento", "Código"]
+            "Origen del rendimiento", "Código", "Grupo", "Fecha", "Código recurso", "Grupo recurso", "Fecha cotización"]
 
 _ALIAS = {
     "apu": ["apu", "nombredelapu", "analisis", "descripciondelapu", "item", "partida"],
@@ -79,6 +86,8 @@ _ALIAS = {
     "origen": ["origendelrendimiento", "origenrendimiento", "origen", "fuente"],
     "codigo": ["codigo", "cod", "codigoapu"],
 }
+_ALIAS.update({"grupo": ["grupo", "grupodelitem"], "fecha": ["fecha", "fechadelitem"], "codigo_recurso": ["codigorecurso"],
+               "grupo_recurso": ["gruporecurso"], "fecha_cotizacion": ["fechacotizacion", "fechadecotizacion"]})
 _TIPOS = {
     "material": "material", "materiales": "material", "mat": "material",
     "manodeobra": "mano_obra", "mo": "mano_obra", "obra": "mano_obra", "personal": "mano_obra",
@@ -106,6 +115,20 @@ def _numero(v: Any) -> tuple[Optional[Decimal], bool]:
         return Decimal(str(v)), True  # str() evita los artefactos binarios del float
     n = parse_cantidad(str(v))
     return n, n is not None
+
+
+def _dia(v: Any) -> Optional[date]:
+    """Fecha de Excel o texto día/mes/año (o año-mes-día). Ilegible o vacía = None."""
+    if isinstance(v, datetime):
+        return v.date()
+    if isinstance(v, date):
+        return v
+    for formato in ("%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y"):
+        try:
+            return datetime.strptime(_texto(v), formato).date()
+        except ValueError:
+            pass
+    return None
 
 
 def _detectar_cabecera(filas: list[tuple[int, list[Any]]]) -> Optional[tuple[int, dict[str, int]]]:
@@ -164,6 +187,8 @@ def leer_biblioteca_excel(fuente: Union[str, Path, BinaryIO, bytes]) -> Resultad
         if actual is None:
             res.alertas.append(AlertaFila("error", "fila_sin_apu", "Fila sin APU: no hay un APU anterior al que pertenezca.", nfila))
             continue
+        actual.grupo = actual.grupo or _texto(celda(fila, "grupo")) or None
+        actual.fecha = actual.fecha or _dia(celda(fila, "fecha"))
         unidad_apu = _texto(celda(fila, "unidad_apu"))
         if unidad_apu and not actual.unidad:
             actual.unidad = unidad_apu
@@ -195,7 +220,9 @@ def leer_biblioteca_excel(fuente: Union[str, Path, BinaryIO, bytes]) -> Resultad
             res.alertas.append(AlertaFila("advertencia", "origen_desconocido",
                                           f"Origen del rendimiento '{_texto(celda(fila, 'origen'))}' no reconocido; se usa 'manual'.", nfila))
             origen = "manual"
-        actual.lineas.append(LineaImportada(tipo, recurso, _texto(celda(fila, "unidad")), cantidad, precio, origen, nfila))
+        actual.lineas.append(LineaImportada(tipo, recurso, _texto(celda(fila, "unidad")), cantidad, precio, origen, nfila,
+                                            _texto(celda(fila, "codigo_recurso"))[:40] or None, _texto(celda(fila, "grupo_recurso"))[:100] or None,
+                                            _dia(celda(fila, "fecha_cotizacion"))))
 
     vistos: dict[str, int] = {}
     for a in res.apus:
@@ -215,7 +242,7 @@ def leer_biblioteca_excel(fuente: Union[str, Path, BinaryIO, bytes]) -> Resultad
 # ---- plantilla descargable -------------------------------------------------------------------------
 
 _EJEMPLO = [
-    ("RETIRO DE CIELO RASO DE YESO", "m2", "Mano de obra", "Peón", "h", 0.8, 20, "biblioteca", "A-001"),
+    ("RETIRO DE CIELO RASO DE YESO", "m2", "Mano de obra", "Peón", "h", 0.8, 20, "biblioteca", "A-001", "Obras preliminares", "01/12/2026", "MO-001", "Cuadrilla", "01/12/2026"),
     ("RETIRO DE CIELO RASO DE YESO", "m2", "Equipo", "Herramientas menores", "%", 0.05, 16, "biblioteca", None),
     ("CONTRAPISO DE HORMIGON E=5 CM + EMPEDRADO", "m2", "Material", "Cemento portland", "kg", 17.5, 1.3, "calculado", "A-002"),
     (None, None, "Material", "Arena común", "m3", 0.03, 150, "calculado", None),
@@ -241,7 +268,7 @@ def crear_plantilla_bytes() -> bytes:
         c.fill = PatternFill("solid", fgColor="1D4F91")
     for fila in _EJEMPLO:
         ws.append(list(fila))
-    for i, ancho in enumerate([46, 14, 16, 30, 10, 12, 16, 22, 12], start=1):
+    for i, ancho in enumerate([46, 14, 16, 30, 10, 12, 16, 22, 12, 24, 12, 16, 18, 16], start=1):
         ws.column_dimensions[get_column_letter(i)].width = ancho
     ws.freeze_panes = "A2"
 
@@ -252,6 +279,7 @@ def crear_plantilla_bytes() -> bytes:
         "Tipo: Material, Mano de obra o Equipo.",
         "Cantidad: consumo o rendimiento POR UNIDAD DEL APU (por ejemplo, kg de cemento por m²).",
         "Origen del rendimiento (opcional): biblioteca, medido, calculado, similar, referencial o manual.",
+        "Código, grupo y fechas son opcionales. Subgrupos con «/» (Obra gruesa / Hormigones). Fechas como día/mes/año.",
         "Usa coma o punto para los decimales. Los precios son en bolivianos.",
         "Los valores de las filas de ejemplo son solo ilustrativos: reemplázalos por los tuyos.",
     ]:

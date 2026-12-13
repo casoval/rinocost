@@ -754,3 +754,5 @@ table { font-variant-numeric:tabular-nums; }   /* los dígitos de las columnas n
   :root[data-menu-pos="izquierda"][data-menu-tam="iconos"] .lateral .lat-portal :is(.lat-portal-texto, .lat-icono:last-child) { display:none; }
   :root[data-menu-pos="arriba"][data-menu-tam="iconos"] .lateral .lat-portal-texto { display:none; }
 }
+
+.lateral .proyecto strong { white-space:normal; overflow-wrap:anywhere; }

@@ -1,0 +1,369 @@
+diff --git a/backend/alembic/versions/0016_item_original.py b/backend/alembic/versions/0016_item_original.py
+new file mode 100644
+index 0000000..2dc910b
+--- /dev/null
++++ b/backend/alembic/versions/0016_item_original.py
+@@ -0,0 +1,19 @@
++"""valor original de los ítems corregidos"""
++from alembic import context, op
++import sqlalchemy as sa
++
++revision = '0016'
++down_revision = '0015'
++branch_labels = None
++depends_on = None
++
++
++def upgrade():
++    ya = set() if context.is_offline_mode() else {c['name'] for c in sa.inspect(op.get_bind()).get_columns('item')}
++    if 'original' not in ya:
++        op.add_column('item', sa.Column('original', sa.JSON(), nullable=True))
++
++
++def downgrade():
++    with op.batch_alter_table('item') as t:
++        t.drop_column('original')
+diff --git a/backend/app/api/proyectos.py b/backend/app/api/proyectos.py
+index 36ecfa6..7b15889 100644
+--- a/backend/app/api/proyectos.py
++++ b/backend/app/api/proyectos.py
+@@ -9,7 +9,7 @@ from ..db.models import Item, Modulo, Proyecto
+ from ..db.session import get_db
+ from ..schemas import (
+     ApuLibreOut, ItemMoverIn, MoverIn, ProyectoDuplicarIn, ItemEditIn, ItemNuevoIn, ItemsDeBibliotecaIn, ModuloEditIn, ModuloIn, ProyectoDatosIn, ProyectoNuevoIn,
+-    AjusteAplicadoOut, AjusteIn, AjusteOut, PlanPdfOut, AgregarDesdeApuIn, AgregarOut, CompletarOut, OmitirIn, PreguntasOut, RespuestaIn, RespuestaOut, AgregarRecursoIn, ApuBusquedaOut, CandidatoOut, RecursoBusquedaOut, CronogramaIn, CronogramaOut, CronogramaPdfIn, ExportarIn, LineaEditIn, LineaNuevaIn, LineaRestablecerIn, PrecioIn, PrecioRecursoIn, ProyectoOut, ProyectoResumen, VincularAutoIn,
++    AjusteAplicadoOut, AjusteIn, AjusteOut, PlanPdfOut, AgregarDesdeApuIn, AgregarOut, CompletarOut, OmitirIn, PreguntasOut, RespuestaIn, RespuestaOut, AgregarRecursoIn, ApuBusquedaOut, CandidatoOut, RecursoBusquedaOut, CronogramaIn, CronogramaOut, CronogramaPdfIn, ExportarIn, LineaEditIn, LineaNuevaIn, LineaRestablecerIn, PrecioIn, PrecioRecursoIn, ProyectoOut, CodigoSicoesIn, ProyectoResumen, VincularAutoIn,
+     VincularAutoOut, VincularIn,
+ )
+ from ..exportadores.excel import exportar_xlsx
+@@ -138,6 +138,24 @@ def editar_item(item_id: int, datos: ItemEditIn, db: Session = Depends(get_db)):
+     return srv.a_proyecto_out(db.get(Proyecto, item.modulo.proyecto_id))
+ 
+ 
++@router.put("/items/{item_id}/codigo", response_model=ProyectoOut)
++def codigo_item(item_id: int, datos: CodigoSicoesIn, db: Session = Depends(get_db)):
++    item = _convertir_errores(lambda: srv.fijar_codigo(db, item_id, datos.codigo))
++    return srv.a_proyecto_out(db.get(Proyecto, item.modulo.proyecto_id))
++
++
++@router.post("/items/{item_id}/corregir", response_model=ProyectoOut)
++def corregir_item(item_id: int, datos: ItemEditIn, db: Session = Depends(get_db)):
++    item = _convertir_errores(lambda: srv.corregir_item(db, item_id, datos.model_dump(exclude_unset=True)))
++    return srv.a_proyecto_out(db.get(Proyecto, item.modulo.proyecto_id))
++
++
++@router.post("/items/{item_id}/restaurar", response_model=ProyectoOut)
++def restaurar_item(item_id: int, db: Session = Depends(get_db)):
++    item = _convertir_errores(lambda: srv.restaurar_item(db, item_id))
++    return srv.a_proyecto_out(db.get(Proyecto, item.modulo.proyecto_id))
++
++
+ @router.delete("/items/{item_id}", response_model=ProyectoOut)
+ def borrar_item(item_id: int, db: Session = Depends(get_db)):
+     proyecto_id = _convertir_errores(lambda: srv.borrar_item(db, item_id))
+diff --git a/backend/app/db/models.py b/backend/app/db/models.py
+index 65276d6..7cc846b 100644
+--- a/backend/app/db/models.py
++++ b/backend/app/db/models.py
+@@ -96,6 +96,7 @@ class Item(Base):
+     cantidad_texto: Mapped[str] = mapped_column(String(40))
+     pagina: Mapped[int] = mapped_column(Integer, default=1)
+     bloqueado: Mapped[bool] = mapped_column(Boolean, default=True)
++    original: Mapped[Optional[dict]] = mapped_column(JSON)  # lo leído del documento, antes de «Corregir» (None = sin correcciones)
+     origen: Mapped[str] = mapped_column(String(20), default="b1")  # b1 | biblioteca | manual | ifc | plantilla
+     modo_precio: Mapped[str] = mapped_column(String(20), default="pendiente")  # pendiente | directo | apu | global
+     precio_unitario: Mapped[Optional[float]] = mapped_column(Numeric(18, 4))
+diff --git a/backend/app/schemas.py b/backend/app/schemas.py
+index 693662d..0ac08a0 100644
+--- a/backend/app/schemas.py
++++ b/backend/app/schemas.py
+@@ -100,6 +100,7 @@ class ItemOut(BaseModel):
+     id: int
+     numero: int
+     codigo: Optional[str] = None  # código del ítem en el SICOES (solo propuestas virtuales)
++    original: Optional[dict] = None
+     descripcion: str
+     unidad: str
+     unidad_normalizada: str
+@@ -855,6 +856,8 @@ class ProyectoDatosIn(BaseModel):
+     ubicacion: Optional[str] = None
+     notas: Optional[str] = None
+     precio_referencial: Optional[str] = None  # vacío = quitarlo
++    modalidad: Optional[Literal["fisica", "virtual"]] = None
++    cuce: Optional[str] = None
+ 
+ 
+ class ModuloIn(BaseModel):
+@@ -879,6 +882,10 @@ class ItemEditIn(BaseModel):
+     cantidad: Optional[str] = None
+ 
+ 
++class CodigoSicoesIn(BaseModel):
++    codigo: Optional[str] = None
++
++
+ class ItemDeBibliotecaIn(BaseModel):
+     apu_id: int
+     cantidad: Optional[str] = None
+diff --git a/backend/app/services/plantillas.py b/backend/app/services/plantillas.py
+index 32eb048..c63caf8 100644
+--- a/backend/app/services/plantillas.py
++++ b/backend/app/services/plantillas.py
+@@ -139,7 +139,7 @@ def aplicar(db: Session, plantilla: Proyecto, nombre: str, entidad: Optional[str
+         p.alertas.clear()
+         for m in p.modulos:
+             for it in m.items:
+-                it.origen, it.bloqueado = "plantilla", False
++                it.origen, it.bloqueado, it.original = "plantilla", False, None
+ 
+     nuevo = proyectos_srv.duplicar(db, plantilla, titulo, ajustar=ajustar)
+     db.execute(delete(PreguntaOmitida).where(PreguntaOmitida.proyecto_id == nuevo.id))   # las respuestas «omitir» eran de otro proyecto
+diff --git a/backend/app/services/proyectos.py b/backend/app/services/proyectos.py
+index 6da588b..5033323 100644
+--- a/backend/app/services/proyectos.py
++++ b/backend/app/services/proyectos.py
+@@ -155,7 +155,7 @@ def a_item_out(it: Item) -> ItemOut:
+     """Un ítem listo para la API. Se usa también solo (hoja B-2 y PDF de un ítem) para no armar el proyecto entero."""
+     t = total_item(it)
+     return ItemOut(
+-        id=it.id, numero=it.numero, codigo=it.codigo, descripcion=it.descripcion, unidad=it.unidad,
++        id=it.id, numero=it.numero, codigo=it.codigo, original=it.original, descripcion=it.descripcion, unidad=it.unidad,
+         unidad_normalizada=it.unidad_normalizada,
+         cantidad=None if it.cantidad is None else str(it.cantidad),
+         cantidad_texto=it.cantidad_texto, pagina=it.pagina, bloqueado=it.bloqueado,
+@@ -370,6 +370,10 @@ def editar_datos(db: Session, proyecto: Proyecto, cambios: dict) -> Proyecto:
+         proyecto.notas = (cambios["notas"] or "").strip() or None
+     if "precio_referencial" in cambios:
+         proyecto.precio_referencial = leer_precio_referencial(cambios["precio_referencial"])
++    if cambios.get("modalidad"):
++        proyecto.modalidad = cambios["modalidad"]
++    if "cuce" in cambios:
++        proyecto.cuce = _limpio(cambios["cuce"], 40)
+     db.commit()
+     return proyecto
+ 
+@@ -513,6 +517,59 @@ def editar_item(db: Session, item_id: int, cambios: dict) -> Item:
+     return item
+ 
+ 
++def fijar_codigo(db: Session, item_id: int, codigo: Optional[str]) -> Item:
++    """Código SICOES escrito a mano: en ítems propios, o en importados que llegaron sin código."""
++    item = _item(db, item_id)
++    if item.bloqueado and item.codigo:
++        raise ValueError("El código de este ítem viene del documento importado y no se cambia.")
++    if item.modulo.proyecto.modalidad != "virtual":
++        raise ValueError("El código SICOES solo se usa en propuestas virtuales.")
++    item.codigo = _limpio(codigo, 20)
++    db.commit()
++    return item
++
++
++def corregir_item(db: Session, item_id: int, cambios: dict) -> Item:
++    """Corrige un error de lectura en un ítem importado. Guarda lo leído la primera vez y el ítem sigue bloqueado."""
++    item = _item(db, item_id)
++    if not item.bloqueado:
++        raise ValueError("Este ítem es tuyo: usa «Editar».")
++    foto = item.original or {
++        "descripcion": item.descripcion, "descripcion_original": item.descripcion_original, "unidad": item.unidad,
++        "unidad_normalizada": item.unidad_normalizada, "cantidad_texto": item.cantidad_texto,
++        "cantidad": None if item.cantidad is None else str(item.cantidad),
++    }
++    if cambios.get("descripcion") is not None:
++        texto = _limpio(cambios["descripcion"], 1000)
++        if not texto:
++            raise ValueError("La descripción no puede quedar vacía.")
++        item.descripcion = texto
++    if cambios.get("unidad") is not None:
++        u = _limpio(cambios["unidad"], 20)
++        if not u:
++            raise ValueError("La unidad no puede quedar vacía.")
++        item.unidad, item.unidad_normalizada = u, normalizar_unidad(u)
++    if cambios.get("cantidad") is not None:
++        item.cantidad, item.cantidad_texto = _cantidad(cambios["cantidad"])
++    item.original = foto
++    db.commit()
++    return item
++
++
++def restaurar_item(db: Session, item_id: int) -> Item:
++    item = _item(db, item_id)
++    if not item.original:
++        raise ValueError("Este ítem no tiene correcciones.")
++    foto = dict(item.original)
++    cantidad = foto.pop("cantidad")
++    for campo, valor in foto.items():
++        setattr(item, campo, valor)
++    item.cantidad = None if cantidad is None else Decimal(cantidad)
++    item.original = None
++    db.commit()
++    return item
++
++
+ def borrar_item(db: Session, item_id: int) -> int:
+     item = _item(db, item_id)
+     _solo_manual([item])
+diff --git a/backend/tests/test_corregir_items.py b/backend/tests/test_corregir_items.py
+new file mode 100644
+index 0000000..a0d224a
+--- /dev/null
++++ b/backend/tests/test_corregir_items.py
+@@ -0,0 +1,28 @@
++import unittest
++from decimal import Decimal
++
++from sqlalchemy import create_engine
++from sqlalchemy.orm import Session
++
++from app.db.base import Base
++from app.services import proyectos as srv
++
++
++class CorregirYCodigo(unittest.TestCase):
++    def test_corregir_restaurar_y_codigo(self):
++        motor = create_engine("sqlite://")
++        Base.metadata.create_all(motor)
++        with Session(motor) as db:
++            p = srv.crear_vacio(db, "Prueba")
++            m = srv.crear_modulo(db, p, "General")
++            it = srv.crear_item(db, m.id, "Excavacion", "m3", "12,50")
++            with self.assertRaises(ValueError):
++                srv.fijar_codigo(db, it.id, "003")  # propuesta física
++            srv.editar_datos(db, p, {"modalidad": "virtual", "cuce": "26-1"})
++            self.assertEqual(srv.fijar_codigo(db, it.id, "003").codigo, "003")
++            it.bloqueado = True
++            db.commit()
++            srv.corregir_item(db, it.id, {"cantidad": "20"})
++            srv.corregir_item(db, it.id, {"descripcion": "Excavación"})
++            srv.restaurar_item(db, it.id)
++            self.assertEqual((it.descripcion, it.cantidad, it.original), ("Excavacion", Decimal("12.5"), None))
+diff --git a/frontend/src/api.ts b/frontend/src/api.ts
+index d8b0e91..b406f04 100644
+--- a/frontend/src/api.ts
++++ b/frontend/src/api.ts
+@@ -353,6 +353,10 @@ export const api = {
+     pedir<ProyectoOut>(`/proyectos/modulos/${moduloId}/items`, J('POST', d)),
+   editarItem: (itemId: number, cambios: { descripcion?: string; unidad?: string; cantidad?: string }) =>
+     pedir<ProyectoOut>(`/proyectos/items/${itemId}`, J('PATCH', cambios)),
++  codigoItem: (id: number, codigo: string) => pedir<ProyectoOut>(`/proyectos/items/${id}/codigo`, J('PUT', { codigo })),
++  corregirItem: (id: number, cambios: { descripcion: string; unidad: string; cantidad: string }) =>
++    pedir<ProyectoOut>(`/proyectos/items/${id}/corregir`, J('POST', cambios)),
++  restaurarItem: (id: number) => pedir<ProyectoOut>(`/proyectos/items/${id}/restaurar`, J('POST', {})),
+   moverModulo: (moduloId: number, direccion: 'arriba' | 'abajo') =>
+     pedir<ProyectoOut>(`/proyectos/modulos/${moduloId}/mover`, J('POST', { direccion })),
+   moverItem: (itemId: number, destino: { direccion: 'arriba' | 'abajo' } | { modulo_id: number }) =>
+diff --git a/frontend/src/components/DatosProyecto.tsx b/frontend/src/components/DatosProyecto.tsx
+index aaa5ce7..483cfc4 100644
+--- a/frontend/src/components/DatosProyecto.tsx
++++ b/frontend/src/components/DatosProyecto.tsx
+@@ -16,10 +16,14 @@ export function DatosProyecto({ proyecto, guardando, onGuardar, onCancelar }: Pr
+   const [ubicacion, setUbicacion] = useState(proyecto.ubicacion ?? '');
+   const [notas, setNotas] = useState(proyecto.notas ?? '');
+ 
++  const [modalidad, setModalidad] = useState(proyecto.modalidad);
++  const [cuce, setCuce] = useState(proyecto.cuce ?? '');
++
+   function enviar(e: FormEvent) {
+     e.preventDefault();
+     if (nombre.trim() === '') return;
+-    onGuardar({ nombre: nombre.trim(), entidad: entidad.trim() || null, ubicacion: ubicacion.trim() || null, notas: notas.trim() || null });
++    onGuardar({ nombre: nombre.trim(), entidad: entidad.trim() || null, ubicacion: ubicacion.trim() || null, notas: notas.trim() || null,
++      modalidad: modalidad === 'virtual' ? 'virtual' : 'fisica', cuce: cuce.trim() || null });
+   }
+ 
+   return (
+@@ -38,6 +42,21 @@ export function DatosProyecto({ proyecto, guardando, onGuardar, onCancelar }: Pr
+           <input className="campo" value={ubicacion} onChange={(e) => setUbicacion(e.target.value)} maxLength={200} />
+         </label>
+       </div>
++      <div className="nuevo-fila">
++        <label className="nuevo-campo">
++          <span>Modalidad de la propuesta</span>
++          <select className="campo" value={modalidad} onChange={(e) => setModalidad(e.target.value as 'fisica' | 'virtual')}>
++            <option value="fisica">Física (impresa)</option>
++            <option value="virtual">Virtual (SICOES / RUPE)</option>
++          </select>
++        </label>
++        {modalidad === 'virtual' && (
++          <label className="nuevo-campo">
++            <span>CUCE</span>
++            <input className="campo" value={cuce} onChange={(e) => setCuce(e.target.value)} maxLength={40} />
++          </label>
++        )}
++      </div>
+       <label className="nuevo-campo">
+         <span>Notas</span>
+         <textarea className="campo" rows={2} value={notas} onChange={(e) => setNotas(e.target.value)} />
+diff --git a/frontend/src/components/ProyectoVista.tsx b/frontend/src/components/ProyectoVista.tsx
+index 36f610f..98d4073 100644
+--- a/frontend/src/components/ProyectoVista.tsx
++++ b/frontend/src/components/ProyectoVista.tsx
+@@ -24,7 +24,7 @@ import { ChipSemaforo, ResumenConfianza } from './Semaforo';
+ import { BarraInferior, type ModuloBarra } from './BarraInferior';
+ import { useVistaModulos } from '../vistaModulos';
+ import { useBarraInferior } from '../barraInferior';
+-import { confirmar } from '../avisos';
++import { confirmar, pedirTexto } from '../avisos';
+ 
+ const TITULO_GRUPO = { material: 'Materiales', mano_obra: 'Mano de obra', equipo: 'Equipo' } as const;
+ const formatoBs = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+@@ -211,6 +211,22 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
+ 
+   const mover = (hacer: () => Promise<ProyectoOut>) => ejecutar(async () => onActualizar(await hacer()));
+ 
++  const pedirCodigo = async (id: number, actual: string) => {
++    const c = await pedirTexto({ titulo: 'Código SICOES', etiqueta: 'Cópialo del Formulario 100', valor: actual, aceptar: 'Guardar' });
++    if (c !== null) void mover(() => api.codigoItem(id, c));
++  };
++
++  const corregirItem = async (it: ProyectoOut['modulos'][number]['items'][number]) => {
++    const aviso = 'Debe coincidir con el documento de la convocatoria.';
++    const descripcion = await pedirTexto({ titulo: `Corregir (1 de 3). ${aviso}`, etiqueta: 'Descripción', valor: it.descripcion, aceptar: 'Siguiente' });
++    if (descripcion === null) return;
++    const unidad = await pedirTexto({ titulo: 'Corregir (2 de 3)', etiqueta: 'Unidad', valor: it.unidad, aceptar: 'Siguiente' });
++    if (unidad === null) return;
++    const cantidad = await pedirTexto({ titulo: 'Corregir (3 de 3)', etiqueta: 'Cantidad', valor: it.cantidad_texto, aceptar: 'Guardar' });
++    if (cantidad === null) return;
++    void mover(() => api.corregirItem(it.id, { descripcion, unidad, cantidad }));
++  };
++
+   const borrarItem = async (id: number, numero: number) => {
+     if (!(await confirmar({ titulo: 'Quitar el ítem', mensaje: `¿Quitar el ítem ${numero} del proyecto? Se pierde su análisis de precios.`, peligro: true, aceptar: 'Quitar' }))) return;
+     await ejecutar(async () => onActualizar(await api.borrarItem(id)));
+@@ -580,6 +596,16 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
+                                       <button type="button" className="boton-hoja" title="Ver el análisis de precio unitario de este ítem (Formulario B-2)"
+                                               onClick={() => setHojaItem(it.id)}>Hoja B-2</button>
+                                     )}
++                                    {it.bloqueado && !esPlantilla && (
++                                      <button type="button" className="enlace" onClick={() => void corregirItem(it)}>Corregir</button>
++                                    )}
++                                    {it.original && (
++                                      <button type="button" className="enlace" onClick={() => void mover(() => api.restaurarItem(it.id))}
++                                              title={`Original: ${it.original.descripcion} | ${it.original.unidad} | ${it.original.cantidad_texto}`}>Corregido · Restaurar</button>
++                                    )}
++                                    {proyecto.modalidad === 'virtual' && (!it.bloqueado || !it.codigo) && (
++                                      <button type="button" className="enlace" onClick={() => void pedirCodigo(it.id, it.codigo ?? '')}>Código SICOES</button>
++                                    )}
+                                     {!it.bloqueado && (
+                                       <>
+                                         <button type="button" className="enlace" onClick={() => { setFormModulo(null); setFormItem({ itemId: it.id }); }}>Editar</button>
+diff --git a/frontend/src/types.ts b/frontend/src/types.ts
+index 8d81908..5e08013 100644
+--- a/frontend/src/types.ts
++++ b/frontend/src/types.ts
+@@ -102,6 +102,7 @@ export interface DatoTecnicoOut {
+ }
+ 
+ export interface ItemOut {
++  original: { descripcion: string; unidad: string; cantidad_texto: string } | null;
+   id: number;
+   numero: number;
+   /** Código del ítem en el SICOES (solo propuestas virtuales). */
+@@ -564,6 +565,8 @@ export interface ProyectoNuevo {
+ }
+ 
+ export interface ProyectoDatos {
++  modalidad?: 'fisica' | 'virtual';
++  cuce?: string | null;
+   nombre?: string;
+   entidad?: string | null;
+   ubicacion?: string | null;

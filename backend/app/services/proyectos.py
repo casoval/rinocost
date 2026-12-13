@@ -1,4 +1,5 @@
 """Lógica de proyectos. Los cálculos viven aquí (servidor = fuente de verdad)."""
+import re
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Optional
 
@@ -13,7 +14,7 @@ from ..db.models import (
 )
 from ..importers.b1_parser import ResultadoB1, normalizar_unidad, parse_cantidad
 from ..importers.spec_parser import ResultadoEspecificaciones, cruzar_con_b1
-from ..schemas import (
+from ..schemas import (NumeracionIn, 
     AlertaOut, ApuProyectoOut, DatoTecnicoOut, DesgloseOut, ItemOut, LineaApuOut, ModuloOut, ProyectoOut, ProyectoResumen,
     RequisitoOut, ResumenConfianzaOut,
 )
@@ -63,7 +64,7 @@ def _apu_out(apu) -> Optional[ApuProyectoOut]:
         semaforo=semaforo_mod.peor_de(_semaforo_linea(l) for l in apu.lineas),
         lineas=[
             LineaApuOut(
-                id=l.id, tipo=l.tipo, descripcion=l.descripcion, unidad=l.unidad, cantidad=_txt(l.cantidad),
+                fecha_precio=l.fecha_del_precio(), id=l.id, tipo=l.tipo, descripcion=l.descripcion, unidad=l.unidad, cantidad=_txt(l.cantidad),
                 precio_unitario=_txt(l.precio_unitario), origen_dato=l.origen_dato,
                 origen_rendimiento=l.origen_rendimiento, requerido_por_pliego=l.requerido_por_pliego,
                 estado=l.estado, fuente=l.fuente, confianza=l.confianza, semaforo=_semaforo_linea(l),
@@ -155,7 +156,7 @@ def a_item_out(it: Item) -> ItemOut:
     """Un ítem listo para la API. Se usa también solo (hoja B-2 y PDF de un ítem) para no armar el proyecto entero."""
     t = total_item(it)
     return ItemOut(
-        id=it.id, numero=it.numero, codigo=it.codigo, descripcion=it.descripcion, unidad=it.unidad,
+        id=it.id, numero=it.numero, codigo=it.codigo, original=it.original, codigo_interno=it.codigo_interno, descripcion=it.descripcion, unidad=it.unidad,
         unidad_normalizada=it.unidad_normalizada,
         cantidad=None if it.cantidad is None else str(it.cantidad),
         cantidad_texto=it.cantidad_texto, pagina=it.pagina, bloqueado=it.bloqueado,
@@ -202,20 +203,32 @@ def precargar_arbol(p: Proyecto) -> None:
         db.info["_origenes_precargados"] = (cargados, cargadas)
 
 
+def codigo_de_modulo(ejemplo: str, n: int, guardado: str) -> str:
+    """«Mod-01» → Mod-01, Mod-02…; el estándar M01 respeta el código que el módulo ya tiene."""
+    m = re.match(r"^(.*?)(\d+)$", ejemplo or "")
+    if ejemplo == "M01" or not m:
+        return guardado
+    ancho = len(m[2]) if m[2].startswith("0") else 1
+    return f"{m[1]}{n:0{ancho}d}"
+
+
 def a_proyecto_out(p: Proyecto) -> ProyectoOut:
     precargar_arbol(p)
     modulos, total, n_items, con_precio = [], Decimal("0"), 0, 0
-    for m in p.modulos:
+    conf = NumeracionIn(**(p.numeracion or {}))
+    for n_mod, m in enumerate(p.modulos, start=1):
         items, total_m, con_m = [], Decimal("0"), 0
-        for it in m.items:
+        for n_it, it in enumerate(m.items, start=1):
             t = total_item(it)
             if t is not None:
                 total_m += t
             if it.precio_unitario is not None:
                 con_m += 1
-            items.append(a_item_out(it))
+            salida = a_item_out(it)
+            salida.etiqueta = f"{n_mod}.{n_it}" if conf.items == "por_modulo" else str(it.numero)
+            items.append(salida)
         modulos.append(
-            ModuloOut(id=m.id, codigo=m.codigo, nombre=m.nombre, orden=m.orden, items=items,
+            ModuloOut(nombre_original=m.nombre_original, id=m.id, codigo=codigo_de_modulo(conf.modulo, n_mod, m.codigo), nombre=m.nombre, orden=m.orden, items=items,
                       total=_dos(total_m) or "0.00", items_con_precio=con_m,
                       editable=not any(it.bloqueado for it in m.items))
         )
@@ -223,6 +236,7 @@ def a_proyecto_out(p: Proyecto) -> ProyectoOut:
         n_items += len(items)
         con_precio += con_m
     return ProyectoOut(
+        numeracion=conf,
         id=p.id, nombre=p.nombre, entidad=p.entidad, ubicacion=p.ubicacion, notas=p.notas,
         archivo_b1=p.archivo_b1, creado_en=p.creado_en, modulos=modulos,
         alertas=[AlertaOut(id=a.id, item_numero=a.item_numero, origen=a.origen, nivel=a.nivel, codigo=a.codigo,
@@ -370,6 +384,10 @@ def editar_datos(db: Session, proyecto: Proyecto, cambios: dict) -> Proyecto:
         proyecto.notas = (cambios["notas"] or "").strip() or None
     if "precio_referencial" in cambios:
         proyecto.precio_referencial = leer_precio_referencial(cambios["precio_referencial"])
+    if cambios.get("modalidad"):
+        proyecto.modalidad = cambios["modalidad"]
+    if "cuce" in cambios:
+        proyecto.cuce = _limpio(cambios["cuce"], 40)
     db.commit()
     return proyecto
 
@@ -419,12 +437,18 @@ def crear_modulo(db: Session, proyecto: Proyecto, nombre: str, codigo: Optional[
 
 def editar_modulo(db: Session, modulo_id: int, cambios: dict) -> Modulo:
     modulo = _modulo(db, modulo_id)
-    _solo_manual(modulo.items)
+    importado = any(it.bloqueado for it in modulo.items)
+    if "codigo" in cambios:
+        _solo_manual(modulo.items)
+    antes = modulo.nombre
     if "nombre" in cambios:
         titulo = _limpio(cambios["nombre"], 200)
         if not titulo:
             raise ValueError("El nombre del módulo no puede quedar vacío.")
         modulo.nombre = titulo
+        if importado:  # el nombre leído del documento se guarda para poder restaurarlo
+            original = modulo.nombre_original or antes
+            modulo.nombre_original = None if titulo == original else original
     if "codigo" in cambios:
         modulo.codigo = _limpio(cambios["codigo"], 20) or modulo.codigo
     db.commit()
@@ -472,6 +496,7 @@ def _siguiente_numero(proyecto: Proyecto) -> int:
 
 def crear_item(
     db: Session, modulo_id: int, descripcion: str, unidad: str, cantidad: Optional[str] = None, origen: str = "manual",
+    codigo: Optional[str] = None,
 ) -> Item:
     """Ítem nuevo al final del módulo. Queda sin precio y sin bloquear: la persona puede cambiarlo cuando quiera."""
     modulo = _modulo(db, modulo_id)
@@ -487,6 +512,8 @@ def crear_item(
         descripcion=texto, descripcion_original=texto, unidad=u, unidad_normalizada=normalizar_unidad(u),
         cantidad=valor, cantidad_texto=mostrado, pagina=0, bloqueado=False, origen=origen,
     )
+    if modulo.proyecto.modalidad == "virtual":
+        item.codigo = _limpio(codigo, 20)
     modulo.items.append(item)
     db.flush()
     _renumerar_si_manual(db, modulo.proyecto_id)
@@ -497,6 +524,8 @@ def crear_item(
 def editar_item(db: Session, item_id: int, cambios: dict) -> Item:
     item = _item(db, item_id)
     _solo_manual([item])
+    if "codigo" in cambios and item.modulo.proyecto.modalidad == "virtual":
+        item.codigo = _limpio(cambios["codigo"], 20)
     if "descripcion" in cambios:
         texto = _limpio(cambios["descripcion"], 1000)
         if not texto:
@@ -509,6 +538,69 @@ def editar_item(db: Session, item_id: int, cambios: dict) -> Item:
         item.unidad, item.unidad_normalizada = u, normalizar_unidad(u)
     if "cantidad" in cambios:
         item.cantidad, item.cantidad_texto = _cantidad(cambios["cantidad"])
+    db.commit()
+    return item
+
+
+def fijar_codigo(db: Session, item_id: int, codigo: Optional[str]) -> Item:
+    """Código SICOES escrito a mano: en ítems propios, o en importados que llegaron sin código."""
+    item = _item(db, item_id)
+    if item.bloqueado and item.codigo:
+        raise ValueError("El código de este ítem viene del documento importado y no se cambia.")
+    if item.modulo.proyecto.modalidad != "virtual":
+        raise ValueError("El código SICOES solo se usa en propuestas virtuales.")
+    item.codigo = _limpio(codigo, 20)
+    db.commit()
+    return item
+
+
+def corregir_item(db: Session, item_id: int, cambios: dict) -> Item:
+    """Corrige un error de lectura en un ítem importado. Guarda lo leído la primera vez y el ítem sigue bloqueado."""
+    item = _item(db, item_id)
+    if not item.bloqueado:
+        raise ValueError("Este ítem es tuyo: usa «Editar».")
+    foto = item.original or {
+        "descripcion": item.descripcion, "descripcion_original": item.descripcion_original, "unidad": item.unidad,
+        "unidad_normalizada": item.unidad_normalizada, "cantidad_texto": item.cantidad_texto,
+        "cantidad": None if item.cantidad is None else str(item.cantidad),
+    }
+    if cambios.get("descripcion") is not None:
+        texto = _limpio(cambios["descripcion"], 1000)
+        if not texto:
+            raise ValueError("La descripción no puede quedar vacía.")
+        item.descripcion = texto
+    if cambios.get("unidad") is not None:
+        u = _limpio(cambios["unidad"], 20)
+        if not u:
+            raise ValueError("La unidad no puede quedar vacía.")
+        item.unidad, item.unidad_normalizada = u, normalizar_unidad(u)
+    if cambios.get("cantidad") is not None:
+        item.cantidad, item.cantidad_texto = _cantidad(cambios["cantidad"])
+    item.original = foto
+    db.commit()
+    return item
+
+
+def restaurar_item(db: Session, item_id: int, campo: Optional[str] = None) -> Item:
+    item = _item(db, item_id)
+    if not item.original:
+        raise ValueError("Este ítem no tiene correcciones.")
+    foto = dict(item.original)
+    if campo:
+        grupos = {"descripcion": ("descripcion", "descripcion_original"), "unidad": ("unidad", "unidad_normalizada"),
+                  "cantidad": ("cantidad", "cantidad_texto")}
+        for c in grupos[campo]:
+            v = foto[c]
+            setattr(item, c, Decimal(v) if c == "cantidad" and v is not None else v)
+        if (item.descripcion, item.unidad, item.cantidad_texto) == (foto["descripcion"], foto["unidad"], foto["cantidad_texto"]):
+            item.original = None
+        db.commit()
+        return item
+    cantidad = foto.pop("cantidad")
+    for campo, valor in foto.items():
+        setattr(item, campo, valor)
+    item.cantidad = None if cantidad is None else Decimal(cantidad)
+    item.original = None
     db.commit()
     return item
 
@@ -543,6 +635,7 @@ def agregar_desde_biblioteca(db: Session, modulo_id: int, elegidos: list[tuple[i
     creados = []
     for apu, cantidad in plan:
         item = crear_item(db, modulo.id, apu.nombre, apu.unidad or apu.unidad_normalizada or "u", cantidad, origen="biblioteca")
+        item.codigo_interno = apu.codigo
         apu_srv.vincular_item(db, item, apu.id, "biblioteca", recordar=False, confirmado=True)
         creados.append(item)
     db.commit()
@@ -591,6 +684,10 @@ def mover_modulo(db: Session, modulo_id: int, direccion: str) -> int:
     _vecino(lista, modulo, direccion)
     for orden, m in enumerate(lista, start=1):
         m.orden = orden
+    # los códigos automáticos (M01, M02…) siguen el nuevo orden; los puestos a mano y los proyectos con ítems del B-1 no se tocan
+    if all(re.match(r"^M\d+$", m.codigo or "") for m in lista) and not any(it.bloqueado for m in lista for it in m.items):
+        for orden, m in enumerate(lista, start=1):
+            m.codigo = f"M{orden:02d}"
     db.flush()
     _renumerar_si_manual(db, modulo.proyecto_id)
     db.commit()

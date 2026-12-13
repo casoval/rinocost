@@ -56,6 +56,8 @@ export function NuevoProyecto({ modelos, ocupado, onCrearBlanco, onImportarB1, o
   const [ubicacion, setUbicacion] = useState('');
   const [notas, setNotas] = useState('');
   const [modelo, setModelo] = useState('predefinido:bolivia_b2');
+  const [virtual, setVirtual] = useState(false);
+  const [cuce, setCuce] = useState('');
   const [archivo, setArchivo] = useState<File | null>(null);
   const entrada = useRef<HTMLInputElement>(null);
 
@@ -68,7 +70,8 @@ export function NuevoProyecto({ modelos, ocupado, onCrearBlanco, onImportarB1, o
     if (como === 'plantilla' && elegida) {
       onAplicarPlantilla(elegida.id, { nombre: nombre.trim(), entidad: entidad.trim(), ubicacion: ubicacion.trim(), notas: notas.trim(), modelo: modeloPl });
     } else if (como === 'blanco') {
-      onCrearBlanco({ nombre: nombre.trim(), entidad: entidad.trim(), ubicacion: ubicacion.trim(), notas: notas.trim(), modelo });
+      onCrearBlanco({ nombre: nombre.trim(), entidad: entidad.trim(), ubicacion: ubicacion.trim(), notas: notas.trim(), modelo,
+        modalidad: virtual ? 'virtual' : 'fisica', cuce: virtual ? cuce.trim() : '' });
     } else if (archivo && como === 'virtual') {
       onImportarVirtual(archivo, nombre, modelo);
     } else if (archivo) {
@@ -134,6 +137,24 @@ export function NuevoProyecto({ modelos, ocupado, onCrearBlanco, onImportarB1, o
           <input className="campo" value={nombre} onChange={(e) => setNombre(e.target.value)} maxLength={200}
                  placeholder="Ej.: Construcción de vivienda familiar" autoFocus required={como === 'blanco'} />
         </label>
+
+        {como === 'blanco' && (
+          <div className="nuevo-fila">
+            <label className="nuevo-campo">
+              <span>Modalidad de la propuesta</span>
+              <select value={virtual ? 'virtual' : 'fisica'} onChange={(e) => setVirtual(e.target.value === 'virtual')}>
+                <option value="fisica">Física (impresa)</option>
+                <option value="virtual">Virtual (SICOES / RUPE)</option>
+              </select>
+            </label>
+            {virtual && (
+              <label className="nuevo-campo">
+                <span>CUCE</span>
+                <input className="campo" value={cuce} onChange={(e) => setCuce(e.target.value)} maxLength={40} />
+              </label>
+            )}
+          </div>
+        )}
 
         {!esArchivo && (
           <>

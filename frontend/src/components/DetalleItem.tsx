@@ -1,3 +1,4 @@
+import { meses } from '../fechas';
 import { useEffect, useRef, useState } from 'react';
 import { api, mensajeDe } from '../api';
 import type { HojaB2Out, ItemOut, LineaApuOut, ModoRecursos, ProyectoOut } from '../types';
@@ -242,6 +243,11 @@ export function DetalleItem({ item, modo, bibliotecaIds, onActualizar, proyecto 
                                          onGuardar={(v) => guardar(() => api.editarLinea(l.id, { precio_unitario: v, aplicar_precio_a_recurso: aplicarPrecio })).then(() => undefined)}
                                          valorBase={l.precio_base}
                                          onRestablecer={() => guardar(() => api.restablecerLinea(l.id, ['precio_unitario'], aplicarPrecio)).then(() => undefined)} />
+                            {l.fecha_precio && (
+                              <small className="tenue" style={{ display: 'block' }} title="Fecha del precio">
+                                {meses(l.fecha_precio) >= 6 ? `⚠ hace ${meses(l.fecha_precio)} meses` : l.fecha_precio.split('-').reverse().join('/')}
+                              </small>
+                            )}
                           </td>
                           <td className="num" title="Cantidad × precio de esta línea, sin indirectos.">{bs(costo.get(l.id) ?? null)}</td>
                           <td>

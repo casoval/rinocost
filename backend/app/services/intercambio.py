@@ -15,6 +15,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..costos import ModeloCostos
+from . import editor_biblioteca
+from . import excel_biblioteca
 from ..db.models import Apu, ApuLinea, Biblioteca, Recurso
 from ..importers.biblioteca_excel import COLUMNAS, ResultadoBiblioteca
 from ..importers.b1_parser import normalizar_unidad
@@ -29,7 +31,7 @@ NOMBRE_TIPO = {"material": "Material", "mano_obra": "Mano de obra", "equipo": "E
 
 
 # ------------------------------------------------------------------ exportar
-def exportar_excel(b: Biblioteca) -> bytes:
+def exportar_excel(b: Biblioteca, db: Session, modelo) -> bytes:
     """Excel en el MISMO formato que importa la app (una fila por recurso de cada ítem): lo que se lleva se puede traer de vuelta."""
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill
@@ -44,17 +46,20 @@ def exportar_excel(b: Biblioteca) -> bytes:
         c.fill = PatternFill("solid", fgColor="1D4F91")
     for a in b.apus:
         if not a.lineas:
-            ws.append([a.nombre, a.unidad, None, None, None, None, None, None, a.codigo])
+            ws.append([a.nombre, a.unidad, None, None, None, None, None, None, a.codigo, excel_biblioteca.ruta_grupo(db, a.grupo_id), a.fecha])
             continue
         for i, l in enumerate(a.lineas):
             ws.append([
                 a.nombre if i == 0 else None, a.unidad if i == 0 else None, NOMBRE_TIPO.get(l.tipo, l.tipo), l.descripcion, l.unidad,
                 None if l.cantidad is None else float(l.cantidad), None if l.precio_unitario is None else float(l.precio_unitario),
                 l.origen_rendimiento, a.codigo if i == 0 else None,
+                excel_biblioteca.ruta_grupo(db, a.grupo_id) if i == 0 else None, a.fecha if i == 0 else None,
+                l.recurso.codigo if l.recurso else None, l.recurso.grupo if l.recurso else None, l.fecha_del_precio(),
             ])
-    for i, ancho in enumerate([46, 14, 16, 30, 10, 12, 16, 22, 12], start=1):
+    for i, ancho in enumerate([46, 14, 16, 30, 10, 12, 16, 22, 12, 24, 12, 16, 18, 16], start=1):
         ws.column_dimensions[get_column_letter(i)].width = ancho
     ws.freeze_panes = "A2"
+    excel_biblioteca.hojas_b1_b2(db, wb, b, modelo, calculo_item)
     info = wb.create_sheet("Instrucciones")
     for linea in [
         f"Biblioteca «{b.nombre}» exportada de RinoCost.",
@@ -133,7 +138,7 @@ def copiar_apus(db: Session, destino: Biblioteca, apu_ids: Sequence[int]) -> tup
         if _existe_apu(destino, o.nombre, o.unidad):
             omitidos.append(f"«{o.nombre}» ({o.unidad or 'sin unidad'}) ya estaba en esta biblioteca: no se tocó.")
             continue
-        copia = Apu(biblioteca_id=destino.id, codigo=o.codigo, nombre=o.nombre, nombre_normalizado=o.nombre_normalizado, unidad=o.unidad,
+        copia = Apu(biblioteca_id=destino.id, fecha=o.fecha, codigo=editor_biblioteca.codigo_item(db, destino.id) or o.codigo, nombre=o.nombre, nombre_normalizado=o.nombre_normalizado, unidad=o.unidad,
                     unidad_normalizada=o.unidad_normalizada, origen_apu_id=o.id)
         for l in o.lineas:
             r = _recurso_en(destino, l.tipo, l.descripcion, l.unidad)

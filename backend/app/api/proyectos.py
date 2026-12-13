@@ -5,11 +5,12 @@ from typing import Literal, Optional
 from fastapi import Body, APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from sqlalchemy.orm import Session
 
-from ..db.models import Item, Modulo, Proyecto
+from ..services import llevar
+from ..db.models import Biblioteca, Item, Modulo, Proyecto
 from ..db.session import get_db
 from ..schemas import (
     ApuLibreOut, ItemMoverIn, MoverIn, ProyectoDuplicarIn, ItemEditIn, ItemNuevoIn, ItemsDeBibliotecaIn, ModuloEditIn, ModuloIn, ProyectoDatosIn, ProyectoNuevoIn,
-    AjusteAplicadoOut, AjusteIn, AjusteOut, PlanPdfOut, AgregarDesdeApuIn, AgregarOut, CompletarOut, OmitirIn, PreguntasOut, RespuestaIn, RespuestaOut, AgregarRecursoIn, ApuBusquedaOut, CandidatoOut, RecursoBusquedaOut, CronogramaIn, CronogramaOut, CronogramaPdfIn, ExportarIn, LineaEditIn, LineaNuevaIn, LineaRestablecerIn, PrecioIn, PrecioRecursoIn, ProyectoOut, ProyectoResumen, VincularAutoIn,
+    AjusteAplicadoOut, AjusteIn, AjusteOut, PlanPdfOut, AgregarDesdeApuIn, AgregarOut, CompletarOut, OmitirIn, PreguntasOut, RespuestaIn, RespuestaOut, AgregarRecursoIn, ApuBusquedaOut, CandidatoOut, RecursoBusquedaOut, CronogramaIn, CronogramaOut, CronogramaPdfIn, ExportarIn, LineaEditIn, LineaNuevaIn, LineaRestablecerIn, PrecioIn, PrecioRecursoIn, ProyectoOut, CodigoSicoesIn, NumeracionIn, LlevarABibliotecaIn, ProyectoResumen, VincularAutoIn,
     VincularAutoOut, VincularIn,
 )
 from ..exportadores.excel import exportar_xlsx
@@ -64,6 +65,7 @@ def crear_en_blanco(datos: ProyectoNuevoIn, db: Session = Depends(get_db)):
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
     proyecto = _convertir_errores(lambda: srv.crear_vacio(db, datos.nombre, datos.entidad, datos.ubicacion, datos.notas, definicion))
+    srv.editar_datos(db, proyecto, {"modalidad": datos.modalidad, "cuce": datos.cuce})
     return srv.a_proyecto_out(proyecto)
 
 
@@ -96,7 +98,7 @@ def borrar_modulo(modulo_id: int, db: Session = Depends(get_db)):
 
 @router.post("/modulos/{modulo_id}/items", response_model=ProyectoOut, status_code=201)
 def crear_item(modulo_id: int, datos: ItemNuevoIn, db: Session = Depends(get_db)):
-    item = _convertir_errores(lambda: srv.crear_item(db, modulo_id, datos.descripcion, datos.unidad, datos.cantidad))
+    item = _convertir_errores(lambda: srv.crear_item(db, modulo_id, datos.descripcion, datos.unidad, datos.cantidad, codigo=datos.codigo))
     return srv.a_proyecto_out(db.get(Proyecto, item.modulo.proyecto_id))
 
 
@@ -135,6 +137,24 @@ def duplicar(proyecto_id: int, datos: Optional[ProyectoDuplicarIn] = None, db: S
 def editar_item(item_id: int, datos: ItemEditIn, db: Session = Depends(get_db)):
     """Cambia descripción, unidad o cantidad de un ítem creado aquí (los del B-1 están bloqueados)."""
     item = _convertir_errores(lambda: srv.editar_item(db, item_id, datos.model_dump(exclude_unset=True)))
+    return srv.a_proyecto_out(db.get(Proyecto, item.modulo.proyecto_id))
+
+
+@router.put("/items/{item_id}/codigo", response_model=ProyectoOut)
+def codigo_item(item_id: int, datos: CodigoSicoesIn, db: Session = Depends(get_db)):
+    item = _convertir_errores(lambda: srv.fijar_codigo(db, item_id, datos.codigo))
+    return srv.a_proyecto_out(db.get(Proyecto, item.modulo.proyecto_id))
+
+
+@router.post("/items/{item_id}/corregir", response_model=ProyectoOut)
+def corregir_item(item_id: int, datos: ItemEditIn, db: Session = Depends(get_db)):
+    item = _convertir_errores(lambda: srv.corregir_item(db, item_id, datos.model_dump(exclude_unset=True)))
+    return srv.a_proyecto_out(db.get(Proyecto, item.modulo.proyecto_id))
+
+
+@router.post("/items/{item_id}/restaurar", response_model=ProyectoOut)
+def restaurar_item(item_id: int, campo: Optional[Literal["descripcion", "unidad", "cantidad"]] = None, db: Session = Depends(get_db)):
+    item = _convertir_errores(lambda: srv.restaurar_item(db, item_id, campo))
     return srv.a_proyecto_out(db.get(Proyecto, item.modulo.proyecto_id))
 
 
@@ -568,3 +588,24 @@ def pdf_b2_del_item(item_id: int, papel: PapelFormulario = "carta", orientacion:
         media_type="application/pdf",
         headers={"Content-Disposition": f'inline; filename="B2-item{item.numero}-{_nombre_seguro(proyecto.nombre)}.pdf"'},
     )
+
+
+@router.post("/{proyecto_id}/a-biblioteca")
+def a_biblioteca(proyecto_id: int, datos: LlevarABibliotecaIn, db: Session = Depends(get_db)):
+    """Sin `acciones_items` solo revisa (no escribe nada); con ellas, guarda."""
+    proyecto = _o_404(db, proyecto_id)
+    b = db.get(Biblioteca, datos.biblioteca_id)
+    if b is None:
+        raise HTTPException(status_code=404, detail="Biblioteca no encontrada.")
+    if datos.acciones_items is None:
+        return _convertir_errores(lambda: llevar.revisar(proyecto, b, datos.item_ids))
+    return _convertir_errores(lambda: llevar.aplicar(db, proyecto, b, datos.acciones_items, datos.acciones_recursos))
+
+
+@router.put("/{proyecto_id}/numeracion", response_model=ProyectoOut)
+def numeracion(proyecto_id: int, datos: NumeracionIn, db: Session = Depends(get_db)):
+    proyecto = _o_404(db, proyecto_id)
+    datos.modulo = datos.modulo.strip()[:12] or "M01"
+    proyecto.numeracion = datos.model_dump()
+    db.commit()
+    return srv.a_proyecto_out(proyecto)

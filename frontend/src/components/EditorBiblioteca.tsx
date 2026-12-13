@@ -1,5 +1,7 @@
+import { AreaNombre } from './AreaNombre';
+import { meses } from '../fechas';
 import { Fragment, useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
-import { api, mensajeDe, urlExportarBiblioteca } from '../api';
+import { api, mensajeDe, urlExportarBiblioteca, URL_PLANTILLA } from '../api';
 import type { ApuBibDetalleOut, ApuResumenOut, BibliotecaOut, GrupoOut, ItemUsoOut, LineaBibOut, ModeloCostos, RecursoBibOut, TipoRecurso, UnidadOut } from '../types';
 import { CalculoItem } from './CalculoItem';
 import { BuscadorBiblioteca } from './BuscadorBiblioteca';
@@ -24,11 +26,15 @@ const LOTE_RECURSOS = 40;
 const bs = (t: string | null) => (t == null ? '—' : Number(t).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
 /** Campo de texto/número que guarda al salir (blur) solo si cambió. */
-function Campo({ valor, onGuardar, etiqueta, num, ancho, lista, placeholder }: {
-  valor: string; onGuardar: (v: string) => void; etiqueta: string; num?: boolean; ancho?: string; lista?: string; placeholder?: string;
+function Campo({ valor, onGuardar, etiqueta, num, ancho, lista, placeholder, largo }: {
+  valor: string; onGuardar: (v: string) => void; etiqueta: string; num?: boolean; ancho?: string; lista?: string; placeholder?: string; largo?: boolean;
 }) {
   const [v, setV] = useState(valor);
   useEffect(() => setV(valor), [valor]);
+  if (largo) return (
+    <AreaNombre aria-label={etiqueta} value={v} className="campo area-nombre" onChange={(e) => setV(e.target.value)}
+      onBlur={() => { if (v.trim() !== valor.trim()) onGuardar(v.trim()); }} />
+  );
   return (
     <input aria-label={etiqueta} value={v} list={lista} placeholder={placeholder} inputMode={num ? 'decimal' : undefined}
       className={num ? 'campo-num' : 'campo'} style={ancho ? { width: ancho } : undefined}
@@ -163,7 +169,8 @@ export function EditorBiblioteca({ biblioteca, bibliotecas, modelos, onVolver, o
         </div>
         <div className="acciones">
           <button type="button" className="boton" onClick={() => void renombrarBiblioteca()}>Renombrar</button>
-          <a className="boton" href={urlExportarBiblioteca(bid)} download title="Descarga un Excel que puedes importar en otra base">Exportar a Excel</a>
+          <a className="boton" href={URL_PLANTILLA} download>Formato de importación</a>
+          <a className="boton" href={urlExportarBiblioteca(bid, modeloClave)} download title="Descarga un Excel que puedes importar en otra base">Exportar a Excel</a>
           <button type="button" className={intercambio ? 'boton primario' : 'boton'} aria-expanded={intercambio} onClick={() => setIntercambio((v) => !v)}>⇄ Traer y llevar</button>
         </div>
       </header>
@@ -295,7 +302,7 @@ function EditorItem({ item, grupos, filas, recursos, unidadesDe, otras, modelo, 
 }) {
   const [destino, setDestino] = useState('');
   const [verCalculo, setVerCalculo] = useState(true);
-  const guardar = async (c: { nombre?: string; unidad?: string; grupo_id?: number | null; codigo?: string }) => {
+  const guardar = async (c: { nombre?: string; unidad?: string; grupo_id?: number | null; codigo?: string; fecha?: string | null }) => {
     try { onItem(await api.edCambiarItem(item.id, c), false); onRecargar(); } catch (e) { onError(e); }
   };
   const linea = async (f: () => Promise<ApuBibDetalleOut>, avisos = false) => { try { onItem(await f(), avisos); onRecargar(); } catch (e) { onError(e); } };
@@ -314,8 +321,9 @@ function EditorItem({ item, grupos, filas, recursos, unidadesDe, otras, modelo, 
   return (
     <article className="tarjeta editor-item" aria-label={`Ítem ${item.nombre}`}>
       <div className="fila-campos">
-        <label>Nombre<Campo valor={item.nombre} etiqueta="Nombre del ítem" ancho="100%" onGuardar={(v) => v && void guardar({ nombre: v })} /></label>
+        <label>Nombre<Campo valor={item.nombre} largo etiqueta="Nombre del ítem" ancho="100%" onGuardar={(v) => v && void guardar({ nombre: v })} /></label>
         <label>Unidad del ítem<Campo valor={item.unidad} etiqueta="Unidad del ítem" lista="u-item" ancho="9em" placeholder="m2, m3, Pza…" onGuardar={(v) => void guardar({ unidad: v })} /></label>
+        <label>Fecha<input type="date" className="campo" key={item.id} defaultValue={item.fecha ?? ''} onBlur={(e) => e.target.value !== (item.fecha ?? '') && void guardar({ fecha: e.target.value || null })} /></label>
         <label>Código<Campo valor={item.codigo ?? ''} etiqueta="Código" ancho="8em" onGuardar={(v) => void guardar({ codigo: v })} /></label>
         <label>Grupo
           <select aria-label="Grupo del ítem" value={item.grupo_id ?? ''} onChange={(e) => void guardar({ grupo_id: e.target.value === '' ? null : Number(e.target.value) })}>
@@ -442,7 +450,9 @@ function PestanaRecursos({ bid, tipo, recursos, unidades, otras, bibliotecas, nu
   void unidades;
   const ok = async (f: Promise<unknown>, texto?: string) => { try { await f; onCambio(); if (texto) onMensaje(texto); } catch (e) { onError(e); } };
   const f = useDeferredValue(filtro.trim().toLowerCase());
-  const lista = useMemo(() => recursos.filter((r) => !f || r.nombre.toLowerCase().includes(f)), [recursos, f]);
+  const [antiguedad, setAntiguedad] = useState('');
+  const lista = useMemo(() => recursos.filter((r) => !f || `${r.nombre} ${r.codigo ?? ''} ${r.grupo ?? ''}`.toLowerCase().includes(f)
+    && (!antiguedad || (antiguedad === 'sin' ? !r.fecha_cotizacion : !!r.fecha_cotizacion && meses(r.fecha_cotizacion) >= Number(antiguedad)))), [recursos, f, antiguedad]);
   const alternar = (id: number) => setMarcados((m) => (m.includes(id) ? m.filter((x) => x !== id) : [...m, id]));
   async function llevar() {
     const b = otras.find((x) => String(x.id) === destino);
@@ -480,25 +490,36 @@ function PestanaRecursos({ bid, tipo, recursos, unidades, otras, bibliotecas, nu
           </span>
         )}
       </div>
-      <div className="tabla-caja"><table className="tabla-apu">
-        <thead><tr><th className="n" /><th className="n">N°</th><th>Nombre</th><th>Unidad</th><th className="num">Precio ref.</th><th title="Los ítems de esta biblioteca donde se usa. Toca uno para abrirlo.">Se usa en (ítems)</th><th /></tr></thead>
+      <select className="campo" value={antiguedad} onChange={(e) => setAntiguedad(e.target.value)} aria-label="Filtrar por antigüedad del precio">
+        <option value="">Cualquier fecha</option>
+        <option value="3">Cotizados hace 3 meses o más</option>
+        <option value="6">Hace 6 meses o más</option>
+        <option value="12">Hace 12 meses o más</option>
+        <option value="sin">Sin fecha</option>
+      </select>
+      <datalist id={`g-${tipo}`}>{[...new Set(recursos.map((r) => r.grupo).filter(Boolean))].map((g) => <option key={g} value={g!} />)}</datalist>
+      <div className="tabla-caja"><table className="tabla-apu tabla-recursos">
+        <thead><tr><th className="n" /><th className="n">N°</th><th>Código</th><th className="col-nombre">Nombre</th><th>Grupo</th><th>Unidad</th><th className="num">Precio ref.</th><th>Cotizado</th><th title="Los ítems de esta biblioteca donde se usa. Toca uno para abrirlo.">Se usa en (ítems)</th><th /></tr></thead>
         <tbody>
-          {lista.length === 0 && <tr><td colSpan={7} className="tenue">Aún no hay {t.plural.toLowerCase()} aquí.</td></tr>}
+          {lista.length === 0 && <tr><td colSpan={10} className="tenue">Aún no hay {t.plural.toLowerCase()} aquí.</td></tr>}
           {lista.slice(0, limite).map((r, i) => (
             <Fragment key={r.id}>
             <tr className={desplegado === r.id ? 'fila-abierta' : undefined}>
               <td className="n"><input type="checkbox" aria-label={`Marcar ${r.nombre}`} checked={marcados.includes(r.id)} onChange={() => alternar(r.id)} /></td>
               <td className="n">{i + 1}</td>
-              <td><Campo valor={r.nombre} etiqueta={`Nombre de ${r.nombre}`} ancho="100%" onGuardar={(v) => v && void ok(api.edCambiarRecurso(r.id, { nombre: v }))} /></td>
+              <td><Campo valor={r.codigo ?? ''} etiqueta={`Código de ${r.nombre}`} ancho="6em" onGuardar={(v) => void ok(api.edCambiarRecurso(r.id, { codigo: v }))} /></td>
+              <td><Campo valor={r.nombre} largo etiqueta={`Nombre de ${r.nombre}`} ancho="100%" onGuardar={(v) => v && void ok(api.edCambiarRecurso(r.id, { nombre: v }))} /></td>
+              <td><Campo valor={r.grupo ?? ''} etiqueta={`Grupo de ${r.nombre}`} lista={`g-${tipo}`} ancho="9em" onGuardar={(v) => void ok(api.edCambiarRecurso(r.id, { grupo: v }))} /></td>
               <td><Campo valor={r.unidad} etiqueta={`Unidad de ${r.nombre}`} lista={`u-${tipo}`} ancho="8em" onGuardar={(v) => v && void ok(api.edCambiarRecurso(r.id, { unidad: v }))} /></td>
               <td className="num"><Campo num valor={r.precio_referencia ?? ''} etiqueta={`Precio de ${r.nombre}`} ancho="7em" onGuardar={(v) => void ok(api.edCambiarRecurso(r.id, { precio_referencia: v === '' ? null : v }))} /></td>
+              <td><input type="date" className="campo" aria-label={`Fecha de cotización de ${r.nombre}`} key={r.fecha_cotizacion} defaultValue={r.fecha_cotizacion ?? ''} onBlur={(e) => e.target.value !== (r.fecha_cotizacion ?? '') && void ok(api.edCambiarRecurso(r.id, { fecha_cotizacion: e.target.value || null }))} /></td>
               <td className="col-usos"><SeUsaEn r={r} numeros={numeros} onIr={onIrAItem} abierto={desplegado === r.id} onAlternar={() => setDesplegado((d) => (d === r.id ? null : r.id))} /></td>
               <td><button type="button" className="quitar" aria-label={`Borrar ${r.nombre}`} onClick={async () => {
                 if (r.usos === 0 || await confirmar({ titulo: 'Borrar el recurso', mensaje: `«${r.nombre}» se usa en ${r.usos} línea(s). Si lo borras, esas líneas conservan su texto pero dejan de estar ligadas al recurso. ¿Borrar?`, peligro: true, aceptar: 'Borrar' })) void ok(api.edBorrarRecurso(r.id, r.usos > 0));
               }}>×</button></td>
             </tr>
             {desplegado === r.id && (
-              <tr className="fila-usos"><td colSpan={7}><ItemsDeRecurso r={r} numeros={numeros} onIr={onIrAItem} onCerrar={() => setDesplegado(null)} onError={onError} /></td></tr>
+              <tr className="fila-usos"><td colSpan={10}><ItemsDeRecurso r={r} numeros={numeros} onIr={onIrAItem} onCerrar={() => setDesplegado(null)} onError={onError} /></td></tr>
             )}
             </Fragment>
           ))}

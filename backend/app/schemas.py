@@ -26,6 +26,7 @@ class DatoTecnicoOut(BaseModel):
 
 
 class LineaApuOut(BaseModel):
+    fecha_precio: Optional[date] = None
     id: int
     tipo: str
     descripcion: str
@@ -100,6 +101,9 @@ class ItemOut(BaseModel):
     id: int
     numero: int
     codigo: Optional[str] = None  # código del ítem en el SICOES (solo propuestas virtuales)
+    original: Optional[dict] = None
+    codigo_interno: Optional[str] = None
+    etiqueta: str = ""  # el número como se muestra: 7 o 2.1
     descripcion: str
     unidad: str
     unidad_normalizada: str
@@ -122,7 +126,14 @@ class ItemOut(BaseModel):
     origen: str = "b1"  # b1 | manual | biblioteca: de dónde viene el ítem (solo los que no son del B-1 se pueden editar)
 
 
+class NumeracionIn(BaseModel):
+    modulo: str = "M01"  # ejemplo del primer módulo: M01, M1, 1, Mod-01
+    items: Literal["corrido", "por_modulo"] = "corrido"
+    ocultar_modulos: bool = False  # solo tiene efecto con un único módulo
+
+
 class ModuloOut(BaseModel):
+    nombre_original: Optional[str] = None
     id: int
     codigo: str
     nombre: str
@@ -149,6 +160,7 @@ class ResumenConfianzaOut(BaseModel):
 
 
 class ProyectoOut(BaseModel):
+    numeracion: NumeracionIn = NumeracionIn()
     id: int
     nombre: str
     entidad: Optional[str]
@@ -255,6 +267,9 @@ class ItemRefOut(BaseModel):
 
 
 class RecursoBibOut(BaseModel):
+    codigo: Optional[str] = None
+    grupo: Optional[str] = None
+    fecha_cotizacion: Optional[date] = None
     id: int
     tipo: str
     nombre: str
@@ -291,6 +306,9 @@ class ResultadoBusquedaOut(BaseModel):
 
 
 class RecursoBibIn(BaseModel):
+    codigo: Optional[str] = None
+    grupo: Optional[str] = None
+    fecha_cotizacion: Optional[date] = None
     tipo: str
     nombre: str
     unidad: str
@@ -310,6 +328,7 @@ class LineaBibOut(BaseModel):
 
 
 class ApuBibDetalleOut(BaseModel):
+    fecha: Optional[date] = None
     id: int
     biblioteca_id: int
     codigo: Optional[str]
@@ -322,6 +341,7 @@ class ApuBibDetalleOut(BaseModel):
 
 
 class ApuBibIn(BaseModel):
+    fecha: Optional[date] = None
     nombre: str
     unidad: str = ""
     grupo_id: Optional[int] = None
@@ -842,6 +862,8 @@ class ExportarIn(BaseModel):
 
 # ---- proyectos en blanco y edición de sus datos, módulos e ítems
 class ProyectoNuevoIn(BaseModel):
+    modalidad: Literal["fisica", "virtual"] = "fisica"
+    cuce: Optional[str] = None
     nombre: str
     entidad: Optional[str] = None
     ubicacion: Optional[str] = None
@@ -855,6 +877,8 @@ class ProyectoDatosIn(BaseModel):
     ubicacion: Optional[str] = None
     notas: Optional[str] = None
     precio_referencial: Optional[str] = None  # vacío = quitarlo
+    modalidad: Optional[Literal["fisica", "virtual"]] = None
+    cuce: Optional[str] = None
 
 
 class ModuloIn(BaseModel):
@@ -868,15 +892,28 @@ class ModuloEditIn(BaseModel):
 
 
 class ItemNuevoIn(BaseModel):
+    codigo: Optional[str] = None
     descripcion: str
     unidad: str
     cantidad: Optional[str] = None
 
 
 class ItemEditIn(BaseModel):
+    codigo: Optional[str] = None
     descripcion: Optional[str] = None
     unidad: Optional[str] = None
     cantidad: Optional[str] = None
+
+
+class LlevarABibliotecaIn(BaseModel):
+    biblioteca_id: int
+    item_ids: list[int] = []
+    acciones_items: Optional[dict[int, Literal["crear", "reemplazar", "omitir"]]] = None
+    acciones_recursos: dict[str, Literal["biblioteca", "actualizar", "aparte"]] = {}
+
+
+class CodigoSicoesIn(BaseModel):
+    codigo: Optional[str] = None
 
 
 class ItemDeBibliotecaIn(BaseModel):

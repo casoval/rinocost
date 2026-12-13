@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from typing import Optional
 
+from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy.orm import Session
 
 from ..costos import ModeloCostos, calcular, controlar_propuesta, validar_modelo
@@ -800,6 +801,7 @@ def aplicar(db: Session, proyecto: Proyecto, ajuste: AjusteIn) -> AjusteAplicado
                     linea.origen_rendimiento = "manual"
                     apu_srv._dato_de_la_persona(linea, "cantidad")
                 if precio != l.precio:
+                    if linea.fecha_precio or "fecha_precio" in linea.__dict__: flag_modified(linea, "fecha_precio")  # ajustar el presupuesto no es cotizar
                     linea.precio_unitario = precio
                     apu_srv._dato_de_la_persona(linea, "precio")
                 apu_srv._estado_linea(linea)

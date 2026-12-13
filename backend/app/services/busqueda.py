@@ -5,6 +5,7 @@ automático no la pisa. Si el ítem ya tiene una línea del mismo recurso (con e
 certificado»), se completa o se mejora esa línea en lugar de duplicarla.
 """
 from __future__ import annotations
+from datetime import date
 
 from decimal import Decimal
 from typing import Optional, Sequence
@@ -260,7 +261,9 @@ def _aplicar(db: Session, item: Item, tipo: str, nombre: str, unidad: str, canti
     apu = _asegurar_apu(db, item)
     if precio is None:  # el mismo recurso ya tiene precio en otro ítem del proyecto
         precio = precios.get(apu_srv.clave_recurso(tipo, nombre))
+    r = db.get(Recurso, recurso_id) if recurso_id else None
     linea = ApuLinea(
+        fecha_precio=r.fecha_cotizacion if r is not None else (None if precio is None else date.today()),
         recurso_id=recurso_id, tipo=tipo, descripcion=nombre, unidad=((unidad or "").strip() or unidad_por_defecto(tipo))[:20],
         cantidad=cantidad, precio_unitario=precio, origen_dato="biblioteca",
         origen_rendimiento=origen_rend if cantidad is not None else "pendiente", requerido_por_pliego=False,

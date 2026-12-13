@@ -79,11 +79,12 @@ def _hoja_b1(wb: Workbook, p: dict) -> dict[int, tuple[int, int]]:
     ws.row_dimensions[5].height = 32
     r, rangos = 6, {}
     for m in p["modulos"]:
-        _banda(ws, r, f"> {m['codigo']} - {m['nombre']}", 7)
-        r += 1
+        if not (p.get("numeracion", {}).get("ocultar_modulos") and len(p["modulos"]) == 1):
+            _banda(ws, r, f"> {m['codigo']} - {m['nombre']}", 7)
+            r += 1
         primera = r
         for it in m["items"]:
-            ws.cell(r, 1, it["numero"])
+            ws.cell(r, 1, it.get("etiqueta", it["numero"]))
             ws.cell(r, 2, it["descripcion"]).alignment = Alignment(wrap_text=True, vertical="top")
             ws.cell(r, 3, it["unidad"])
             cantidad = _f(it.get("cantidad"))
@@ -142,7 +143,7 @@ def _hoja_apu(wb: Workbook, p: dict) -> None:
             apu = it.get("apu")
             if not apu:
                 continue
-            _banda(ws, r, f"ÍTEM {it['numero']} — {it['descripcion']}   [{it['unidad']}]", 9)
+            _banda(ws, r, f"ÍTEM {it.get('etiqueta', it['numero'])} — {it['descripcion']}   [{it['unidad']}]", 9)
             r += 1
             _cabecera(ws, r, ["Tipo", "Recurso", "Unidad", "Cantidad por unidad del ítem", "Precio (Bs)", "Parcial (Bs)",
                               "Origen del rendimiento", "Origen del recurso", "Confianza"])
@@ -227,7 +228,7 @@ def _hoja_supuestos(wb: Workbook, p: dict) -> None:
                 campos = [(c, est[c]) for c in ("cantidad", "precio") if c in est] or [("vínculo", None)]
                 for campo, e in campos:
                     valor = l["cantidad"] if campo == "cantidad" else (l["precio_unitario"] if campo == "precio" else None)
-                    fila = [it["numero"], it["descripcion"], l["descripcion"],
+                    fila = [it.get("etiqueta", it["numero"]), it["descripcion"], l["descripcion"],
                             {"cantidad": "Cantidad", "precio": "Precio"}.get(campo, "Nombre o APU parecido"),
                             _f(valor), l["unidad"], _SEMAFORO[sem][0],
                             f"{e['minimo']} a {e['maximo']}" if e else "", e["n"] if e else "", (e["nota"] if e else l.get("fuente")) or ""]
