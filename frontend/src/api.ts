@@ -391,9 +391,9 @@ export const api = {
     return pedir<ResultadoCopiaOut>(`/bibliotecas/${bid}/fusionar-excel`, { method: 'POST', body: form });
   },
   edRecursosDe: (bid: number, tipo?: TipoRecurso) => pedir<RecursoBibOut[]>(`/bibliotecas/${bid}/recursos${tipo ? `?tipo=${tipo}` : ''}`),
-  edCrearRecurso: (bid: number, r: { tipo: TipoRecurso; nombre: string; unidad: string; precio_referencia: string | null }) =>
+  edCrearRecurso: (bid: number, r: { tipo: TipoRecurso; nombre: string; unidad: string; precio_referencia: string | null; moneda?: string }) =>
     pedir<RecursoBibOut>(`/bibliotecas/${bid}/recursos`, J('POST', r)),
-  edCambiarRecurso: (rid: number, cambios: { nombre?: string; unidad?: string; precio_referencia?: string | null; codigo?: string; grupo?: string; fecha_cotizacion?: string | null }) =>
+  edCambiarRecurso: (rid: number, cambios: { nombre?: string; unidad?: string; precio_referencia?: string | null; codigo?: string; grupo?: string; fecha_cotizacion?: string | null; moneda?: string }) =>
     pedir<RecursoBibOut>(`/bibliotecas/recursos/${rid}`, J('PATCH', cambios)),
   edBorrarRecurso: (rid: number, forzar: boolean) => pedir<void>(`/bibliotecas/recursos/${rid}?forzar=${forzar}`, { method: 'DELETE' }),
   edRecursosDeOtras: (bid: number, q: string, tipo: TipoRecurso) => pedir<RecursoBibOut[]>(`/bibliotecas/${bid}/recursos-de-otras?q=${encodeURIComponent(q)}&tipo=${tipo}`),
@@ -404,7 +404,9 @@ export const api = {
   edBorrarItem: (id: number) => pedir<void>(`/bibliotecas/apus/${id}`, { method: 'DELETE' }),
   edDuplicarItem: (id: number) => pedir<ApuBibDetalleOut>(`/bibliotecas/apus/${id}/duplicar`, J('POST')),
   edAgregarLinea: (id: number, l: LineaNueva) => pedir<ApuBibDetalleOut>(`/bibliotecas/apus/${id}/lineas`, J('POST', l)),
-  edCambiarLinea: (lid: number, c: { cantidad?: string | null; precio_unitario?: string | null; origen_rendimiento?: string }) => pedir<ApuBibDetalleOut>(`/bibliotecas/lineas/${lid}`, J('PATCH', c)),
+  edCambiarLinea: (lid: number, c: { cantidad?: string | null; precio_unitario?: string | null; moneda?: string; origen_rendimiento?: string }) => pedir<ApuBibDetalleOut>(`/bibliotecas/lineas/${lid}`, J('PATCH', c)),
+  /** Vuelve a calcular, con tu cambio de hoy, los precios de la biblioteca que escribiste en esa moneda. */
+  edActualizarCambio: (bid: number, moneda: string) => pedir<{ moneda: string; cambio: string; fuente: string; recursos: number; lineas: number }>(`/bibliotecas/${bid}/actualizar-cambio`, J('POST', { moneda })),
   edBorrarLinea: (lid: number) => pedir<ApuBibDetalleOut>(`/bibliotecas/lineas/${lid}`, { method: 'DELETE' }),
   fijarModeloCostos: (proyectoId: number, modelo: ModeloCostos) =>
     pedir<ProyectoOut>(`/proyectos/${proyectoId}/modelo-costos`, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify(modelo) }),

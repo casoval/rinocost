@@ -7,6 +7,7 @@ import type { ApuBibDetalleOut, ApuResumenOut, BibliotecaOut, GrupoOut, ItemUsoO
 import { CalculoItem } from './CalculoItem';
 import { BuscadorBiblioteca } from './BuscadorBiblioteca';
 import { IntercambioBiblioteca } from './IntercambioBiblioteca';
+import { importe, monedaDeEntrada, monto as bs, nombreMoneda, textoEditable } from '../moneda';
 import './bibliotecas.css';
 import { Ventana } from './Ventana';
 import { confirmar, pedirTexto } from '../avisos';
@@ -29,7 +30,8 @@ const LOTE_RECURSOS = 40;
 const MAX_SUGERENCIAS = 50;
 const PAGINA_ITEMS = 500;  // los ítems llegan por páginas: la primera se ve enseguida y el resto sigue en segundo plano
 type CambiosRecurso = Parameters<typeof api.edCambiarRecurso>[1];
-const bs = (t: string | null) => (t == null ? '—' : Number(t).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+/** Un precio de la biblioteca (en bolivianos) tal como se edita en la moneda que ve la persona: lo que escribe se interpreta en esa moneda. */
+const enMoneda = (t: string | null): string => (t == null ? '' : monedaDeEntrada() ? textoEditable(t).replace(',', '.') : t);
 
 /** Campo de texto/número que guarda al salir (blur) solo si cambió. */
 function Campo({ valor, onGuardar, etiqueta, num, ancho, lista, placeholder, largo }: {
@@ -339,10 +341,10 @@ export function EditorBiblioteca({ biblioteca, bibliotecas, modelos, onVolver, o
                         </span>
                       </button>
                       <div className="costos-fila">
-                        <span className="costo"><small>Costo directo</small><strong>{a.costo == null ? '—' : `Bs ${bs(a.costo)}`}</strong></span>
+                        <span className="costo"><small>Costo directo</small><strong>{importe(a.costo)}</strong></span>
                         {modeloActual && (
                           <span className="costo precio" title={`Con «${modeloActual.nombre}»`}>
-                            <small>Precio</small><strong>{a.precio == null ? '—' : `Bs ${bs(a.precio)}`}</strong>
+                            <small>Precio</small><strong>{importe(a.precio)}</strong>
                           </span>
                         )}
                       </div>
@@ -436,7 +438,7 @@ function EditorItem({ item, grupos, filas, recursos, unidadesDe, otras, modelo, 
                     <tr key={l.id}>
                       <td className="n">{i + 1}</td><td>{l.descripcion}</td><td>{l.unidad}</td>
                       <td className="num"><Campo num valor={l.cantidad ?? ''} etiqueta={`Cantidad de ${l.descripcion}`} ancho="6.5em" onGuardar={(v) => void linea(() => api.edCambiarLinea(l.id, { cantidad: v === '' ? null : v }))} /></td>
-                      <td className="num"><Campo num valor={l.precio_unitario ?? ''} etiqueta={`Precio de ${l.descripcion}`} ancho="6.5em" onGuardar={(v) => void linea(() => api.edCambiarLinea(l.id, { precio_unitario: v === '' ? null : v }))} /></td>
+                      <td className="num"><Campo num valor={enMoneda(l.precio_unitario)} etiqueta={`Precio de ${l.descripcion}`} ancho="6.5em" onGuardar={(v) => void linea(() => api.edCambiarLinea(l.id, { precio_unitario: v === '' ? null : v, moneda: v === '' ? undefined : monedaDeEntrada() }))} /></td>
                       <td className="num">{bs(l.importe)}</td>
                       <td><select aria-label={`Origen del rendimiento de ${l.descripcion}`} value={l.origen_rendimiento} onChange={(e) => void linea(() => api.edCambiarLinea(l.id, { origen_rendimiento: e.target.value }))}>
                         {[...new Set([l.origen_rendimiento, ...ORIGENES])].map((o) => <option key={o} value={o}>{o}</option>)}</select></td>
@@ -455,7 +457,7 @@ function EditorItem({ item, grupos, filas, recursos, unidadesDe, otras, modelo, 
       <div className="resumen-costo">
         <p className="total-item">
           <span>Costo directo{numero ? ` · ítem ${numero}` : ''}</span>
-          <strong>Bs {bs(item.costo_directo)}</strong>
+          <strong>{importe(item.costo_directo)}</strong>
           {item.costo_directo == null && <span className="tenue"> faltan cantidades o precios: no se inventa</span>}
         </p>
         {modelo ? (
@@ -488,18 +490,19 @@ function EditorItem({ item, grupos, filas, recursos, unidadesDe, otras, modelo, 
 }
 
 function NuevaLinea({ tipo, etiqueta, recursos, unidades, onAgregar }: {
-  tipo: TipoRecurso; etiqueta: string; recursos: RecursoBibOut[]; unidades: string[]; onAgregar: (l: { recurso_id?: number; tipo?: TipoRecurso; nombre?: string; unidad?: string; cantidad?: string | null; precio_unitario?: string | null }) => void;
+  tipo: TipoRecurso; etiqueta: string; recursos: RecursoBibOut[]; unidades: string[]; onAgregar: (l: { recurso_id?: number; tipo?: TipoRecurso; nombre?: string; unidad?: string; cantidad?: string | null; precio_unitario?: string | null; moneda?: string }) => void;
 }) {
   const [nombre, setNombre] = useState('');
   const [unidad, setUnidad] = useState('');
   const [cantidad, setCantidad] = useState('');
   const [precio, setPrecio] = useState('');
+  const [precioSugerido, setPrecioSugerido] = useState(''); // el que se rellenó solo al elegir un recurso de la biblioteca
   const existente = recursos.find((r) => r.nombre.toLowerCase() === nombre.trim().toLowerCase() && (!unidad || r.unidad.toLowerCase() === unidad.trim().toLowerCase()))
     ?? recursos.find((r) => r.nombre.toLowerCase() === nombre.trim().toLowerCase());
   const elegirNombre = (v: string) => {
     setNombre(v);
     const r = recursos.find((x) => x.nombre.toLowerCase() === v.trim().toLowerCase());
-    if (r) { setUnidad(r.unidad); setPrecio(r.precio_referencia ?? ''); }
+    if (r) { setUnidad(r.unidad); const p = enMoneda(r.precio_referencia); setPrecio(p); setPrecioSugerido(p); }
   };
   const lista = `rec-${tipo}`;
   // Solo se ofrecen las primeras coincidencias: miles de <option> por cada ítem abierto vuelven pesada la pantalla.
@@ -509,10 +512,13 @@ function NuevaLinea({ tipo, etiqueta, recursos, unidades, onAgregar }: {
   }, [recursos, nombre]);
   const puede = nombre.trim() !== '' && (existente != null || unidad.trim() !== '');
   function agregar() {
+    // Si el precio es el que se rellenó solo, no se manda: el servidor usa el del recurso (con su moneda de origen) y no se redondea de más.
+    const escrito = precio && precio !== precioSugerido ? precio : null;
+    const moneda = escrito ? monedaDeEntrada() : undefined;
     onAgregar(existente && (!unidad || existente.unidad.toLowerCase() === unidad.trim().toLowerCase())
-      ? { recurso_id: existente.id, cantidad: cantidad || null, precio_unitario: precio || null }
-      : { tipo, nombre: nombre.trim(), unidad: unidad.trim(), cantidad: cantidad || null, precio_unitario: precio || null });
-    setNombre(''); setUnidad(''); setCantidad(''); setPrecio('');
+      ? { recurso_id: existente.id, cantidad: cantidad || null, precio_unitario: escrito, moneda }
+      : { tipo, nombre: nombre.trim(), unidad: unidad.trim(), cantidad: cantidad || null, precio_unitario: precio || null, moneda: precio ? monedaDeEntrada() : undefined });
+    setNombre(''); setUnidad(''); setCantidad(''); setPrecio(''); setPrecioSugerido('');
   }
   return (
     <div className="nueva-linea">
@@ -564,8 +570,23 @@ function PestanaRecursos({ bid, tipo, recursos, unidades, otras, bibliotecas, nu
         Tu biblioteca de {t.plural.toLowerCase()}. Se alimenta sola cuando escribes uno nuevo dentro de un ítem, y también puedes crearlos aquí. «Se usa en» te dice de qué ítems viene cada uno.
         Cambiar el nombre, la unidad o el precio actualiza los ítems de esta biblioteca que lo usan (los proyectos ya creados conservan su copia).
       </p>
+      {monedaDeEntrada() && (
+        <p className="tenue">
+          Estás viendo y escribiendo precios en <strong>{nombreMoneda()}</strong>: se guardan en bolivianos con tu cambio de hoy.{' '}
+          <button type="button" className="enlace" title={`Vuelve a calcular, con tu cambio de hoy, lo que escribiste en ${monedaDeEntrada()} (lo escrito en bolivianos no se toca)`}
+                  onClick={() => void (async () => {
+                    try {
+                      const r = await api.edActualizarCambio(bid, monedaDeEntrada()!);
+                      onCambio();
+                      onMensaje(r.recursos + r.lineas === 0 ? `No hay precios escritos en ${r.moneda} en esta biblioteca.` : `Se recalcularon ${r.recursos} recursos y ${r.lineas} líneas al cambio de hoy (Bs ${r.cambio}).`);
+                    } catch (e) { onError(e); }
+                  })()}>
+            Recalcular lo que escribí en {monedaDeEntrada()} al cambio de hoy
+          </button>
+        </p>
+      )}
       <BuscadorBiblioteca bid={bid} tipo={tipo} bibliotecas={bibliotecas} onMensaje={onMensaje} onCambio={onCambio} />
-      <form className="nueva-linea" onSubmit={(e) => { e.preventDefault(); if (nombre.trim() && unidad.trim()) { void ok(onCrear({ tipo, nombre: nombre.trim(), unidad: unidad.trim(), precio_referencia: precio || null }), `«${nombre.trim()}» agregado.`); setNombre(''); setUnidad(''); setPrecio(''); } }}>
+      <form className="nueva-linea" onSubmit={(e) => { e.preventDefault(); if (nombre.trim() && unidad.trim()) { void ok(onCrear({ tipo, nombre: nombre.trim(), unidad: unidad.trim(), precio_referencia: precio || null, moneda: precio ? monedaDeEntrada() : undefined }), `«${nombre.trim()}» agregado.`); setNombre(''); setUnidad(''); setPrecio(''); } }}>
         <input className="campo" aria-label={`Nombre del ${t.singular}`} placeholder={`Nuevo ${t.singular}`} value={nombre} onChange={(e) => setNombre(e.target.value)} />
         <input className="campo" list={`u-${tipo}`} aria-label="Unidad" placeholder="Unidad (elige o escribe)" style={{ width: '14em' }} value={unidad} onChange={(e) => setUnidad(e.target.value)} />
         <input className="campo-num" inputMode="decimal" aria-label="Precio de referencia" placeholder="Precio (opcional)" style={{ width: '11em' }} value={precio} onChange={(e) => setPrecio(e.target.value.replace(',', '.'))} />
@@ -606,7 +627,7 @@ function PestanaRecursos({ bid, tipo, recursos, unidades, otras, bibliotecas, nu
               <td><Campo valor={r.nombre} largo etiqueta={`Nombre de ${r.nombre}`} ancho="100%" onGuardar={(v) => v && void ok(onCambiar(r.id, { nombre: v }))} /></td>
               <td><Campo valor={r.grupo ?? ''} etiqueta={`Grupo de ${r.nombre}`} lista={`g-${tipo}`} ancho="9em" onGuardar={(v) => void ok(onCambiar(r.id, { grupo: v }))} /></td>
               <td><Campo valor={r.unidad} etiqueta={`Unidad de ${r.nombre}`} lista={`u-${tipo}`} ancho="8em" onGuardar={(v) => v && void ok(onCambiar(r.id, { unidad: v }))} /></td>
-              <td className="num"><Campo num valor={r.precio_referencia ?? ''} etiqueta={`Precio de ${r.nombre}`} ancho="7em" onGuardar={(v) => void ok(onCambiar(r.id, { precio_referencia: v === '' ? null : v }))} /></td>
+              <td className="num"><Campo num valor={enMoneda(r.precio_referencia)} etiqueta={`Precio de ${r.nombre}`} ancho="7em" onGuardar={(v) => void ok(onCambiar(r.id, { precio_referencia: v === '' ? null : v, moneda: v === '' ? undefined : monedaDeEntrada() }))} /></td>
               <td><CampoFecha className="campo" etiqueta={`Fecha de cotización de ${r.nombre}`} key={r.fecha_cotizacion} valor={r.fecha_cotizacion ?? ''} alConfirmar={(v) => void ok(onCambiar(r.id, { fecha_cotizacion: v || null }))} /></td>
               <td className="col-usos"><SeUsaEn r={r} numeros={numeros} onIr={onIrAItem} abierto={desplegado === r.id} onAlternar={() => setDesplegado((d) => (d === r.id ? null : r.id))} /></td>
               <td><button type="button" className="quitar" aria-label={`Borrar ${r.nombre}`} onClick={async () => {

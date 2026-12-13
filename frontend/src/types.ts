@@ -585,7 +585,7 @@ export type TipoBusqueda = 'item' | TipoRecurso
 export interface ResultadoBusqueda { tipo: TipoBusqueda; id: number; nombre: string; unidad: string; biblioteca_id: number; biblioteca_nombre: string; es_de_esta: boolean; ya_esta: boolean; valor: string | null; detalle: string }
 export interface LineaBibOut { id: number; recurso_id: number | null; tipo: TipoRecurso; descripcion: string; unidad: string; cantidad: string | null; precio_unitario: string | null; importe: string | null; origen_rendimiento: string }
 export interface ApuBibDetalleOut { fecha: string | null; id: number; biblioteca_id: number; codigo: string | null; nombre: string; unidad: string; grupo_id: number | null; costo_directo: string | null; lineas: LineaBibOut[]; avisos: string[] }
-export interface LineaNueva { recurso_id?: number; tipo?: TipoRecurso; nombre?: string; unidad?: string; cantidad?: string | null; precio_unitario?: string | null; origen_rendimiento?: string }
+export interface LineaNueva { recurso_id?: number; tipo?: TipoRecurso; nombre?: string; unidad?: string; cantidad?: string | null; precio_unitario?: string | null; moneda?: string; origen_rendimiento?: string }
 
 export interface HojaB2Linea { n: number; id: number | null; descripcion: string; unidad: string; cantidad: string | null; precio_unitario: string | null; costo: string | null }
 export interface HojaB2Paso { codigo: string; etiqueta: string; porcentaje: string; bases: string[]; base_valor: string | null; importe: string | null }

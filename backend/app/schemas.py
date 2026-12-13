@@ -409,6 +409,7 @@ class RecursoBibIn(BaseModel):
     nombre: str
     unidad: str
     precio_referencia: Optional[Decimal] = None
+    moneda: Optional[str] = None  # moneda en la que se escribió el precio (vacío = bolivianos)
 
 
 class LineaBibOut(BaseModel):
@@ -451,6 +452,7 @@ class LineaBibIn(BaseModel):
     unidad: Optional[str] = None
     cantidad: Optional[Decimal] = None
     precio_unitario: Optional[Decimal] = None
+    moneda: Optional[str] = None  # moneda en la que se escribió el precio (vacío = bolivianos)
     origen_rendimiento: str = "manual"
 
 

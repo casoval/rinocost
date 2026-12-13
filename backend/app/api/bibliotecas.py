@@ -65,6 +65,18 @@ def _o_404(db: Session, biblioteca_id: int) -> Biblioteca:
     return b
 
 
+class CambioBibIn(BaseModel):
+    moneda: str
+
+
+@router.post("/{biblioteca_id}/actualizar-cambio")
+def actualizar_cambio(biblioteca_id: int, datos: CambioBibIn, db: Session = Depends(get_db)) -> dict:
+    """Vuelve a calcular, con tu cambio de hoy, los precios de esta biblioteca que escribiste en esa moneda (lo escrito en bolivianos no se toca)."""
+    b = _o_404(db, biblioteca_id)
+    with _errores():
+        return ed.actualizar_precios_desde_origen(db, b, datos.moneda)
+
+
 @router.get("/{biblioteca_id}/apus", response_model=list[ApuResumenOut])
 def apus(biblioteca_id: int, modelo: Optional[str] = None, db: Session = Depends(get_db),
          despues: Optional[int] = None, limite: Annotated[Optional[int], Query(ge=1, le=1000)] = None,
@@ -156,6 +168,7 @@ class RecursoCambios(BaseModel):
     nombre: Optional[str] = None
     unidad: Optional[str] = None
     precio_referencia: Optional[Decimal] = None
+    moneda: Optional[str] = None  # moneda en la que se escribió el precio (vacío = bolivianos)
 
 
 class ApuCambios(BaseModel):
@@ -168,6 +181,7 @@ class ApuCambios(BaseModel):
 class LineaCambios(BaseModel):
     cantidad: Optional[Decimal] = None
     precio_unitario: Optional[Decimal] = None
+    moneda: Optional[str] = None  # moneda en la que se escribió el precio (vacío = bolivianos)
     origen_rendimiento: Optional[str] = None
 
 
@@ -229,7 +243,7 @@ def recursos(biblioteca_id: int, tipo: Optional[str] = None, q: Optional[str] = 
 @router.post("/{biblioteca_id}/recursos", response_model=RecursoBibOut, status_code=201)
 def crear_recurso(biblioteca_id: int, datos: RecursoBibIn, db: Session = Depends(get_db)):
     with _errores():
-        return _recurso_out(ed.crear_recurso(db, _o_404(db, biblioteca_id), datos.tipo, datos.nombre, datos.unidad, datos.precio_referencia, datos.codigo, datos.grupo, datos.fecha_cotizacion))
+        return _recurso_out(ed.crear_recurso(db, _o_404(db, biblioteca_id), datos.tipo, datos.nombre, datos.unidad, datos.precio_referencia, datos.codigo, datos.grupo, datos.fecha_cotizacion, datos.moneda))
 
 
 @router.get("/{biblioteca_id}/recursos-de-otras", response_model=list[RecursoBibOut])
@@ -250,7 +264,7 @@ def cambiar_recurso(recurso_id: int, datos: RecursoCambios, db: Session = Depend
     r = _recurso_404(db, recurso_id)
     with _errores():
         ed.actualizar_recurso(db, r, datos.nombre, datos.unidad, datos.precio_referencia, "precio_referencia" in datos.model_fields_set,
-                              datos.model_dump(exclude_unset=True, include={"codigo", "grupo", "fecha_cotizacion"}))
+                              datos.model_dump(exclude_unset=True, include={"codigo", "grupo", "fecha_cotizacion"}), datos.moneda)
     return _recurso_out(r)
 
 
@@ -300,7 +314,7 @@ def agregar_linea(apu_id: int, datos: LineaBibIn, db: Session = Depends(get_db))
     a = _apu_404(db, apu_id)
     with _errores():
         _l, avisos = ed.agregar_linea(db, a, recurso_id=datos.recurso_id, tipo=datos.tipo, nombre=datos.nombre, unidad=datos.unidad,
-                                      cantidad=datos.cantidad, precio=datos.precio_unitario, origen_rendimiento=datos.origen_rendimiento)
+                                      cantidad=datos.cantidad, precio=datos.precio_unitario, origen_rendimiento=datos.origen_rendimiento, moneda=datos.moneda)
     return _detalle(a, avisos)
 
 
@@ -311,7 +325,7 @@ def cambiar_linea(linea_id: int, datos: LineaCambios, db: Session = Depends(get_
         raise HTTPException(status_code=404, detail="Línea no encontrada.")
     with _errores():
         ed.actualizar_linea(db, l, datos.cantidad, datos.precio_unitario, datos.origen_rendimiento,
-                            "cantidad" in datos.model_fields_set, "precio_unitario" in datos.model_fields_set)
+                            "cantidad" in datos.model_fields_set, "precio_unitario" in datos.model_fields_set, datos.moneda)
     return _detalle(l.apu)
 
 

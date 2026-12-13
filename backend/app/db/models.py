@@ -242,6 +242,9 @@ class Recurso(Base):
     grupo: Mapped[Optional[str]] = mapped_column(String(100))
     fecha_cotizacion: Mapped[Optional[date]] = mapped_column(Date)
     actualizado_en: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), default=_ahora, onupdate=_ahora)
+    # Si la persona escribió el precio en otra moneda: cuál y cuánto escribió (el precio en bolivianos sale de ahí con el cambio de ese día).
+    moneda_origen: Mapped[Optional[str]] = mapped_column(String(3))
+    monto_origen: Mapped[Optional[float]] = mapped_column(Numeric(18, 4))
 
 
 class Unidad(Base):

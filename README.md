@@ -1039,8 +1039,11 @@ que puedan **bajarla completa**; el sistema debe poder retirar una biblioteca. N
   Siguen en bolivianos: propuesta virtual/RUPE, hoja B-2 en pantalla, preguntas, ajuste del presupuesto, editor de bibliotecas.
 - **Frontend:** `src/moneda.ts` (vista, formato, entrada de precios) reemplaza a varias copias de `bs()`; `monedaContexto.tsx`; pantalla «Monedas» (`PanelMonedas`); control `MonedaProyecto` con vista de referencia
   temporal (no guarda y no deja editar). **Regla: nunca mostrar un número convertido donde lo que se escribe se interpreta como bolivianos.**
-- **Al desplegar:** `alembic upgrade head` (`0016`), pulsar «Actualizar» en la pantalla Monedas y **revisar `ConfiguracionIa.tipo_cambio_bob_usd`** (el valor por defecto 6,96 está desactualizado: el dólar oficial pasó de 11).
-- **Pruebas:** `tests/test_monedas_fuentes.py`, `test_monedas_api.py`, `test_monedas_exportar.py`, `src/moneda.test.ts`. `test_calculadoras_ampliadas` falla desde antes (401 sin sesión); no es de esta función.
+- **Al desplegar:** `alembic upgrade head` (`0016` y `0017`), pulsar «Actualizar» en la pantalla Monedas y **revisar `ConfiguracionIa.tipo_cambio_bob_usd`** (el valor por defecto 6,96 está desactualizado: el dólar oficial pasó de 11).
+- **Bibliotecas en otra moneda (migración `0017`):** `recurso.moneda_origen/monto_origen`. En el editor de bibliotecas lo que se escribe se interpreta en la moneda que la persona ve (con SU cambio de hoy), se guarda en
+  bolivianos y se recuerda lo escrito (recursos y líneas; duplicar y copiar lo conservan; una línea sin precio propio hereda el del recurso con su origen). `POST /bibliotecas/{id}/actualizar-cambio {moneda}` recalcula,
+  con el cambio de hoy, solo lo escrito en esa moneda (botón «Recalcular lo que escribí en USD al cambio de hoy»). El precio que se rellena solo al elegir un recurso existente no se reenvía.
+- **Pruebas:** `tests/test_monedas_fuentes.py`, `test_monedas_api.py`, `test_monedas_exportar.py`, `test_monedas_bibliotecas.py`, `src/moneda.test.ts`. `test_calculadoras_ampliadas` falla desde antes (401 sin sesión); no es de esta función.
 
 
 **10-dic-2026 — Primer despliegue en producción de la versión con cuentas (servidor Linux, PostgreSQL)**
