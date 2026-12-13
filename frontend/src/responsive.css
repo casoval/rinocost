@@ -4,7 +4,18 @@
    ===================================================================================== */
 
 /* ---- Barra de archivo (Abrir / Guardar / Exportar) ---- */
-.barra-archivo { display:flex; flex-wrap:wrap; gap:8px; padding:8px 0; }
+.barra-archivo { position:relative; display:flex; justify-content:flex-end; padding:6px 0; }
+.menu-archivo { position:absolute; top:calc(100% - 2px); right:0; z-index:40; min-width:260px; max-width:calc(100vw - 24px); padding:6px;
+  background:var(--superficie); border:1px solid var(--linea); border-radius:10px; box-shadow:0 10px 28px rgba(0,0,0,.18); }
+.menu-archivo-grupo { display:flex; flex-direction:column; padding:4px 0; }
+.menu-archivo-grupo + .menu-archivo-grupo { border-top:1px solid var(--linea); }
+.menu-archivo-titulo { padding:4px 10px; font-size:.72rem; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--tenue, #667); }
+.menu-archivo-item { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:8px 10px; border:0; border-radius:6px;
+  background:none; color:var(--tinta); font:inherit; text-align:left; cursor:pointer; }
+.menu-archivo-item:hover, .menu-archivo-item:focus-visible { background:color-mix(in srgb, var(--obra, #c60) 14%, transparent); outline:none; }
+.menu-archivo-item kbd { font:inherit; font-size:.76rem; opacity:.6; }
+/* Con la cinta arriba, «Archivo» ya está en la cinta: no se repite en la página (el menú sigue activo para los atajos) */
+@media (min-width:801px) { :root[data-menu-pos="arriba"][data-menu-cinta="si"] .barra-archivo { display:none; } }
 
 /* Nada debe ensanchar la página: lo que no cabe se envuelve o se desliza dentro de su propia caja */
 html, body { max-width:100%; overflow-x:hidden; }
@@ -25,7 +36,9 @@ img, svg, video, canvas { max-width:100%; }
   .principal input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), .principal select, .principal textarea { font-size:16px; min-height:40px; }
 
   /* Las filas de botones y cabeceras se envuelven en vez de empujar el ancho */
-  .barra-archivo .boton { flex:1 1 auto; }
+  .barra-archivo { padding:0; }
+  .menu-archivo { position:fixed; left:12px; right:12px; top:auto; bottom:12px; max-width:none; }
+  .menu-archivo-item { min-height:44px; }
   .principal h1, .principal h2, .principal h3 { overflow-wrap:anywhere; }
 
   /* Tablas de datos: deslizan de lado dentro de su caja */
@@ -109,4 +122,32 @@ img, svg, video, canvas { max-width:100%; }
 @media (min-width:801px) and (max-width:1100px) {
   .principal { padding-left:16px; padding-right:16px; }
   .modelos-rejilla { grid-template-columns:minmax(210px,250px) minmax(0,1fr); }
+}
+
+/* ---- Con la cinta arriba (menú arriba + cinta, pantalla > 800 px) los comandos viven en la cinta: no se repiten en la página ---- */
+.menu-mas { position:relative; display:inline-block; }
+.menu-mas-lista { right:auto; left:0; }
+.menu-archivo-item.peligro-item { color:var(--error, #b3261e); }
+@media (max-width:800px) { .menu-mas-lista { position:fixed; left:12px; right:12px; top:auto; bottom:12px; max-width:none; } }
+@media (min-width:801px) {
+  :root[data-menu-pos="arriba"][data-menu-cinta="si"] .pestanas-proyecto,   /* secciones: ya están en la cinta */
+  :root[data-menu-pos="arriba"][data-menu-cinta="si"] .pestanas-bib,         /* Bibliotecas / Plantillas */
+  :root[data-menu-pos="arriba"][data-menu-cinta="si"] .cabecera .acciones .menu-mas,   /* editar datos, plantilla, duplicar, eliminar */
+  :root[data-menu-pos="arriba"][data-menu-cinta="si"] .cabecera .acciones .btn-ajustar,
+  :root[data-menu-pos="arriba"][data-menu-cinta="si"] .barra-inf .bi-vista,   /* ver en lista / pestañas */
+  :root[data-menu-pos="arriba"][data-menu-cinta="si"] .barra-inf .bi-btn,     /* contraer / expandir */
+  :root[data-menu-pos="arriba"][data-menu-cinta="si"] .barra-inf .bi-nuevo,
+  :root[data-menu-pos="arriba"][data-menu-cinta="si"] .barra-inf .bi-mas { display:none; }
+  /* «Descargar» sigue montado para que la cinta abra su menú, pero sin repetir el botón */
+  :root[data-menu-pos="arriba"][data-menu-cinta="si"] .cabecera-der { position:relative; }
+  :root[data-menu-pos="arriba"][data-menu-cinta="si"] .cabecera .descargas { position:static; }
+  :root[data-menu-pos="arriba"][data-menu-cinta="si"] .cabecera .descargas > .boton { display:none; }
+}
+
+/* ---- Cinta arriba: la fila de pestañas recorta lo que sale de ella (overflow), así que el menú de la cuenta
+        se dibuja fijo en la pantalla, justo bajo la fila de pestañas, y queda por encima de la cinta ---- */
+@media (min-width:801px) {
+  :root[data-menu-pos="arriba"][data-menu-cinta="si"] .cuenta-menu {
+    position:fixed; top:calc(var(--cinta-tabs-h, 36px) + 4px); right:10px; left:auto; bottom:auto; z-index:300;
+  }
 }

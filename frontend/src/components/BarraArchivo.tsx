@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { EVENTO_ARCHIVO, GRUPOS_ARCHIVO, type AccionArchivo } from '../archivo';
 import { EVENTO_SESION_VENCIDA } from '../api';
 import { rastrear } from '../actividad';
 
@@ -17,7 +18,10 @@ async function pedirSinRastro(ruta: string, init?: RequestInit) {
 const pedir = (ruta: string, init?: RequestInit) => rastrear(`/archivos${ruta}`, init?.method ?? 'GET', pedirSinRastro(ruta, init));
 
 export default function BarraArchivo({ proyecto, onAbierto, onMensaje }: Props) {
-  const entrada = useRef<HTMLInputElement>(null);
+  const entradaRino = useRef<HTMLInputElement>(null);
+  const entradaDdp = useRef<HTMLInputElement>(null);
+  const caja = useRef<HTMLDivElement>(null);
+  const [abierto, setAbierto] = useState(false);
   const fallo = (e: unknown) => {
     if ((e as Error).name !== 'AbortError') onMensaje((e as Error).message, true);
   };
@@ -65,27 +69,71 @@ export default function BarraArchivo({ proyecto, onAbierto, onMensaje }: Props) 
     }
   }
 
+  const hacer = (a: AccionArchivo) => {
+    setAbierto(false);
+    if (a === 'abrir') entradaRino.current?.click();
+    else if (a === 'importar') entradaDdp.current?.click();
+    else if (a === 'guardar') void guardar('rino');
+    else if (a === 'guardarComo') void guardar('rino', true);
+    else if (a === 'exportar') void guardar('ddp');
+  };
+  const hacerRef = useRef(hacer);
+  hacerRef.current = hacer;
+
+  // La cinta de la barra superior y los atajos usan las mismas acciones que el menú
   useEffect(() => {
+    const pedida = (e: Event) => hacerRef.current((e as CustomEvent<AccionArchivo>).detail);
     const tecla = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey)) return;
       const k = e.key.toLowerCase();
-      if (k === 's') { e.preventDefault(); void guardar('rino', e.shiftKey); }
-      if (k === 'o') { e.preventDefault(); entrada.current?.click(); }
+      if (k === 's') { e.preventDefault(); hacerRef.current(e.shiftKey ? 'guardarComo' : 'guardar'); }
+      if (k === 'o') { e.preventDefault(); hacerRef.current('abrir'); }
     };
+    window.addEventListener(EVENTO_ARCHIVO, pedida);
     window.addEventListener('keydown', tecla);
-    return () => window.removeEventListener('keydown', tecla);
-  });
+    return () => { window.removeEventListener(EVENTO_ARCHIVO, pedida); window.removeEventListener('keydown', tecla); };
+  }, []);
+
+  // El menú se cierra al pulsar fuera o con Escape
+  useEffect(() => {
+    if (!abierto) return;
+    const fuera = (e: MouseEvent) => { if (!caja.current?.contains(e.target as Node)) setAbierto(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setAbierto(false); };
+    document.addEventListener('mousedown', fuera);
+    document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', fuera); document.removeEventListener('keydown', esc); };
+  }, [abierto]);
+
+  const alElegir = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (f) void abrir(f);
+  };
 
   return (
-    <div className="barra-archivo" role="toolbar" aria-label="Archivo">
-      <button type="button" className="boton" onClick={() => entrada.current?.click()} title="Ctrl+O">Abrir (.rino o PRESCOM)</button>
-      {proyecto && (<>
-        <button type="button" className="boton" onClick={() => void guardar('rino')} title="Ctrl+S">Guardar</button>
-        <button type="button" className="boton" onClick={() => void guardar('rino', true)}>Guardar como…</button>
-        <button type="button" className="boton" onClick={() => void guardar('ddp')}>Exportar a PRESCOM</button>
-      </>)}
-      <input ref={entrada} type="file" accept=".rino,.ddp" hidden
-        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void abrir(f); }} />
+    <div className="barra-archivo" ref={caja}>
+      <button type="button" className="boton menu-archivo-btn" aria-haspopup="menu" aria-expanded={abierto} onClick={() => setAbierto((a) => !a)}>
+        Archivo <span aria-hidden="true">▾</span>
+      </button>
+      {abierto && (
+        <div className="menu-archivo" role="menu" aria-label="Archivo">
+          {GRUPOS_ARCHIVO.map((g) => {
+            const acciones = g.acciones.filter((a) => proyecto || !a.conProyecto);
+            return (
+              <div key={g.titulo} className="menu-archivo-grupo" role="group" aria-label={g.titulo}>
+                <span className="menu-archivo-titulo">{g.titulo}</span>
+                {acciones.map((a) => (
+                  <button key={a.id} type="button" role="menuitem" className="menu-archivo-item" title={a.ayuda} onClick={() => hacer(a.id)}>
+                    <span>{a.titulo}</span>{a.atajo && <kbd>{a.atajo}</kbd>}
+                  </button>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <input ref={entradaRino} type="file" accept=".rino" hidden onChange={alElegir} />
+      <input ref={entradaDdp} type="file" accept=".ddp" hidden onChange={alElegir} />
     </div>
   );
 }
