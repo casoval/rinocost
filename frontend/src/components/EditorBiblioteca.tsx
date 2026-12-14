@@ -1,6 +1,6 @@
 import { AreaNombre } from './AreaNombre';
 import { meses } from '../fechas';
-import { Fragment, useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { api, mensajeDe, urlExportarBiblioteca, URL_PLANTILLA } from '../api';
 import type { ApuBibDetalleOut, ApuResumenOut, BibliotecaOut, GrupoOut, ItemUsoOut, LineaBibOut, ModeloCostos, RecursoBibOut, TipoRecurso, UnidadOut } from '../types';
 import { CalculoItem } from './CalculoItem';
@@ -23,6 +23,9 @@ const ORIGENES = ['manual', 'medido', 'calculado', 'similar', 'comunitario', 're
 // Se dibujan pocas filas a la vez: cada fila trae varios campos editables y dibujar cientos de golpe se siente pesado.
 const LOTE_ITEMS = 40;
 const LOTE_RECURSOS = 40;
+const MAX_SUGERENCIAS = 50;
+const PAGINA_ITEMS = 500;  // los ítems llegan por páginas: la primera se ve enseguida y el resto sigue en segundo plano
+type CambiosRecurso = Parameters<typeof api.edCambiarRecurso>[1];
 const bs = (t: string | null) => (t == null ? '—' : Number(t).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
 /** Campo de texto/número que guarda al salir (blur) solo si cambió. */
@@ -70,11 +73,58 @@ export function EditorBiblioteca({ biblioteca, bibliotecas, modelos, onVolver, o
   const avisar = (texto: string, error = false) => setMsg({ texto, error });
   const fallo = (e: unknown) => avisar(mensajeDe(e), true);
 
-  const recargar = useCallback(async () => {
-    const [g, a, r, u] = await Promise.all([api.edGrupos(bid), api.edApusDe(bid, modeloClave || undefined), api.edRecursosDe(bid), api.edUnidades()]);
-    setGrupos(g); setApus(a); setRecursos(r); setUnidades(u);
+  const [cargando, setCargando] = useState(false);
+  const carga = useRef(0);  // número de la carga en curso: una nueva (u otro modelo) descarta la anterior
+  const tocados = useRef(new Map<number, ApuResumenOut | null>());  // cambiados o borrados (null) mientras se cargaba
+  const hayItems = useRef(false);
+
+  const cargarItems = useCallback(async () => {
+    const turno = ++carga.current;
+    tocados.current.clear();
+    const progresivo = !hayItems.current;  // la primera vez se va mostrando; después se reemplaza al final, sin parpadeo
+    const conCambios = (l: ApuResumenOut[]) => l.flatMap((a) => { const t = tocados.current.get(a.id); return t === null ? [] : [t ?? a]; });
+    setCargando(true);
+    try {
+      let todos: ApuResumenOut[] = [];
+      for (let despues: number | undefined; ;) {
+        const pagina = await api.edApusDe(bid, modeloClave || undefined, { despues, limite: PAGINA_ITEMS });
+        if (carga.current !== turno) return;
+        todos = todos.concat(pagina);
+        if (pagina.length < PAGINA_ITEMS) break;
+        despues = pagina[pagina.length - 1].id;
+        if (progresivo) { hayItems.current = true; setApus(conCambios(todos)); }
+      }
+      const vistos = new Set(todos.map((a) => a.id));
+      const nuevos = [...tocados.current.values()].filter((a): a is ApuResumenOut => a != null && !vistos.has(a.id));
+      hayItems.current = true;
+      setApus([...conCambios(todos), ...nuevos]);
+    } finally {
+      if (carga.current === turno) setCargando(false);
+    }
   }, [bid, modeloClave]);
-  useEffect(() => { recargar().catch(fallo); }, [recargar]);
+  useEffect(() => () => { carga.current++; }, []);  // al salir se dejan de pedir páginas
+
+  const cargarGrupos = () => api.edGrupos(bid).then(setGrupos).catch(fallo);
+  const cargarRecursos = () => api.edRecursosDe(bid).then(setRecursos).catch(fallo);
+  const cargarUnidades = () => api.edUnidades().then(setUnidades).catch(fallo);
+  /** Todo de nuevo: solo para lo que cambia muchas cosas a la vez (traer de un Excel o de otra biblioteca). */
+  const recargar = async () => { await Promise.all([cargarGrupos(), cargarRecursos(), cargarUnidades(), cargarItems()]); };
+  useEffect(() => { void cargarGrupos(); void cargarRecursos(); void cargarUnidades(); }, [bid]);
+  useEffect(() => { cargarItems().catch(fallo); }, [cargarItems]);
+
+  /** Vuelve a pedir SOLO esos ítems y los pone en su sitio en la lista (o al final, si son nuevos). */
+  async function refrescarItems(filtro: { ids?: number[]; recurso_id?: number }) {
+    try {
+      const nuevos = await api.edApusDe(bid, modeloClave || undefined, filtro);
+      const porId = new Map(nuevos.map((a) => [a.id, a]));
+      nuevos.forEach((a) => tocados.current.set(a.id, a));
+      setApus((previos) => {
+        const vistos = new Set(previos.map((a) => a.id));
+        return [...previos.map((a) => porId.get(a.id) ?? a), ...(filtro.ids ? nuevos.filter((a) => !vistos.has(a.id)) : [])];
+      });
+    } catch (e) { fallo(e); }
+  }
+
   useEffect(() => {
     // La ventana ampliada también se abre desde las pestañas de recursos («Se usa en»): ahí solo hace falta ese ítem.
     if (pestana !== 'items' && ventanaId == null) { setDetalles({}); return; }  // al volver de editar recursos se vuelven a leer
@@ -90,8 +140,42 @@ export function EditorBiblioteca({ biblioteca, bibliotecas, modelos, onVolver, o
     return m;
   }, [unidades]);
 
-  async function tras<T>(accion: Promise<T>, ok?: string) {
-    try { const r = await accion; await recargar(); onCambio(); if (ok) avisar(ok); return r; } catch (e) { fallo(e); return undefined; }
+  async function tras<T>(accion: Promise<T>) {
+    try { return await accion; } catch (e) { fallo(e); return undefined; }
+  }
+  /** Un ítem cambió: se actualiza su fila y solo lo que ese cambio puede afectar. */
+  function itemCambiado(d: ApuBibDetalleOut, afecta: { recursos?: boolean; grupos?: boolean; unidades?: boolean } = {}) {
+    void refrescarItems({ ids: [d.id] });
+    if (afecta.recursos) { void cargarRecursos(); onCambio(); }
+    else setRecursos((rs) => rs.map((r) => (r.en_items.some((i) => i.id === d.id) ? { ...r, en_items: r.en_items.map((i) => (i.id === d.id ? { ...i, nombre: d.nombre } : i)) } : r)));
+    if (afecta.grupos) void cargarGrupos();
+    if (afecta.unidades || afecta.recursos) void cargarUnidades();
+  }
+  function itemBorrado(id: number) {
+    tocados.current.set(id, null);
+    setApus((l) => l.filter((a) => a.id !== id));
+    void cargarRecursos(); void cargarGrupos(); onCambio();
+  }
+  async function crearRecurso(d: Parameters<typeof api.edCrearRecurso>[1]) {
+    const nuevo = await api.edCrearRecurso(bid, d);
+    setRecursos((rs) => [...rs, nuevo].sort((x, y) => x.nombre.localeCompare(y.nombre, 'es')));
+    void cargarUnidades(); onCambio();
+  }
+  async function cambiarRecurso(id: number, cambios: CambiosRecurso) {
+    const r = await api.edCambiarRecurso(id, cambios);
+    // la respuesta no trae «se usa en»: se conserva lo que ya había
+    setRecursos((rs) => rs.map((x) => (x.id === id ? { ...r, usos: x.usos, en_items: x.en_items, en_items_total: x.en_items_total } : x)));
+    if ('unidad' in cambios) void cargarUnidades();
+    if ('nombre' in cambios || 'unidad' in cambios || 'precio_referencia' in cambios) {  // se propaga a las líneas
+      setDetalles({});
+      await refrescarItems({ recurso_id: id });
+    }
+  }
+  async function borrarRecurso(id: number, forzar: boolean) {
+    await api.edBorrarRecurso(id, forzar);
+    setRecursos((rs) => rs.filter((x) => x.id !== id));
+    setDetalles({});  // las líneas quedan con su texto y precio: los costos de la lista no cambian
+    onCambio();
   }
   const aplicarItem = (d: ApuBibDetalleOut | undefined, avisos = true) => {
     if (!d) return;
@@ -126,21 +210,21 @@ export function EditorBiblioteca({ biblioteca, bibliotecas, modelos, onVolver, o
       <EditorItem key={d.id} item={d} grupos={grupos} filas={filas} recursos={recursos} unidadesDe={unidadesDe} otras={otras}
         modelo={modeloActual ? { clave: modeloActual.clave!, nombre: modeloActual.nombre } : null} numero={numero.get(d.id)}
         onMensaje={avisar}
-        onItem={aplicarItem} onRecargar={() => void recargar().then(onCambio)} onError={fallo}
-        onBorrado={() => { cerrarItem(d.id); void recargar().then(onCambio); }}
-        onDuplicado={(n) => { setAbiertos((a) => [...a, n.id]); void recargar().then(onCambio); }} />
+        onItem={aplicarItem} onCambiado={itemCambiado} onError={fallo}
+        onBorrado={() => { cerrarItem(d.id); itemBorrado(d.id); }}
+        onDuplicado={(n) => { setAbiertos((a) => [...a, n.id]); itemCambiado(n, { recursos: true, grupos: true }); }} />
     );
   };
 
   async function nuevoGrupo(padre: number | null) {
     const nombre = await pedirTexto({ titulo: padre == null ? 'Nuevo grupo' : 'Nuevo subgrupo', etiqueta: padre == null ? 'Nombre del grupo' : 'Nombre del subgrupo', ejemplo: padre == null ? 'p. ej. Obra gruesa' : undefined, aceptar: 'Crear' });
-    if (nombre) await tras(api.edCrearGrupo(bid, nombre, padre));
+    if (nombre && await tras(api.edCrearGrupo(bid, nombre, padre))) void cargarGrupos();
   }
   async function nuevoItem() {
     const nombre = await pedirTexto({ titulo: 'Nuevo ítem', etiqueta: 'Nombre del ítem', aceptar: 'Crear' });
     if (!nombre) return;
     const d = await tras(api.edCrearItem(bid, { nombre, unidad: '', grupo_id: typeof grupoSel === 'number' ? grupoSel : null }));
-    if (d) { setAbiertos((a) => [...a, d.id]); setPestana('items'); avisar('Ítem creado. Elige su unidad y agrega materiales, mano de obra y equipo.'); }
+    if (d) { itemCambiado(d, { grupos: true }); onCambio(); setAbiertos((a) => [...a, d.id]); setPestana('items'); avisar('Ítem creado. Elige su unidad y agrega materiales, mano de obra y equipo.'); }
   }
   async function renombrarBiblioteca() {
     const nombre = await pedirTexto({ titulo: 'Renombrar la biblioteca', etiqueta: 'Nuevo nombre', valor: biblioteca.nombre, aceptar: 'Guardar' });
@@ -208,8 +292,8 @@ export function EditorBiblioteca({ biblioteca, bibliotecas, modelos, onVolver, o
               <button type="button" className="boton chico" onClick={() => void nuevoGrupo(null)}>+ Grupo</button>
               {typeof grupoSel === 'number' && (<>
                 <button type="button" className="boton chico" onClick={() => void nuevoGrupo(grupoSel)}>+ Subgrupo</button>
-                <button type="button" className="boton chico" onClick={async () => { const g = grupos.find((x) => x.id === grupoSel); const n = await pedirTexto({ titulo: 'Renombrar el grupo', etiqueta: 'Nuevo nombre', valor: g?.nombre ?? '', aceptar: 'Guardar' }); if (n) void tras(api.edCambiarGrupo(grupoSel, { nombre: n })); }}>Renombrar</button>
-                <button type="button" className="boton chico peligro" onClick={async () => { if (await confirmar({ titulo: 'Borrar el grupo', mensaje: '¿Borrar este grupo? Sus ítems no se borran: quedan «sin grupo».', peligro: true, aceptar: 'Borrar' })) { void tras(api.edBorrarGrupo(grupoSel)); setGrupoSel('todos'); } }}>Borrar</button>
+                <button type="button" className="boton chico" onClick={async () => { const g = grupos.find((x) => x.id === grupoSel); const n = await pedirTexto({ titulo: 'Renombrar el grupo', etiqueta: 'Nuevo nombre', valor: g?.nombre ?? '', aceptar: 'Guardar' }); if (n) void tras(api.edCambiarGrupo(grupoSel, { nombre: n })).then(cargarGrupos); }}>Renombrar</button>
+                <button type="button" className="boton chico peligro" onClick={async () => { if (await confirmar({ titulo: 'Borrar el grupo', mensaje: '¿Borrar este grupo? Sus ítems no se borran: quedan «sin grupo».', peligro: true, aceptar: 'Borrar' })) { void tras(api.edBorrarGrupo(grupoSel)).then(() => { void cargarGrupos(); void cargarItems().catch(fallo); }); setGrupoSel('todos'); } }}>Borrar</button>
               </>)}
             </p>
           </aside>
@@ -235,8 +319,9 @@ export function EditorBiblioteca({ biblioteca, bibliotecas, modelos, onVolver, o
               <label className="casilla-inline"><input type="checkbox" checked={soloSinUnidad} onChange={(e) => setSoloSinUnidad(e.target.checked)} /> Solo sin unidad ({apus.filter((a) => !a.unidad).length})</label>
               <button type="button" className="boton primario" onClick={() => void nuevoItem()}>+ Nuevo ítem</button>
             </div>
+            {cargando && <p className="tenue" role="status">Cargando ítems… {apus.length > 0 && apus.length < biblioteca.total_apus ? `${apus.length} de ${biblioteca.total_apus}` : ''}</p>}
             <ul className="lista-items">
-              {visibles.length === 0 && <li className="tenue">No hay ítems aquí. Crea uno con «Nuevo ítem» o tráelos con «Traer y llevar».</li>}
+              {!cargando && visibles.length === 0 && <li className="tenue">No hay ítems aquí. Crea uno con «Nuevo ítem» o tráelos con «Traer y llevar».</li>}
               {visibles.slice(0, limite).map((a) => {
                 const abierto = abiertos.includes(a.id);
                 return (
@@ -277,7 +362,7 @@ export function EditorBiblioteca({ biblioteca, bibliotecas, modelos, onVolver, o
         </div>
       ) : (
         <PestanaRecursos key={pestana} bid={bid} tipo={pestana} recursos={recursosDe[pestana]} unidades={unidadesDe[pestana] ?? []} otras={otras} bibliotecas={bibliotecas} numeros={numero} onIrAItem={irAItem}
-          onCambio={() => { void recargar().then(onCambio); }} onMensaje={avisar} onError={fallo} />
+          onCambio={() => { void recargar().then(onCambio); }} onCrear={crearRecurso} onCambiar={cambiarRecurso} onBorrar={borrarRecurso} onMensaje={avisar} onError={fallo} />
       )}
       {ventanaId != null && (
         <Ventana titulo={detalles[ventanaId]?.nombre ?? 'Cargando…'} posicion={posVentana >= 0 ? `Ítem ${posVentana + 1} de ${visibles.length}` : ''}
@@ -294,18 +379,20 @@ export function EditorBiblioteca({ biblioteca, bibliotecas, modelos, onVolver, o
   );
 }
 
-function EditorItem({ item, grupos, filas, recursos, unidadesDe, otras, modelo, numero, onMensaje, onItem, onRecargar, onError, onBorrado, onDuplicado }: {
+function EditorItem({ item, grupos, filas, recursos, unidadesDe, otras, modelo, numero, onMensaje, onItem, onCambiado, onError, onBorrado, onDuplicado }: {
   item: ApuBibDetalleOut; grupos: GrupoOut[]; filas: { g: GrupoOut; nivel: number }[]; recursos: RecursoBibOut[]; unidadesDe: Record<string, string[]>;
   otras: BibliotecaOut[]; modelo: { clave: string; nombre: string } | null; numero?: number; onMensaje: (t: string, error?: boolean) => void;
-  onItem: (d: ApuBibDetalleOut | undefined, avisos?: boolean) => void; onRecargar: () => void; onError: (e: unknown) => void;
+  onItem: (d: ApuBibDetalleOut | undefined, avisos?: boolean) => void; onError: (e: unknown) => void;
+  onCambiado: (d: ApuBibDetalleOut, afecta?: { recursos?: boolean; grupos?: boolean; unidades?: boolean }) => void;
   onBorrado: () => void; onDuplicado: (d: ApuBibDetalleOut) => void;
 }) {
   const [destino, setDestino] = useState('');
   const [verCalculo, setVerCalculo] = useState(true);
   const guardar = async (c: { nombre?: string; unidad?: string; grupo_id?: number | null; codigo?: string; fecha?: string | null }) => {
-    try { onItem(await api.edCambiarItem(item.id, c), false); onRecargar(); } catch (e) { onError(e); }
+    try { const d = await api.edCambiarItem(item.id, c); onItem(d, false); onCambiado(d, { grupos: 'grupo_id' in c, unidades: 'unidad' in c }); } catch (e) { onError(e); }
   };
-  const linea = async (f: () => Promise<ApuBibDetalleOut>, avisos = false) => { try { onItem(await f(), avisos); onRecargar(); } catch (e) { onError(e); } };
+  // `recursos`: al agregar o quitar una línea cambia «se usa en» (y puede nacer un recurso); al editar cantidades o precios, no
+  const linea = async (f: () => Promise<ApuBibDetalleOut>, avisos = false, recursos = false) => { try { const d = await f(); onItem(d, avisos); onCambiado(d, { recursos }); } catch (e) { onError(e); } };
   async function copiarA() {
     const b = otras.find((x) => String(x.id) === destino);
     if (!b) return;
@@ -351,14 +438,14 @@ function EditorItem({ item, grupos, filas, recursos, unidadesDe, otras, modelo, 
                       <td className="num">{bs(l.importe)}</td>
                       <td><select aria-label={`Origen del rendimiento de ${l.descripcion}`} value={l.origen_rendimiento} onChange={(e) => void linea(() => api.edCambiarLinea(l.id, { origen_rendimiento: e.target.value }))}>
                         {[...new Set([l.origen_rendimiento, ...ORIGENES])].map((o) => <option key={o} value={o}>{o}</option>)}</select></td>
-                      <td><button type="button" className="quitar" aria-label={`Quitar ${l.descripcion}`} onClick={() => void linea(() => api.edBorrarLinea(l.id))}>×</button></td>
+                      <td><button type="button" className="quitar" aria-label={`Quitar ${l.descripcion}`} onClick={() => void linea(() => api.edBorrarLinea(l.id), false, true)}>×</button></td>
                     </tr>
                   ))}
                 </tbody>
               </table></div>
             )}
             <NuevaLinea tipo={t.id} etiqueta={t.singular} recursos={recursos.filter((r) => r.tipo === t.id)} unidades={unidadesDe[t.id] ?? []}
-              onAgregar={(l) => void linea(() => api.edAgregarLinea(item.id, l), true)} />
+              onAgregar={(l) => void linea(() => api.edAgregarLinea(item.id, l), true, true)} />
           </div>
         );
       })}
@@ -413,6 +500,11 @@ function NuevaLinea({ tipo, etiqueta, recursos, unidades, onAgregar }: {
     if (r) { setUnidad(r.unidad); setPrecio(r.precio_referencia ?? ''); }
   };
   const lista = `rec-${tipo}`;
+  // Solo se ofrecen las primeras coincidencias: miles de <option> por cada ítem abierto vuelven pesada la pantalla.
+  const sugerencias = useMemo(() => {
+    const t = nombre.trim().toLowerCase();
+    return (t ? recursos.filter((r) => r.nombre.toLowerCase().includes(t)) : recursos).slice(0, MAX_SUGERENCIAS);
+  }, [recursos, nombre]);
   const puede = nombre.trim() !== '' && (existente != null || unidad.trim() !== '');
   function agregar() {
     onAgregar(existente && (!unidad || existente.unidad.toLowerCase() === unidad.trim().toLowerCase())
@@ -422,7 +514,7 @@ function NuevaLinea({ tipo, etiqueta, recursos, unidades, onAgregar }: {
   }
   return (
     <div className="nueva-linea">
-      <datalist id={lista}>{recursos.map((r) => <option key={r.id} value={r.nombre}>{r.unidad}</option>)}</datalist>
+      <datalist id={lista}>{sugerencias.map((r) => <option key={r.id} value={r.nombre}>{r.unidad}</option>)}</datalist>
       <input className="campo" list={lista} aria-label={`Agregar ${etiqueta}: nombre`} placeholder={`Agregar ${etiqueta}: elige de tu biblioteca o escribe uno nuevo`} value={nombre} onChange={(e) => elegirNombre(e.target.value)} />
       <input className="campo" list={`u-${tipo}`} aria-label="Unidad" placeholder="Unidad" style={{ width: '7em' }} value={unidad} onChange={(e) => setUnidad(e.target.value)} />
       <input className="campo-num" inputMode="decimal" aria-label="Cantidad por unidad del ítem" placeholder="Cantidad" style={{ width: '6.5em' }} value={cantidad} onChange={(e) => setCantidad(e.target.value.replace(',', '.'))} />
@@ -434,8 +526,9 @@ function NuevaLinea({ tipo, etiqueta, recursos, unidades, onAgregar }: {
   );
 }
 
-function PestanaRecursos({ bid, tipo, recursos, unidades, otras, bibliotecas, numeros, onIrAItem, onCambio, onMensaje, onError }: {
+function PestanaRecursos({ bid, tipo, recursos, unidades, otras, bibliotecas, numeros, onIrAItem, onCambio, onCrear, onCambiar, onBorrar, onMensaje, onError }: {
   bid: number; tipo: TipoRecurso; recursos: RecursoBibOut[]; unidades: string[]; otras: BibliotecaOut[]; bibliotecas: BibliotecaOut[]; numeros: Map<number, number>; onIrAItem: (id: number) => void; onCambio: () => void; onMensaje: (t: string, error?: boolean) => void; onError: (e: unknown) => void;
+  onCrear: (d: Parameters<typeof api.edCrearRecurso>[1]) => Promise<void>; onCambiar: (id: number, c: CambiosRecurso) => Promise<void>; onBorrar: (id: number, forzar: boolean) => Promise<void>;
 }) {
   const t = TIPOS.find((x) => x.id === tipo)!;
   const [nombre, setNombre] = useState('');
@@ -448,7 +541,7 @@ function PestanaRecursos({ bid, tipo, recursos, unidades, otras, bibliotecas, nu
   const [desplegado, setDesplegado] = useState<number | null>(null);  // recurso cuya lista completa de ítems está abierta
   useEffect(() => setLimite(LOTE_RECURSOS), [filtro]);
   void unidades;
-  const ok = async (f: Promise<unknown>, texto?: string) => { try { await f; onCambio(); if (texto) onMensaje(texto); } catch (e) { onError(e); } };
+  const ok = async (f: Promise<unknown>, texto?: string) => { try { await f; if (texto) onMensaje(texto); } catch (e) { onError(e); } };
   const f = useDeferredValue(filtro.trim().toLowerCase());
   const [antiguedad, setAntiguedad] = useState('');
   const lista = useMemo(() => recursos.filter((r) => !f || `${r.nombre} ${r.codigo ?? ''} ${r.grupo ?? ''}`.toLowerCase().includes(f)
@@ -470,7 +563,7 @@ function PestanaRecursos({ bid, tipo, recursos, unidades, otras, bibliotecas, nu
         Cambiar el nombre, la unidad o el precio actualiza los ítems de esta biblioteca que lo usan (los proyectos ya creados conservan su copia).
       </p>
       <BuscadorBiblioteca bid={bid} tipo={tipo} bibliotecas={bibliotecas} onMensaje={onMensaje} onCambio={onCambio} />
-      <form className="nueva-linea" onSubmit={(e) => { e.preventDefault(); if (nombre.trim() && unidad.trim()) { void ok(api.edCrearRecurso(bid, { tipo, nombre: nombre.trim(), unidad: unidad.trim(), precio_referencia: precio || null }), `«${nombre.trim()}» agregado.`); setNombre(''); setUnidad(''); setPrecio(''); } }}>
+      <form className="nueva-linea" onSubmit={(e) => { e.preventDefault(); if (nombre.trim() && unidad.trim()) { void ok(onCrear({ tipo, nombre: nombre.trim(), unidad: unidad.trim(), precio_referencia: precio || null }), `«${nombre.trim()}» agregado.`); setNombre(''); setUnidad(''); setPrecio(''); } }}>
         <input className="campo" aria-label={`Nombre del ${t.singular}`} placeholder={`Nuevo ${t.singular}`} value={nombre} onChange={(e) => setNombre(e.target.value)} />
         <input className="campo" list={`u-${tipo}`} aria-label="Unidad" placeholder="Unidad (elige o escribe)" style={{ width: '14em' }} value={unidad} onChange={(e) => setUnidad(e.target.value)} />
         <input className="campo-num" inputMode="decimal" aria-label="Precio de referencia" placeholder="Precio (opcional)" style={{ width: '11em' }} value={precio} onChange={(e) => setPrecio(e.target.value.replace(',', '.'))} />
@@ -507,15 +600,15 @@ function PestanaRecursos({ bid, tipo, recursos, unidades, otras, bibliotecas, nu
             <tr className={desplegado === r.id ? 'fila-abierta' : undefined}>
               <td className="n"><input type="checkbox" aria-label={`Marcar ${r.nombre}`} checked={marcados.includes(r.id)} onChange={() => alternar(r.id)} /></td>
               <td className="n">{i + 1}</td>
-              <td><Campo valor={r.codigo ?? ''} etiqueta={`Código de ${r.nombre}`} ancho="6em" onGuardar={(v) => void ok(api.edCambiarRecurso(r.id, { codigo: v }))} /></td>
-              <td><Campo valor={r.nombre} largo etiqueta={`Nombre de ${r.nombre}`} ancho="100%" onGuardar={(v) => v && void ok(api.edCambiarRecurso(r.id, { nombre: v }))} /></td>
-              <td><Campo valor={r.grupo ?? ''} etiqueta={`Grupo de ${r.nombre}`} lista={`g-${tipo}`} ancho="9em" onGuardar={(v) => void ok(api.edCambiarRecurso(r.id, { grupo: v }))} /></td>
-              <td><Campo valor={r.unidad} etiqueta={`Unidad de ${r.nombre}`} lista={`u-${tipo}`} ancho="8em" onGuardar={(v) => v && void ok(api.edCambiarRecurso(r.id, { unidad: v }))} /></td>
-              <td className="num"><Campo num valor={r.precio_referencia ?? ''} etiqueta={`Precio de ${r.nombre}`} ancho="7em" onGuardar={(v) => void ok(api.edCambiarRecurso(r.id, { precio_referencia: v === '' ? null : v }))} /></td>
-              <td><input type="date" className="campo" aria-label={`Fecha de cotización de ${r.nombre}`} key={r.fecha_cotizacion} defaultValue={r.fecha_cotizacion ?? ''} onBlur={(e) => e.target.value !== (r.fecha_cotizacion ?? '') && void ok(api.edCambiarRecurso(r.id, { fecha_cotizacion: e.target.value || null }))} /></td>
+              <td><Campo valor={r.codigo ?? ''} etiqueta={`Código de ${r.nombre}`} ancho="6em" onGuardar={(v) => void ok(onCambiar(r.id, { codigo: v }))} /></td>
+              <td><Campo valor={r.nombre} largo etiqueta={`Nombre de ${r.nombre}`} ancho="100%" onGuardar={(v) => v && void ok(onCambiar(r.id, { nombre: v }))} /></td>
+              <td><Campo valor={r.grupo ?? ''} etiqueta={`Grupo de ${r.nombre}`} lista={`g-${tipo}`} ancho="9em" onGuardar={(v) => void ok(onCambiar(r.id, { grupo: v }))} /></td>
+              <td><Campo valor={r.unidad} etiqueta={`Unidad de ${r.nombre}`} lista={`u-${tipo}`} ancho="8em" onGuardar={(v) => v && void ok(onCambiar(r.id, { unidad: v }))} /></td>
+              <td className="num"><Campo num valor={r.precio_referencia ?? ''} etiqueta={`Precio de ${r.nombre}`} ancho="7em" onGuardar={(v) => void ok(onCambiar(r.id, { precio_referencia: v === '' ? null : v }))} /></td>
+              <td><input type="date" className="campo" aria-label={`Fecha de cotización de ${r.nombre}`} key={r.fecha_cotizacion} defaultValue={r.fecha_cotizacion ?? ''} onBlur={(e) => e.target.value !== (r.fecha_cotizacion ?? '') && void ok(onCambiar(r.id, { fecha_cotizacion: e.target.value || null }))} /></td>
               <td className="col-usos"><SeUsaEn r={r} numeros={numeros} onIr={onIrAItem} abierto={desplegado === r.id} onAlternar={() => setDesplegado((d) => (d === r.id ? null : r.id))} /></td>
               <td><button type="button" className="quitar" aria-label={`Borrar ${r.nombre}`} onClick={async () => {
-                if (r.usos === 0 || await confirmar({ titulo: 'Borrar el recurso', mensaje: `«${r.nombre}» se usa en ${r.usos} línea(s). Si lo borras, esas líneas conservan su texto pero dejan de estar ligadas al recurso. ¿Borrar?`, peligro: true, aceptar: 'Borrar' })) void ok(api.edBorrarRecurso(r.id, r.usos > 0));
+                if (r.usos === 0 || await confirmar({ titulo: 'Borrar el recurso', mensaje: `«${r.nombre}» se usa en ${r.usos} línea(s). Si lo borras, esas líneas conservan su texto pero dejan de estar ligadas al recurso. ¿Borrar?`, peligro: true, aceptar: 'Borrar' })) void ok(onBorrar(r.id, r.usos > 0));
               }}>×</button></td>
             </tr>
             {desplegado === r.id && (

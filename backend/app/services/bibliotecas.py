@@ -4,7 +4,7 @@ from decimal import Decimal
 from typing import Optional
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session, selectinload
 
 from ..db.models import Apu, ApuLinea, Biblioteca, Recurso
 from ..importers.biblioteca_excel import ResultadoBiblioteca
@@ -61,10 +61,11 @@ def crear_desde_excel(db: Session, nombre: str, resultado: ResultadoBiblioteca) 
         bib.apus.append(apu)
     for clave, recurso in catalogo.items():
         recurso.precio_referencia = precio_mas_usado(precios_vistos.get(clave, []))
-    for a in resultado.apus:  # las unidades nuevas quedan disponibles al elegir; el texto importado no se cambia
-        unidades.registrar(db, "item", a.unidad)
-        for l in a.lineas:
-            unidades.registrar(db, l.tipo, l.unidad or unidad_por_defecto(l.tipo))
+    # las unidades nuevas quedan disponibles al elegir; cada una se revisa una sola vez (no una consulta por línea)
+    vistas = dict.fromkeys(par for a in resultado.apus
+                           for par in [("item", a.unidad)] + [(l.tipo, l.unidad or unidad_por_defecto(l.tipo)) for l in a.lineas])
+    for tipo, unidad in vistas:
+        unidades.registrar(db, tipo, unidad)
     db.add(bib)
     db.commit()
     db.refresh(bib)
@@ -81,17 +82,9 @@ def costo_apu(apu: Apu) -> Optional[Decimal]:
     return costo_unitario(lineas)[0]
 
 
-def a_biblioteca_out(b: Biblioteca) -> BibliotecaOut:
-    tipos = Counter(r.tipo for r in b.recursos)
-    return BibliotecaOut(id=b.id, nombre=b.nombre, total_apus=len(b.apus), total_lineas=sum(len(a.lineas) for a in b.apus),
-                         prioridad=b.prioridad if b.prioridad is not None else 100,
-                         materiales=tipos["material"], mano_obra=tipos["mano_obra"], equipo=tipos["equipo"])
-
-
-def listar(db: Session) -> list[BibliotecaOut]:
-    """Lista de bibliotecas con sus totales. Los conteos se piden a la base (agrupados): antes se cargaban TODOS los APU y todas
-    sus líneas como objetos solo para contarlos (14 s con unos 4.500 APU) y la app esperaba esto antes de mostrar nada."""
-    bibs = db.scalars(select(Biblioteca).order_by(Biblioteca.prioridad, Biblioteca.id)).all()
+def _con_totales(db: Session, bibs: list[Biblioteca]) -> list[BibliotecaOut]:
+    """Los totales se cuentan en la base (agrupados): cargar los APU y sus líneas como objetos solo para contarlos tarda
+    segundos con miles de ítems."""
     if not bibs:
         return []
     ids = [b.id for b in bibs]
@@ -108,11 +101,31 @@ def listar(db: Session) -> list[BibliotecaOut]:
                           equipo=tipos.get(b.id, Counter())["equipo"]) for b in bibs]
 
 
-def listar_apus(db: Session, biblioteca: Biblioteca, modelo=None) -> list[ApuResumenOut]:
+def a_biblioteca_out(b: Biblioteca) -> BibliotecaOut:
+    return _con_totales(object_session(b), [b])[0]
+
+
+def listar(db: Session) -> list[BibliotecaOut]:
+    return _con_totales(db, list(db.scalars(select(Biblioteca).order_by(Biblioteca.prioridad, Biblioteca.id)).all()))
+
+
+def listar_apus(db: Session, biblioteca: Biblioteca, modelo=None, despues: Optional[int] = None, limite: Optional[int] = None,
+                ids: Optional[list[int]] = None, recurso_id: Optional[int] = None) -> list[ApuResumenOut]:
     """`modelo` (un ModeloCostos) agrega el precio unitario de cada ítem con ese cálculo; sin él solo va el costo directo."""
     from . import intercambio
     out = []
-    for a in biblioteca.apus:
+    # selectinload: las líneas llegan en pocas consultas (por lotes), no una consulta por ítem
+    consulta = select(Apu).where(Apu.biblioteca_id == biblioteca.id).order_by(Apu.id).options(selectinload(Apu.lineas))
+    if despues is not None:  # página siguiente: por id (no se salta ítems aunque se borre uno mientras se carga)
+        consulta = consulta.where(Apu.id > despues)
+    if ids is not None:
+        consulta = consulta.where(Apu.id.in_(ids))
+    if recurso_id is not None:  # solo los ítems que usan ese recurso
+        consulta = consulta.where(Apu.id.in_(select(ApuLinea.apu_id).where(ApuLinea.recurso_id == recurso_id)))
+    if limite is not None:
+        consulta = consulta.limit(limite)
+    apus = db.scalars(consulta)
+    for a in apus:
         costo = costo_apu(a)
         precio = None if modelo is None else intercambio.precio_con_modelo(modelo, a)
         out.append(ApuResumenOut(id=a.id, nombre=a.nombre, unidad=a.unidad, codigo=a.codigo, lineas=len(a.lineas),

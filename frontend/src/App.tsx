@@ -313,7 +313,8 @@ export default function App() {
             onCrear={(nombre) => { api.edCrearBiblioteca(nombre).then(async (b) => { await recargar(); setBibAbierta(b); }).catch((e) => setMensaje({ texto: mensajeDe(e), error: true })); }} />
         )}
         {vista === 'bibliotecas' && bibAbierta && (
-          <EditorBiblioteca key={bibAbierta.id} biblioteca={bibAbierta} bibliotecas={bibliotecas} modelos={modelos} onVolver={() => setBibAbierta(null)} onCambio={() => void recargar()} />
+          <EditorBiblioteca key={bibAbierta.id} biblioteca={bibAbierta} bibliotecas={bibliotecas} modelos={modelos} onVolver={() => setBibAbierta(null)}
+            onCambio={() => void api.bibliotecas().then(setBibliotecas).catch((e) => setMensaje({ texto: mensajeDe(e), error: true }))} />
         )}
         {vista === 'modelos' && <Modelos modelos={modelos} onCambio={() => void recargarModelos()} />}
         {vista === 'diseno' && <DisenoFormularios proyectos={lista} onIrAConfiguracion={() => cambiarVista('configuracion')} />}

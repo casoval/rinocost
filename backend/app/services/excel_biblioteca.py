@@ -1,7 +1,8 @@
 """Columnas nuevas (código, grupo, fechas) y hojas B-1 / B-2 del Excel de una biblioteca."""
 from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
-from ..db.models import GrupoApu
+from ..db.models import Apu, ApuLinea, GrupoApu
 from ..importers.b1_parser import _clave, normalizar_unidad
 
 
@@ -31,7 +32,9 @@ def _grupo(db, biblioteca_id, ruta):
 
 def completar(db, b, resultado, previos=frozenset(), recursos_previos=frozenset()) -> None:
     """Tras importar: pone código, grupo y fechas a los ítems NUEVOS (los de `previos` no se tocan) y a sus recursos."""
-    nuevos = {(_clave(a.nombre), a.unidad_normalizada): a for a in b.apus if a.id not in previos}
+    apus = db.scalars(select(Apu).where(Apu.biblioteca_id == b.id).order_by(Apu.id)
+                      .options(selectinload(Apu.lineas).selectinload(ApuLinea.recurso)))  # en bloque, no uno por uno
+    nuevos = {(_clave(a.nombre), a.unidad_normalizada): a for a in apus if a.id not in previos}
     for imp in resultado.apus:
         a = nuevos.get((_clave(imp.nombre), imp.unidad_normalizada))
         if a is None:
@@ -62,22 +65,23 @@ def hojas_b1_b2(db, wb, b, modelo, calcular) -> None:
 
     def fila(valores, fuerte=False):
         b2.append(valores)
+        n_fila = b2._current_row  # no usar max_row ni b2[n]: recorren toda la hoja en cada llamada
         if fuerte:
-            for c in b2[b2.max_row]:
-                c.font = negrita
-        return b2.max_row
+            for col in range(1, 6):
+                b2.cell(n_fila, col).font = negrita
+        return n_fila
 
     for n, a in enumerate(b.apus, start=1):
         fila([f"FORMULARIO B-2 · ANÁLISIS DE PRECIOS UNITARIOS · Ítem {n}"], True)
         fila([a.nombre, None, None, f"Unidad: {a.unidad}", f"Código: {a.codigo or ''}"], True)
         for tipo, titulo in (("material", "MATERIALES"), ("mano_obra", "MANO DE OBRA"), ("equipo", "EQUIPO")):
             fila([titulo, "Unidad", "Cantidad", "Precio unitario", "Total"], True)
-            inicio = b2.max_row + 1
+            inicio = b2._current_row + 1
             for l in (x for x in a.lineas if x.tipo == tipo):
-                k = b2.max_row + 1
+                k = b2._current_row + 1
                 fila([l.descripcion, l.unidad, None if l.cantidad is None else float(l.cantidad),
                       None if l.precio_unitario is None else float(l.precio_unitario), f'=IF(COUNT(C{k},D{k})=2,C{k}*D{k},"")'])
-            fin = b2.max_row
+            fin = b2._current_row
             fila([f"Subtotal {titulo.lower()}", None, None, None, f"=SUM(E{inicio}:E{fin})" if fin >= inicio else 0], True)
         r = calcular(modelo, a)
         precio = None
@@ -90,7 +94,7 @@ def hojas_b1_b2(db, wb, b, modelo, calcular) -> None:
             precio = fila(["PRECIO UNITARIO", None, None, None, float(r["precio"])], True)
         fila([])
         b1.append([n, a.codigo, ruta_grupo(db, a.grupo_id), a.nombre, a.unidad, f"='B-2'!E{precio}" if precio else None])
-        b1.cell(b1.max_row, 6).number_format = "#,##0.00"
+        b1.cell(b1._current_row, 6).number_format = "#,##0.00"
     for hoja, anchos in ((b1, [6, 14, 24, 70, 10, 20]), (b2, [60, 12, 14, 16, 16])):
         for letra, ancho in zip("ABCDEF", anchos):
             hoja.column_dimensions[letra].width = ancho

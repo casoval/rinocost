@@ -137,9 +137,10 @@ def _controlar_escrituras(db: Session, _ctx, _instancias) -> None:
                     obj.usuario_id = uid
                 elif obj.usuario_id != uid:
                     raise ErrorAislamiento("No puedes crear datos a nombre de otra persona.")
-        for obj in list(db.new) + list(db.dirty):
+        sucios = db.dirty  # una sola vez: cada acceso a db.dirty recorre toda la sesión (con miles de filas, crecía al cuadrado)
+        for obj in list(db.new) + list(sucios):
             for col, padre in _POR_CLASE.get(type(obj), ()):
-                if obj in db.dirty and not inspect(obj).attrs[col].history.has_changes():
+                if obj in sucios and not inspect(obj).attrs[col].history.has_changes():
                     continue
                 valor = getattr(obj, col)
                 if valor is None or (padre, valor) in visto or (padre, valor) in pendientes:

@@ -1,8 +1,8 @@
 from pathlib import Path
 from datetime import date
-from typing import Optional
+from typing import Annotated, Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from sqlalchemy.orm import Session
 
 from contextlib import contextmanager
@@ -66,12 +66,14 @@ def _o_404(db: Session, biblioteca_id: int) -> Biblioteca:
 
 
 @router.get("/{biblioteca_id}/apus", response_model=list[ApuResumenOut])
-def apus(biblioteca_id: int, modelo: Optional[str] = None, db: Session = Depends(get_db)):
+def apus(biblioteca_id: int, modelo: Optional[str] = None, db: Session = Depends(get_db),
+         despues: Optional[int] = None, limite: Annotated[Optional[int], Query(ge=1, le=1000)] = None,
+         ids: Annotated[Optional[list[int]], Query(max_length=200)] = None, recurso_id: Optional[int] = None):
     """Ítems de la biblioteca. Con `modelo` (p. ej. `predefinido:bolivia_b2` o `perfil:3`) cada uno trae también su precio con ese cálculo."""
     b = _o_404(db, biblioteca_id)
     with _errores():
         m = costos_srv.resolver_modelo(db, modelo) if modelo else None
-    return srv.listar_apus(db, b, m)
+    return srv.listar_apus(db, b, m, despues, limite, ids, recurso_id)
 
 
 @router.delete("/{biblioteca_id}", status_code=204)

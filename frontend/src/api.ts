@@ -323,7 +323,15 @@ export const api = {
   edCambiarGrupo: (gid: number, cambios: { nombre?: string }) => pedir<GrupoOut>(`/bibliotecas/grupos/${gid}`, J('PATCH', cambios)),
   edBorrarGrupo: (gid: number) => pedir<void>(`/bibliotecas/grupos/${gid}`, { method: 'DELETE' }),
   /** Ítems de la biblioteca; con `modelo` (clave de un modelo de cálculo) cada uno trae también su precio con ese cálculo. */
-  edApusDe: (bid: number, modelo?: string) => pedir<ApuResumenOut[]>(`/bibliotecas/${bid}/apus${modelo ? `?modelo=${encodeURIComponent(modelo)}` : ''}`),
+  edApusDe: (bid: number, modelo?: string, filtro: { despues?: number; limite?: number; ids?: number[]; recurso_id?: number } = {}) => {
+    const q = new URLSearchParams();
+    if (modelo) q.set('modelo', modelo);
+    if (filtro.despues != null) q.set('despues', String(filtro.despues));
+    if (filtro.limite != null) q.set('limite', String(filtro.limite));
+    if (filtro.recurso_id != null) q.set('recurso_id', String(filtro.recurso_id));
+    filtro.ids?.forEach((id) => q.append('ids', String(id)));
+    return pedir<ApuResumenOut[]>(`/bibliotecas/${bid}/apus${q.size ? `?${q}` : ''}`);
+  },
   edCalculoItem: (id: number, modelo: string) => pedir<CalculoItemOut>(`/bibliotecas/apus/${id}/calculo?modelo=${encodeURIComponent(modelo)}`),
   /** Orden de consulta: la primera de la lista queda con prioridad 1, la siguiente con 2… */
   ordenarBibliotecas: (ids: number[]) => pedir<BibliotecaOut[]>('/bibliotecas/orden', J('POST', { ids })),

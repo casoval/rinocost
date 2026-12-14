@@ -12,7 +12,8 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Optional, Sequence
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm.attributes import set_committed_value
 
 from ..costos import ModeloCostos
 from . import editor_biblioteca
@@ -36,6 +37,11 @@ def exportar_excel(b: Biblioteca, db: Session, modelo) -> bytes:
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill
     from openpyxl.utils import get_column_letter
+
+    # Precarga en bloque: después, b.apus / a.lineas / l.recurso ya no consultan la base una vez por ítem
+    apus = list(db.scalars(select(Apu).where(Apu.biblioteca_id == b.id).order_by(Apu.id)
+                           .options(selectinload(Apu.lineas).selectinload(ApuLinea.recurso))))
+    set_committed_value(b, "apus", apus)
 
     wb = Workbook()
     ws = wb.active

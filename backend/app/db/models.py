@@ -104,7 +104,7 @@ class Item(Base):
     origen: Mapped[str] = mapped_column(String(20), default="b1")  # b1 | biblioteca | manual | ifc | plantilla
     modo_precio: Mapped[str] = mapped_column(String(20), default="pendiente")  # pendiente | directo | apu | global
     precio_unitario: Mapped[Optional[float]] = mapped_column(Numeric(18, 4))
-    apu_id: Mapped[Optional[int]] = mapped_column(ForeignKey("apu.id", ondelete="SET NULL"))
+    apu_id: Mapped[Optional[int]] = mapped_column(ForeignKey("apu.id", ondelete="SET NULL"), index=True)
     vinculo_confianza: Mapped[Optional[str]] = mapped_column(String(10))  # alta | media | baja (del vínculo con la biblioteca)
     vinculo_confirmado: Mapped[bool] = mapped_column(Boolean, default=False)  # True si la persona lo eligió o confirmó
 
@@ -256,15 +256,15 @@ class Apu(Base):
 
     __tablename__ = "apu"
     id: Mapped[int] = mapped_column(primary_key=True)
-    biblioteca_id: Mapped[Optional[int]] = mapped_column(ForeignKey("biblioteca.id", ondelete="CASCADE"))
-    proyecto_id: Mapped[Optional[int]] = mapped_column(ForeignKey("proyecto.id", ondelete="CASCADE"))
+    biblioteca_id: Mapped[Optional[int]] = mapped_column(ForeignKey("biblioteca.id", ondelete="CASCADE"), index=True)
+    proyecto_id: Mapped[Optional[int]] = mapped_column(ForeignKey("proyecto.id", ondelete="CASCADE"), index=True)
     origen_apu_id: Mapped[Optional[int]] = mapped_column(ForeignKey("apu.id", ondelete="SET NULL"))
     codigo: Mapped[Optional[str]] = mapped_column(String(40))
     nombre: Mapped[str] = mapped_column(String(300))
     nombre_normalizado: Mapped[str] = mapped_column(String(300), default="", index=True)
     unidad: Mapped[str] = mapped_column(String(20), default="")
     unidad_normalizada: Mapped[str] = mapped_column(String(20), default="")
-    grupo_id: Mapped[Optional[int]] = mapped_column(ForeignKey("grupo_apu.id", ondelete="SET NULL"))
+    grupo_id: Mapped[Optional[int]] = mapped_column(ForeignKey("grupo_apu.id", ondelete="SET NULL"), index=True)
     fecha: Mapped[Optional[date]] = mapped_column(Date)
     actualizado_en: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), default=_ahora, onupdate=_ahora)
 
@@ -278,7 +278,7 @@ class ApuLinea(Base):
     __tablename__ = "apu_linea"
     id: Mapped[int] = mapped_column(primary_key=True)
     apu_id: Mapped[int] = mapped_column(ForeignKey("apu.id", ondelete="CASCADE"), index=True)
-    recurso_id: Mapped[Optional[int]] = mapped_column(ForeignKey("recurso.id", ondelete="SET NULL"))
+    recurso_id: Mapped[Optional[int]] = mapped_column(ForeignKey("recurso.id", ondelete="SET NULL"), index=True)
     tipo: Mapped[str] = mapped_column(String(20))  # material | mano_obra | equipo
     descripcion: Mapped[str] = mapped_column(String(300))
     unidad: Mapped[str] = mapped_column(String(20))
