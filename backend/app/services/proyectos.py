@@ -448,7 +448,9 @@ def editar_datos(db: Session, proyecto: Proyecto, cambios: dict) -> Proyecto:
     if "notas" in cambios:
         proyecto.notas = (cambios["notas"] or "").strip() or None
     if "precio_referencial" in cambios:
-        proyecto.precio_referencial = leer_precio_referencial(cambios["precio_referencial"])
+        escrito = leer_precio_referencial(cambios["precio_referencial"])
+        bob = monedas_srv.convertir_entrada(db, proyecto, escrito, cambios.get("moneda"))[0]  # se guarda en bolivianos, como todo
+        proyecto.precio_referencial = None if bob is None else _redondear(bob)
     if cambios.get("modalidad"):
         proyecto.modalidad = cambios["modalidad"]
     if "cuce" in cambios:

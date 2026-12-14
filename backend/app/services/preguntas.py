@@ -27,6 +27,7 @@ from ..schemas import (
     ItemAfectadoOut, LineaPreguntaOut, OpcionPreguntaOut, PreguntaOut, PreguntasOut,
 )
 from . import apu as apu_srv
+from . import monedas as monedas_srv
 from . import confirmaciones as confirmaciones_srv
 from . import equivalencias as equivalencias_srv
 
@@ -139,7 +140,7 @@ def _pregunta_recurso(ctx: _Contexto, clave: str, g: dict) -> PreguntaOut:
         r = ctx.cat_por_id[g["recurso_id"]]
         vistos.add(estimacion_mod.clave_de_recurso(r.tipo, r.nombre))
         opciones.append(OpcionPreguntaOut(
-            id=f"rec:{r.id}", etiqueta=f"Sí, es «{r.nombre}»", detalle=f"{r.unidad} · {('Bs ' + _txt(r.precio)) if r.precio is not None else 'sin precio'}",
+            id=f"rec:{r.id}", etiqueta=f"Sí, es «{r.nombre}»", detalle=f"{r.unidad} · {monedas_srv.texto_importe(ctx.proyecto, r.precio) if r.precio is not None else 'sin precio'}",
             semaforo=sem.AMARILLO, recomendada=True))
     buscado = preparar(nombre)
     parecidos = []
@@ -155,7 +156,7 @@ def _pregunta_recurso(ctx: _Contexto, clave: str, g: dict) -> PreguntaOut:
             continue
         vistos.add(k)
         opciones.append(OpcionPreguntaOut(
-            id=f"rec:{c.id}", etiqueta=f"«{c.nombre}»", detalle=f"{c.unidad} · {('Bs ' + _txt(c.precio)) if c.precio is not None else 'sin precio'} · se parece {round(v * 100)} %",
+            id=f"rec:{c.id}", etiqueta=f"«{c.nombre}»", detalle=f"{c.unidad} · {monedas_srv.texto_importe(ctx.proyecto, c.precio) if c.precio is not None else 'sin precio'} · se parece {round(v * 100)} %",
             semaforo=sem.NARANJA))
     titulo = (f"¿«{nombre}» es «{ctx.cat_por_id[g['recurso_id']].nombre}»?" if g["recurso_id"] in ctx.cat_por_id
               else f"¿Qué es «{nombre}» en tus bibliotecas?")
@@ -173,12 +174,12 @@ def _pregunta_precio(ctx: _Contexto, clave: str, g: dict) -> PreguntaOut:
     d = ctx.estimador.precio(tipo, nombre, l0.recurso_id, l0.unidad)
     opciones = []
     if d is not None:
-        opciones.append(OpcionPreguntaOut(id="estimado", etiqueta=f"Usar Bs {_txt(d.valor)}", detalle=d.nota,
+        opciones.append(OpcionPreguntaOut(id="estimado", etiqueta=f"Usar {monedas_srv.texto_importe(ctx.proyecto, d.valor)}", detalle=d.nota,
                                           semaforo=sem.de_clase(d.clase), recomendada=True))
     hoy = next((_txt(l.precio_unitario) for l in g["lineas"] if l.precio_unitario is not None), None)
     return PreguntaOut(
         id=f"precio:{clave}", tipo="precio", titulo=f"¿Cuánto cuesta «{nombre}»?", recurso_tipo=tipo,
-        contexto=(f"Hoy tiene Bs {hoy} (estimado). " if hoy else "Hoy no tiene precio. ") +
+        contexto=(f"Hoy tiene {monedas_srv.texto_importe(ctx.proyecto, hoy)} (estimado). " if hoy else "Hoy no tiene precio. ") +
                  f"Aparece en {n_items} {'ítem' if n_items == 1 else 'ítems'}; se aplica a todos y se recuerda para tus próximos proyectos.",
         items=mostrados, n_items=n_items, n_lineas=len(g["lineas"]), impacto=_bs(peso), opciones=opciones, pide_valor="precio")
 
@@ -282,7 +283,7 @@ def _responder_apu(db, proyecto, resto, opcion, modo) -> None:
         raise ValueError("Elige una de las opciones.")
 
 
-def _responder_recurso(db, proyecto, clave, opcion, valor) -> None:
+def _responder_recurso(db, proyecto, clave, opcion, valor, moneda=None) -> None:
     lineas = _lineas_de_recurso(db, proyecto, clave)
     tipo, nombre = lineas[0].tipo, lineas[0].descripcion
     if opcion and opcion.startswith("rec:"):
@@ -308,17 +309,19 @@ def _responder_recurso(db, proyecto, clave, opcion, valor) -> None:
         precio = apu_srv._num(valor, _CUATRO, "El precio")
         if precio is None:
             raise ValueError("Escribe el precio.")
-        apu_srv.fijar_precio_recurso(db, proyecto, clave, str(precio))
-        confirmaciones_srv.recordar(db, "precio", tipo, nombre, precio, unidad=lineas[0].unidad)
+        apu_srv.fijar_precio_recurso(db, proyecto, clave, str(precio), moneda)
+        confirmaciones_srv.recordar(db, "precio", tipo, nombre, monedas_srv.convertir_entrada(db, proyecto, precio, moneda)[0], unidad=lineas[0].unidad)  # se recuerda en bolivianos
     else:
         raise ValueError("Elige una opción o escribe el precio.")
 
 
-def _responder_precio(db, proyecto, clave, opcion, valor, biblioteca_ids) -> None:
+def _responder_precio(db, proyecto, clave, opcion, valor, biblioteca_ids, moneda=None) -> None:
     lineas = _lineas_de_recurso(db, proyecto, clave)
     l0 = lineas[0]
+    moneda_usada = None  # lo propuesto por la app ya está en bolivianos; lo escrito por la persona vale en su moneda de trabajo
     if valor and valor.strip():
         precio = apu_srv._num(valor, _CUATRO, "El precio")
+        moneda_usada = moneda
     elif opcion == "estimado":
         d = apu_srv.crear_estimador(db, biblioteca_ids).precio(l0.tipo, l0.descripcion, l0.recurso_id, l0.unidad)
         if d is None:
@@ -328,8 +331,8 @@ def _responder_precio(db, proyecto, clave, opcion, valor, biblioteca_ids) -> Non
         raise ValueError("Elige la propuesta o escribe el precio.")
     if precio is None:
         raise ValueError("Escribe el precio.")
-    apu_srv.fijar_precio_recurso(db, proyecto, clave, str(precio))
-    confirmaciones_srv.recordar(db, "precio", l0.tipo, l0.descripcion, precio, unidad=l0.unidad)
+    apu_srv.fijar_precio_recurso(db, proyecto, clave, str(precio), moneda_usada)  # convierte y guarda el origen
+    confirmaciones_srv.recordar(db, "precio", l0.tipo, l0.descripcion, monedas_srv.convertir_entrada(db, proyecto, precio, moneda_usada)[0], unidad=l0.unidad)  # se recuerda en bolivianos
 
 
 def _responder_cantidad(db, proyecto, resto, opcion, valores, biblioteca_ids) -> None:
@@ -370,15 +373,15 @@ def _responder_cantidad(db, proyecto, resto, opcion, valores, biblioteca_ids) ->
 
 
 def responder(db: Session, proyecto: Proyecto, id_: str, opcion: Optional[str] = None, valor: Optional[str] = None,
-              valores: Optional[dict[int, str]] = None, modo: str = "hibrido", biblioteca_ids: Optional[Sequence[int]] = None) -> None:
+              valores: Optional[dict[int, str]] = None, modo: str = "hibrido", biblioteca_ids: Optional[Sequence[int]] = None, moneda: Optional[str] = None) -> None:
     """Aplica la respuesta a una pregunta. Todo lo respondido queda como dato de la persona (verde) y se recuerda."""
     tipo, _, resto = id_.partition(":")
     if tipo == "apu":
         _responder_apu(db, proyecto, resto, opcion, modo)
     elif tipo == "recurso":
-        _responder_recurso(db, proyecto, resto, opcion, valor)
+        _responder_recurso(db, proyecto, resto, opcion, valor, moneda)
     elif tipo == "precio":
-        _responder_precio(db, proyecto, resto, opcion, valor, biblioteca_ids)
+        _responder_precio(db, proyecto, resto, opcion, valor, biblioteca_ids, moneda)
     elif tipo == "cantidad":
         _responder_cantidad(db, proyecto, resto, opcion, valores, biblioteca_ids)
     else:

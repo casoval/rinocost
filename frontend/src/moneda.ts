@@ -149,6 +149,9 @@ export const nombreMoneda = () => vista.principal.nombre;
  *  Solo se manda en las pantallas del PROYECTO, que es donde el servidor sabe convertirla. */
 export const monedaDeEntrada = (): string | undefined => (vista.principal.codigo === 'BOB' ? undefined : vista.principal.codigo);
 
+/** Un monto que la persona escribió en la moneda de la pantalla -> bolivianos (para parámetros de cálculo que no se guardan como precio). */
+export const aBolivianos = (n: number): number => n * vista.principal.tc;
+
 /** Un precio de bolivianos al texto que se edita en la moneda principal: hasta 4 decimales, sin ceros de más, con coma. */
 export function textoEditable(bob: string | null): string {
   if (bob == null) return '';

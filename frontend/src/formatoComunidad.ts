@@ -27,4 +27,5 @@ export function antiguedadPrecios(p: PreciosPublicacion, hoy: Date = new Date())
 }
 
 /** Ej.: «La Paz · BOB». */
-export const lugarMoneda = (p: PreciosPublicacion) => [p.ciudad, p.moneda].filter(Boolean).join(' · ');
+/** De dónde son los precios. La moneda ya no se muestra: todos los precios están en bolivianos y cada persona los ve en la que elija. */
+export const lugarMoneda = (p: PreciosPublicacion) => [p.ciudad].filter(Boolean).join(' · ');

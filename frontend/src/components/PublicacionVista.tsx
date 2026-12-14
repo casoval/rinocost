@@ -6,6 +6,8 @@ import { enlaces, recordarDestino } from '../ruta';
 import { usePublicaciones } from '../publicaciones';
 import type { ContenidoBiblioteca, ContenidoProyecto, LlevarOut, PublicacionDetalle } from '../tiposComunidad';
 import { antiguedadPrecios, fechaCorta } from '../formatoComunidad';
+import { importe, nombreMoneda, vistaActual } from '../moneda';
+import { SelectorMonedaVista } from './SelectorMonedaVista';
 import { Avatar } from './Avatar';
 import { DialogoReporte, type ObjetivoReporte } from './DialogoReporte';
 import { EntradaEstrellas, Estrellas } from './Estrellas';
@@ -221,8 +223,9 @@ function Contenido({ det, seleccion, onSeleccion }: { det: PublicacionDetalle; s
     <section className="panel" aria-labelledby="t-inc">
       <h3 id="t-inc">Qué incluye</h3>
       {det.parcial && <p className="tenue">{det.es_mia ? 'Compartes solo una parte: esto es lo que ven las demás personas.' : 'La persona autora comparte solo una parte.'}</p>}
+      {det.tipo === 'biblioteca' && <SelectorMonedaVista />}
       {det.tipo === 'biblioteca'
-        ? <ContenidoBib c={det.contenido as ContenidoBiblioteca} moneda={det.precios.moneda} items={items} filtro={filtro} setFiltro={setFiltro} puedeElegir={puedeElegir}
+        ? <ContenidoBib c={det.contenido as ContenidoBiblioteca} items={items} filtro={filtro} setFiltro={setFiltro} puedeElegir={puedeElegir}
                         marcar={(ids, poner) => setItems((s) => alternar(s, ids, poner))} />
         : <ContenidoProy c={det.contenido as ContenidoProyecto} items={items} modulos={modulos} filtro={filtro} setFiltro={setFiltro} puedeElegir={puedeElegir}
                          marcarItems={(ids, poner) => setItems((s) => alternar(s, ids, poner))} marcarModulo={(id, poner) => setModulos((s) => alternar(s, [id], poner))} />}
@@ -278,7 +281,7 @@ function Administrar({ det, accion, onAviso, onRecargarMias }: {
         key={`${det.actualizado_en}-${det.con_acceso?.length ?? 0}`}
         tipo={det.tipo} objetoId={det.objeto_id as number}
         inicial={{ item_ids: det.seleccion ?? null, titulo: det.titulo, descripcion: det.descripcion ?? '', visibilidad: det.visibilidad, comentarios_habilitados: det.comentarios_habilitados, correos: (det.con_acceso ?? []).map((p) => p.correo),
-                   precios_ciudad: det.precios.ciudad ?? '', precios_moneda: det.precios.moneda ?? '', precios_fecha: det.precios.fecha ?? '' }}
+                   precios_ciudad: det.precios.ciudad ?? '', precios_moneda: 'BOB', precios_fecha: det.precios.fecha ?? '' }}
         textoBoton="Guardar cambios" ocupado={ocupado}
         onGuardar={async (v) => {
           setOcupado(true);
@@ -319,7 +322,7 @@ function FichaPrecios({ det }: { det: PublicacionDetalle }) {
   return (
     <dl className="ficha-precios" aria-label="Sobre los precios">
       {p.ciudad && <div><dt>Ciudad</dt><dd><IconoPin /> {p.ciudad}</dd></div>}
-      {p.moneda && <div><dt>Moneda</dt><dd>{p.moneda}</dd></div>}
+      <div><dt>Moneda</dt><dd>Bolivianos{vistaActual().principal.codigo !== 'BOB' && <small> · tú los ves en {nombreMoneda()}</small>}</dd></div>
       {a && p.fecha && <div className={a.viejo ? 'vieja' : undefined}><dt>Precios al día</dt><dd>{fechaCorta(p.fecha)} <small>({a.texto})</small></dd></div>}
       <div><dt>Ficha editada</dt><dd>{fecha.format(new Date(det.actualizado_en))}</dd></div>
       {a?.viejo && <p className="aviso-precios" role="note">Estos precios tienen más de seis meses. Revísalos antes de usarlos en un presupuesto.</p>}

@@ -1031,19 +1031,24 @@ que puedan **bajarla completa**; el sistema debe poder retirar una biblioteca. N
   `PUT /configuracion/moneda/cambio`, `GET|PUT /proyectos/{id}/moneda` (`mantener: bs|origen`). Cambio efectivo de una persona = el suyo manual si lo escribió; si no, el último oficial.
 - **Precios escritos en otra moneda:** `PrecioIn`/`LineaEditIn`/`LineaNuevaIn`/`PrecioRecursoIn` aceptan `moneda`. Se guarda el precio en bolivianos **y** lo que se escribió (`moneda_origen`, `monto_origen`).
   Al actualizar el cambio del proyecto: `bs` deja fijos los bolivianos; `origen` recalcula los bolivianos de lo escrito en la moneda del proyecto (lo escrito en otra moneda no se toca y se avisa).
-  Lo que la app cambia por su cuenta (restablecer, ajustar presupuesto, buscar) borra el origen. Pendiente: preguntas, editor de bibliotecas e importadores no guardan origen.
+  Lo que la app cambia por su cuenta (restablecer, ajustar presupuesto, buscar) borra el origen. Preguntas también guarda el origen; los importadores no (entran como bolivianos).
 - **Avisos:** un proyecto con CUCE, modalidad virtual o B-1 importado que se pone en otra moneda muestra el aviso de que los formularios oficiales se presentan en bolivianos (no bloquea).
   Aviso informativo si el cambio del proyecto tiene 7 días o más.
 - **Exportar (`exportadores/moneda_doc.py`):** Excel, B-1 y B-2 (PDF) salen en la moneda del proyecto (o en bolivianos con `moneda=BOB`). **Se convierte el precio de cada recurso y se recalcula todo con el motor
   de la app**, así el B-1 y el B-2 coinciden y las sumas cuadran; el total puede diferir en centavos de «total en bolivianos ÷ cambio» y el documento lo dice en una nota. `numero_a_letras(valor, moneda)`.
-  Siguen en bolivianos: propuesta virtual/RUPE, hoja B-2 en pantalla, preguntas, ajuste del presupuesto, editor de bibliotecas.
+  Siguen en bolivianos (oficiales): propuesta virtual y archivos del RUPE, y el botón «Usar Bs…» de los conflictos RUPE.
+- **Pantallas del proyecto en la moneda del proyecto:** `AjusteIn.moneda`, `RespuestaIn.moneda` y `ProyectoDatosIn.moneda` (precio referencial) indican en qué moneda escribió la persona; el servidor pasa a bolivianos con el cambio
+  congelado (`monedas_srv.cambio_de_trabajo`) y el motor sigue en bolivianos. Los mensajes que arma el servidor («Bs 1.340,00») salen en la misma moneda (`ajuste._msg` con un `ContextVar`, `preguntas` con
+  `texto_importe`). `GET /items/{id}/hoja-b2` sale en la moneda del proyecto con las mismas cifras que su PDF (`moneda=BOB` para bolivianos). Los costos del cronograma son parámetros de cálculo: se convierten en el navegador.
+- **Comunidad:** todo precio publicado está en bolivianos; cada persona los ve convertidos a SU moneda (`SelectorMonedaVista`, que guarda su preferencia). El campo «Moneda» del formulario de publicar se quitó
+  (`precios_moneda` se envía siempre `BOB`; el valor antiguo se ignora al mostrar).
 - **Frontend:** `src/moneda.ts` (vista, formato, entrada de precios) reemplaza a varias copias de `bs()`; `monedaContexto.tsx`; pantalla «Monedas» (`PanelMonedas`); control `MonedaProyecto` con vista de referencia
   temporal (no guarda y no deja editar). **Regla: nunca mostrar un número convertido donde lo que se escribe se interpreta como bolivianos.**
 - **Al desplegar:** `alembic upgrade head` (`0016` y `0017`), pulsar «Actualizar» en la pantalla Monedas y **revisar `ConfiguracionIa.tipo_cambio_bob_usd`** (el valor por defecto 6,96 está desactualizado: el dólar oficial pasó de 11).
 - **Bibliotecas en otra moneda (migración `0017`):** `recurso.moneda_origen/monto_origen`. En el editor de bibliotecas lo que se escribe se interpreta en la moneda que la persona ve (con SU cambio de hoy), se guarda en
   bolivianos y se recuerda lo escrito (recursos y líneas; duplicar y copiar lo conservan; una línea sin precio propio hereda el del recurso con su origen). `POST /bibliotecas/{id}/actualizar-cambio {moneda}` recalcula,
   con el cambio de hoy, solo lo escrito en esa moneda (botón «Recalcular lo que escribí en USD al cambio de hoy»). El precio que se rellena solo al elegir un recurso existente no se reenvía.
-- **Pruebas:** `tests/test_monedas_fuentes.py`, `test_monedas_api.py`, `test_monedas_exportar.py`, `test_monedas_bibliotecas.py`, `src/moneda.test.ts`. `test_calculadoras_ampliadas` falla desde antes (401 sin sesión); no es de esta función.
+- **Pruebas:** `tests/test_monedas_fuentes.py`, `test_monedas_api.py`, `test_monedas_exportar.py`, `test_monedas_bibliotecas.py`, `test_monedas_pantallas.py`, `src/moneda.test.ts`. `test_calculadoras_ampliadas` falla desde antes (401 sin sesión); no es de esta función.
 
 
 **10-dic-2026 — Primer despliegue en producción de la versión con cuentas (servidor Linux, PostgreSQL)**

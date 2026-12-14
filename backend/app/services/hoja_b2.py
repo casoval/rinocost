@@ -78,4 +78,6 @@ def construir_hoja_b2(proyecto: dict, item: dict) -> dict:
         "total_sin_redondeo": None if resultado is None else str(resultado.total),
         "precio_adoptado": None if resultado is None else str(resultado.precio),
         "directos": None if resultado is None else {k: str(v) for k, v in resultado.directos.items()},
+        # moneda en la que están TODAS las cifras de la hoja (bolivianos si el proyecto no está en otra moneda)
+        "moneda": {"codigo": (proyecto.get("moneda_doc") or {}).get("codigo", "BOB"), "simbolo": (proyecto.get("moneda_doc") or {}).get("simbolo", "Bs")},
     }

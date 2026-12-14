@@ -594,6 +594,8 @@ export interface HojaB2Seccion {
   lineas: HojaB2Linea[]; subtotal_directo: string | null; pasos: HojaB2Paso[]; total: string | null;
 }
 export interface HojaB2Out {
+  /** Moneda en la que vienen todas las cifras de la hoja (la del proyecto). */
+  moneda?: { codigo: string; simbolo: string };
   proyecto: string;
   item: { id: number; numero: number; descripcion: string; unidad: string; cantidad: string | null; cantidad_texto: string };
   modelo: { codigo: string; nombre: string; decimales: number };
@@ -643,6 +645,8 @@ export interface ProyectoNuevo {
 export interface ProyectoDatos {
   modalidad?: 'fisica' | 'virtual';
   cuce?: string | null;
+  /** Moneda en la que se escribió `precio_referencial` (vacío = bolivianos). */
+  moneda?: string;
   nombre?: string;
   entidad?: string | null;
   ubicacion?: string | null;
@@ -673,6 +677,8 @@ export interface AjusteIn {
   recursos: RecursoAjuste[];
   items_excluidos: number[];
   precio_referencial?: string | null;
+  /** Moneda en la que se escribieron los montos (meta, referencial, precios); vacío = bolivianos. */
+  moneda?: string;
   copia_previa?: boolean;
 }
 export interface PalancaAjusteOut {

@@ -614,7 +614,7 @@ export const api = {
     return pedir<PreguntasOut>(`/proyectos/${proyectoId}/preguntas?${q.toString()}`);
   },
   responderPregunta: (proyectoId: number, cuerpo: {
-    id: string; opcion?: string | null; valor?: string | null; valores?: Record<number, string> | null; modo: string; biblioteca_ids: number[] | null;
+    id: string; opcion?: string | null; valor?: string | null; /** moneda en la que se escribió `valor` (vacío = bolivianos) */ moneda?: string; valores?: Record<number, string> | null; modo: string; biblioteca_ids: number[] | null;
   }) => pedir<RespuestaOut>(`/proyectos/${proyectoId}/preguntas/responder`, J('POST', cuerpo)),
   omitirPregunta: (proyectoId: number, id: string) => pedir<RespuestaOut>(`/proyectos/${proyectoId}/preguntas/omitir`, J('POST', { id })),
   restaurarPreguntas: (proyectoId: number) => pedir<RespuestaOut>(`/proyectos/${proyectoId}/preguntas/restaurar`, J('POST')),

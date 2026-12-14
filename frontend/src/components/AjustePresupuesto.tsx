@@ -1,3 +1,4 @@
+import { importe, monedaDeEntrada, monto, simbolo, textoEditable } from '../moneda';
 import './ajuste.css';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, mensajeDe } from '../api';
@@ -5,9 +6,11 @@ import type { AjusteIn, AjusteOut, PalancaAjuste, PalancaAjusteOut, ProyectoOut,
 import { Ventana } from './Ventana';
 import { confirmar, pedirTexto } from '../avisos';
 
-const fmt = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const bs = (v: string | null | undefined) => (v == null || v === '' ? '—' : fmt.format(Number(v)));
-const conSigno = (v: string) => `${Number(v) > 0 ? '+' : ''}${fmt.format(Number(v))}`;
+const fmt = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); // porcentajes y cantidades
+/** Los montos llegan en bolivianos y se ven en la moneda del proyecto (`monto`); lo que se escribe se manda con su moneda. */
+const bs = (v: string | number | null | undefined) => monto(v); // envoltura: así no recibe el índice de .map() como segundo argumento
+const conSigno = (v: string) => `${Number(v) > 0 ? '+' : ''}${monto(v)}`; // montos
+const conSignoPct = (v: string) => `${Number(v) > 0 ? '+' : ''}${fmt.format(Number(v))}`; // porcentajes
 const claseDif = (v: string) => (Number(v) < 0 ? 'baja' : Number(v) > 0 ? 'sube' : '');
 const etiquetaPaso = (e: string) => e.split('=')[0].trim().toLowerCase().replace(/^./, (c) => c.toUpperCase()).replace(/\b(iva|it)\b/gi, (m) => m.toUpperCase());
 const soloNumero = (t: string) => /^-?\d*[.,]?\d*$/.test(t);
@@ -16,20 +19,20 @@ const tieneNumero = (t: string) => t.trim() !== '' && t.trim() !== '-' && !Numbe
 type ModoMeta = 'probar' | 'bajar_pct' | 'subir_pct' | 'bajar_monto' | 'subir_monto' | 'menor_que' | 'subir_hasta' | 'referencial';
 const METAS: { id: ModoMeta; grupo: string; texto: string; unidad: string; que: string; ejemplo: string }[] = [
   { id: 'bajar_pct', grupo: 'Bajar el presupuesto', texto: 'Bajar un porcentaje', unidad: '%',
-    que: 'El total baja ese porcentaje respecto al total actual.', ejemplo: 'Escribes 5: un presupuesto de Bs 100.000 pasa a Bs 95.000.' },
-  { id: 'bajar_monto', grupo: 'Bajar el presupuesto', texto: 'Bajar un monto fijo', unidad: 'Bs',
-    que: 'Le resta al total una cantidad en bolivianos.', ejemplo: 'Escribes 12000: de Bs 100.000 pasa a Bs 88.000.' },
-  { id: 'menor_que', grupo: 'Bajar el presupuesto', texto: 'Dejar el total menor que…', unidad: 'Bs',
+    que: 'El total baja ese porcentaje respecto al total actual.', ejemplo: 'Escribes 5: un presupuesto de 100.000 pasa a 95.000.' },
+  { id: 'bajar_monto', grupo: 'Bajar el presupuesto', texto: 'Bajar un monto fijo', unidad: '$',
+    que: 'Le resta al total una cantidad en la moneda del proyecto.', ejemplo: 'Escribes 12000: de 100.000 pasa a 88.000.' },
+  { id: 'menor_que', grupo: 'Bajar el presupuesto', texto: 'Dejar el total menor que…', unidad: '$',
     que: 'Tú pones el tope y el programa baja lo justo para quedar igual o por debajo. Úsalo cuando el cliente te da un monto máximo.',
     ejemplo: 'Escribes 95000: el total queda en 95.000 o menos.' },
   { id: 'referencial', grupo: 'Bajar el presupuesto', texto: 'Quedar bajo el precio referencial', unidad: '% debajo',
     que: 'Usa como tope el precio referencial que escribiste arriba. El valor es cuánto por debajo de él quieres quedar.',
     ejemplo: '0 = justo en el referencial; 2 = un 2 % por debajo. Ojo: por debajo del 85 % piden garantía adicional.' },
   { id: 'subir_pct', grupo: 'Subir el presupuesto', texto: 'Subir un porcentaje', unidad: '%',
-    que: 'El total sube ese porcentaje. Sirve si encontraste partidas subestimadas o el cliente tiene más fondos.', ejemplo: 'Escribes 8: de Bs 100.000 pasa a Bs 108.000.' },
-  { id: 'subir_monto', grupo: 'Subir el presupuesto', texto: 'Subir un monto fijo', unidad: 'Bs',
-    que: 'Le suma al total una cantidad en bolivianos.', ejemplo: 'Escribes 5000: de Bs 100.000 pasa a Bs 105.000.' },
-  { id: 'subir_hasta', grupo: 'Subir el presupuesto', texto: 'Subir el total hasta…', unidad: 'Bs',
+    que: 'El total sube ese porcentaje. Sirve si encontraste partidas subestimadas o el cliente tiene más fondos.', ejemplo: 'Escribes 8: de 100.000 pasa a 108.000.' },
+  { id: 'subir_monto', grupo: 'Subir el presupuesto', texto: 'Subir un monto fijo', unidad: '$',
+    que: 'Le suma al total una cantidad en la moneda del proyecto.', ejemplo: 'Escribes 5000: de 100.000 pasa a 105.000.' },
+  { id: 'subir_hasta', grupo: 'Subir el presupuesto', texto: 'Subir el total hasta…', unidad: '$',
     que: 'Tú pones el número y el programa sube lo justo para quedar igual o por encima.', ejemplo: 'Escribes 110000: el total queda en 110.000 o más.' },
   { id: 'probar', grupo: 'Sin meta', texto: 'Solo probar, sin meta', unidad: '',
     que: 'No hay objetivo. Tú escribes cada cambio en el paso 2 y ves qué pasa con el total.', ejemplo: 'Útil para explorar antes de decidir una meta.' },
@@ -81,7 +84,8 @@ interface Props {
 
 export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado }: Props) {
   const [estado, setEstado] = useState<Estado>(() => ({ ...ESTADO_VACIO, modoMeta: proyecto.precio_referencial ? 'referencial' : 'probar' }));
-  const [referencial, setReferencial] = useState(proyecto.precio_referencial ?? '');
+  const [referencial, setReferencial] = useState(textoEditable(proyecto.precio_referencial ?? null));
+  useEffect(() => setReferencial(textoEditable(proyecto.precio_referencial ?? null)), [proyecto.precio_referencial, proyecto.moneda, proyecto.tc_valor]); // eslint-disable-line react-hooks/exhaustive-deps
   const [copiaPrevia, setCopiaPrevia] = useState(true);
   const [resultado, setResultado] = useState<AjusteOut | null>(null);
   const [calculando, setCalculando] = useState(false);
@@ -124,6 +128,7 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
       })).filter((r) => r.precio !== undefined || r.cantidad_pct !== undefined),
       items_excluidos: estado.excluidos,
       precio_referencial: tieneNumero(referencial) ? referencial : null,
+      moneda: monedaDeEntrada(), // los montos que escribió (meta, referencial, precios) valen en la moneda del proyecto
       copia_previa: copiaPrevia,
     };
   }, [estado, referencial, copiaPrevia]);
@@ -165,9 +170,9 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
 
   async function guardarReferencial() {
     const nuevo = referencial.trim();
-    if ((proyecto.precio_referencial ?? '') === nuevo.replace(',', '.') || (nuevo !== '' && !tieneNumero(nuevo))) return;
+    if (textoEditable(proyecto.precio_referencial ?? null) === nuevo.replace('.', ',') || (nuevo !== '' && !tieneNumero(nuevo))) return;
     try {
-      onActualizar(await api.editarDatos(proyecto.id, { precio_referencial: nuevo }));
+      onActualizar(await api.editarDatos(proyecto.id, { precio_referencial: nuevo, moneda: nuevo ? monedaDeEntrada() : undefined }));
     } catch (e) {
       setError(mensajeDe(e));
     }
@@ -184,7 +189,7 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
   async function aplicar() {
     if (!resultado) return;
     const ok = await confirmar({ titulo: 'Aplicar el ajuste al proyecto', aceptar: 'Aplicar', mensaje:
-      `Se guardará en el proyecto: el total pasa de Bs ${bs(resultado.total_antes)} a Bs ${bs(resultado.total_despues)} (${conSigno(resultado.diferencia)}).\n` +
+      `Se guardará en el proyecto: el total pasa de ${importe(resultado.total_antes)} a ${importe(resultado.total_despues)} (${conSigno(resultado.diferencia)}).\n` +
       `${resultado.lineas_cambiadas} líneas de análisis cambian.${resultado.precios_divididos.length ? `\n\nOJO: ${resultado.precios_divididos.map((d) => `«${d.nombre}» quedará con ${d.precios.length} precios (${d.precios.map(bs).join(' y ')})`).join('; ')}, porque dejaste ítems fuera del cambio.` : ''}${copiaPrevia ? '\nAntes se guardará una copia del proyecto tal como está.' : '\nNo se guardará copia: no habrá cómo volver atrás.'}\n\n¿Aplicar?` });
     if (!ok) return;
     setAplicando(true);
@@ -239,7 +244,7 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
               <span className="ajuste-input">
                 <input inputMode="decimal" placeholder="Ej.: 250000" value={referencial}
                        onChange={(e) => soloNumero(e.target.value) && setReferencial(e.target.value)} onBlur={() => void guardarReferencial()} />
-                <i>Bs</i>
+                <i>{simbolo()}</i>
               </span>
             </label>
             <fieldset className="ajuste-metas">
@@ -260,10 +265,10 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
                             <span className="ajuste-input" onClick={(e) => e.preventDefault()}>
                               <input inputMode="decimal" aria-label={`${m.texto}: valor`} placeholder={m.id === 'referencial' ? '0' : 'Escribe el valor'} value={estado.valorMeta}
                                      onChange={(e) => soloNumero(e.target.value) && setEstado((st) => ({ ...st, valorMeta: e.target.value }))} />
-                              <i>{m.unidad}</i>
+                              <i>{m.unidad === '$' ? simbolo() : m.unidad}</i>
                             </span>
                           )}
-                          {activa && resultado?.meta.objetivo && <span className="ajuste-objetivo">Objetivo: dejar el total en Bs {bs(resultado.meta.objetivo)}{TRADUCCION[m.id].direccion === 'bajar' ? ' o menos' : ' o más'}</span>}
+                          {activa && resultado?.meta.objetivo && <span className="ajuste-objetivo">Objetivo: dejar el total en {importe(resultado.meta.objetivo)}{TRADUCCION[m.id].direccion === 'bajar' ? ' o menos' : ' o más'}</span>}
                         </span>
                       </label>
                     );
@@ -320,15 +325,15 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
                   {resultado?.precios_divididos.filter((d) => d.clave === clave).map((d) => <AvisoDividido key={d.clave} d={d} corto />)}
                   <div className="ajuste-puntual-cab">
                     <strong>{rec?.nombre ?? clave}</strong>
-                    <span className="tenue">{rec?.precio ? `precio actual Bs ${bs(rec.precio)}` : 'precios distintos'}</span>
+                    <span className="tenue">{rec?.precio ? `precio actual ${importe(rec.precio)}` : 'precios distintos'}</span>
                     <button type="button" className="enlace" onClick={() => setEstado((st) => { const q = { ...st.puntuales }; delete q[clave]; return { ...st, puntuales: q }; })}>Quitar</button>
                   </div>
                   <div className="ajuste-puntual-campos">
-                    <label><span>Precio nuevo (Bs)</span>
+                    <label><span>Precio nuevo ({simbolo()})</span>
                       <input inputMode="decimal" value={v.precio} onChange={(e) => soloNumero(e.target.value) && setEstado((st) => ({ ...st, puntuales: { ...st.puntuales, [clave]: { ...v, precio: e.target.value } } }))} /></label>
                     <label><span>Cantidad, % de cambio</span>
                       <input inputMode="decimal" value={v.cantidad_pct} onChange={(e) => soloNumero(e.target.value) && setEstado((st) => ({ ...st, puntuales: { ...st.puntuales, [clave]: { ...v, cantidad_pct: e.target.value } } }))} /></label>
-                    {salida && <span className={`ajuste-efecto ${claseDif(salida.efecto)}`} title={`En ${salida.lineas} líneas`}>{conSigno(salida.efecto)} Bs</span>}
+                    {salida && <span className={`ajuste-efecto ${claseDif(salida.efecto)}`} title={`En ${salida.lineas} líneas`}>{conSigno(salida.efecto)} {simbolo()}</span>}
                   </div>
                 </div>
               );
@@ -377,9 +382,9 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
             <>
               <section className={`ajuste-resumen${calculando ? ' calculando' : ''}`}>
                 <div className="ajuste-cifras">
-                  <div><span className="tenue">Antes</span><strong>Bs {bs(resultado.total_antes)}</strong></div>
+                  <div><span className="tenue">Antes</span><strong>{importe(resultado.total_antes)}</strong></div>
                   <div className="flecha" aria-hidden="true">→</div>
-                  <div><span className="tenue">Después</span><strong>Bs {bs(resultado.total_despues)}</strong></div>
+                  <div><span className="tenue">Después</span><strong>{importe(resultado.total_despues)}</strong></div>
                   <div className={`dif ${claseDif(resultado.diferencia)}`}>
                     <span className="tenue">Diferencia</span>
                     <strong>{conSigno(resultado.diferencia)}</strong>
@@ -454,14 +459,14 @@ export function AjustePresupuesto({ proyecto, onCerrar, onActualizar, onAplicado
                     <>
                       <p className="tenue ajuste-ayuda">Cada una por separado; juntas se multiplican, por eso la suma puede no coincidir con la diferencia total.</p>
                       <table className="tabla-ajuste">
-                        <thead><tr><th>Qué cambia</th><th>Cambio</th><th className="num">Ítems</th><th className="num">Efecto (Bs)</th></tr></thead>
+                        <thead><tr><th>Qué cambia</th><th>Cambio</th><th className="num">Ítems</th><th className="num">Efecto ({simbolo()})</th></tr></thead>
                         <tbody>
                           {resultado.palancas.map((p) => (
                             <tr key={p.clave}>
                               <td>{p.etiqueta}{!p.libre ? '' : <span className="etiqueta-auto">calculado</span>}
                                 {p.aviso && <div className="ajuste-aviso chico">{p.aviso}</div>}
                               </td>
-                              <td>{p.antes != null && p.despues != null ? `${fmt.format(Number(p.antes))} % → ${fmt.format(Number(p.despues))} %` : p.pct != null ? `${conSigno(p.pct)} %` : '—'}
+                              <td>{p.antes != null && p.despues != null ? `${fmt.format(Number(p.antes))} % → ${fmt.format(Number(p.despues))} %` : p.pct != null ? `${conSignoPct(p.pct)} %` : '—'}
                                 {p.rendimiento_equivalente && <div className="tenue">rinde {fmt.format(Number(p.rendimiento_equivalente))} % más</div>}</td>
                               <td className="num">{p.items_afectados}</td>
                               <td className={`num ${claseDif(p.efecto)}`}>{conSigno(p.efecto)}</td>
@@ -547,7 +552,7 @@ function FilaPalanca({ texto, ayuda, unidad, estado, salida, onCambiar, modelo }
             <span className="ajuste-resultado">
               {libre && salida.pct != null && !modelo && <span className="etiqueta-auto">{conSigno(salida.pct)} %</span>}
               {libre && modelo && salida.antes != null && salida.despues != null && <span className="etiqueta-auto">{fmt.format(Number(salida.antes))} → {fmt.format(Number(salida.despues))} %</span>}
-              <span className={`ajuste-efecto ${claseDif(salida.efecto)}`}>{conSigno(salida.efecto)} Bs</span>
+              <span className={`ajuste-efecto ${claseDif(salida.efecto)}`}>{conSigno(salida.efecto)} {simbolo()}</span>
             </span>
           )}
           {salida?.aviso && <span className="ajuste-aviso chico">{salida.aviso}</span>}
@@ -565,7 +570,7 @@ function BarraReferencial({ r }: { r: NonNullable<AjusteOut['referencial']> }) {
   return (
     <div className="ajuste-ref">
       <div className="ajuste-ref-texto">
-        <span>Precio referencial: <b>Bs {bs(r.precio_referencial)}</b></span>
+        <span>Precio referencial: <b>{importe(r.precio_referencial)}</b></span>
         <span className={r.excede_despues ? 'mal' : 'bien'}>
           Después: {fmt.format(despues)} % del referencial{r.excede_despues ? ' · EXCEDE el tope' : ''}
         </span>
@@ -580,7 +585,7 @@ function BarraReferencial({ r }: { r: NonNullable<AjusteOut['referencial']> }) {
       </div>
       <p className="tenue ajuste-ref-pie">
         <span className="leyenda antes" /> antes {fmt.format(antes)} % · <span className="leyenda despues" /> después {fmt.format(despues)} % · {r.estado_despues}
-        {Number(r.garantia_adicional) > 0 && <> · garantía adicional aprox. Bs {bs(r.garantia_adicional)}</>}
+        {Number(r.garantia_adicional) > 0 && <> · garantía adicional aprox. {importe(r.garantia_adicional)}</>}
       </p>
       {r.avisos.map((a) => <p key={a} className="tenue">{a}</p>)}
     </div>
@@ -597,7 +602,7 @@ function AvisoDividido({ d, corto = false }: { d: AjusteOut['precios_divididos']
   const fuera = d.numeros_fuera.length > 6 ? `${d.numeros_fuera.slice(0, 6).join(', ')}…` : d.numeros_fuera.join(', ');
   return (
     <p className="ajuste-aviso dividido" role="alert">
-      <b>⚠ «{d.nombre}» quedará con {d.precios.length} precios distintos ({d.precios.map((p) => `Bs ${bs(p)}`).join(' y ')}).</b>{' '}
+      <b>⚠ «{d.nombre}» quedará con {d.precios.length} precios distintos ({d.precios.map((p) => importe(p)).join(' y ')}).</b>{' '}
       Cambia en {d.items_cambian} {d.items_cambian === 1 ? 'ítem' : 'ítems'} y se queda como estaba en {d.items_fuera} que dejaste fuera (n.º {fuera}).
       {!corto && ' Si no quieres dos precios del mismo recurso, vuelve a marcar esos ítems en «Qué ítems tocar».'}
     </p>
@@ -638,10 +643,10 @@ function SelectorRecursos({ recursos, elegidos, cargando, onElegir }: {
             {filas.map((r) => (
               <li key={r.clave}>
                 <button type="button" onClick={() => onElegir(r.clave)} title="Agregar para cambiarlo por separado">
-                  <span className="rec-nombre"><b>{r.nombre}</b><span className="tenue">{NOMBRE_TIPO[r.tipo]} · {r.precio ? `Bs ${bs(r.precio)}${r.unidad ? ` / ${r.unidad}` : ''}` : 'varios precios'} · en {r.usos} {r.usos === 1 ? 'ítem' : 'ítems'}</span></span>
+                  <span className="rec-nombre"><b>{r.nombre}</b><span className="tenue">{NOMBRE_TIPO[r.tipo]} · {r.precio ? `${importe(r.precio)}${r.unidad ? ` / ${r.unidad}` : ''}` : 'varios precios'} · en {r.usos} {r.usos === 1 ? 'ítem' : 'ítems'}</span></span>
                   <span className="rec-peso">
                     <b>{fmt.format(Number(r.peso_pct))} %</b>
-                    <span className="tenue" title="Lo que se movería el total por cada 10 % de cambio en este recurso">cada 10 % ≈ Bs {fmt.format(Number(r.peso) / 10)}</span>
+                    <span className="tenue" title="Lo que se movería el total por cada 10 % de cambio en este recurso">cada 10 % ≈ {importe(Number(r.peso) / 10)}</span>
                     <i style={{ width: `${Math.max(2, (Number(r.peso) / mayor) * 100)}%` }} />
                   </span>
                 </button>
@@ -673,7 +678,7 @@ function TablaRecursos({ filas, soloCambian }: { filas: RecursoCambioAjuste[]; s
           <tbody key={t}>
             <tr className="grupo-tipo">
               <td colSpan={4}>{NOMBRE_TIPO[t]} <span className="tenue">({del.length})</span></td>
-              <td className="num">{fmt.format(suma('importe_antes'))}</td><td className="num">{fmt.format(suma('importe_despues'))}</td>
+              <td className="num">{monto(suma('importe_antes'))}</td><td className="num">{monto(suma('importe_despues'))}</td>
               <td className={`num ${claseDif(String(dif))}`}>{conSigno(String(dif))}</td>
             </tr>
             {del.map((r) => (

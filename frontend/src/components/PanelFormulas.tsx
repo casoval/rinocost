@@ -60,7 +60,7 @@ function PanelExperto({ modelo, onCambiar }: Omit<Props, 'simple'>) {
   return (
     <div className="formulas-caja">
       <div className="ej-barra" role="group" aria-label="Costos de ejemplo">
-        <span className="ej-titulo"><strong>Probar con costos de ejemplo</strong> <span className="tenue">(Bs por unidad de ítem; no se guardan)</span></span>
+        <span className="ej-titulo"><strong>Probar con costos de ejemplo</strong> <span className="tenue">(montos por unidad de ítem, en la moneda que quieras: las fórmulas son porcentajes; no se guardan)</span></span>
         {campoEj('mat', 'Materiales', 'material')}{campoEj('mo', 'Mano de obra', 'mano_obra')}{campoEj('eq', 'Equipo', 'equipo')}
       </div>
 
@@ -68,7 +68,7 @@ function PanelExperto({ modelo, onCambiar }: Omit<Props, 'simple'>) {
         <table className="formulas" aria-label="Lista de fórmulas">
           <thead>
             <tr>
-              <th className="c-letra">Letra</th><th>Concepto</th><th className="num">%</th><th>Se calcula sobre</th><th className="num">Ejemplo Bs</th>
+              <th className="c-letra">Letra</th><th>Concepto</th><th className="num">%</th><th>Se calcula sobre</th><th className="num">Ejemplo</th>
               {editable && <th className="c-acc">Acciones</th>}
             </tr>
           </thead>

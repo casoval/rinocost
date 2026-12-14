@@ -21,12 +21,16 @@ valor original (la flecha circular de cada línea sigue devolviéndolo) y, si se
 from __future__ import annotations
 
 import re
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from typing import Optional
 
 from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy.orm import Session
+
+from ..monedas import conversion
+from . import monedas as monedas_srv
 
 from ..costos import ModeloCostos, calcular, controlar_propuesta, validar_modelo
 from ..db.models import Item, Proyecto
@@ -66,9 +70,23 @@ def _bs(v: Decimal) -> str:
     return f"{v.quantize(_DOS, rounding=ROUND_HALF_UP):.2f}"
 
 
-def _mon(v: Decimal) -> str:
+# Moneda en la que la persona trabaja el ajuste (None = bolivianos): decide cómo se escriben los montos de los mensajes. ContextVar y no una
+# variable global: cada petición tiene la suya.
+_MONEDA_TRABAJO: ContextVar = ContextVar("ajuste_moneda_trabajo", default=None)
+
+
+def _msg(v: Decimal) -> str:
+    """«Bs 1.340,00» o, si se trabaja en otra moneda, «US$ 112,50»: un monto en bolivianos escrito para leer en un mensaje."""
+    t = _MONEDA_TRABAJO.get()
+    if t is None:
+        return f"Bs {_mon(v)}"
+    d, tc = t
+    return f"{d.simbolo} {_mon(conversion.bob_a_moneda(v, tc, d.decimales), d.decimales)}"
+
+
+def _mon(v: Decimal, decimales: int = 2) -> str:
     """Monto para leer en un mensaje, como se escribe en Bolivia: 1.340,00."""
-    return f"{v.quantize(_DOS, rounding=ROUND_HALF_UP):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return f"{conversion.redondear(v, decimales):,.{decimales}f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
 # ---- Datos del proyecto, ya leídos --------------------------------------------------------------------------
@@ -418,7 +436,7 @@ def _resolver(c: _Config, items: list[_Item], coef: _Coeficientes, objetivo: Dec
         piso = exacto(_T_MIN)
         if piso > objetivo:
             return None, False, piso, ("Con las palancas libres marcadas no alcanza ni llevándolas a cero: lo más bajo posible es "
-                                       f"Bs {_mon(piso)}. Marca más palancas o baja las fijas.")
+                                       f"{_msg(piso)}. Marca más palancas o baja las fijas.")
         lo, hi = float(_T_MIN), 0.0
         for _ in range(_MAX_ITERACIONES):
             if hi - lo < 1e-7:
@@ -438,7 +456,7 @@ def _resolver(c: _Config, items: list[_Item], coef: _Coeficientes, objetivo: Dec
         return _CERO, True, None, "Con lo que ya tienes marcado el total ya llega a la meta."
     techo = exacto(_T_MAX)
     if techo < objetivo:
-        return None, False, techo, f"Ni subiendo al máximo las palancas libres se llega: lo más alto posible es Bs {_mon(techo)}."
+        return None, False, techo, f"Ni subiendo al máximo las palancas libres se llega: lo más alto posible es {_msg(techo)}."
     lo, hi = 0.0, float(_T_MAX)
     for _ in range(_MAX_ITERACIONES):
         if hi - lo < 1e-7:
@@ -665,7 +683,7 @@ def _precios_divididos(items: list[_Item], f: _Factores) -> list[PrecioDivididoO
     return out
 
 
-def simular(proyecto: Proyecto, ajuste: AjusteIn) -> AjusteOut:
+def _simular(proyecto: Proyecto, ajuste: AjusteIn) -> AjusteOut:
     """Calcula en memoria cómo quedaría el presupuesto. No guarda nada."""
     r = _resolver_todo(proyecto, ajuste)
     modelo = r.config.modelo
@@ -679,12 +697,12 @@ def simular(proyecto: Proyecto, ajuste: AjusteIn) -> AjusteOut:
         r.meta.alcanzada = logrado
         if not r.config.libres:
             r.meta.mensaje = ("Con lo que marcaste el total llega a la meta." if logrado else
-                              f"Con lo que marcaste el total queda en Bs {_mon(total_despues)}; la meta es Bs {_mon(r.objetivo)}. "
+                              f"Con lo que marcaste el total queda en {_msg(total_despues)}; la meta es {_msg(r.objetivo)}. "
                               "Deja una palanca sin % para que el programa calcule cuánto hace falta.")
         elif logrado and not r.meta.mensaje:
             holgura = abs(r.objetivo - total_despues)
-            r.meta.mensaje = (f"Meta lograda: el total queda en Bs {_mon(total_despues)}, "
-                              f"Bs {_mon(holgura)} {'por debajo' if bajar else 'por encima'} de Bs {_mon(r.objetivo)}.")
+            r.meta.mensaje = (f"Meta lograda: el total queda en {_msg(total_despues)}, "
+                              f"{_msg(holgura)} {'por debajo' if bajar else 'por encima'} de {_msg(r.objetivo)}.")
 
     coef0 = _Coeficientes(modelo)
     precios_antes = _precios_rapidos(r.items, _factores(_Config(AjusteIn(), modelo, {}, [], {}, frozenset()), None), modelo, coef0)
@@ -759,7 +777,7 @@ def simular(proyecto: Proyecto, ajuste: AjusteIn) -> AjusteOut:
 
 # ---- Aplicar ---------------------------------------------------------------------------------------------------
 
-def aplicar(db: Session, proyecto: Proyecto, ajuste: AjusteIn) -> AjusteAplicadoOut:
+def _aplicar(db: Session, proyecto: Proyecto, ajuste: AjusteIn) -> AjusteAplicadoOut:
     """Guarda el resultado de la simulación. Cada línea cambiada anota su valor original (se puede restablecer con la flecha
     circular). Si `copia_previa`, antes se duplica el proyecto. Un error no deja el proyecto a medias."""
     r = _resolver_todo(proyecto, ajuste)
@@ -828,3 +846,40 @@ def aplicar(db: Session, proyecto: Proyecto, ajuste: AjusteIn) -> AjusteAplicado
     return AjusteAplicadoOut(proyecto=proyectos_srv.a_proyecto_out(proyecto), copia_id=None if copia is None else copia.id,
                              copia_nombre=None if copia is None else copia.nombre, lineas_cambiadas=lineas_cambiadas,
                              items_cambiados=items_cambiados)
+
+
+# ---- moneda de trabajo ---------------------------------------------------------------------------------------------------
+def _a_bolivianos(proyecto: Proyecto, ajuste: AjusteIn):
+    """Los montos que la persona escribió (monto o total a lograr, precio referencial, precio de un recurso) vienen en su moneda de trabajo
+    (`ajuste.moneda`): se pasan a bolivianos con el cambio del proyecto y el motor trabaja como siempre. Los porcentajes no se tocan."""
+    t = monedas_srv.cambio_de_trabajo(proyecto, ajuste.moneda)
+    if t is None:
+        return ajuste, None
+    _d, tc = t
+
+    def bob(texto):
+        return texto if _vacio(texto) else format(conversion.moneda_a_bob(_dec(texto, "El monto"), tc, 4), "f")
+
+    meta = ajuste.meta.model_copy(update={"valor": bob(ajuste.meta.valor)}) if ajuste.meta.tipo in ("monto", "total") else ajuste.meta
+    recursos = [r.model_copy(update={"precio": bob(r.precio)}) for r in ajuste.recursos]
+    return ajuste.model_copy(update={"meta": meta, "precio_referencial": bob(ajuste.precio_referencial), "recursos": recursos}), t
+
+
+def simular(proyecto: Proyecto, ajuste: AjusteIn) -> AjusteOut:
+    """Calcula en memoria cómo quedaría el presupuesto. No guarda nada. Los montos escritos y los mensajes van en la moneda de trabajo."""
+    ajuste, t = _a_bolivianos(proyecto, ajuste)
+    token = _MONEDA_TRABAJO.set(t)
+    try:
+        return _simular(proyecto, ajuste)
+    finally:
+        _MONEDA_TRABAJO.reset(token)
+
+
+def aplicar(db: Session, proyecto: Proyecto, ajuste: AjusteIn) -> AjusteAplicadoOut:
+    """Guarda el resultado de la simulación (los precios quedan en bolivianos, como todo)."""
+    ajuste, t = _a_bolivianos(proyecto, ajuste)
+    token = _MONEDA_TRABAJO.set(t)
+    try:
+        return _aplicar(db, proyecto, ajuste)
+    finally:
+        _MONEDA_TRABAJO.reset(token)

@@ -1,4 +1,5 @@
 // Formato y textos de la IA. Funciones puras (se prueban sin pantalla).
+import { monto } from '../../moneda';
 import type { NivelElegido, NivelModelo } from '../../tiposIa';
 
 /** Créditos con la precisión justa: los gastos de un mensaje son centavos, así que se muestran 4 decimales hasta 1 crédito y 2 desde ahí. */
@@ -98,8 +99,8 @@ export const OP_PROPUESTA: Record<string, string> = {
   fijar_precio_recurso: 'Precio desde tu biblioteca', redactar_especificacion: 'Borrador de especificación',
   aplicar_modelo_calculo: 'Cambio de modelo de cálculo', crear_vinculo_bim: 'Vínculo con el modelo BIM',
 };
-/** Número en formato boliviano (coma decimal). Recibe el texto que manda el servidor. */
-export const bs = (v: string | null | undefined) => (v == null || v === '' ? '—' : Number(v).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+/** Un monto que manda el servidor (en bolivianos) tal como se ve en la moneda de la pantalla (la del proyecto, coma decimal). */
+export const bs = (v: string | null | undefined) => monto(v);
 
 /** 75 → «1:15». */
 export const reloj = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;

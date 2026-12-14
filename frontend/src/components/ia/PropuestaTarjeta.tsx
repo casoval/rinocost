@@ -1,3 +1,4 @@
+import { simbolo } from '../../moneda';
 import { useState } from 'react';
 import type { PropuestaIa } from '../../tiposIa';
 import { ESTADO_PROPUESTA, OP_PROPUESTA, bs } from './formatoIa';
@@ -67,8 +68,8 @@ export function PropuestaTarjeta({ propuesta: p, ocupado, onAplicar, onRechazar,
             </tbody>
             {(p.vista_previa?.total_estimado || cambioTotal) && (
               <tfoot>
-                {p.vista_previa?.total_estimado && <tr><th scope="row" colSpan={3}>Total de lo que trae precio (Bs)</th><td className="der"><strong>{bs(p.vista_previa.total_estimado)}</strong></td></tr>}
-                {cambioTotal && <tr><th scope="row" colSpan={3}>Cambio en el total del presupuesto (Bs)</th><td className="der"><strong>{Number(cambioTotal) > 0 ? '+' : ''}{bs(cambioTotal)}</strong></td></tr>}
+                {p.vista_previa?.total_estimado && <tr><th scope="row" colSpan={3}>Total de lo que trae precio ({simbolo()})</th><td className="der"><strong>{bs(p.vista_previa.total_estimado)}</strong></td></tr>}
+                {cambioTotal && <tr><th scope="row" colSpan={3}>Cambio en el total del presupuesto ({simbolo()})</th><td className="der"><strong>{Number(cambioTotal) > 0 ? '+' : ''}{bs(cambioTotal)}</strong></td></tr>}
               </tfoot>
             )}
           </table>

@@ -30,6 +30,7 @@ export function HojaB2Modal({ itemId, onCerrar }: { itemId: number; onCerrar: ()
   }, [onCerrar]);
 
   const dec = hoja?.modelo.decimales ?? 2;
+  const simb = hoja?.moneda?.simbolo ?? 'Bs'; // todas las cifras de la hoja vienen en la moneda del proyecto
 
   return (
     <div className="b2-fondo" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onCerrar(); }}>
@@ -56,12 +57,12 @@ export function HojaB2Modal({ itemId, onCerrar }: { itemId: number; onCerrar: ()
                 {(['material', 'mano_obra', 'equipo'] as const).map((t) => (
                   <div key={t} className={`b2-dato ${t}`}>
                     <span>{TIPOS[t]}</span>
-                    <strong>Bs {num(hoja.subtotal_por_tipo[t])}</strong>
+                    <strong>{simb} {num(hoja.subtotal_por_tipo[t])}</strong>
                   </div>
                 ))}
                 <div className="b2-dato precio">
                   <span>Precio unitario por {hoja.item.unidad}</span>
-                  <strong>{hoja.precio_adoptado != null ? `Bs ${num(hoja.precio_adoptado, dec)}` : 'Pendiente'}</strong>
+                  <strong>{hoja.precio_adoptado != null ? `${simb} ${num(hoja.precio_adoptado, dec)}` : 'Pendiente'}</strong>
                 </div>
               </div>
 
@@ -120,7 +121,7 @@ export function HojaB2Modal({ itemId, onCerrar }: { itemId: number; onCerrar: ()
                           <td>*</td>
                           <td colSpan={4}>
                             {q.etiqueta}
-                            {q.base_valor != null && <span className="tenue"> — {num(q.porcentaje)} % de Bs {num(q.base_valor)}</span>}
+                            {q.base_valor != null && <span className="tenue"> — {num(q.porcentaje)} % de {simb} {num(q.base_valor)}</span>}
                           </td>
                           <td className="num">{num(q.importe)}</td>
                         </tr>

@@ -27,6 +27,9 @@ interface Contexto {
 
 const Ctx = createContext<Contexto | null>(null);
 
+/** Igual, pero devuelve null fuera de <ProveedorMoneda> (el sitio público de la comunidad no tiene sesión ni cotizaciones). */
+export const useMonedasOpcional = (): Contexto | null => useContext(Ctx);
+
 export function useMonedas(): Contexto {
   const c = useContext(Ctx);
   if (!c) throw new Error('useMonedas solo se usa dentro de <ProveedorMoneda>.');

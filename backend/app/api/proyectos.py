@@ -339,7 +339,7 @@ def responder_pregunta(proyecto_id: int, datos: RespuestaIn, db: Session = Depen
     """Aplica la respuesta (queda como dato de la persona y se recuerda para todos los proyectos)."""
     proyecto = _solo_proyecto(db, proyecto_id, "Las preguntas del modo semi")
     _convertir_errores(lambda: preguntas_srv.responder(
-        db, proyecto, datos.id, datos.opcion, datos.valor, datos.valores, datos.modo, datos.biblioteca_ids))
+        db, proyecto, datos.id, datos.opcion, datos.valor, datos.valores, datos.modo, datos.biblioteca_ids, datos.moneda))
     proyecto = db.get(Proyecto, proyecto_id)
     return RespuestaOut(proyecto=srv.a_proyecto_out(proyecto),
                         restantes=preguntas_srv.calcular(db, proyecto, datos.biblioteca_ids).total)
@@ -681,11 +681,15 @@ def exportar_pdf(proyecto_id: int, formulario: Literal["b1", "b2"], papel: Papel
 
 
 @router.get("/items/{item_id}/hoja-b2")
-def hoja_b2_del_item(item_id: int, db: Session = Depends(get_db)):
-    """Hoja B-2 (análisis de precio unitario) de un ítem con el modelo de cálculo del proyecto, calculada en el servidor."""
+def hoja_b2_del_item(item_id: int, moneda: Optional[str] = None, db: Session = Depends(get_db)):
+    """Hoja B-2 (análisis de precio unitario) de un ítem con el modelo de cálculo del proyecto, calculada en el servidor. Por defecto en la
+    moneda del proyecto (con las mismas cifras que su PDF); con `moneda=BOB`, en bolivianos."""
     item = _item_o_404(db, item_id)
     proyecto = db.get(Proyecto, item.modulo.proyecto_id)
     datos, fila = srv.datos_b2_item(proyecto, item)
+    m = _moneda_del_documento(proyecto, moneda)
+    if m is not None:
+        datos, fila = convertir_item_solo(datos, fila, *m)
     return construir_hoja_b2(datos, fila)
 
 

@@ -1,3 +1,4 @@
+import { aBolivianos, monto, simbolo, textoEditable } from '../moneda';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { CampoFecha } from './CampoFecha';
 import { api, descargar, mensajeDe, nombreArchivo } from '../api';
@@ -61,7 +62,7 @@ type Cambios = Partial<{
   objetivo: ObjetivoCrono; secuencia: Secuencia; frentes: number; rendimiento: number; plazo: string;
 }>;
 
-const bs = (t: string) => Number(t).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const bs = (t: string) => monto(t); // montos en la moneda del proyecto
 
 /** Lo calculado y las opciones de cada proyecto se guardan en memoria mientras la app esté abierta: al ir a Configuración, Bibliotecas u
  *  otra pantalla y volver, el cronograma sigue ahí (se pierde solo al recargar la página). */
@@ -131,8 +132,9 @@ export function formularioDeSugerencia(p: Record<string, string | number | boole
   if (typeof p.objetivo === 'string') f.objetivo = p.objetivo as ObjetivoCrono;
   if ('max_personas' in p) f.maxPersonas = txt(p.max_personas);
   if ('frentes' in p) f.frentes = txt(p.frentes);
-  if ('costo_indirecto_dia' in p) f.costoDia = txt(p.costo_indirecto_dia);
-  if ('costo_por_persona' in p) f.costoPersona = txt(p.costo_por_persona);
+  // la IA propone los costos en bolivianos; el formulario los muestra en la moneda del proyecto
+  if ('costo_indirecto_dia' in p) f.costoDia = txt(p.costo_indirecto_dia) === '' ? '' : textoEditable(txt(p.costo_indirecto_dia));
+  if ('costo_por_persona' in p) f.costoPersona = txt(p.costo_por_persona) === '' ? '' : textoEditable(txt(p.costo_por_persona));
   if ('rendimiento_pct' in p) f.rendimiento = txt(p.rendimiento_pct);
   return f;
 }
@@ -243,8 +245,9 @@ function PanelCronograma({ proyecto, sugerencia, onSugerencia }: PropsCrono) {
     if (plazoNum !== null && !(Number.isInteger(plazoNum) && plazoNum >= 1)) throw new Error('El plazo máximo debe ser un número entero de días (1 o más), o déjalo vacío.');
     const tope = m.tope === 'tu' ? Math.floor(numero(maxPersonas)) : 30;
     if (!(tope >= 1)) throw new Error('El tope de personas por actividad debe ser al menos 1.');
-    const cDia = costoDia.trim() === '' ? 0 : numero(costoDia);
-    const cPersona = costoPersona.trim() === '' ? 0 : numero(costoPersona);
+    // lo escrito vale en la moneda del proyecto; el cálculo trabaja en bolivianos
+    const cDia = costoDia.trim() === '' ? 0 : aBolivianos(numero(costoDia));
+    const cPersona = costoPersona.trim() === '' ? 0 : aBolivianos(numero(costoPersona));
     if (!(cDia >= 0) || !(cPersona >= 0)) throw new Error('Los costos deben ser números de 0 en adelante.');
     if (m.plazo === 'requerido' && plazoNum === null) throw new Error(`Para el método «${m.titulo}» escribe el plazo máximo de la obra.`);
     if (obj === 'menor_costo' && !(cDia > 0)) throw new Error('Para el método «Por costo» escribe el costo por día de obra (gastos generales diarios).');
@@ -458,11 +461,11 @@ function PanelCronograma({ proyecto, sugerencia, onSugerencia }: PropsCrono) {
         {metodo.costos === 'requerido' ? (
           <>
             <label className="crono-campo">
-              <span>Costo por día de obra <small>(Bs, gastos generales; obligatorio)</small></span>
+              <span>Costo por día de obra <small>({simbolo()}, gastos generales; obligatorio)</small></span>
               <input inputMode="decimal" value={costoDia} placeholder="Ej.: 1500" onChange={(e) => setCostoDia(e.target.value)} />
             </label>
             <label className="crono-campo">
-              <span>Costo por persona adicional <small>(Bs, opcional)</small></span>
+              <span>Costo por persona adicional <small>({simbolo()}, opcional)</small></span>
               <input inputMode="decimal" value={costoPersona} placeholder="Ej.: 300" onChange={(e) => setCostoPersona(e.target.value)} />
             </label>
           </>
@@ -471,11 +474,11 @@ function PanelCronograma({ proyecto, sugerencia, onSugerencia }: PropsCrono) {
             <summary>Costos (opcional): para comparar el costo de cada opción</summary>
             <div className="crono-params-int">
               <label className="crono-campo">
-                <span>Costo por día de obra <small>(Bs, gastos generales)</small></span>
+                <span>Costo por día de obra <small>({simbolo()}, gastos generales)</small></span>
                 <input inputMode="decimal" value={costoDia} placeholder="Ej.: 1500" onChange={(e) => setCostoDia(e.target.value)} />
               </label>
               <label className="crono-campo">
-                <span>Costo por persona adicional <small>(Bs)</small></span>
+                <span>Costo por persona adicional <small>({simbolo()})</small></span>
                 <input inputMode="decimal" value={costoPersona} placeholder="Ej.: 300" onChange={(e) => setCostoPersona(e.target.value)} />
               </label>
             </div>
@@ -720,7 +723,7 @@ function PanelCronograma({ proyecto, sugerencia, onSugerencia }: PropsCrono) {
                     <tr>
                       <th>Opción</th><th className="c-der">Días calendario</th>{!enCalendario && <th className="c-der">Días hábiles</th>}<th>Fin</th>
                       <th className="c-der">Personas a la vez</th><th className="c-der">Personal necesario</th>
-                      {conCostos && <th className="c-der">Costo plazo + personas (Bs)</th>}
+                      {conCostos && <th className="c-der">Costo plazo + personas ({simbolo()})</th>}
                       {resultado.plazo_maximo !== null && <th>Plazo</th>}
                       <th />
                     </tr>

@@ -5,11 +5,11 @@ import { ChipSemaforo } from './Semaforo';
 import { useBusqueda } from './useBusqueda';
 import './preguntas.css';
 import { confirmar } from '../avisos';
+import { importe, monedaDeEntrada, simbolo } from '../moneda';
 
 const ROTULO = { apu: 'Ítem', recurso: 'Recurso', precio: 'Precio', cantidad: 'Cantidad' } as const;
 const formato = new Intl.NumberFormat('es-BO', { maximumFractionDigits: 4 });
 const num = (v: string | null) => (v == null ? '' : formato.format(Number(v)));
-const bs = (v: string) => new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(v.replace(/,/g, '')));
 
 interface Props {
   proyectoId: number;
@@ -38,7 +38,7 @@ function BuscarOtro({ q, bibliotecaIds, onElegir }: { q: PreguntaOut; biblioteca
             <li key={r.recurso_id} className="res-fila">
               <div className="res-fila-texto">
                 <strong>{r.nombre}</strong>
-                <div className="tenue">{r.unidad} · {r.precio ? `Bs ${num(r.precio)}` : 'sin precio'} · {r.biblioteca} <span className="chip bib">#{r.prioridad}</span></div>
+                <div className="tenue">{r.unidad} · {r.precio ? importe(r.precio) : 'sin precio'} · {r.biblioteca} <span className="chip bib">#{r.prioridad}</span></div>
               </div>
               <button type="button" className="boton" onClick={() => onElegir(`rec:${r.recurso_id}`)}>Es este</button>
             </li>
@@ -79,7 +79,7 @@ export function Preguntas({ proyectoId, bibliotecaIds, modo, ocupado, version, o
     try { setTrabajando(true); onError(''); await accion(); } catch (e) { onError(mensajeDe(e)); } finally { setTrabajando(false); }
   }
   const enviar = (q: PreguntaOut, c: { opcion?: string; valor?: string; valores?: Record<number, string> }) => trabajar(async () => {
-    const r = await api.responderPregunta(proyectoId, { id: q.id, ...c, modo, biblioteca_ids: bibliotecaIds.length ? bibliotecaIds : null });
+    const r = await api.responderPregunta(proyectoId, { id: q.id, ...c, moneda: c.valor ? monedaDeEntrada() : undefined, modo, biblioteca_ids: bibliotecaIds.length ? bibliotecaIds : null });
     onActualizar(r.proyecto);
     setAbierta(null);
     setRecarga((n) => n + 1);
@@ -118,7 +118,7 @@ export function Preguntas({ proyectoId, bibliotecaIds, modo, ocupado, version, o
         <h3 id="t-preguntas">
           Preguntas del modo semi{datos ? `: ${datos.total} ${datos.total === 1 ? 'pendiente' : 'pendientes'}` : ''}
         </h3>
-        {datos && datos.total > 0 && <span className="tenue">Afectan unos Bs {bs(datos.impacto_total)} del presupuesto</span>}
+        {datos && datos.total > 0 && <span className="tenue">Afectan unos {importe(datos.impacto_total)} del presupuesto</span>}
       </div>
       <p className="tenue nota">
         Todo lo que no es dato confiable, de mayor a menor impacto. Lo que respondes queda en verde, se recuerda para tus próximos
@@ -150,7 +150,7 @@ export function Preguntas({ proyectoId, bibliotecaIds, modo, ocupado, version, o
               <button type="button" className="pregunta-cab-btn" aria-expanded={abierto} onClick={() => setAbierta(abierto ? '' : q.id)}>
                 <span className={`chip tipo-${q.tipo}`}>{ROTULO[q.tipo]}</span>
                 <span className="pregunta-titulo">{q.titulo}</span>
-                <span className="tenue pregunta-impacto">Afecta Bs {bs(q.impacto)}</span>
+                <span className="tenue pregunta-impacto">Afecta {importe(q.impacto)}</span>
               </button>
               {abierto && (
                 <div className="pregunta-cuerpo">
@@ -215,7 +215,7 @@ export function Preguntas({ proyectoId, bibliotecaIds, modo, ocupado, version, o
                   )}
                   {q.pide_valor && (
                     <div className="acciones pregunta-valor">
-                      <label className="campo">{q.tipo === 'recurso' ? 'No está en mis bibliotecas: precio (Bs)' : 'O escribe el precio (Bs)'}
+                      <label className="campo">{q.tipo === 'recurso' ? `No está en mis bibliotecas: precio (${simbolo()})` : `O escribe el precio (${simbolo()})`}
                         <input className="mini" inputMode="decimal" value={precios[q.id] ?? ''} placeholder="0,00"
                                onChange={(e) => setPrecios({ ...precios, [q.id]: e.target.value })}
                                onKeyDown={(e) => { if (e.key === 'Enter' && (precios[q.id] ?? '').trim()) { e.preventDefault(); void enviar(q, { valor: precios[q.id] }); } }} />

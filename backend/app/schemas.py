@@ -663,6 +663,7 @@ class RespuestaIn(BaseModel):
     id: str
     opcion: Optional[str] = None
     valor: Optional[str] = None  # precio escrito por la persona
+    moneda: Optional[str] = None  # moneda en la que lo escribió (vacío = bolivianos)
     valores: Optional[dict[int, str]] = None  # cantidades por línea (preguntas de cantidad)
     modo: Literal["pliego", "biblioteca", "hibrido"] = "hibrido"
     biblioteca_ids: Optional[list[int]] = None
@@ -983,6 +984,7 @@ class ProyectoDatosIn(BaseModel):
     precio_referencial: Optional[str] = None  # vacío = quitarlo
     modalidad: Optional[Literal["fisica", "virtual"]] = None
     cuce: Optional[str] = None
+    moneda: Optional[str] = None  # moneda en la que se escribió el precio referencial (vacío = bolivianos)
 
 
 class ModuloIn(BaseModel):
@@ -1128,6 +1130,7 @@ class AjusteIn(BaseModel):
     recursos: list[RecursoAjusteIn] = []
     items_excluidos: list[int] = []
     precio_referencial: Optional[str] = None  # si no viene, se usa el del proyecto
+    moneda: Optional[str] = None  # moneda en la que la persona escribió los montos (meta, referencial, precios); vacío = bolivianos
     copia_previa: bool = True  # solo al aplicar: guardar antes una copia del proyecto
 
 

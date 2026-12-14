@@ -10,7 +10,7 @@ from decimal import Decimal
 from typing import Optional
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from ..db import alcance
 from ..db.models import ApuLinea, Item, Modulo, PreferenciaMoneda, Proyecto, TipoCambio
@@ -277,3 +277,28 @@ def convertir_entrada(db: Session, proyecto: Optional[Proyecto], valor: Optional
     else:
         tc = tipo_cambio_efectivo(db, alcance.dueno(db), m).valor
     return conversion.moneda_a_bob(valor, tc, 4), m, conversion.redondear(valor, 4)
+
+
+# ------------------------------------------------------------------------------------------------ moneda de trabajo de una pantalla
+def cambio_de_trabajo(proyecto: Proyecto, moneda: Optional[str]) -> Optional[tuple[catalogo.MonedaDef, Decimal]]:
+    """La moneda en la que la persona está escribiendo montos en una pantalla del proyecto y su cambio: el CONGELADO del proyecto si es la
+    suya; si es otra, el cambio efectivo de la persona. None = bolivianos."""
+    m = (moneda or "").strip().upper()
+    if not m or m == catalogo.BASE:
+        return None
+    d = catalogo.obtener(m)
+    if proyecto.moneda == d.codigo and proyecto.tc_valor:
+        return d, Decimal(str(proyecto.tc_valor))
+    db = object_session(proyecto)
+    return d, tipo_cambio_efectivo(db, alcance.dueno(db), d.codigo).valor
+
+
+def texto_importe(proyecto: Optional[Proyecto], valor, moneda: Optional[str] = None) -> str:
+    """«Bs 120» o «US$ 10,00»: un monto en bolivianos escrito en la moneda del proyecto, para los mensajes que arma el servidor.
+    En bolivianos queda como siempre (sin ceros de más). `moneda`: otra moneda de trabajo distinta a la del proyecto."""
+    v = Decimal(str(valor))
+    t = cambio_de_trabajo(proyecto, moneda if moneda is not None else getattr(proyecto, "moneda", None)) if proyecto is not None else None
+    if t is None:
+        return f"Bs {format(v.normalize(), 'f')}"
+    d, tc = t
+    return f"{d.simbolo} {format(conversion.bob_a_moneda(v, tc, d.decimales), 'f')}"

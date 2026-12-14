@@ -42,7 +42,7 @@ export const separarCorreos = (texto: string) => [...new Set(texto.split(/[\s,;]
 export function FormularioPublicacion({ tipo, objetoId, inicial, textoBoton, ocupado, onGuardar, onCancelar }: Props) {
   const [v, setV] = useState({ ...inicial, correosTexto: inicial.correos.join('\n') });
   const cambiar = <K extends keyof typeof v>(k: K, valor: (typeof v)[K]) => setV((x) => ({ ...x, [k]: valor }));
-  const valido = v.titulo.trim().length > 0 && v.item_ids?.length !== 0 && (v.precios_moneda === '' || /^[A-Z]{3}$/.test(v.precios_moneda));
+  const valido = v.titulo.trim().length > 0 && v.item_ids?.length !== 0;
 
   return (
     <form className="form-pub" onSubmit={(e) => { e.preventDefault(); if (valido) onGuardar({ ...v, correos: v.visibilidad === 'usuarios' ? separarCorreos(v.correosTexto) : [] }); }}>
@@ -55,14 +55,10 @@ export function FormularioPublicacion({ tipo, objetoId, inicial, textoBoton, ocu
       <SelectorCompartir tipo={tipo} objetoId={objetoId} valor={v.item_ids ?? null} onCambio={(ids) => cambiar('item_ids', ids)} />
       <fieldset className="form-pub-precios">
         <legend>Sobre los precios</legend>
-        <p className="tenue">Ayuda a quien la lleve a saber si le sirve: los precios cambian según la ciudad y el momento.</p>
+        <p className="tenue">Ayuda a quien la lleve a saber si le sirve: los precios cambian según la ciudad y el momento. Se publican en <strong>bolivianos</strong>; cada persona los ve en la moneda que elija.</p>
         <div className="fila-precios">
           <label className="campo-bloque">Ciudad de los precios
             <input className="campo" value={v.precios_ciudad} maxLength={120} onChange={(e) => cambiar('precios_ciudad', e.target.value)} placeholder="Ej.: La Paz" />
-          </label>
-          <label className="campo-bloque">Moneda
-            <input className="campo" list="monedas-com" value={v.precios_moneda} maxLength={3} onChange={(e) => cambiar('precios_moneda', e.target.value.toUpperCase())} placeholder="BOB" />
-            <datalist id="monedas-com"><option value="BOB" /><option value="USD" /><option value="EUR" /></datalist>
           </label>
           <label className="campo-bloque">Precios al día
             <CampoFecha className="campo" etiqueta="Precios al día" valor={v.precios_fecha} max={hoyISO()} alCambiar={(x) => cambiar('precios_fecha', x)} />

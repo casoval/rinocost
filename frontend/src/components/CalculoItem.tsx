@@ -1,8 +1,9 @@
+import { monto, simbolo } from '../moneda';
 import { useEffect, useState } from 'react';
 import { api, mensajeDe } from '../api';
 import type { CalculoItemOut } from '../types';
 
-const bs = (t: string | null) => (t == null ? '—' : Number(t).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+const bs = (t: string | null) => monto(t); // en la moneda que ve la persona
 const pct = (t: string | null) => (t == null ? '' : `${Number(t).toLocaleString('es-BO', { maximumFractionDigits: 2 })} %`);
 
 /** Cómo se llega del costo directo del ítem a su precio con el modelo de cálculo elegido, paso por paso. */
@@ -32,7 +33,7 @@ export function CalculoItem({ itemId, modelo, firma }: { itemId: number; modelo:
       <p className="tenue">Cálculo con el modelo <strong>«{datos.modelo_nombre}»</strong>. Los porcentajes del modelo los editas en «Modelos de cálculo».</p>
       <div className="tabla-caja">
         <table className="tabla-apu tabla-calculo">
-          <thead><tr><th>Concepto</th><th className="num">%</th><th className="num">Sobre</th><th className="num">Importe Bs</th></tr></thead>
+          <thead><tr><th>Concepto</th><th className="num">%</th><th className="num">Sobre</th><th className="num">Importe ({simbolo()})</th></tr></thead>
           <tbody>
             {datos.desglose.filter((l) => !(l.codigo.endsWith('.directo') && Number(l.valor) === 0)).map((l) => {
               const subtotal = l.codigo.endsWith('.directo');

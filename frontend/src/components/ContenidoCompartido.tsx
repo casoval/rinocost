@@ -1,3 +1,4 @@
+import { importe } from '../moneda';
 import { useMemo, type ReactElement } from 'react';
 import type { ContenidoBiblioteca, ContenidoProyecto, ItemBibPrevia } from '../tiposComunidad';
 
@@ -5,8 +6,8 @@ import type { ContenidoBiblioteca, ContenidoProyecto, ItemBibPrevia } from '../t
 const norm = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const MAX_PREVIA = 3000;
 
-export function ContenidoBib({ c, moneda, items, filtro, setFiltro, puedeElegir, marcar, verbo = 'Llevar' }: {
-  c: ContenidoBiblioteca; moneda: string | null; items: Set<number>; filtro: string; setFiltro: (t: string) => void; puedeElegir: boolean; marcar: (ids: number[], poner: boolean) => void; verbo?: string;
+export function ContenidoBib({ c, items, filtro, setFiltro, puedeElegir, marcar, verbo = 'Llevar' }: {
+  c: ContenidoBiblioteca; items: Set<number>; filtro: string; setFiltro: (t: string) => void; puedeElegir: boolean; marcar: (ids: number[], poner: boolean) => void; verbo?: string;
 }) {
   const visibles = useMemo(() => { const f = norm(filtro.trim()); return f ? c.items.filter((i) => norm(i.nombre).includes(f)) : c.items; }, [c.items, filtro]);
   const porGrupo = useMemo(() => { const m = new Map<number | null, ItemBibPrevia[]>(); for (const i of visibles) { const l = m.get(i.grupo_id) ?? []; l.push(i); m.set(i.grupo_id, l); } return m; }, [visibles]);
@@ -17,7 +18,7 @@ export function ContenidoBib({ c, moneda, items, filtro, setFiltro, puedeElegir,
     <li key={i.id} className="fila-prev">
       {puedeElegir && <input type="checkbox" aria-label={`${verbo} ${i.nombre}`} checked={items.has(i.id)} onChange={(e) => marcar([i.id], e.target.checked)} />}
       <span className="fp-nombre">{i.nombre}</span><span className="tenue">{i.unidad}</span>
-      <span className="tenue" title="Costo directo con los precios de la persona autora">{i.costo_directo ? `${!moneda || moneda === 'BOB' ? 'Bs' : moneda} ${Number(i.costo_directo).toLocaleString('es-BO', { minimumFractionDigits: 2 })}${i.incompleto ? '*' : ''}` : '—'}</span>
+      <span className="tenue" title="Costo directo con los precios de la persona autora">{i.costo_directo ? `${importe(i.costo_directo)}${i.incompleto ? '*' : ''}` : '—'}</span>
     </li>
   );
   const grupo = (g: { id: number; nombre: string }): ReactElement | null => {
