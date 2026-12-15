@@ -1,4 +1,4 @@
-import { useEffect, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { BotonRestablecer } from './BotonRestablecer';
 
 interface Props {
@@ -20,8 +20,10 @@ const aTexto = (v: string | null) => (v == null ? '' : v.replace('.', ','));
 export function CeldaPrecio({ valor, onGuardar, etiqueta = 'Precio unitario en bolivianos', grupo = 'precio', ancho, valorBase, onRestablecer, tituloRestablecer }: Props) {
   const [texto, setTexto] = useState(aTexto(valor));
   useEffect(() => setTexto(aTexto(valor)), [valor]);
+  const descartar = useRef(false);  // Esc: al salir de la celda todavía se ve el texto escrito, así que hay que saltarse el guardado
 
   async function guardar() {
+    if (descartar.current) { descartar.current = false; return; }
     const limpio = texto.trim();
     if (limpio === aTexto(valor)) return;
     try {
@@ -36,12 +38,14 @@ export function CeldaPrecio({ valor, onGuardar, etiqueta = 'Precio unitario en b
     const i = campos.indexOf(e.currentTarget);
     if (e.key === 'Enter' || e.key === 'ArrowDown') {
       e.preventDefault();
-      campos[i + 1]?.focus();
+      if (campos[i + 1]) campos[i + 1].focus();  // al salir de la celda se guarda
+      else if (e.key === 'Enter') e.currentTarget.blur();  // en la última no hay siguiente: se sale para que guarde
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       campos[i - 1]?.focus();
     } else if (e.key === 'Escape') {
       setTexto(aTexto(valor));
+      descartar.current = true;
       e.currentTarget.blur();
     }
   }

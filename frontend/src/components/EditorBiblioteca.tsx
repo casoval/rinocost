@@ -22,6 +22,8 @@ const guardarModelo = (v: string) => { try { window.localStorage.setItem(CLAVE_M
 const ORIGENES = ['manual', 'medido', 'calculado', 'similar', 'comunitario', 'referencial', 'biblioteca'];
 // Se dibujan pocas filas a la vez: cada fila trae varios campos editables y dibujar cientos de golpe se siente pesado.
 const LOTE_ITEMS = 40;
+const PASO_MAS = 100;  // no hay «Mostrar todos»: dibujar miles de filas a la vez cuelga el navegador
+const MAX_USOS = 200;
 const LOTE_RECURSOS = 40;
 const MAX_SUGERENCIAS = 50;
 const PAGINA_ITEMS = 500;  // los ítems llegan por páginas: la primera se ve enseguida y el resto sigue en segundo plano
@@ -352,8 +354,7 @@ export function EditorBiblioteca({ biblioteca, bibliotecas, modelos, onVolver, o
               {visibles.length > limite && (
                 <li className="tenue">
                   Se muestran {limite} de {visibles.length}.{' '}
-                  <button type="button" className="boton chico" onClick={() => setLimite((l) => l + LOTE_ITEMS)}>Mostrar {Math.min(LOTE_ITEMS, visibles.length - limite)} más</button>{' '}
-                  <button type="button" className="boton chico" onClick={() => setLimite(visibles.length)}>Mostrar todos</button>
+                  <button type="button" className="boton chico" onClick={() => setLimite((l) => l + PASO_MAS)}>Mostrar {Math.min(PASO_MAS, visibles.length - limite)} más</button> Para encontrar uno, usa el buscador.
                 </li>
               )}
             </ul>
@@ -621,8 +622,7 @@ function PestanaRecursos({ bid, tipo, recursos, unidades, otras, bibliotecas, nu
       {lista.length > limite && (
         <p className="tenue">
           Se muestran {limite} de {lista.length}.{' '}
-          <button type="button" className="boton chico" onClick={() => setLimite((l) => l + LOTE_RECURSOS)}>Mostrar {Math.min(LOTE_RECURSOS, lista.length - limite)} más</button>{' '}
-          <button type="button" className="boton chico" onClick={() => setLimite(lista.length)}>Mostrar todos</button>
+          <button type="button" className="boton chico" onClick={() => setLimite((l) => l + PASO_MAS)}>Mostrar {Math.min(PASO_MAS, lista.length - limite)} más</button> Para encontrar uno, usa el buscador.
         </p>
       )}
     </div>
@@ -679,9 +679,10 @@ function ItemsDeRecurso({ r, numeros, onIr, onCerrar, onError }: {
       {items == null ? <p className="tenue">Cargando…</p> : (
         <>
           {qn && <p className="tenue">{visibles.length} de {items.length} ítems.</p>}
+          {visibles.length > MAX_USOS && <p className="tenue">Se muestran los primeros {MAX_USOS}. Usa el filtro para encontrar los demás.</p>}
           {visibles.length === 0 ? <p className="tenue">Ningún ítem coincide.</p> : (
             <ul className="lista-usos">
-              {visibles.map((i) => (
+              {visibles.slice(0, MAX_USOS).map((i) => (
                 <li key={i.id}>
                   <button type="button" className="fila-uso" title="Abrir el ítem en una ventana" onClick={() => onIr(i.id)}>
                     <span className="n">{numeros.get(i.id) ?? '·'}</span>

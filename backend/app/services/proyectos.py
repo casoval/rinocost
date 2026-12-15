@@ -14,7 +14,7 @@ from ..db.models import (
 )
 from ..importers.b1_parser import ResultadoB1, normalizar_unidad, parse_cantidad
 from ..importers.spec_parser import ResultadoEspecificaciones, cruzar_con_b1
-from ..schemas import (NumeracionIn, 
+from ..schemas import (CambioItemOut, NumeracionIn, 
     AlertaOut, ApuProyectoOut, DatoTecnicoOut, DesgloseOut, ItemOut, LineaApuOut, ModuloOut, ProyectoOut, ProyectoResumen,
     RequisitoOut, ResumenConfianzaOut,
 )
@@ -176,6 +176,16 @@ def a_item_out(it: Item) -> ItemOut:
         apu=_apu_out(it.apu), vinculo_confianza=it.vinculo_confianza,
         vinculo_confirmado=it.vinculo_confirmado, semaforo=semaforo_item(it), origen=it.origen or "b1",
     )
+
+
+def aporte_de_item(db: Session, item_id: int) -> Optional[tuple[Optional[str], Optional[str]]]:
+    """(semáforo, total) del ítem ahora; hay que pedirlo ANTES de cambiarlo. None si no existe."""
+    it = db.get(Item, item_id)
+    return None if it is None else (semaforo_item(it), _dos(total_item(it)))
+
+
+def cambio_de_item(item: Item, antes: tuple[Optional[str], Optional[str]]) -> CambioItemOut:
+    return CambioItemOut(item=a_item_out(item), antes_semaforo=antes[0], antes_total=antes[1])
 
 
 def precargar_arbol(p: Proyecto) -> None:

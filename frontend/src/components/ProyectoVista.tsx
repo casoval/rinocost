@@ -1,7 +1,7 @@
 import './plantillas.css';
 import { useCinta, type GrupoCinta, type IconoCinta } from '../cintaContexto';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { api, mensajeDe } from '../api';
+import { type CambioItem, api, mensajeDe } from '../api';
 import type { BibliotecaOut, ModoRecursos, ProyectoDatos, ProyectoOut, ModeloCostos, RecursoProyectoOut } from '../types';
 import type { SugerenciaCronograma } from '../tiposIa';
 import { CeldaPrecio } from './CeldaPrecio';
@@ -22,6 +22,7 @@ import { FormItem, type DatosItem } from './FormItem';
 import { TraerDeBiblioteca } from './TraerDeBiblioteca';
 import './nuevo.css';
 import { CeldaEditable } from './CeldaEditable';
+import { MAS_FILAS, useTandas } from './useTandas';
 import { ConfigNumeracion } from './ConfigNumeracion';
 import { LlevarABiblioteca } from './LlevarABiblioteca';
 import { ChipSemaforo, ResumenConfianza } from './Semaforo';
@@ -58,6 +59,7 @@ interface Props {
   modelos: ModeloCostos[];
   onModelosCambiaron: () => void;
   onActualizar: (p: ProyectoOut) => void;
+  onCambioItem: (c: CambioItem) => void;
   onBorrar: () => void;
   onDuplicar: () => void;
   onGuardarPlantilla: () => void;
@@ -75,14 +77,14 @@ function origenPrecioRecurso(r: RecursoProyectoOut): string {
   return `Un solo precio en ${r.usos} ${r.usos === 1 ? 'ítem' : 'ítems'}.${u?.origen_precio ? ` ${u.origen_precio}` : ''}`;
 }
 
-export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiaron, onActualizar, onBorrar, onDuplicar, onGuardarPlantilla, onVolverPlantillas }: Props) {
+export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiaron, onActualizar, onCambioItem, onBorrar, onDuplicar, onGuardarPlantilla, onVolverPlantillas }: Props) {
   const [pestana, setPestana] = useState<Pestana>('presupuesto');
   const [sugerenciaCrono, setSugerenciaCrono] = useState<SugerenciaParaProbar | null>(null);  // una sugerencia de la IA para cargar en el cronograma
   const [cronogramaVisto, setCronogramaVisto] = useState(false);  // true desde que se abre la pestaña por primera vez
   useEffect(() => { if (pestana === 'cronograma') setCronogramaVisto(true); }, [pestana]);
   const probarSugerencia = (s: SugerenciaCronograma) => { setSugerenciaCrono((previa) => ({ n: (previa?.n ?? 0) + 1, s })); setCronogramaVisto(true); setPestana('cronograma'); };
   const [busqueda, setBusqueda] = useState('');
-  const [cerrados, setCerrados] = useState<Set<number>>(new Set());
+  const { cerrados, setCerrados, limiteDe, mostrarMas } = useTandas(proyecto);  // proyectos grandes: módulos cerrados y filas por tandas
   const [abiertos, setAbiertos] = useState<Set<number>>(new Set());
   const [hojaItem, setHojaItem] = useState<number | null>(null);
   const [error, setError] = useState('');
@@ -141,7 +143,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   async function fijarPrecio(itemId: number, valor: string | null) {
     try {
       setError('');
-      onActualizar(await api.fijarPrecio(itemId, valor));
+      onCambioItem(await api.cambiarPrecioItem(itemId, valor));
     } catch (e) {
       setError(mensajeDe(e));
       throw e;
@@ -235,6 +237,10 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
     const hayCodigo = codigo !== (it.codigo ?? '');
     setBorrador(null);
     if (!hayCodigo && Object.keys(cambios).length === 0) return;
+    if (!hayCodigo) {  // el caso normal: cantidad o texto de un solo ítem
+      void ejecutar(async () => onCambioItem(await api.cambiarItem(it.id, cambios, it.bloqueado)));
+      return;
+    }
     void mover(async () => {
       let salida = proyecto;
       if (Object.keys(cambios).length) salida = await (it.bloqueado ? api.corregirItem(it.id, cambios) : api.editarItem(it.id, cambios));
@@ -611,7 +617,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                       {!cerrado && m.items.length === 0 && !q && (
                         <tr><td colSpan={6} className="tenue fila-vacia">Módulo vacío: usa «＋ Ítem» o «＋ Biblioteca».</td></tr>
                       )}
-                      {!cerrado && items.map((it) => {
+                      {!cerrado && items.slice(0, limiteDe(m.id)).map((it) => {
                         const av = avisosPorItem.get(it.numero);
                         const clase = av ? (av.some((a) => a.error) ? 'marcado error' : 'marcado') : '';
                         const abierto = abiertos.has(it.id);
@@ -707,6 +713,14 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                           </Fragment>
                         );
                       })}
+                      {!cerrado && items.length > limiteDe(m.id) && (
+                        <tr className="mas-filas">
+                          <td colSpan={6} className="tenue fila-vacia">
+                            Se muestran {limiteDe(m.id)} de {items.length} ítems.{' '}
+                            <button type="button" className="boton chico" onClick={() => mostrarMas(m.id)}>Mostrar {Math.min(MAS_FILAS, items.length - limiteDe(m.id))} más</button>
+                          </td>
+                        </tr>
+                      )}
                     </Fragment>
                   );
                 })}

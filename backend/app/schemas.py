@@ -185,6 +185,15 @@ class ProyectoOut(BaseModel):
     cuce: Optional[str] = None
 
 
+class CambioItemOut(BaseModel):
+    """Respuesta corta al editar un ítem (?parcial=true): armar y enviar todo un proyecto de miles de ítems tarda segundos.
+    Trae el ítem como quedó y lo que aportaba ANTES al resumen de confianza; la pantalla rehace los totales con eso."""
+    parcial: Literal[True] = True
+    item: ItemOut
+    antes_semaforo: Optional[str] = None
+    antes_total: Optional[str] = None
+
+
 class ProyectoResumen(BaseModel):
     id: int
     modalidad: str = "fisica"

@@ -155,7 +155,20 @@ export interface PerfilPersonal {
   empresa: string | null; acepta_novedades: boolean; acepto_terminos: boolean; completo: boolean; faltan: string[];
 }
 
+/** Respuesta corta al editar un ítem: solo ese ítem (ver aplicarCambioItem). */
+export interface CambioItem {
+  parcial: true;
+  item: ProyectoOut['modulos'][number]['items'][number];
+  antes_semaforo: string | null;
+  antes_total: string | null;
+}
+
 export const api = {
+  cambiarItem: (id: number, cambios: { descripcion?: string; unidad?: string; cantidad?: string }, bloqueado: boolean) =>
+    bloqueado ? pedir<CambioItem>(`/proyectos/items/${id}/corregir?parcial=true`, J('POST', cambios))
+      : pedir<CambioItem>(`/proyectos/items/${id}?parcial=true`, J('PATCH', cambios)),
+  cambiarPrecioItem: (id: number, precio: string | null) =>
+    pedir<CambioItem>(`/proyectos/items/${id}/precio?parcial=true`, J('PATCH', { precio_unitario: precio })),
   // ---- Comunidad (mirar es público: no pide sesión) ----
   comunidadResumen: () => pedir<ResumenComunidad>('/comunidad/resumen'),
   comunidadCatalogo: (f: { q?: string; tipo?: TipoPublicacion | ''; orden?: OrdenCatalogo; ciudad?: string; pagina?: number; por_pagina?: number }) => {
@@ -330,7 +343,8 @@ export const api = {
     if (filtro.limite != null) q.set('limite', String(filtro.limite));
     if (filtro.recurso_id != null) q.set('recurso_id', String(filtro.recurso_id));
     filtro.ids?.forEach((id) => q.append('ids', String(id)));
-    return pedir<ApuResumenOut[]>(`/bibliotecas/${bid}/apus${q.size ? `?${q}` : ''}`);
+    const cola = q.toString();  // no usar q.size: en navegadores antiguos no existe y se perderían los filtros
+    return pedir<ApuResumenOut[]>(`/bibliotecas/${bid}/apus${cola ? `?${cola}` : ''}`);
   },
   edCalculoItem: (id: number, modelo: string) => pedir<CalculoItemOut>(`/bibliotecas/apus/${id}/calculo?modelo=${encodeURIComponent(modelo)}`),
   /** Orden de consulta: la primera de la lista queda con prioridad 1, la siguiente con 2… */

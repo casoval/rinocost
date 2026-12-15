@@ -1,6 +1,6 @@
 import re
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Literal, Optional, Union
 
 from fastapi import Body, APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from sqlalchemy.orm import Session
@@ -9,6 +9,7 @@ from ..services import llevar
 from ..db.models import Biblioteca, Item, Modulo, Proyecto
 from ..db.session import get_db
 from ..schemas import (
+    CambioItemOut,
     ApuLibreOut, ItemMoverIn, MoverIn, ProyectoDuplicarIn, ItemEditIn, ItemNuevoIn, ItemsDeBibliotecaIn, ModuloEditIn, ModuloIn, ProyectoDatosIn, ProyectoNuevoIn,
     AjusteAplicadoOut, AjusteIn, AjusteOut, PlanPdfOut, AgregarDesdeApuIn, AgregarOut, CompletarOut, OmitirIn, PreguntasOut, RespuestaIn, RespuestaOut, AgregarRecursoIn, ApuBusquedaOut, CandidatoOut, RecursoBusquedaOut, CronogramaIn, CronogramaOut, CronogramaPdfIn, ExportarIn, LineaEditIn, LineaNuevaIn, LineaRestablecerIn, PrecioIn, PrecioRecursoIn, ProyectoOut, CodigoSicoesIn, NumeracionIn, LlevarABibliotecaIn, ProyectoResumen, VincularAutoIn,
     VincularAutoOut, VincularIn,
@@ -133,11 +134,21 @@ def duplicar(proyecto_id: int, datos: Optional[ProyectoDuplicarIn] = None, db: S
     return srv.a_proyecto_out(srv.duplicar(db, origen, datos.nombre if datos else None))
 
 
-@router.patch("/items/{item_id}", response_model=ProyectoOut)
-def editar_item(item_id: int, datos: ItemEditIn, db: Session = Depends(get_db)):
-    """Cambia descripción, unidad o cantidad de un ítem creado aquí (los del B-1 están bloqueados)."""
-    item = _convertir_errores(lambda: srv.editar_item(db, item_id, datos.model_dump(exclude_unset=True)))
+def _editar_un_item(db: Session, item_id: int, parcial: bool, cambiar):
+    """Aplica un cambio que solo toca a un ítem (cantidad, precio, texto). Con `parcial` se devuelve solo ese ítem; sin él,
+    el proyecto entero como siempre."""
+    antes = srv.aporte_de_item(db, item_id) if parcial else None
+    item = cambiar()
+    if antes is not None:
+        return srv.cambio_de_item(item, antes)
     return srv.a_proyecto_out(db.get(Proyecto, item.modulo.proyecto_id))
+
+
+@router.patch("/items/{item_id}", response_model=Union[CambioItemOut, ProyectoOut])
+def editar_item(item_id: int, datos: ItemEditIn, parcial: bool = False, db: Session = Depends(get_db)):
+    """Cambia descripción, unidad o cantidad de un ítem creado aquí (los del B-1 están bloqueados)."""
+    return _editar_un_item(db, item_id, parcial, lambda: _convertir_errores(
+        lambda: srv.editar_item(db, item_id, datos.model_dump(exclude_unset=True))))
 
 
 @router.put("/items/{item_id}/codigo", response_model=ProyectoOut)
@@ -146,10 +157,10 @@ def codigo_item(item_id: int, datos: CodigoSicoesIn, db: Session = Depends(get_d
     return srv.a_proyecto_out(db.get(Proyecto, item.modulo.proyecto_id))
 
 
-@router.post("/items/{item_id}/corregir", response_model=ProyectoOut)
-def corregir_item(item_id: int, datos: ItemEditIn, db: Session = Depends(get_db)):
-    item = _convertir_errores(lambda: srv.corregir_item(db, item_id, datos.model_dump(exclude_unset=True)))
-    return srv.a_proyecto_out(db.get(Proyecto, item.modulo.proyecto_id))
+@router.post("/items/{item_id}/corregir", response_model=Union[CambioItemOut, ProyectoOut])
+def corregir_item(item_id: int, datos: ItemEditIn, parcial: bool = False, db: Session = Depends(get_db)):
+    return _editar_un_item(db, item_id, parcial, lambda: _convertir_errores(
+        lambda: srv.corregir_item(db, item_id, datos.model_dump(exclude_unset=True))))
 
 
 @router.post("/items/{item_id}/restaurar", response_model=ProyectoOut)
@@ -280,15 +291,16 @@ def aplicar_ajuste(proyecto_id: int, datos: AjusteIn, db: Session = Depends(get_
         raise HTTPException(status_code=422, detail=str(e)) from e
 
 
-@router.patch("/items/{item_id}/precio", response_model=ProyectoOut)
-def fijar_precio(item_id: int, datos: PrecioIn, db: Session = Depends(get_db)):
-    try:
-        item = srv.actualizar_precio(db, item_id, datos.precio_unitario)
-    except LookupError as e:
-        raise HTTPException(status_code=404, detail=str(e)) from e
-    except ValueError as e:
-        raise HTTPException(status_code=422, detail=str(e)) from e
-    return srv.a_proyecto_out(db.get(Proyecto, item.modulo.proyecto_id))
+@router.patch("/items/{item_id}/precio", response_model=Union[CambioItemOut, ProyectoOut])
+def fijar_precio(item_id: int, datos: PrecioIn, parcial: bool = False, db: Session = Depends(get_db)):
+    def cambiar():
+        try:
+            return srv.actualizar_precio(db, item_id, datos.precio_unitario)
+        except LookupError as e:
+            raise HTTPException(status_code=404, detail=str(e)) from e
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
+    return _editar_un_item(db, item_id, parcial, cambiar)
 
 
 def _item_o_404(db: Session, item_id: int) -> Item:

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, mensajeDe } from './api';
+import { type CambioItem, api, mensajeDe } from './api';
+import { aplicarCambioItem } from './cambioItem';
 import { Bibliotecas } from './components/Bibliotecas';
 import { EditorBiblioteca } from './components/EditorBiblioteca';
 import { Configuracion } from './components/Configuracion';
@@ -250,6 +251,14 @@ export default function App() {
     recargar().catch(() => undefined);
   }
 
+  function itemCambiado(c: CambioItem) {
+    setActual((p) => (p ? aplicarCambioItem(p, c) : p));  // sobre el estado más reciente: dos ediciones seguidas no se pisan
+  }
+  // El total de la lista de proyectos sigue al del proyecto abierto, sin volver a pedir las listas.
+  useEffect(() => {
+    if (actual) setLista((l) => l.map((x) => (x.id === actual.id && x.total !== actual.total ? { ...x, total: actual.total } : x)));
+  }, [actual]);
+
   // Acciones de la cinta que dependen de la pantalla en que se está (las propias de cada pantalla las registra ella misma)
   const gruposApp: GrupoCinta[] = [];
   // «Nuevo proyecto» ya está siempre en la barra superior: no se repite en la cinta
@@ -341,6 +350,7 @@ export default function App() {
               onModelosCambiaron={() => void recargarModelos()}
               bibliotecas={bibliotecas}
               onActualizar={proyectoActualizado}
+              onCambioItem={itemCambiado}
               onBorrar={() => void borrar()}
               onDuplicar={() => void duplicar(actual.id)}
               onGuardarPlantilla={() => void guardarComoPlantilla()}
