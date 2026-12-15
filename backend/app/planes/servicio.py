@@ -4,6 +4,8 @@ Reglas
   * Quien no tiene una suscripción vigente está en el plan «gratis». Tras vencer se conserva el plan `dias_gracia` días más.
   * La promoción individual (de una persona) gana sobre la general; dentro de cada grupo gana la que deja el precio más bajo.
   * Una suscripción guarda el precio aplicado: cambiar precios después no altera lo ya cobrado.
+  * Hay dos clases de plan: «base» (el de la cuenta) e «ia» (complemento de IA con créditos mensuales). Se contratan por separado:
+    una persona puede tener un plan base y un complemento de IA a la vez, y cada clase reemplaza solo a la suya.
   * Renovar el MISMO plan extiende desde la fecha de fin; cambiar de plan empieza hoy y reemplaza la anterior.
     (No se prorratea el saldo no usado: por ahora lo ajusta a mano el administrador con las fechas y el precio de la referencia.)
 """
@@ -20,6 +22,7 @@ from ..db.models import Biblioteca, ConfiguracionPlataforma, Plan, PlanDuracion,
 from . import precios
 
 GRATIS = "gratis"
+BASE, IA = "base", "ia"  # clases de plan (columna plan.tipo)
 LIMITES = ("proyectos", "plantillas", "bibliotecas")  # lo que cuenta cada plan (columnas max_<nombre>)
 
 # Valores de ejemplo para arrancar. «marca_agua» del plan gratis arranca apagada para atraer usuarios; el administrador la activa desde «Planes y precios». El administrador los cambia desde la app; esto solo se siembra si faltan, y nunca pisa lo ya editado.
@@ -32,6 +35,13 @@ PLANES_INICIALES = [
          funciones={"marca_agua": False, "logo_propio": True}, descripcion="Para uso intensivo."),
     dict(codigo="empresa", nombre="Empresa", orden=40, precio_mensual="180", max_proyectos=500, max_bibliotecas=500, max_plantillas=500, max_usuarios=10,
          funciones={"marca_agua": False, "logo_propio": True}, descripcion="Para estudios y constructoras, con usuarios internos."),
+]
+# Complementos de IA: precio al mes y créditos que entregan cada mes (1 crédito = 1 Bs cobrado con la configuración de IA por defecto).
+# Los grandes dan más créditos por boliviano. El administrador los edita desde «Planes y precios».
+PLANES_IA_INICIALES = [
+    dict(codigo="ia_inicial", nombre="IA Inicial", orden=110, precio_mensual="50", creditos_mensuales="55", descripcion="Para empezar a usar la IA: unas 55 tareas de agente al mes."),
+    dict(codigo="ia_plus", nombre="IA Plus", orden=120, precio_mensual="100", creditos_mensuales="115", descripcion="Para uso frecuente de la IA."),
+    dict(codigo="ia_total", nombre="IA Total", orden=130, precio_mensual="200", creditos_mensuales="240", descripcion="Para quien trabaja con IA todos los días."),
 ]
 DURACIONES_INICIALES = [(1, "0"), (3, "5"), (6, "10"), (12, "17")]
 
@@ -62,6 +72,10 @@ def sembrar(db: Session) -> int:
     for p in PLANES_INICIALES:
         if p["codigo"] not in existentes:
             db.add(Plan(**{**p, "precio_mensual": Decimal(p["precio_mensual"])}))
+            n += 1
+    for p in PLANES_IA_INICIALES:
+        if p["codigo"] not in existentes:
+            db.add(Plan(**{**p, "precio_mensual": Decimal(p["precio_mensual"]), "creditos_mensuales": Decimal(p["creditos_mensuales"]), "tipo": IA}))
             n += 1
     meses = set(db.scalars(select(PlanDuracion.meses)).all())
     for m, pct in DURACIONES_INICIALES:
@@ -103,11 +117,21 @@ def elegir_vigente(candidatas: list[Suscripcion], momento: datetime, gracia: tim
 def situacion(db: Session, usuario_id: int, momento: Optional[datetime] = None) -> Situacion:
     momento = momento or ahora()
     gracia = timedelta(days=configuracion(db).dias_gracia)
-    candidatas = db.scalars(select(Suscripcion).where(Suscripcion.usuario_id == usuario_id, Suscripcion.estado == "activa")).all()
-    s = elegir_vigente(list(candidatas), momento, gracia)
+    s = elegir_vigente(_activas(db, usuario_id, BASE), momento, gracia)
     if s is not None:
         return Situacion(s.plan, s, "vigente" if momento < con_zona(s.fin) else "en_gracia")
     return Situacion(db.scalar(select(Plan).where(Plan.codigo == GRATIS)), None, "gratis")
+
+
+def _activas(db: Session, usuario_id: int, tipo: str) -> list[Suscripcion]:
+    """Suscripciones activas de la persona de una clase de plan (base o ia)."""
+    q = select(Suscripcion).join(Plan, Plan.id == Suscripcion.plan_id).where(Suscripcion.usuario_id == usuario_id, Suscripcion.estado == "activa", Plan.tipo == tipo)
+    return list(db.scalars(q).all())
+
+
+def complemento_ia(db: Session, usuario_id: int, momento: Optional[datetime] = None) -> Optional[Suscripcion]:
+    """El complemento de IA vigente de la persona, o None. No tiene días de gracia: al vencer deja de entregar créditos (los que ya tiene los conserva)."""
+    return elegir_vigente(_activas(db, usuario_id, IA), momento or ahora(), timedelta(0))
 
 
 def contar(db: Session, usuario_id: int, recurso: str) -> int:
@@ -178,17 +202,19 @@ def activar(db: Session, usuario_id: int, plan_id: int, meses: int, *, origen: s
         raise ErrorPlan("No existe esa cuenta.", 404)
     cot, promo = cotizar(db, usuario_id, plan, meses, momento)
 
-    actual = situacion(db, usuario_id, momento)
+    # Cada clase de plan reemplaza solo a la suya: contratar IA no toca el plan de la cuenta.
+    previa = situacion(db, usuario_id, momento).suscripcion if plan.tipo == BASE else complemento_ia(db, usuario_id, momento)
     inicio = momento
-    if actual.suscripcion is not None:
-        if actual.suscripcion.plan_id == plan.id and momento < con_zona(actual.suscripcion.fin):
-            inicio = con_zona(actual.suscripcion.fin)  # renovar el mismo plan: sigue donde terminaba
+    if previa is not None:
+        if previa.plan_id == plan.id and momento < con_zona(previa.fin):
+            inicio = con_zona(previa.fin)  # renovar el mismo plan: sigue donde terminaba
         else:
-            actual.suscripcion.estado, actual.suscripcion.fin = "reemplazada", min(con_zona(actual.suscripcion.fin), momento)
+            previa.estado, previa.fin = "reemplazada", min(con_zona(previa.fin), momento)
     s = Suscripcion(usuario_id=usuario_id, plan_id=plan.id, meses=meses, inicio=inicio, fin=precios.sumar_meses(inicio, meses), origen=origen,
                     referencia=(referencia or None) and referencia[:120], moneda=plan.moneda, precio_lista=cot.lista,
                     descuento_duracion=cot.descuento_duracion, promocion_id=promo.id if promo else None,
-                    descuento_promocion=cot.descuento_promocion, precio_final=cot.total, creado_por=actor_id)
+                    descuento_promocion=cot.descuento_promocion, precio_final=cot.total, creditos_mensuales=plan.creditos_mensuales if plan.tipo == IA else 0,
+                    creado_por=actor_id)
     db.add(s)
     db.flush()
     return s, cot

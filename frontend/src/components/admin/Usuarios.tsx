@@ -198,7 +198,7 @@ function FilaUsuario({ u, abierta, planes, meses, onAbrir, onSuspender, onReacti
             </div>
           </div>
         </td>
-        <td>{u.plan_nombre ?? '—'} <span className={`adm-etiqueta ${u.estado_plan}`}>{ESTADO_PLAN[u.estado_plan]}</span></td>
+        <td>{u.plan_nombre ?? '—'} <span className={`adm-etiqueta ${u.estado_plan}`}>{ESTADO_PLAN[u.estado_plan]}</span>{u.ia_nombre && <div className="tenue">+ {u.ia_nombre} hasta {fecha(u.ia_fin)}</div>}</td>
         <td>{fecha(u.plan_fin)}</td>
         <td><Uso u={u.uso} /></td>
         <td>{fechaHora(u.ultimo_acceso)}</td>

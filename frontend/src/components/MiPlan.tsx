@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, mensajeDe } from '../api';
 import { useSesion } from '../sesion';
 import type { CotizacionOut, MiSuscripcion, PlanOferta, UsoRecurso } from '../tiposAdmin';
+import { ComplementoIa, creditosMes, separarPlanes } from './ComplementoIa';
 import { Ventana } from './Ventana';
 import { bs, diasHasta, fecha, limite, textoMeses } from './admin/formato';
 import './administracion.css';
@@ -65,6 +66,7 @@ export function MiPlan() {
     return () => { vivo = false; };
   }, []);
 
+  const { base, complementos } = useMemo(() => separarPlanes(planes), [planes]);  // el complemento de IA no cuenta como «tu plan»
   const duraciones = useMemo(() => [...new Set(planes.flatMap((p) => p.opciones.map((o) => o.meses)))].sort((a, b) => a - b), [planes]);
   const dur = meses ?? duraciones[0] ?? 1;
   /** Mayor % ahorrado entre los planes de pago para cada duración (para la etiqueta del selector). */
@@ -75,9 +77,9 @@ export function MiPlan() {
     if (!sus || !sus.plan || usuario.rol === 'admin') return null;
     const apretado = (['proyectos', 'plantillas', 'bibliotecas'] as const).some((k) => { const u = sus.uso[k]; return u.limite !== null && u.limite > 0 && u.usados / u.limite >= 0.8; });
     if (!apretado) return null;
-    const actual = planes.find((p) => p.es_actual);
-    return planes.find((p) => actual && p.precio_mensual > actual.precio_mensual) ?? null;
-  }, [sus, planes, usuario.rol]);
+    const actual = base.find((p) => p.es_actual);
+    return base.find((p) => actual && p.precio_mensual > actual.precio_mensual) ?? null;
+  }, [sus, base, usuario.rol]);
 
   const esAdmin = usuario.rol === 'admin';
   const dias = diasHasta(sus?.fin ?? null);
@@ -106,6 +108,7 @@ export function MiPlan() {
                   ? <>Venció el {fecha(sus.fin)}. Conservas el plan hasta el {fecha(sus.gracia_hasta)}.</>
                   : <>Activo hasta el {fecha(sus.fin)}.</>}</p>
               ) : <p>{sus.plan?.funciones.marca_agua ? 'Las exportaciones llevan marca de agua. Elige un plan para quitarla y crear más.' : 'Elige un plan para crear más proyectos, plantillas y bibliotecas.'}</p>}
+              {sus.ia && <p className="mp-ia-actual">Complemento de IA: <strong>{sus.ia.nombre}</strong> · {creditosMes(sus.ia.creditos_mensuales)} créditos al mes · hasta el {fecha(sus.ia.fin)}</p>}
               <a className="boton primario" href="#mp-planes" onClick={(e) => { e.preventDefault(); document.getElementById('mp-planes')?.scrollIntoView({ behavior: 'smooth' }); }}>
                 {esAdmin ? 'Ver los planes de los clientes' : hayPago ? 'Renovar o cambiar de plan' : 'Ver los planes'}
               </a>
@@ -141,7 +144,7 @@ export function MiPlan() {
           </div>
 
           <div className="mp-planes">
-            {planes.map((p) => {
+            {base.map((p) => {
               const o = opcion(p, dur);
               const gratis = p.precio_mensual === 0;
               return (
@@ -181,20 +184,21 @@ export function MiPlan() {
             {comparar && (
               <div className="adm-tabla-caja">
                 <table className="adm-tabla mp-tabla">
-                  <thead><tr><th>Incluye</th>{planes.map((p) => <th key={p.id} className={p.es_actual && !esAdmin ? 'actual' : undefined}>{p.nombre}</th>)}</tr></thead>
+                  <thead><tr><th>Incluye</th>{base.map((p) => <th key={p.id} className={p.es_actual && !esAdmin ? 'actual' : undefined}>{p.nombre}</th>)}</tr></thead>
                   <tbody>
-                    <tr><th scope="row">Precio por mes</th>{planes.map((p) => <td key={p.id}>{p.precio_mensual === 0 ? 'Gratis' : bs(p.precio_mensual)}</td>)}</tr>
-                    <tr><th scope="row">Proyectos</th>{planes.map((p) => <td key={p.id}>{limite(p.max_proyectos)}</td>)}</tr>
-                    <tr><th scope="row">Plantillas</th>{planes.map((p) => <td key={p.id}>{limite(p.max_plantillas)}</td>)}</tr>
-                    <tr><th scope="row">Bibliotecas</th>{planes.map((p) => <td key={p.id}>{limite(p.max_bibliotecas)}</td>)}</tr>
-                    <tr><th scope="row">Usuarios internos</th>{planes.map((p) => <td key={p.id}>{p.max_usuarios ?? '—'}</td>)}</tr>
-                    <tr><th scope="row">Sin marca de agua</th>{planes.map((p) => <td key={p.id}><Marca ok={!p.funciones.marca_agua} /></td>)}</tr>
-                    <tr><th scope="row">Logo propio</th>{planes.map((p) => <td key={p.id}><Marca ok={!!p.funciones.logo_propio} /></td>)}</tr>
+                    <tr><th scope="row">Precio por mes</th>{base.map((p) => <td key={p.id}>{p.precio_mensual === 0 ? 'Gratis' : bs(p.precio_mensual)}</td>)}</tr>
+                    <tr><th scope="row">Proyectos</th>{base.map((p) => <td key={p.id}>{limite(p.max_proyectos)}</td>)}</tr>
+                    <tr><th scope="row">Plantillas</th>{base.map((p) => <td key={p.id}>{limite(p.max_plantillas)}</td>)}</tr>
+                    <tr><th scope="row">Bibliotecas</th>{base.map((p) => <td key={p.id}>{limite(p.max_bibliotecas)}</td>)}</tr>
+                    <tr><th scope="row">Usuarios internos</th>{base.map((p) => <td key={p.id}>{p.max_usuarios ?? '—'}</td>)}</tr>
+                    <tr><th scope="row">Sin marca de agua</th>{base.map((p) => <td key={p.id}><Marca ok={!p.funciones.marca_agua} /></td>)}</tr>
+                    <tr><th scope="row">Logo propio</th>{base.map((p) => <td key={p.id}><Marca ok={!!p.funciones.logo_propio} /></td>)}</tr>
                   </tbody>
                 </table>
               </div>
             )}
           </div>
+          <ComplementoIa planes={complementos} meses={dur} onElegir={setElegido} />
           <p className="mensaje" role="note">El pago con QR llegará pronto. Mientras tanto, el administrador activa tu plan: elige uno y te mostramos qué enviarle.</p>
         </>
       )}
@@ -208,12 +212,12 @@ export function MiPlan() {
 function Solicitud({ plan, meses, correo, nombre, onCerrar }: { plan: PlanOferta; meses: number; correo: string; nombre: string; onCerrar: () => void }) {
   const o = opcion(plan, meses);
   const [copiado, setCopiado] = useState(false);
-  const mensaje = `Hola, quiero activar el plan ${plan.nombre} por ${textoMeses(meses)}${o ? ` (${bs(o.total)})` : ''} en mi cuenta de RinoCost.\nNombre: ${nombre}\nCorreo de la cuenta: ${correo}`;
+  const mensaje = `Hola, quiero activar ${plan.tipo === 'ia' ? 'el complemento de IA' : 'el plan'} ${plan.nombre} por ${textoMeses(meses)}${o ? ` (${bs(o.total)})` : ''} en mi cuenta de RinoCost.\nNombre: ${nombre}\nCorreo de la cuenta: ${correo}`;
   async function copiar() {
     try { await navigator.clipboard.writeText(mensaje); setCopiado(true); } catch { setCopiado(false); }
   }
   return (
-    <Ventana titulo={`Plan ${plan.nombre}`} navegar={false} onCerrar={onCerrar}
+    <Ventana titulo={plan.tipo === 'ia' ? `Complemento ${plan.nombre}` : `Plan ${plan.nombre}`} navegar={false} onCerrar={onCerrar}
              pie={<><button type="button" className="boton" onClick={onCerrar}>Cerrar</button><button type="button" className="boton primario" onClick={() => void copiar()}>{copiado ? '¡Copiado!' : 'Copiar mensaje'}</button></>}>
       <div className="mp-solicitud">
         {o && (
@@ -223,7 +227,7 @@ function Solicitud({ plan, meses, correo, nombre, onCerrar }: { plan: PlanOferta
             {o.ahorro > 0 && <div><span className="tenue">Ahorras</span><strong className="mp-verde">{bs(o.ahorro)}</strong></div>}
           </div>
         )}
-        <p>Aún no hay pago en línea. Envía este mensaje al administrador de RinoCost y él activa el plan en tu cuenta:</p>
+        <p>Aún no hay pago en línea. Envía este mensaje al administrador de RinoCost y él lo activa en tu cuenta:</p>
         <pre className="mp-mensaje">{mensaje}</pre>
       </div>
     </Ventana>

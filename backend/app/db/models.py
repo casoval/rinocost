@@ -524,6 +524,8 @@ class Plan(Base):
     max_bibliotecas: Mapped[Optional[int]] = mapped_column(Integer)
     max_plantillas: Mapped[Optional[int]] = mapped_column(Integer)
     max_usuarios: Mapped[Optional[int]] = mapped_column(Integer)  # usuarios internos (Empresa); aún sin aplicar: no hay organizaciones
+    tipo: Mapped[str] = mapped_column(String(10), default="base", server_default="base")  # base = el plan de la cuenta | ia = complemento de IA (se contrata aparte, sobre cualquier plan)
+    creditos_mensuales: Mapped[float] = mapped_column(Numeric(12, 2), default=0, server_default="0")  # créditos de IA que entrega cada mes (solo complementos de IA)
     funciones: Mapped[dict] = mapped_column(JSON, default=dict)  # banderas: marca_agua, logo_propio… (las usa la interfaz y las exportaciones)
     activo: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")  # False = ya no se ofrece (quien lo tiene lo conserva)
     orden: Mapped[int] = mapped_column(Integer, default=100)
@@ -574,6 +576,7 @@ class Suscripcion(Base):
     promocion_id: Mapped[Optional[int]] = mapped_column(ForeignKey("promocion.id"))
     descuento_promocion: Mapped[float] = mapped_column(Numeric(12, 2), default=0)  # monto descontado por la promoción
     precio_final: Mapped[float] = mapped_column(Numeric(12, 2))
+    creditos_mensuales: Mapped[float] = mapped_column(Numeric(12, 2), default=0, server_default="0")  # lo que entregaba el plan al contratar: cambiar el plan después no altera lo ya vendido
     creado_por: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"))  # el administrador que la registró, si fue manual
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
 

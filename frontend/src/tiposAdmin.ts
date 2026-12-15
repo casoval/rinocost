@@ -7,6 +7,8 @@ export interface PlanOferta {
   id: number; codigo: string; nombre: string; descripcion: string | null; precio_mensual: number; moneda: string;
   max_proyectos: number | null; max_bibliotecas: number | null; max_plantillas: number | null; max_usuarios: number | null;
   funciones: Record<string, boolean>; es_actual: boolean; opciones: CotizacionOut[];
+  /** base = el plan de la cuenta; ia = complemento de IA, que se contrata aparte y entrega créditos cada mes. */
+  tipo: 'base' | 'ia'; creditos_mensuales: number;
 }
 export interface UsoRecurso { usados: number; limite: number | null }
 export interface MiSuscripcion {
@@ -14,14 +16,17 @@ export interface MiSuscripcion {
   plan: { id: number; codigo: string; nombre: string; funciones: Record<string, boolean> } | null;
   inicio: string | null; fin: string | null; gracia_hasta: string | null;
   uso: { proyectos: UsoRecurso; plantillas: UsoRecurso; bibliotecas: UsoRecurso };
+  /** Complemento de IA vigente, si lo tiene (no cambia el plan de la cuenta). */
+  ia: { plan_id: number; nombre: string; creditos_mensuales: number; inicio: string; fin: string } | null;
 }
 
 export interface PlanAdmin {
   id: number; codigo: string; nombre: string; descripcion: string | null; precio_mensual: number; moneda: string;
   max_proyectos: number | null; max_bibliotecas: number | null; max_plantillas: number | null; max_usuarios: number | null;
   funciones: Record<string, boolean>; activo: boolean; orden: number;
+  tipo: 'base' | 'ia'; creditos_mensuales: number;
 }
-export type PlanEdicion = Omit<PlanAdmin, 'id' | 'codigo' | 'moneda'>;
+export type PlanEdicion = Omit<PlanAdmin, 'id' | 'codigo' | 'moneda' | 'tipo'>;
 export interface DuracionAdmin { id: number; meses: number; descuento_pct: number; activo: boolean }
 export interface PromocionAdmin {
   id: number; nombre: string; tipo: 'porcentaje' | 'monto'; valor: number; plan_id: number | null; usuario_id: number | null;
@@ -39,6 +44,8 @@ export interface UsuarioAdmin {
   plan_codigo: string | null; plan_nombre: string | null; estado_plan: 'gratis' | 'vigente' | 'en_gracia'; plan_fin: string | null;
   uso: { proyectos: number; plantillas: number; bibliotecas: number };
   correo_verificado: boolean;
+  /** Complemento de IA vigente de la persona (aparte de su plan). */
+  ia_nombre?: string | null; ia_fin?: string | null;
   /** Datos personales (null en cuentas que todavía no los completaron). La fecha de nacimiento no sale del servidor: solo la edad. */
   perfil: { pais: string | null; ciudad: string | null; telefono: string | null; profesion: string | null; como_supo: string | null; empresa: string | null; edad: number | null; completo: boolean } | null;
 }

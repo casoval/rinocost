@@ -54,10 +54,11 @@ def listar_usuarios(db: Session, texto: Optional[str] = None, rol: Optional[str]
         q = q.where(Usuario.activo.is_(activo))
     usuarios = db.scalars(q).all()
     ids = [u.id for u in usuarios]
-    subs: dict[int, list[Suscripcion]] = {}
+    subs: dict[int, list[Suscripcion]] = {}  # planes base: el complemento de IA se cuenta aparte y no cambia el plan de la cuenta
+    subs_ia: dict[int, list[Suscripcion]] = {}
     if ids:
         for s in db.scalars(select(Suscripcion).where(Suscripcion.usuario_id.in_(ids), Suscripcion.estado == "activa")).all():
-            subs.setdefault(s.usuario_id, []).append(s)
+            (subs_ia if s.plan.tipo == servicio.IA else subs).setdefault(s.usuario_id, []).append(s)
     gratis = db.scalar(select(Plan).where(Plan.codigo == servicio.GRATIS))
     uso = _usos(db, ids)
     perfiles = {p.usuario_id: p for p in db.scalars(select(PerfilUsuario).where(PerfilUsuario.usuario_id.in_(ids))).all()} if ids else {}
@@ -66,7 +67,8 @@ def listar_usuarios(db: Session, texto: Optional[str] = None, rol: Optional[str]
         s = servicio.elegir_vigente(subs.get(u.id, []), momento, gracia)
         plan = s.plan if s else gratis
         estado = "gratis" if s is None else ("vigente" if momento < con_zona(s.fin) else "en_gracia")
-        salida.append({"id": u.id, "correo": u.correo, "nombre": u.nombre, "rol": u.rol, "activo": u.activo, "creado_en": u.creado_en,
+        ia = servicio.elegir_vigente(subs_ia.get(u.id, []), momento, timedelta(0))
+        salida.append({"ia_nombre": ia.plan.nombre if ia else None, "ia_fin": ia.fin if ia else None, "id": u.id, "correo": u.correo, "nombre": u.nombre, "rol": u.rol, "activo": u.activo, "creado_en": u.creado_en,
                        "ultimo_acceso": u.ultimo_acceso, "plan_codigo": plan.codigo if plan else None, "plan_nombre": plan.nombre if plan else None,
                        "estado_plan": estado, "plan_fin": s.fin if s else None, "uso": uso[u.id],
                        "correo_verificado": u.correo_verificado_en is not None, "perfil": _datos_de_perfil(perfiles.get(u.id))})
@@ -79,15 +81,20 @@ def estadisticas(db: Session, momento: Optional[datetime] = None) -> dict:
     hace7, hace30 = momento - timedelta(days=7), momento - timedelta(days=30)
     usuarios = db.scalars(select(Usuario)).all()
     subs: dict[int, list[Suscripcion]] = {}
+    subs_ia: dict[int, list[Suscripcion]] = {}
     for s in db.scalars(select(Suscripcion).where(Suscripcion.estado == "activa")).all():
-        subs.setdefault(s.usuario_id, []).append(s)
+        (subs_ia if s.plan.tipo == servicio.IA else subs).setdefault(s.usuario_id, []).append(s)
     por_plan: dict[str, int] = {}
-    vigentes = 0
+    vigentes = ia_vigentes = 0
     for u in usuarios:
         s = servicio.elegir_vigente(subs.get(u.id, []), momento, gracia)
         codigo = s.plan.codigo if s else servicio.GRATIS
         por_plan[codigo] = por_plan.get(codigo, 0) + 1
         vigentes += 1 if s is not None else 0
+        ia = servicio.elegir_vigente(subs_ia.get(u.id, []), momento, timedelta(0))  # cada persona cuenta en su plan base y, aparte, en su complemento de IA
+        if ia is not None:
+            por_plan[ia.plan.codigo] = por_plan.get(ia.plan.codigo, 0) + 1
+            ia_vigentes += 1
     planes = db.scalars(select(Plan).order_by(Plan.orden, Plan.id)).all()
     # Lo cobrado: toda suscripción acreditada (cuenta lo que pagó, aunque luego se cancele o reemplace; el reembolso es aparte).
     todas = db.scalars(select(Suscripcion)).all()
@@ -107,7 +114,7 @@ def estadisticas(db: Session, momento: Optional[datetime] = None) -> dict:
                      "nuevos_30_dias": sum(con_zona(u.creado_en) >= hace30 for u in usuarios),
                      "con_acceso_7_dias": sum(bool(u.ultimo_acceso) and con_zona(u.ultimo_acceso) >= hace7 for u in usuarios)},
         "planes": [{"codigo": p.codigo, "nombre": p.nombre, "personas": por_plan.get(p.codigo, 0)} for p in planes],
-        "suscripciones_vigentes": vigentes,
+        "suscripciones_vigentes": vigentes, "complementos_ia_vigentes": ia_vigentes,
         "ingresos": {"moneda": "BOB", "total": round(sum(float(s.precio_final) for s in todas), 2),
                      "ultimos_30_dias": round(sum(float(s.precio_final) for s in todas if con_zona(s.creado_en) >= hace30), 2),
                      "por_mes": [{"mes": k, "monto": round(por_mes.get(k, 0.0), 2)} for k in meses]},

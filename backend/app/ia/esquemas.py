@@ -4,6 +4,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 Nivel = Literal["rapido", "estandar", "experto"]
+NivelPedido = Literal["auto", "rapido", "estandar", "experto"]  # «auto»: el sistema elige el nivel según la tarea (ver ia/auto.py)
 
 
 class SaldoOut(BaseModel):
@@ -104,7 +105,7 @@ class ChatIn(BaseModel):
     mensaje: str = Field(max_length=4000)
     sesion_id: Optional[int] = None
     proyecto_id: Optional[int] = Field(None, description="Solo al crear la conversación; después queda fijo.")
-    nivel: Nivel = "rapido"
+    nivel: NivelPedido = Field("rapido", description="«auto» deja que el sistema elija el nivel según la tarea; rapido, estandar y experto los fija la persona.")
     agente: Literal["asistente", "presupuesto", "apu", "materiales", "especificaciones", "cronograma", "calculo", "bim"] = Field("asistente", description="«presupuesto» arma el presupuesto; «apu» vincula APU y ajusta rendimientos; «materiales» fija precios de recursos desde tus bibliotecas; «especificaciones» redacta borradores; «calculo» cambia a un modelo de cálculo existente; «bim» vincula elementos del modelo IFC con ítems; todos solo proponen cambios (exigen proyecto_id y permiso de proponer). «cronograma» calcula y sugiere parámetros (exige proyecto_id y acceso al proyecto).")
 
 
@@ -117,6 +118,8 @@ class ChatOut(BaseModel):
     saldo: float
     propuestas: list[int] = Field(default_factory=list, description="Ids de las propuestas pendientes que dejó este turno.")
     sugerencias: list[dict] = Field(default_factory=list, description="Sugerencias de cronograma (parámetros para probar en la pantalla; no cambian datos).")
+    nivel_usado: Optional[Nivel] = Field(None, description="El nivel con el que se respondió (en automático, el que eligió el sistema).")
+    automatico: bool = Field(False, description="True si el nivel lo eligió el sistema y no la persona.")
 
 
 class PropuestaOut(BaseModel):
@@ -163,7 +166,8 @@ class LlamadaEstadoOut(BaseModel):
 
 
 class EstimacionOut(BaseModel):
-    nivel: str
+    nivel: str  # el nivel ya resuelto: si se pidió «auto», el que se usaría ahora
+    automatico: bool = False
     tokens_entrada: int
     tokens_salida: int
     creditos_maximo: float

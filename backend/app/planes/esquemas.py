@@ -12,6 +12,7 @@ class PlanIn(BaseModel):
     max_bibliotecas: Optional[int] = Field(None, ge=0)
     max_plantillas: Optional[int] = Field(None, ge=0)
     max_usuarios: Optional[int] = Field(None, ge=1)
+    creditos_mensuales: float = Field(0, ge=0, le=1_000_000)  # solo los complementos de IA entregan créditos cada mes
     funciones: dict = Field(default_factory=dict)
     activo: bool = True
     orden: int = 100
@@ -19,6 +20,7 @@ class PlanIn(BaseModel):
 
 class PlanNuevo(PlanIn):
     codigo: str = Field(pattern=r"^[a-z][a-z0-9_]{1,29}$")
+    tipo: Literal["base", "ia"] = "base"
 
 
 class PlanOut(PlanIn):
@@ -26,6 +28,7 @@ class PlanOut(PlanIn):
     id: int
     codigo: str
     moneda: str
+    tipo: str
 
 
 class DuracionIn(BaseModel):
@@ -94,6 +97,7 @@ class SuscripcionOut(BaseModel):
     descuento_duracion: float
     descuento_promocion: float
     precio_final: float
+    creditos_mensuales: float = 0
     promocion_id: Optional[int]
     creado_por: Optional[int]
     creado_en: datetime

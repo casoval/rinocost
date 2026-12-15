@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db.models import AgenteAccionLog, AgenteMensaje, AgenteSesion, ConsentimientoIa, Proyecto
-from . import herramientas as herr, prompts
+from . import auto, herramientas as herr, plan_ia, prompts
 from .medicion import ErrorIa, ejecutar, libro
 from .proveedores import Llamada, Mensaje, Resultado
 
@@ -77,6 +77,7 @@ def conversar(db: Session, usuario_id: int, texto: str, *, sesion_id: Optional[i
     if cons is None or cons.aceptado_en is None:
         raise ErrorIa("Antes de usar la IA debes aceptar cómo se tratan tus datos.", 409, requiere_consentimiento=True)
 
+    plan_ia.renovar(db, usuario_id)  # entrega los créditos del complemento de IA que correspondan antes de calcular el saldo
     nivel = cons.nivel_acceso
     puede = bool(cons.permite_propuestas) and nivel >= 1
     if cfg_agente["exige_propuestas"] and not puede:
@@ -92,6 +93,9 @@ def conversar(db: Session, usuario_id: int, texto: str, *, sesion_id: Optional[i
     max_pasos, max_salida = cfg_agente["max_pasos"], cfg_agente["max_salida"]
     previos = db.scalars(select(AgenteMensaje).where(AgenteMensaje.sesion_id == ses.id).order_by(AgenteMensaje.id.desc()).limit(MAX_HISTORIAL)).all()
     mensajes = [Mensaje(m.rol, m.texto) for m in reversed(previos)] + [Mensaje("user", texto)]
+    automatico = nivel_modelo == "auto"  # el sistema elige el nivel (reglas en ia/auto.py); si no, lo fijó la persona
+    if automatico:
+        nivel_modelo = auto.resolver(db, usuario_id, agente, len(texto) + sum(len(m.texto) for m in previos), max_salida, ses.id)
 
     usadas: list[str] = []
     cobrado, ultimo = Decimal(0), None
@@ -123,9 +127,9 @@ def conversar(db: Session, usuario_id: int, texto: str, *, sesion_id: Optional[i
     respuesta = (ultimo.texto or "").strip() or "No tengo una respuesta para eso."
     db.add(AgenteMensaje(sesion_id=ses.id, usuario_id=usuario_id, rol="user", texto=texto))
     db.add(AgenteMensaje(sesion_id=ses.id, usuario_id=usuario_id, rol="model", texto=respuesta, uso_id=ultimo.uso_id,
-                         meta={"prompt": f"{agente}@{version}", "pasos": paso, "herramientas": usadas, "creditos": str(cobrado), "nivel_modelo": nivel_modelo,
+                         meta={"prompt": f"{agente}@{version}", "pasos": paso, "herramientas": usadas, "creditos": str(cobrado), "nivel_modelo": nivel_modelo, "automatico": automatico,
                                                                                  "propuestas": list(ctx.propuestas_creadas), "sugerencias": len(ctx.sugerencias)}))
     ses.actualizado_en = datetime.now(timezone.utc)
     db.commit()
     return dict(sesion_id=ses.id, respuesta=respuesta, pasos=paso, herramientas_usadas=usadas, creditos=cobrado, saldo=libro.saldo(db, usuario_id),
-                propuestas=list(ctx.propuestas_creadas), sugerencias=list(ctx.sugerencias))
+                propuestas=list(ctx.propuestas_creadas), sugerencias=list(ctx.sugerencias), nivel_usado=nivel_modelo, automatico=automatico)

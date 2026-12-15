@@ -1,5 +1,6 @@
 """IA para la persona: consentimiento y acceso a datos, chat, sesiones, saldo, movimientos y consumo."""
 from datetime import datetime, timezone
+from typing import Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy import select
@@ -9,8 +10,8 @@ from ..auth.dependencias import usuario_actual
 from ..db.models import AgenteMensaje, AgenteSesion, ConsentimientoIa, CreditoMovimiento, ModeloIa, Proyecto, PropuestaIa, UsoIa, Usuario
 from ..db.session import get_db
 from ..ia import creditos as libro
-from ..ia import agentes, llamada, propuestas, voz
-from ..ia.esquemas import (ChatIn, ChatOut, ConsentimientoIn, ConsentimientoOut, EstimacionOut, MensajeOut, MovimientoOut, Nivel, PropuestaOut, SaldoOut, SesionOut,
+from ..ia import agentes, auto, llamada, plan_ia, propuestas, voz
+from ..ia.esquemas import (ChatIn, ChatOut, ConsentimientoIn, ConsentimientoOut, EstimacionOut, MensajeOut, MovimientoOut, NivelPedido, PropuestaOut, SaldoOut, SesionOut,
                            LlamadaEstadoOut, TranscripcionOut, UsoOut)
 from ..ia.medicion import configuracion, estimar
 
@@ -20,6 +21,7 @@ router = APIRouter(prefix="/ia", tags=["ia"])
 @router.get("/saldo", response_model=SaldoOut)
 def saldo(db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
     libro.asegurar_cuenta(db, u.id)  # la primera vez acredita el bono de bienvenida, si el administrador lo fijó
+    plan_ia.renovar(db, u.id)  # y entrega los créditos del complemento de IA que correspondan
     db.commit()
     cfg = configuracion(db)
     niveles = [m.nivel for m in db.scalars(select(ModeloIa).where(ModeloIa.activo.is_(True)).order_by(ModeloIa.id))] if cfg.ia_activa else []
@@ -73,15 +75,20 @@ def fijar_consentimiento(datos: ConsentimientoIn, db: Session = Depends(get_db),
 # ---- Chat -------------------------------------------------------------------------------------------------
 
 @router.get("/estimar", response_model=EstimacionOut)
-def estimar_costo(nivel: Nivel = "rapido", caracteres: int = Query(500, ge=0, le=50_000), agente: str = "asistente",
+def estimar_costo(nivel: NivelPedido = "rapido", caracteres: int = Query(500, ge=0, le=50_000), agente: str = "asistente", sesion_id: Optional[int] = None,
                   db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
-    """«Esta tarea cuesta hasta X créditos»: el máximo que se reservaría, antes de empezar. Un agente con varios pasos puede llegar a ese máximo en cada paso."""
+    """«Esta tarea cuesta hasta X créditos»: el máximo que se reservaría, antes de empezar. Un agente con varios pasos puede llegar a ese máximo en cada paso.
+    Con «auto» responde con el nivel que el sistema elegiría ahora (con `sesion_id`, respetando el de esa conversación)."""
     cfg = agentes.AGENTES.get(agente)
     if cfg is None:
         raise HTTPException(422, "Ese agente no existe.")
+    plan_ia.renovar(db, u.id)
+    automatico = nivel == "auto"
+    if automatico:
+        nivel = auto.resolver(db, u.id, agente, caracteres, cfg["max_salida"], sesion_id)
     e = estimar(db, nivel, caracteres + 2500, cfg["max_salida"])  # + el prompt y las herramientas
-    return EstimacionOut(nivel=nivel, tokens_entrada=e["tokens_entrada"], tokens_salida=e["tokens_salida"], creditos_maximo=float(e["creditos"]) * cfg["max_pasos"],
-                         saldo=float(libro.saldo(db, u.id)))
+    return EstimacionOut(nivel=nivel, automatico=automatico, tokens_entrada=e["tokens_entrada"], tokens_salida=e["tokens_salida"],
+                         creditos_maximo=float(e["creditos"]) * cfg["max_pasos"], saldo=float(libro.saldo(db, u.id)))
 
 
 @router.post("/chat", response_model=ChatOut)

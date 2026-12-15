@@ -11,6 +11,7 @@ from ..auditoria import registrar
 from ..auth.dependencias import admin_actual
 from ..db.models import Auditoria, Plan, PlanDuracion, Promocion, Sesion, Suscripcion, Usuario
 from ..db.session import get_db
+from ..ia import plan_ia
 from ..planes import panel, servicio
 from ..planes.esquemas import (ActivarIn, CuentaIn, ConfiguracionIn, CotizacionOut, DuracionIn, DuracionOut, PlanNuevo, PlanIn, PlanOut, PromocionIn,
                                PromocionOut, SuscripcionOut)
@@ -39,7 +40,7 @@ def _vista(o, campos) -> dict:
     return {c: _plano(getattr(o, c)) for c in campos}
 
 
-_CAMPOS_PLAN = ("nombre", "descripcion", "precio_mensual", "max_proyectos", "max_bibliotecas", "max_plantillas", "max_usuarios", "funciones", "activo", "orden")
+_CAMPOS_PLAN = ("nombre", "descripcion", "precio_mensual", "max_proyectos", "max_bibliotecas", "max_plantillas", "max_usuarios", "creditos_mensuales", "funciones", "activo", "orden")
 _CAMPOS_PROMO = ("nombre", "tipo", "valor", "plan_id", "usuario_id", "inicio", "fin", "activa")
 
 
@@ -199,6 +200,7 @@ def activar(datos: ActivarIn, request: Request, db: Session = Depends(get_db), a
         raise HTTPException(e.codigo, e.mensaje)
     registrar(db, a.id, "SUSCRIPCION_ACREDITADA", f"suscripcion:{s.id}",
               {"usuario_id": s.usuario_id, "plan_id": s.plan_id, "meses": s.meses, "precio_final": float(cot.total), "referencia": s.referencia}, _ip(request))
+    plan_ia.renovar(db, s.usuario_id)  # si es un complemento de IA, entrega ya los créditos del primer mes
     db.commit()
     return s
 

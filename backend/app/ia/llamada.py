@@ -18,7 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db.models import AgenteAccionLog, AgenteMensaje, AgenteSesion, Proyecto, UsoIa
-from . import agentes, herramientas as herr, prompts
+from . import agentes, herramientas as herr, plan_ia, prompts
 from . import creditos as libro
 from .costos import costo_usd, creditos as a_creditos, dec
 from .medicion import ErrorIa, configuracion, gastado_hoy, liberar_huerfanas
@@ -72,6 +72,7 @@ def preparar(db: Session, usuario_id: int, proyecto_id: Optional[int]) -> Llamad
         raise ErrorIa("No existe ese proyecto o lo excluiste de la IA.", 404)
     liberar_huerfanas(db, usuario_id)
     libro.asegurar_cuenta(db, usuario_id)
+    plan_ia.renovar(db, usuario_id)
     if db.scalar(select(UsoIa.id).where(UsoIa.usuario_id == usuario_id, UsoIa.canal == "llamada", UsoIa.estado == "en_curso")):
         raise ErrorIa("Ya tienes una llamada abierta. Cuélgala antes de empezar otra.", 409)
 

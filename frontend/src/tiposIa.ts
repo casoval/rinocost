@@ -1,5 +1,7 @@
 // Tipos de la IA (espejo de backend/app/ia/esquemas.py).
 export type NivelModelo = 'rapido' | 'estandar' | 'experto';
+/** Lo que la persona puede pedir: que el sistema elija según la tarea («auto») o uno de los tres niveles. */
+export type NivelElegido = 'auto' | NivelModelo;
 export type NivelAcceso = 0 | 1 | 2;
 
 export interface SaldoIa { saldo: number; ia_disponible: boolean; niveles: NivelModelo[] }
@@ -11,17 +13,20 @@ export interface UsoIa {
 export interface ConsentimientoIa { aceptado: boolean; nivel_acceso: NivelAcceso; proyectos_excluidos: number[]; permite_propuestas: boolean }
 export interface ConsentimientoEnvio { aceptar: boolean; nivel_acceso: NivelAcceso; proyectos_excluidos: number[]; permite_propuestas?: boolean }
 export type AgenteIa = 'asistente' | 'presupuesto' | 'apu' | 'materiales' | 'especificaciones' | 'cronograma' | 'calculo' | 'bim';
-export interface ChatEnvio { mensaje: string; sesion_id?: number | null; proyecto_id?: number | null; nivel: NivelModelo; agente?: AgenteIa }
+export interface ChatEnvio { mensaje: string; sesion_id?: number | null; proyecto_id?: number | null; nivel: NivelElegido; agente?: AgenteIa }
 /** Parámetros del cronograma (los mismos de la pantalla) que la IA ya calculó y verificó; la persona decide si los prueba. No cambian datos. */
 export interface SugerenciaCronograma {
   titulo: string; motivo: string | null;
   parametros: Record<string, string | number | boolean | null>;
   resultado: { dias_calendario: number; dias_habiles: number; fecha_fin: string | null; cumple_plazo: boolean | null; pico_personas: number; personal_total: number; actividades: number; sin_programar: number; costo_mano_de_obra_y_plazo: { costo_total: string } | null };
 }
-export interface ChatRespuesta { sesion_id: number; respuesta: string; pasos: number; herramientas_usadas: string[]; creditos: number; saldo: number; propuestas: number[]; sugerencias?: SugerenciaCronograma[] }
+export interface ChatRespuesta { sesion_id: number; respuesta: string; pasos: number; herramientas_usadas: string[]; creditos: number; saldo: number; propuestas: number[]; sugerencias?: SugerenciaCronograma[];
+  /** El nivel con el que se respondió y si lo eligió el sistema (automático) o la persona. */
+  nivel_usado?: NivelModelo | null; automatico?: boolean }
 export interface SesionIa { id: number; proyecto_id: number | null; titulo: string | null; actualizado_en: string }
 export interface MensajeIa { id: number; rol: 'user' | 'model'; texto: string; creado_en: string }
-export interface EstimacionIa { nivel: NivelModelo; tokens_entrada: number; tokens_salida: number; creditos_maximo: number; saldo: number }
+/** `nivel` ya viene resuelto: con «auto», el que el sistema usaría ahora. */
+export interface EstimacionIa { nivel: NivelModelo; automatico?: boolean; tokens_entrada: number; tokens_salida: number; creditos_maximo: number; saldo: number }
 
 export interface Transcripcion { texto: string; creditos: number; saldo: number }
 export interface LlamadaEstado { disponible: boolean; creditos_por_minuto: number; max_minutos: number; saldo: number }

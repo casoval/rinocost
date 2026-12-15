@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db.models import ModeloIa
-from . import agentes
+from . import agentes, plan_ia
 from .medicion import ErrorIa, ejecutar
 from .proveedores import Mensaje
 
@@ -21,6 +21,7 @@ def transcribir(db: Session, usuario_id: int, datos: bytes, tipo: str) -> dict:
     cons = agentes.consentimiento(db, usuario_id)
     if cons is None or cons.aceptado_en is None:
         raise ErrorIa("Antes de usar la IA debes aceptar cómo se tratan tus datos.", 409, requiere_consentimiento=True)
+    plan_ia.renovar(db, usuario_id)
     tipo = (tipo or "").split(";")[0].strip().lower()
     if tipo not in TIPOS:
         raise ErrorIa("Ese formato de audio no se admite.", 422)

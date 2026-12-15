@@ -10,8 +10,9 @@ function FilaPlan({ plan, alGuardar }: { plan: PlanAdmin; alGuardar: (p: PlanAdm
   const [e, setE] = useState({
     nombre: plan.nombre, descripcion: plan.descripcion ?? '', precio: String(plan.precio_mensual), proyectos: aTexto(plan.max_proyectos),
     bibliotecas: aTexto(plan.max_bibliotecas), plantillas: aTexto(plan.max_plantillas), usuarios: aTexto(plan.max_usuarios), activo: plan.activo,
-    marca_agua: !!plan.funciones.marca_agua, logo_propio: !!plan.funciones.logo_propio,
+    marca_agua: !!plan.funciones.marca_agua, logo_propio: !!plan.funciones.logo_propio, creditos: String(plan.creditos_mensuales),
   });
+  const esIa = plan.tipo === 'ia';
   const [msg, setMsg] = useState<{ texto: string; error: boolean } | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const campo = <K extends keyof typeof e>(k: K, v: (typeof e)[K]) => { setE((a) => ({ ...a, [k]: v })); setMsg(null); };
@@ -19,8 +20,10 @@ function FilaPlan({ plan, alGuardar }: { plan: PlanAdmin; alGuardar: (p: PlanAdm
   async function guardar() {
     const precio = Number(e.precio.replace(',', '.'));
     if (!Number.isFinite(precio) || precio < 0) { setMsg({ texto: 'El precio debe ser un número desde 0.', error: true }); return; }
+    const creditos = Number(e.creditos.replace(',', '.'));
+    if (esIa && (!Number.isFinite(creditos) || creditos < 0)) { setMsg({ texto: 'Los créditos por mes deben ser un número desde 0.', error: true }); return; }
     const cuerpo: PlanEdicion = {
-      nombre: e.nombre.trim(), descripcion: e.descripcion.trim() || null, precio_mensual: precio, max_proyectos: aNumero(e.proyectos),
+      creditos_mensuales: esIa ? creditos : 0, nombre: e.nombre.trim(), descripcion: e.descripcion.trim() || null, precio_mensual: precio, max_proyectos: aNumero(e.proyectos),
       max_bibliotecas: aNumero(e.bibliotecas), max_plantillas: aNumero(e.plantillas), max_usuarios: aNumero(e.usuarios) === 0 ? 1 : aNumero(e.usuarios),
       funciones: { ...plan.funciones, marca_agua: e.marca_agua, logo_propio: e.logo_propio }, activo: e.activo, orden: plan.orden,
     };
@@ -34,13 +37,19 @@ function FilaPlan({ plan, alGuardar }: { plan: PlanAdmin; alGuardar: (p: PlanAdm
       <legend>{plan.nombre} <span className="tenue">({plan.codigo})</span></legend>
       <label>Nombre <input value={e.nombre} maxLength={60} onChange={(ev) => campo('nombre', ev.target.value)} /></label>
       <label>Precio por mes (Bs) <input inputMode="decimal" value={e.precio} onChange={(ev) => campo('precio', ev.target.value)} /></label>
-      <label>Proyectos <input inputMode="numeric" value={e.proyectos} placeholder="Sin límite" onChange={(ev) => campo('proyectos', ev.target.value)} /></label>
-      <label>Plantillas <input inputMode="numeric" value={e.plantillas} placeholder="Sin límite" onChange={(ev) => campo('plantillas', ev.target.value)} /></label>
-      <label>Bibliotecas <input inputMode="numeric" value={e.bibliotecas} placeholder="Sin límite" onChange={(ev) => campo('bibliotecas', ev.target.value)} /></label>
-      <label>Usuarios internos <input inputMode="numeric" value={e.usuarios} placeholder="Sin límite" onChange={(ev) => campo('usuarios', ev.target.value)} /></label>
+      {esIa ? (
+        <label>Créditos de IA que entrega cada mes <input inputMode="decimal" value={e.creditos} onChange={(ev) => campo('creditos', ev.target.value)} /></label>
+      ) : (
+        <>
+          <label>Proyectos <input inputMode="numeric" value={e.proyectos} placeholder="Sin límite" onChange={(ev) => campo('proyectos', ev.target.value)} /></label>
+          <label>Plantillas <input inputMode="numeric" value={e.plantillas} placeholder="Sin límite" onChange={(ev) => campo('plantillas', ev.target.value)} /></label>
+          <label>Bibliotecas <input inputMode="numeric" value={e.bibliotecas} placeholder="Sin límite" onChange={(ev) => campo('bibliotecas', ev.target.value)} /></label>
+          <label>Usuarios internos <input inputMode="numeric" value={e.usuarios} placeholder="Sin límite" onChange={(ev) => campo('usuarios', ev.target.value)} /></label>
+        </>
+      )}
       <label className="ancho">Descripción <input value={e.descripcion} maxLength={300} onChange={(ev) => campo('descripcion', ev.target.value)} /></label>
-      <label className="adm-check"><input type="checkbox" checked={e.marca_agua} onChange={(ev) => campo('marca_agua', ev.target.checked)} /> Exportaciones con marca de agua</label>
-      <label className="adm-check"><input type="checkbox" checked={e.logo_propio} onChange={(ev) => campo('logo_propio', ev.target.checked)} /> Permite el logo de la empresa</label>
+      {!esIa && <label className="adm-check"><input type="checkbox" checked={e.marca_agua} onChange={(ev) => campo('marca_agua', ev.target.checked)} /> Exportaciones con marca de agua</label>}
+      {!esIa && <label className="adm-check"><input type="checkbox" checked={e.logo_propio} onChange={(ev) => campo('logo_propio', ev.target.checked)} /> Permite el logo de la empresa</label>}
       <label className="adm-check"><input type="checkbox" checked={e.activo} disabled={plan.codigo === 'gratis'} onChange={(ev) => campo('activo', ev.target.checked)} /> Se ofrece a la venta</label>
       <div className="adm-pie-fila">
         <button type="button" className="boton primario" disabled={ocupado} onClick={() => void guardar()}>Guardar plan</button>
@@ -93,7 +102,12 @@ export function Planes({ planes, duraciones, config, onCambio }: {
     <div>
       <p className="tenue">Los cambios de precio no alteran lo que ya se cobró: cada suscripción guarda el precio con que se vendió. Un tope vacío significa sin límite.</p>
       {errorGlobal && <p className="mensaje error" role="alert">{errorGlobal}</p>}
-      <div className="adm-planes-edit">{planes.map((p) => <FilaPlan key={`${p.id}-${p.nombre}-${p.precio_mensual}`} plan={p} alGuardar={() => onCambio()} />)}</div>
+      <h3 className="adm-subtitulo">Planes de la cuenta</h3>
+      <div className="adm-planes-edit">{planes.filter((p) => p.tipo !== 'ia').map((p) => <FilaPlan key={`${p.id}-${p.nombre}-${p.precio_mensual}`} plan={p} alGuardar={() => onCambio()} />)}</div>
+
+      <h3 className="adm-subtitulo">Complementos de IA</h3>
+      <p className="tenue">Se contratan aparte del plan de la cuenta (una persona puede tener un plan y un complemento a la vez). Entregan sus créditos al empezar cada mes contratado y los créditos no vencen. Cuánto vale cada crédito se fija en la pestaña IA («Bs que vale cada crédito» y margen): revisa que el precio cubra el costo real. Las personas solo ven estos complementos cuando la IA está encendida y hay al menos un nivel activo (pestaña IA); mientras tanto quedan guardados, listos para editar.</p>
+      <div className="adm-planes-edit">{planes.filter((p) => p.tipo === 'ia').map((p) => <FilaPlan key={`${p.id}-${p.nombre}-${p.precio_mensual}-${p.creditos_mensuales}`} plan={p} alGuardar={() => onCambio()} />)}</div>
 
       <h3 className="adm-subtitulo">Duraciones y descuentos</h3>
       <div className="adm-tabla-caja">

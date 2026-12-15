@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, mensajeDe } from '../../api';
-import type { ConsentimientoIa, EstimacionIa, NivelModelo, PropuestaIa, SaldoIa, SugerenciaCronograma } from '../../tiposIa';
+import type { ConsentimientoIa, EstimacionIa, NivelElegido, PropuestaIa, SaldoIa, SugerenciaCronograma } from '../../tiposIa';
 import type { ProyectoOut } from '../../types';
-import { NIVELES, creditos } from './formatoIa';
+import { NIVELES, creditos, guardarNivel, nivelDisponible, nivelGuardado, nivelUsado } from './formatoIa';
+import { SelectorNivel } from './SelectorNivel';
 import { PropuestaTarjeta } from './PropuestaTarjeta';
 import { TextoAsistente } from './TextoAsistente';
 import { BotonVoz } from './BotonVoz';
@@ -133,11 +134,12 @@ function Panel({ proyecto, onActualizar, tarea: tareaInicial = 'presupuesto', it
   const [consent, setConsent] = useState<ConsentimientoIa | null>(null);
   const [propuestas, setPropuestas] = useState<PropuestaIa[]>([]);
   const [texto, setTexto] = useState(item ? textoParaItem(item, tarea) : '');
-  const [nivel, setNivel] = useState<NivelModelo>('rapido');
+  const [nivel, setNivel] = useState<NivelElegido>(nivelGuardado);
+  const elegirNivel = (n: NivelElegido) => { setNivel(n); guardarNivel(n); };
   const [estimacion, setEstimacion] = useState<EstimacionIa | null>(null);
   const [trabajando, setTrabajando] = useState(false);
   const [ocupado, setOcupado] = useState(false);
-  const [respuesta, setRespuesta] = useState<{ texto: string; costo: number } | null>(null);
+  const [respuesta, setRespuesta] = useState<{ texto: string; costo: number; nivel?: string } | null>(null);
   const [error, setError] = useState('');
   const [acepto, setAcepto] = useState(false);
 
@@ -145,7 +147,7 @@ function Panel({ proyecto, onActualizar, tarea: tareaInicial = 'presupuesto', it
     try {
       const [s, c, p] = await Promise.all([api.iaSaldo(), api.iaConsentimiento(), api.iaPropuestas(proyecto.id)]);
       setSaldo(s); setConsent(c); setPropuestas(p);
-      setNivel((n) => (s.niveles.includes(n) ? n : s.niveles[0] ?? n));
+      setNivel((n) => (s.niveles.length === 0 || nivelDisponible(s.niveles, n) ? n : 'auto'));  // si el nivel que usaba se apagó, vuelve al automático
     } catch (e) { setError(mensajeDe(e)); }
   }, [proyecto.id]);
   useEffect(() => { void cargar(); }, [cargar]);
@@ -157,7 +159,7 @@ function Panel({ proyecto, onActualizar, tarea: tareaInicial = 'presupuesto', it
 
   const listo = !!saldo?.ia_disponible && !!consent?.aceptado && consent.nivel_acceso >= 1 && (consent.permite_propuestas || !cfg.propone) && !consent.proyectos_excluidos.includes(proyecto.id);
   useEffect(() => {
-    if (!listo || !saldo?.niveles.includes(nivel)) { setEstimacion(null); return; }
+    if (!listo || !saldo || !nivelDisponible(saldo.niveles, nivel)) { setEstimacion(null); return; }
     let vivo = true;
     const t = window.setTimeout(() => { api.iaEstimar(nivel, Math.min(texto.length, 49_000), tarea).then((e) => { if (vivo) setEstimacion(e); }).catch(() => { if (vivo) setEstimacion(null); }); }, 400);
     return () => { vivo = false; window.clearTimeout(t); };
@@ -177,7 +179,7 @@ function Panel({ proyecto, onActualizar, tarea: tareaInicial = 'presupuesto', it
     setTrabajando(true); setError(''); setRespuesta(null); setSugerencias([]);
     try {
       const r = await api.iaChat({ mensaje: t, proyecto_id: proyecto.id, nivel, agente: tarea });
-      setRespuesta({ texto: r.respuesta, costo: r.creditos });
+      setRespuesta({ texto: r.respuesta, costo: r.creditos, nivel: r.nivel_usado ? nivelUsado(r.nivel_usado, !!r.automatico) : undefined });
       setSugerencias(r.sugerencias ?? []);
       setSaldo((s) => (s ? { ...s, saldo: r.saldo } : s));
       setTexto('');
@@ -249,12 +251,8 @@ function Panel({ proyecto, onActualizar, tarea: tareaInicial = 'presupuesto', it
                       onSaldo={(n) => setSaldo((s) => (s ? { ...s, saldo: n } : s))} />
             <ul className="ia-ejemplos">{cfg.ejemplos.map((e) => <li key={e}><button type="button" className="boton chico" disabled={trabajando} onClick={() => setTexto(e)}>{e}</button></li>)}</ul>
             <div className="ia-opciones">
-              <label>Nivel
-                <select value={nivel} disabled={trabajando} onChange={(e) => setNivel(e.target.value as NivelModelo)} title={NIVELES[nivel].ayuda}>
-                  {saldo.niveles.map((n) => <option key={n} value={n}>{NIVELES[n].texto}</option>)}
-                </select>
-              </label>
-              {estimacion && <span className="tenue ia-costo" title="Es el máximo que se aparta (varios pasos); lo normal es que cueste bastante menos y lo no usado se devuelve.">Cuesta hasta {creditos(estimacion.creditos_maximo)} créditos</span>}
+              <SelectorNivel valor={nivel} niveles={saldo.niveles} disabled={trabajando} onCambio={elegirNivel} />
+              {estimacion && <span className="tenue ia-costo" title="Es el máximo que se aparta (varios pasos); lo normal es que cueste bastante menos y lo no usado se devuelve.">Cuesta hasta {creditos(estimacion.creditos_maximo)} créditos{estimacion.automatico && <> · nivel {NIVELES[estimacion.nivel].texto}</>}</span>}
               <button type="button" className="boton primario" disabled={trabajando || !texto.trim() || saldo.saldo <= 0} onClick={() => void pedir()}>{trabajando ? cfg.enCurso : cfg.boton}</button>
             </div>
             {saldo.saldo <= 0 && <p className="mensaje error" role="status">Te quedaste sin créditos. Pide una recarga a la administración.</p>}
@@ -266,7 +264,7 @@ function Panel({ proyecto, onActualizar, tarea: tareaInicial = 'presupuesto', it
           <div className="ia-msg ia" role="status">
             <span className="ia-msg-quien">IA</span>
             <div className="ia-msg-texto"><TextoAsistente texto={respuesta.texto} /></div>
-            <small className="tenue ia-msg-pie">Costó {creditos(respuesta.costo)} créditos</small>
+            <small className="tenue ia-msg-pie">{respuesta.nivel && <>Nivel {respuesta.nivel} · </>}Costó {creditos(respuesta.costo)} créditos</small>
           </div>
         )}
 

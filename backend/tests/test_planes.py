@@ -112,7 +112,7 @@ class Base_(unittest.TestCase):
 @unittest.skipUnless(HAY_DEPS, "Faltan dependencias.")
 class TestSiembra(Base_):
     def test_planes_y_duraciones_iniciales(self):
-        self.assertEqual(sorted(self.plan), ["empresa", "gratis", "independiente", "profesional"])
+        self.assertEqual(sorted(self.plan), ["empresa", "gratis", "ia_inicial", "ia_plus", "ia_total", "independiente", "profesional"])
         self.assertEqual([d["meses"] for d in self.ok(self.admin.get("/admin/duraciones"))], [1, 3, 6, 12])
 
     def test_sembrar_dos_veces_no_duplica_ni_pisa_cambios(self):

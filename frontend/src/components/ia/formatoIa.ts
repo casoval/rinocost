@@ -1,5 +1,5 @@
 // Formato y textos de la IA. Funciones puras (se prueban sin pantalla).
-import type { NivelModelo } from '../../tiposIa';
+import type { NivelElegido, NivelModelo } from '../../tiposIa';
 
 /** Créditos con la precisión justa: los gastos de un mensaje son centavos, así que se muestran 4 decimales hasta 1 crédito y 2 desde ahí. */
 export function creditos(n: number): string {
@@ -9,11 +9,30 @@ export function creditos(n: number): string {
 
 export const conSigno = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${creditos(Math.abs(n))}`;
 
+// Los niveles se muestran por su nombre, nunca por el del modelo: el administrador puede cambiar de modelo sin que la persona lo note.
 export const NIVELES: Record<NivelModelo, { texto: string; ayuda: string }> = {
   rapido: { texto: 'Rápido', ayuda: 'Consultas y dudas del día a día. Es el más económico.' },
-  estandar: { texto: 'Estándar', ayuda: 'Análisis más cuidadosos. Cuesta más por mensaje.' },
+  estandar: { texto: 'Medio', ayuda: 'Análisis más cuidadosos. Cuesta más por mensaje.' },
   experto: { texto: 'Experto', ayuda: 'Lo más capaz, para tareas complejas. Es el más caro.' },
 };
+export const AUTOMATICO = { texto: 'Automático', ayuda: 'La IA elige el nivel según la tarea y el tamaño de la conversación. Recomendado si estás empezando.' };
+
+/** «Medio (automático)»: con qué nivel se respondió y quién lo eligió. */
+export const nivelUsado = (n: NivelModelo, automatico: boolean) => `${NIVELES[n].texto}${automatico ? ' (automático)' : ''}`;
+/** ¿Se puede usar lo que la persona pidió? «Automático» solo necesita que haya algún nivel encendido. */
+export const nivelDisponible = (niveles: NivelModelo[], n: NivelElegido) => (n === 'auto' ? niveles.length > 0 : niveles.includes(n));
+
+// Lo último que eligió la persona se recuerda en este navegador (es solo una comodidad; si no hay dónde guardarlo, vale por esta pantalla).
+const CLAVE_NIVEL = 'rc_nivel_ia';
+export function nivelGuardado(): NivelElegido {
+  try {
+    const v = window.localStorage.getItem(CLAVE_NIVEL);
+    return v === 'rapido' || v === 'estandar' || v === 'experto' ? v : 'auto';
+  } catch { return 'auto'; }
+}
+export function guardarNivel(n: NivelElegido): void {
+  try { window.localStorage.setItem(CLAVE_NIVEL, n); } catch { /* sin almacenamiento: no pasa nada */ }
+}
 
 export const TIPO_MOVIMIENTO: Record<string, string> = {
   recarga: 'Recarga', bono: 'Bono', reserva: 'Reserva', consumo: 'Consumo', liberacion: 'Liberación', reembolso: 'Reembolso', ajuste: 'Ajuste',

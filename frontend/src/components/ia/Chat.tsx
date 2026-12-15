@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, mensajeDe } from '../../api';
-import type { ConsentimientoIa, EstimacionIa, NivelModelo, PropuestaIa, SaldoIa, SesionIa } from '../../tiposIa';
+import type { ConsentimientoIa, EstimacionIa, NivelElegido, PropuestaIa, SaldoIa, SesionIa } from '../../tiposIa';
 import type { ProyectoResumen } from '../../types';
 import { fecha } from '../admin/formato';
-import { HERRAMIENTAS, NIVELES, creditos } from './formatoIa';
+import { HERRAMIENTAS, NIVELES, creditos, guardarNivel, nivelDisponible, nivelGuardado, nivelUsado } from './formatoIa';
+import { SelectorNivel } from './SelectorNivel';
 import { TextoAsistente } from './TextoAsistente';
 import { confirmar } from '../../avisos';
 import { BotonVoz } from './BotonVoz';
 import { PropuestaTarjeta } from './PropuestaTarjeta';
 import { PanelLlamada } from './Llamada';
 
-interface Mensaje { rol: 'user' | 'model'; texto: string; usadas?: string[]; costo?: number }
+interface Mensaje { rol: 'user' | 'model'; texto: string; usadas?: string[]; costo?: number; nivel?: string }
 interface Props {
   saldo: SaldoIa;
   consentimiento: ConsentimientoIa;
@@ -30,7 +31,8 @@ export function Chat({ saldo, consentimiento, proyectos, onSaldo, onVerCreditos,
   const [sesionId, setSesionId] = useState<number | null>(null);
   const [mensajes, setMensajes] = useState<Mensaje[]>([]);
   const [texto, setTexto] = useState('');
-  const [nivel, setNivel] = useState<NivelModelo>(saldo.niveles[0] ?? 'rapido');
+  const [nivel, setNivel] = useState<NivelElegido>(nivelGuardado);
+  const elegirNivel = (n: NivelElegido) => { setNivel(n); guardarNivel(n); };
   const elegido = proyectoActual && !consentimiento.proyectos_excluidos.includes(proyectoActual) ? String(proyectoActual) : '';
   const [proyectoId, setProyectoId] = useState(elegido);
   const [propuestas, setPropuestas] = useState<PropuestaIa[]>([]);
@@ -44,16 +46,17 @@ export function Chat({ saldo, consentimiento, proyectos, onSaldo, onVerCreditos,
   const cargarSesiones = useCallback(async () => { try { setSesiones(await api.iaSesiones()); } catch (e) { setError(mensajeDe(e)); } }, []);
   useEffect(() => { void cargarSesiones(); }, [cargarSesiones]);
   useEffect(() => { fin.current?.scrollIntoView({ block: 'end' }); }, [mensajes, enviando]);
-  useEffect(() => { if (!saldo.niveles.includes(nivel) && saldo.niveles[0]) setNivel(saldo.niveles[0]); }, [saldo.niveles, nivel]);
+  useEffect(() => { if (saldo.niveles.length > 0 && !nivelDisponible(saldo.niveles, nivel)) setNivel('auto'); }, [saldo.niveles, nivel]);  // el nivel que usaba se apagó
 
   // «Esta consulta cuesta hasta X»: se recalcula (con una pequeña espera) al cambiar el nivel o el largo de lo escrito.
+  // En automático dice además con qué nivel se respondería, y respeta el de la conversación abierta.
   const largo = mensajes.reduce((n, m) => n + m.texto.length, 0) + texto.length;
   useEffect(() => {
-    if (!saldo.niveles.includes(nivel)) { setEstimacion(null); return; }
+    if (!nivelDisponible(saldo.niveles, nivel)) { setEstimacion(null); return; }
     let vivo = true;
-    const t = window.setTimeout(() => { api.iaEstimar(nivel, Math.min(largo, 49_000)).then((e) => { if (vivo) setEstimacion(e); }).catch(() => { if (vivo) setEstimacion(null); }); }, 400);
+    const t = window.setTimeout(() => { api.iaEstimar(nivel, Math.min(largo, 49_000), 'asistente', sesionId).then((e) => { if (vivo) setEstimacion(e); }).catch(() => { if (vivo) setEstimacion(null); }); }, 400);
     return () => { vivo = false; window.clearTimeout(t); };
-  }, [nivel, largo, saldo.niveles]);
+  }, [nivel, largo, saldo.niveles, sesionId]);
 
   // Lee una respuesta con la voz del navegador (gratis: no usa créditos).
   useEffect(() => () => window.speechSynthesis?.cancel(), []);
@@ -109,7 +112,7 @@ export function Chat({ saldo, consentimiento, proyectos, onSaldo, onVerCreditos,
     try {
       const r = await api.iaChat({ mensaje: t, sesion_id: sesionId, proyecto_id: sesionId === null && proyectoId ? Number(proyectoId) : null, nivel });
       setSesionId(r.sesion_id);
-      setMensajes((m) => [...m, { rol: 'model', texto: r.respuesta, usadas: r.herramientas_usadas, costo: r.creditos }]);
+      setMensajes((m) => [...m, { rol: 'model', texto: r.respuesta, usadas: r.herramientas_usadas, costo: r.creditos, nivel: r.nivel_usado ? nivelUsado(r.nivel_usado, !!r.automatico) : undefined }]);
       onSaldo(r.saldo);
       void cargarSesiones();
       if (r.propuestas?.length && proyectoId) void traerPropuestas(r.propuestas, Number(proyectoId));
@@ -172,7 +175,7 @@ export function Chat({ saldo, consentimiento, proyectos, onSaldo, onVerCreditos,
               )}
               {m.rol === 'model' && m.costo !== undefined && (
                 <small className="tenue ia-msg-pie">
-                  {m.usadas && m.usadas.length > 0 && <>Consultó: {[...new Set(m.usadas)].map((h) => HERRAMIENTAS[h] ?? h).join(', ')} · </>}Costó {creditos(m.costo)} créditos
+                  {m.usadas && m.usadas.length > 0 && <>Consultó: {[...new Set(m.usadas)].map((h) => HERRAMIENTAS[h] ?? h).join(', ')} · </>}{m.nivel && <>Nivel {m.nivel} · </>}Costó {creditos(m.costo)} créditos
                 </small>
               )}
             </article>
@@ -196,14 +199,9 @@ export function Chat({ saldo, consentimiento, proyectos, onSaldo, onVerCreditos,
                 {visibles.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
               </select>
             </label>
-            <label>Nivel
-              <select value={nivel} disabled={enviando} onChange={(e) => setNivel(e.target.value as NivelModelo)} title={NIVELES[nivel].ayuda}>
-                {saldo.niveles.map((n) => <option key={n} value={n}>{NIVELES[n].texto}</option>)}
-                {saldo.niveles.length === 0 && <option value={nivel}>No disponible</option>}
-              </select>
-            </label>
+            <SelectorNivel valor={nivel} niveles={saldo.niveles} disabled={enviando} onCambio={elegirNivel} />
             <button type="button" className="boton" disabled={bloqueado || enviando} onClick={() => setLlamando(true)} title="Habla en vivo con el asistente sobre el proyecto elegido">📞 Llamar</button>
-            {estimacion && <span className="tenue ia-costo" title="Es el máximo que se aparta antes de responder; lo normal es que cueste bastante menos. Lo no usado se devuelve.">Cuesta hasta {creditos(estimacion.creditos_maximo)} créditos</span>}
+            {estimacion && <span className="tenue ia-costo" title="Es el máximo que se aparta antes de responder; lo normal es que cueste bastante menos. Lo no usado se devuelve.">Cuesta hasta {creditos(estimacion.creditos_maximo)} créditos{estimacion.automatico && <> · nivel {NIVELES[estimacion.nivel].texto}</>}</span>}
           </div>
           <BotonVoz directo disabled={bloqueado || enviando} onTexto={(t) => void enviar(t)} onSaldo={onSaldo} />
           <div className="ia-escribir">
