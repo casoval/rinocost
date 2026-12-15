@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { type CambioItem, api, mensajeDe } from './api';
 import { aplicarCambioItem } from './cambioItem';
+import { mostrarInformeDeImportacion } from './informeImportacion';
 import { Bibliotecas } from './components/Bibliotecas';
 import { EditorBiblioteca } from './components/EditorBiblioteca';
 import { Configuracion } from './components/Configuracion';
@@ -213,13 +214,13 @@ export default function App() {
       const r = await api.importarBiblioteca(archivo, fecha);
       await recargar();
       const problemas = r.alertas.filter((a) => a.nivel !== 'info');
-      const detalle = problemas.slice(0, 3).map((a) => (a.fila ? `fila ${a.fila}: ${a.mensaje}` : a.mensaje)).join(' · ');
       setMensaje({
         texto:
           `Biblioteca «${r.biblioteca.nombre}»: ${r.biblioteca.total_apus} APU y ${r.biblioteca.total_lineas} líneas.` +
-          (problemas.length ? ` ${problemas.length} avisos: ${detalle}${problemas.length > 3 ? '…' : ''}` : ''),
+          (problemas.length ? ` ${problemas.length} avisos: se abre la lista completa.` : ''),
         error: false,
       });
+      if (r.alertas.length) void mostrarInformeDeImportacion(r.biblioteca.nombre, r.alertas);   // todo el detalle, sin recortar
     } catch (e) {
       setMensaje({ texto: mensajeDe(e), error: true });
     }

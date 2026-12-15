@@ -1,0 +1,659 @@
+diff --git a/backend/app/api/bibliotecas.py b/backend/app/api/bibliotecas.py
+index 2ac5382..a83e45f 100644
+--- a/backend/app/api/bibliotecas.py
++++ b/backend/app/api/bibliotecas.py
+@@ -360,7 +360,7 @@ def fusionar_excel(biblioteca_id: int, archivo: UploadFile = File(...), fecha: O
+     excel_biblioteca.completar(db, b, resultado, previos, recursos_previos)
+     sueltos, avisos_recursos = intercambio.agregar_recursos(db, b, resultado, recursos_previos)
+     omitidos += avisos_recursos
+-    avisos = [a.mensaje for a in resultado.alertas if a.nivel != "info"][:20]
++    avisos = [(f"Fila {a.fila}: " if a.fila else "") + a.mensaje for a in resultado.alertas if a.nivel != "info"]  # todos, sin recortar: la pantalla los muestra completos
+     return ResultadoCopiaOut(agregados=agregados, recursos_agregados=sueltos, omitidos=omitidos + avisos, biblioteca=srv.a_biblioteca_out(b))
+ 
+ 
+diff --git a/backend/app/importers/b1_parser.py b/backend/app/importers/b1_parser.py
+index aa069fa..7c524d0 100644
+--- a/backend/app/importers/b1_parser.py
++++ b/backend/app/importers/b1_parser.py
+@@ -19,6 +19,8 @@ from decimal import Decimal, InvalidOperation
+ from pathlib import Path
+ from typing import Optional, Sequence
+ 
++from .simbolos import limpiar, sin_superindices
++
+ # --------------------------------------------------------------------------
+ # Modelos
+ # --------------------------------------------------------------------------
+@@ -134,18 +136,25 @@ _UNIDADES = {
+     "dia": "dia", "día": "dia", "dias": "dia", "días": "dia",
+     "h": "h", "hr": "h", "hrs": "h",
+     "tn": "tn", "ton": "tn",
++    "kgs": "kg", "kilo": "kg", "kilos": "kg", "ud": "u", "uds": "u", "unids": "u", "unidades": "u",
++    "metro": "m", "metros": "m", "litro": "l", "litros": "l", "hora": "h", "horas": "h", "tonelada": "tn", "glob": "glb",
+     "pie2": "pie2", "pie²": "pie2", "p2": "pie2", "gal": "gal", "galon": "gal", "galón": "gal", "hoja": "hoja", "rollo": "rollo", "bolsa": "bolsa", "saco": "saco",
+ }
+ 
+ 
++def _forma_unidad(texto: str) -> str:
++    """«M²», «m 2», «M3-KM», «Hr.» → forma comparable (minúscula, sin puntos, espacios, guiones ni superíndices)."""
++    t = sin_superindices(limpiar(texto or "")).lower()
++    return re.sub(r"[\s.\-_^]", "", t)
++
++
+ def normalizar_unidad(texto: str) -> str:
+-    t = (texto or "").strip().lower().replace(".", "").replace(" ", "")
++    t = _forma_unidad(texto)
+     return _UNIDADES.get(t, t)
+ 
+ 
+ def unidad_conocida(texto: str) -> bool:
+-    t = (texto or "").strip().lower().replace(".", "").replace(" ", "")
+-    return t in _UNIDADES
++    return _forma_unidad(texto) in _UNIDADES
+ 
+ 
+ def parse_cantidad(texto: str) -> Optional[Decimal]:
+diff --git a/backend/app/importers/biblioteca_excel.py b/backend/app/importers/biblioteca_excel.py
+index 2da3f7f..477f741 100644
+--- a/backend/app/importers/biblioteca_excel.py
++++ b/backend/app/importers/biblioteca_excel.py
+@@ -13,6 +13,7 @@ Nada se corrige en silencio: lo dudoso se reporta como alerta con su número de
+ from __future__ import annotations
+ 
+ import io
++import re
+ from datetime import date, datetime
+ from dataclasses import dataclass, field
+ from decimal import Decimal
+@@ -20,6 +21,7 @@ from pathlib import Path
+ from typing import Any, BinaryIO, Optional, Union
+ 
+ from .b1_parser import _clave, normalizar_unidad, parse_cantidad
++from .simbolos import clave_nombre as _clave_nombre, limpiar as _limpiar
+ 
+ 
+ @dataclass
+@@ -134,7 +136,7 @@ def _texto(v: Any) -> str:
+         return ""
+     if isinstance(v, float) and v.is_integer():
+         v = int(v)
+-    return str(v).strip()
++    return _limpiar(str(v))
+ 
+ 
+ def _numero(v: Any) -> tuple[Optional[Decimal], bool]:
+@@ -145,7 +147,7 @@ def _numero(v: Any) -> tuple[Optional[Decimal], bool]:
+         return None, False
+     if isinstance(v, (int, float, Decimal)):
+         return Decimal(str(v)), True  # str() evita los artefactos binarios del float
+-    n = parse_cantidad(str(v))
++    n = parse_cantidad(re.sub(r"(?i)\b(?:bs|usd|\$us)\.?|\$", "", _limpiar(str(v))))  # «Bs 12,50» también se lee
+     return n, n is not None
+ 
+ 
+@@ -226,7 +228,7 @@ def _leer_recursos(res: ResultadoBiblioteca, filas: list[tuple[int, list[Any]]])
+             error("valor_negativo", f"precio negativo en '{nombre}'. Fila omitida.", nfila)
+             continue
+         unidad = _texto(v.get("unidad"))[:20]
+-        clave = (tipo, _clave(nombre), normalizar_unidad(unidad))
++        clave = (tipo, _clave_nombre(nombre), normalizar_unidad(unidad))
+         if clave in vistos:
+             error("recurso_repetido", f"'{nombre}' está repetido: se usa la primera fila.", nfila, "advertencia")
+             continue
+@@ -241,10 +243,10 @@ def _completar_con_catalogo(res: ResultadoBiblioteca) -> None:
+     """Lo que una línea deja vacío (unidad, precio, código, grupo, fecha) se toma de la hoja «Recursos»."""
+     catalogo: dict[tuple[str, str], list[RecursoImportado]] = {}
+     for r in res.recursos:
+-        catalogo.setdefault((r.tipo, _clave(r.nombre)), []).append(r)
++        catalogo.setdefault((r.tipo, _clave_nombre(r.nombre)), []).append(r)
+     for a in res.apus:
+         for l in a.lineas:
+-            posibles = catalogo.get((l.tipo, _clave(l.recurso)), [])
++            posibles = catalogo.get((l.tipo, _clave_nombre(l.recurso)), [])
+             if l.unidad:
+                 posibles = [r for r in posibles if not r.unidad or normalizar_unidad(r.unidad) == normalizar_unidad(l.unidad)]
+             if len(posibles) != 1:
+@@ -280,12 +282,13 @@ def _ajustar_cantidades(res: ResultadoBiblioteca) -> None:
+ def aplicar_fecha(res: ResultadoBiblioteca, por_defecto: date) -> None:
+     """Pone fecha a lo que no la trae: primero la que el mismo recurso tenga en otra fila con ese precio; si no, `por_defecto`."""
+     todo = [(l.tipo, l.recurso, l) for a in res.apus for l in a.lineas] + [(r.tipo, r.nombre, r) for r in res.recursos]
++    u = lambda x: normalizar_unidad(x.unidad)  # el mismo nombre en otra unidad es otro recurso
+     conocidas: dict[tuple, date] = {}
+     for tipo, nombre, x in todo:
+         if x.fecha:
+-            conocidas.setdefault((tipo, _clave(nombre), x.precio_unitario), x.fecha)
++            conocidas.setdefault((tipo, _clave_nombre(nombre), u(x), x.precio_unitario), x.fecha)
+     for tipo, nombre, x in todo:
+-        x.fecha = x.fecha or conocidas.get((tipo, _clave(nombre), x.precio_unitario), por_defecto)
++        x.fecha = x.fecha or conocidas.get((tipo, _clave_nombre(nombre), u(x), x.precio_unitario), por_defecto)
+     for a in res.apus:
+         a.fecha = a.fecha or por_defecto
+ 
+@@ -328,7 +331,9 @@ def leer_biblioteca_excel(fuente: Union[str, Path, BinaryIO, bytes]) -> Resultad
+         if nfila <= n_cab or not any(_texto(c) for c in fila):
+             continue
+         nombre = _texto(celda(fila, "apu"))
+-        if nombre and (actual is None or _clave(nombre) != _clave(actual.nombre) or _texto(celda(fila, "codigo")) not in ("", actual.codigo or "")):
++        unidad_fila = _texto(celda(fila, "unidad_apu"))
++        otra_unidad = bool(actual and unidad_fila and actual.unidad and normalizar_unidad(unidad_fila) != actual.unidad_normalizada)  # mismo nombre en otra unidad = otro APU
++        if nombre and (actual is None or _clave_nombre(nombre) != _clave_nombre(actual.nombre) or otra_unidad or _texto(celda(fila, "codigo")) not in ("", actual.codigo or "")):
+             actual = ApuImportado(nombre=nombre, unidad="", codigo=_texto(celda(fila, "codigo")) or None, fila=nfila)
+             res.apus.append(actual)
+         if actual is None:
+@@ -389,7 +394,7 @@ def leer_biblioteca_excel(fuente: Union[str, Path, BinaryIO, bytes]) -> Resultad
+         if not a.unidad:
+             res.alertas.append(AlertaFila("info", "apu_sin_unidad",
+                                           f"El APU '{a.nombre}' no tiene unidad; no se podrá comprobar contra la unidad del B-1.", a.fila))
+-        k = _clave(a.nombre) + "|" + normalizar_unidad(a.unidad)
++        k = _clave_nombre(a.nombre) + "|" + normalizar_unidad(a.unidad)
+         if k in vistos:
+             res.alertas.append(AlertaFila("advertencia", "apu_repetido",
+                                           f"El APU '{a.nombre}' ya apareció en la fila {vistos[k]}. Se importan ambos.", a.fila))
+diff --git a/backend/app/importers/simbolos.py b/backend/app/importers/simbolos.py
+new file mode 100644
+index 0000000..7192c60
+--- /dev/null
++++ b/backend/app/importers/simbolos.py
+@@ -0,0 +1,58 @@
++"""Símbolos y caracteres raros en los textos que se importan (Excel de bibliotecas, B-1…).
++
++Dos funciones:
++  limpiar(texto)        deja el texto «legible» para el programa: espacios raros, comillas curvas, guiones largos, ×, ½…
++                        NO cambia < > + % Ø ° ² (son parte del nombre y se muestran como vienen).
++  clave_nombre(texto)   clave para saber si dos nombres son el MISMO. A diferencia de dejar solo letras y números, los
++                        símbolos que cambian el sentido cuentan: «H < 2 m» y «H > 2 m», «3x1/0» y «3x10», «2.0» y «20».
++"""
++from __future__ import annotations
++
++import re
++import unicodedata
++
++_ESPACIOS = {"\u00a0", "\u2007", "\u202f", "\u2009", "\u2002", "\u2003", "\u2004", "\u2005", "\u2006", "\u200a", "\u3000",
++             "\t", "\n", "\r", "\v", "\f"}
++_INVISIBLES = {"\u200b", "\u200c", "\u200d", "\u2060", "\ufeff", "\u00ad", "\u200e", "\u200f"}
++_SIMPLES = {
++    "‘": "'", "’": "'", "‚": "'", "′": "'", "`": "'", "´": "'",
++    "“": '"', "”": '"', "„": '"', "″": '"', "«": '"', "»": '"',
++    "–": "-", "—": "-", "‐": "-", "‑": "-", "−": "-", "‒": "-",
++    "×": "x", "✕": "x", "∅": "Ø",
++    "½": "1/2", "¼": "1/4", "¾": "3/4", "⅛": "1/8", "⅜": "3/8", "⅝": "5/8", "⅞": "7/8",
++    "…": "...",
++}
++_SUPERINDICES = {"²": "2", "³": "3"}
++
++
++def limpiar(texto: str) -> str:
++    t = unicodedata.normalize("NFC", texto or "")
++    t = "".join(" " if c in _ESPACIOS else "" if c in _INVISIBLES else _SIMPLES.get(c, c) for c in t)
++    t = "".join(c for c in t if c == " " or unicodedata.category(c) not in ("Cc", "Cf"))
++    return re.sub(r" {2,}", " ", t).strip()
++
++
++def sin_superindices(texto: str) -> str:
++    return "".join(_SUPERINDICES.get(c, c) for c in texto)
++
++
++# Orden importa: primero los de dos caracteres.
++_SIGNOS = [
++    ("=>", " mayoroigual "), (">=", " mayoroigual "), ("≥", " mayoroigual "),
++    ("=<", " menoroigual "), ("<=", " menoroigual "), ("≤", " menoroigual "),
++    (">", " mayor "), ("<", " menor "), ("+", " mas "), ("%", " porciento "), ("ø", " diam "),
++    ("*", " por "), ("/", " barra "), ('"', " pulg "), ("&", " y "), ("#", " num "),
++]
++
++
++def clave_nombre(texto: str) -> str:
++    """Letras y números en minúscula y sin tildes, pero conservando lo que distingue ítems."""
++    t = unicodedata.normalize("NFD", limpiar(texto).lower())
++    t = "".join(c for c in t if unicodedata.category(c) != "Mn")
++    for signo, palabra in _SIGNOS:
++        t = t.replace(signo, palabra)
++    t = re.sub(r"(?<=\d)[.,](?=\d)", " punto ", t)        # 2.0 no es 20
++    t = re.sub(r"(?<=\d)\s*-\s*(?=\d)", " guion ", t)     # 0-2 m no es 02 m
++    t = re.sub(r"(?<=\d)\s+(?=\d)", " esp ", t)           # «1 1/2» no es «11/2»
++    t = t.replace("²", "2").replace("³", "3")
++    return re.sub(r"[^a-z0-9]", "", t)
+diff --git a/backend/app/matching/texto.py b/backend/app/matching/texto.py
+index fa18417..6d8d9b5 100644
+--- a/backend/app/matching/texto.py
++++ b/backend/app/matching/texto.py
+@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
+ from difflib import SequenceMatcher
+ from functools import lru_cache
+ 
++from ..importers.simbolos import limpiar
++
+ 
+ def sin_tildes(texto: str) -> str:
+     return "".join(c for c in unicodedata.normalize("NFD", texto) if unicodedata.category(c) != "Mn")
+@@ -62,6 +64,9 @@ def _num(s: str) -> str:
+ def especificaciones_criticas(base: str) -> dict[str, str]:
+     """`base` = texto en minúscula y sin tildes."""
+     out: dict[str, str] = {}
++    if m := re.search(rf"(<=|=<|≤|>=|=>|≥|<|>)\s*{_N}", base):  # «H < 2 m» no es «H > 2 m»
++        op = {"=<": "<=", "≤": "<=", "=>": ">=", "≥": ">="}.get(m.group(1), m.group(1))
++        out["limite"] = f"{op}{_num(m.group(2))}"
+     m = re.search(rf"\be\s*=\s*{_N}\s*(cm|mm)\b", base) or re.search(rf"\bespesor\s*(?:de\s*)?=?\s*{_N}\s*(cm|mm)\b", base)
+     if m:
+         mm = float(_num(m.group(1))) * (10 if m.group(2) == "cm" else 1)
+@@ -113,7 +118,7 @@ class Texto:
+ 
+ @lru_cache(maxsize=8192)
+ def preparar(nombre: str) -> Texto:
+-    base = sin_tildes((nombre or "").lower())
++    base = sin_tildes(limpiar(nombre or "").lower())
+     specs = especificaciones_criticas(base)
+     t = base
+     for rx, rep in _ABREVIATURAS + _FRASES:
+@@ -193,7 +198,7 @@ def _conflictos_de_texto(a: "Texto", b: "Texto") -> list[str]:
+ ETIQUETAS = {"espesor": "Espesor", "dn": "Diámetro nominal (DN)", "diametro": "Diámetro", "awg": "Calibre AWG",
+              "seccion": "Sección", "clase": "Clase", "psi": "Resistencia (psi)", "dosificacion": "Dosificación",
+              "profundidad": "Profundidad", "hueco": "Tipo de ladrillo (huecos)", "medida": "Medidas",
+-             "amperaje": "Amperaje", "voltaje": "Voltaje", "pulgadas": "Pulgadas"}
++             "amperaje": "Amperaje", "voltaje": "Voltaje", "pulgadas": "Pulgadas", "limite": "Límite (< o >)"}
+ 
+ 
+ def puntaje(a: Texto, b: Texto) -> Puntaje:
+diff --git a/backend/app/services/excel_biblioteca.py b/backend/app/services/excel_biblioteca.py
+index cc04f05..bd0e233 100644
+--- a/backend/app/services/excel_biblioteca.py
++++ b/backend/app/services/excel_biblioteca.py
+@@ -3,7 +3,8 @@ from sqlalchemy import select
+ from sqlalchemy.orm import selectinload
+ 
+ from ..db.models import Apu, ApuLinea, GrupoApu
+-from ..importers.b1_parser import _clave, normalizar_unidad
++from ..importers.b1_parser import normalizar_unidad
++from ..importers.simbolos import clave_nombre as _clave
+ 
+ 
+ def ruta_grupo(db, grupo_id) -> str:
+diff --git a/backend/tests/test_simbolos_importacion.py b/backend/tests/test_simbolos_importacion.py
+new file mode 100644
+index 0000000..252f29a
+--- /dev/null
++++ b/backend/tests/test_simbolos_importacion.py
+@@ -0,0 +1,121 @@
++import io
++import unittest
++
++from openpyxl import Workbook
++
++from app.importers.b1_parser import normalizar_unidad
++from app.importers.biblioteca_excel import leer_biblioteca_excel
++from app.importers.simbolos import clave_nombre, limpiar
++from app.matching.texto import preparar, puntaje
++
++CAB = ["APU", "Unidad del APU", "Tipo", "Recurso", "Unidad", "Cantidad", "Precio unitario"]
++
++
++def libro(filas):
++    wb = Workbook()
++    ws = wb.active
++    ws.title = "Biblioteca"
++    for f in filas:
++        ws.append(f)
++    buf = io.BytesIO()
++    wb.save(buf)
++    return buf.getvalue()
++
++
++class TestClaveNombre(unittest.TestCase):
++    def test_los_signos_que_cambian_el_sentido_distinguen(self):
++        pares = [("H < 2 m", "H > 2 m"), ("H=> 2.0 m", "H=> 20 m"), ("CU 3x1/0 AWG", "CU 3x10 AWG"),
++                 ("E<15 cm", "E>15 cm"), ("MALLA 11/2\"", "MALLA 1 1/2\""), ("0-2 m", "02 m"), ("TUBO D=Ø20", "TUBO D=20")]
++        for a, b in pares:
++            self.assertNotEqual(clave_nombre(a), clave_nombre(b), (a, b))
++
++    def test_lo_que_no_cambia_el_sentido_no_distingue(self):
++        pares = [("Excavación", "EXCAVACION"), ("F. G.", "F.G."), ("TUBO  3/4\"", "tubo 3/4″"), ("Cable 3×10", "Cable 3x10"),
++                 ("2,5 m", "2.5 m"), ("Cemento\u00a0portland", "Cemento portland"), ("Cemento – portland", "Cemento - portland")]
++        for a, b in pares:
++            self.assertEqual(clave_nombre(a), clave_nombre(b), (a, b))
++
++
++class TestLimpiar(unittest.TestCase):
++    def test_limpia_caracteres_raros_sin_tocar_los_simbolos_del_nombre(self):
++        self.assertEqual(limpiar("Tubo 3/4″\u00a0galv. \u200bPVC"), 'Tubo 3/4" galv. PVC')
++        self.assertEqual(limpiar("Cable 3×10 ½"), "Cable 3x10 1/2")
++        self.assertEqual(limpiar("EXCAVACIÓN H < 2 m (Ø 20) m²"), "EXCAVACIÓN H < 2 m (Ø 20) m²")
++
++    def test_unidades(self):
++        for crudo, esperado in [("m²", "m2"), ("M³", "m3"), ("M 2", "m2"), ("Hr.", "h"), ("PIE²", "pie2"), ("Kgs", "kg"),
++                                ("m3-km", "m3km"), ("m³\u00a0", "m3"), ("Unidades", "u"), ("%", "%")]:
++            self.assertEqual(normalizar_unidad(crudo), esperado, crudo)
++
++
++class TestMatching(unittest.TestCase):
++    def test_mayor_y_menor_son_un_conflicto(self):
++        a, b = preparar("EXCAVACIÓN CON MAQUINARIA H < 2 m"), preparar("EXCAVACIÓN CON MAQUINARIA H > 2 m")
++        self.assertTrue(puntaje(a, b).conflictos)
++        self.assertFalse(puntaje(a, preparar("EXCAVACIÓN CON MAQUINARIA H < 2 m")).conflictos)
++
++    def test_la_x_unicode_se_lee_como_medida(self):
++        self.assertEqual(preparar("Cable CU 3×10 AWG").dict_specs.get("medida"), "3x10")
++
++
++class TestImportacion(unittest.TestCase):
++    def test_dos_apu_seguidos_que_solo_difieren_en_el_signo_no_se_juntan(self):
++        r = leer_biblioteca_excel(libro([
++            CAB,
++            ["EXCAVACIÓN H < 2 m", "m3", "Mano de obra", "Peón", "h", 1, 20],
++            ["EXCAVACIÓN H > 2 m", "m3", "Mano de obra", "Peón", "h", 2, 20],
++        ]))
++        self.assertEqual([a.nombre for a in r.apus], ["EXCAVACIÓN H < 2 m", "EXCAVACIÓN H > 2 m"])
++        self.assertFalse([a for a in r.alertas if a.codigo == "apu_repetido"])
++
++    def test_mismo_nombre_en_otra_unidad_es_otro_apu(self):
++        r = leer_biblioteca_excel(libro([
++            CAB,
++            ["PINTURA LATEX", "m2", "Material", "Pintura", "l", 0.2, 30],
++            ["PINTURA LATEX", "ml", "Material", "Pintura", "l", 0.1, 30],
++            ["PINTURA LATEX", "m²", "Material", "Pintura", "l", 0.3, 30],   # m² = m2: ya existe
++        ]))
++        self.assertEqual([(a.nombre, a.unidad_normalizada) for a in r.apus], [("PINTURA LATEX", "m2"), ("PINTURA LATEX", "m"), ("PINTURA LATEX", "m2")])
++        self.assertEqual([a.codigo for a in r.apus if a.codigo], [])
++        self.assertEqual(len([a for a in r.alertas if a.codigo == "apu_repetido"]), 1)  # solo el de m2 repetido
++
++    def test_recurso_con_mismo_nombre_y_otra_unidad_no_se_descarta(self):
++        wb = Workbook()
++        ws = wb.active
++        ws.title = "Recursos"
++        ws.append(["Tipo", "Nombre", "Unidad", "Precio unitario"])
++        ws.append(["Material", "PINTURA LATEX", "l", 30])
++        ws.append(["Material", "PINTURA LATEX", "gal", 110])
++        buf = io.BytesIO()
++        wb.save(buf)
++        self.assertEqual(len(leer_biblioteca_excel(buf.getvalue()).recursos), 2)
++
++    def test_texto_raro_y_precio_con_moneda(self):
++        r = leer_biblioteca_excel(libro([
++            CAB,
++            ["PLACA\u00a0½ m²", "m²", "Material", "Tubo 3/4″ galv.", "M³", "1,05", "Bs 12,50"],
++        ]))
++        self.assertFalse(r.hay_errores)
++        self.assertEqual(r.apus[0].unidad, "m²")  # se muestra como vino; se compara como m2
++        self.assertEqual(r.apus[0].unidad_normalizada, "m2")
++        self.assertEqual(r.apus[0].nombre, "PLACA 1/2 m²")
++        l = r.apus[0].lineas[0]
++        self.assertEqual(l.recurso, 'Tubo 3/4" galv.')
++        self.assertEqual(str(l.precio_unitario), "12.50")
++        self.assertEqual(normalizar_unidad(l.unidad), "m3")
++
++    def test_recursos_que_solo_difieren_en_un_signo_no_se_descartan(self):
++        wb = Workbook()
++        ws = wb.active
++        ws.title = "Recursos"
++        ws.append(["Tipo", "Nombre", "Unidad", "Precio unitario"])
++        ws.append(["Material", "CABLE CU 3x1/0 AWG", "m", 90])
++        ws.append(["Material", "CABLE CU 3x10 AWG", "m", 20])
++        buf = io.BytesIO()
++        wb.save(buf)
++        r = leer_biblioteca_excel(buf.getvalue())
++        self.assertEqual(len(r.recursos), 2)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/frontend/src/App.tsx b/frontend/src/App.tsx
+index c05765b..8becbd5 100644
+--- a/frontend/src/App.tsx
++++ b/frontend/src/App.tsx
+@@ -1,6 +1,7 @@
+ import { useCallback, useEffect, useState } from 'react';
+ import { type CambioItem, api, mensajeDe } from './api';
+ import { aplicarCambioItem } from './cambioItem';
++import { mostrarInformeDeImportacion } from './informeImportacion';
+ import { Bibliotecas } from './components/Bibliotecas';
+ import { EditorBiblioteca } from './components/EditorBiblioteca';
+ import { Configuracion } from './components/Configuracion';
+@@ -213,13 +214,13 @@ export default function App() {
+       const r = await api.importarBiblioteca(archivo, fecha);
+       await recargar();
+       const problemas = r.alertas.filter((a) => a.nivel !== 'info');
+-      const detalle = problemas.slice(0, 3).map((a) => (a.fila ? `fila ${a.fila}: ${a.mensaje}` : a.mensaje)).join(' · ');
+       setMensaje({
+         texto:
+           `Biblioteca «${r.biblioteca.nombre}»: ${r.biblioteca.total_apus} APU y ${r.biblioteca.total_lineas} líneas.` +
+-          (problemas.length ? ` ${problemas.length} avisos: ${detalle}${problemas.length > 3 ? '…' : ''}` : ''),
++          (problemas.length ? ` ${problemas.length} avisos: se abre la lista completa.` : ''),
+         error: false,
+       });
++      if (r.alertas.length) void mostrarInformeDeImportacion(r.biblioteca.nombre, r.alertas);   // todo el detalle, sin recortar
+     } catch (e) {
+       setMensaje({ texto: mensajeDe(e), error: true });
+     }
+diff --git a/frontend/src/avisos.ts b/frontend/src/avisos.ts
+index 29a7c7c..0c91a3c 100644
+--- a/frontend/src/avisos.ts
++++ b/frontend/src/avisos.ts
+@@ -44,9 +44,20 @@ export interface OpcionesTexto {
+   multilinea?: boolean;
+ }
+ 
++export interface OpcionesInforme {
++  titulo: string;
++  /** Una línea de resumen sobre la lista (p. ej. «803 avisos»). */
++  resumen?: string;
++  /** TODAS las líneas, sin recortar: la ventana se desplaza y se pueden copiar o descargar. */
++  lineas: string[];
++  /** Nombre del .txt al descargar (sin extensión). */
++  archivo?: string;
++}
++
+ export type Dialogo =
+   | ({ clase: 'confirmar'; id: number; resolver: (v: boolean) => void } & OpcionesConfirmar)
+-  | ({ clase: 'texto'; id: number; resolver: (v: string | null) => void } & OpcionesTexto);
++  | ({ clase: 'texto'; id: number; resolver: (v: string | null) => void } & OpcionesTexto)
++  | ({ clase: 'informe'; id: number; resolver: () => void } & OpcionesInforme);
+ 
+ interface Estado { avisos: Aviso[]; dialogos: Dialogo[] }
+ 
+@@ -103,11 +114,19 @@ export function pedirTexto(op: OpcionesTexto): Promise<string | null> {
+   });
+ }
+ 
++/** Muestra una lista larga completa (avisos de una importación, por ejemplo) en una ventana con desplazamiento, con «Copiar» y «Descargar». */
++export function mostrarInforme(op: OpcionesInforme): Promise<void> {
++  return new Promise<void>((resolver) => {
++    poner({ ...estado, dialogos: [...estado.dialogos, { clase: 'informe', id: siguiente++, resolver, ...op }] });
++  });
++}
++
+ /** La capa de avisos llama a esto al cerrar un diálogo: lo quita de la cola (el siguiente, si hay, se muestra enseguida). */
+ export function resolverDialogo(id: number, valor: boolean | string | null): void {
+   const d = estado.dialogos.find((x) => x.id === id);
+   if (!d) return;
+   poner({ ...estado, dialogos: estado.dialogos.filter((x) => x.id !== id) });
+   if (d.clase === 'confirmar') d.resolver(valor === true);
++  else if (d.clase === 'informe') d.resolver();
+   else d.resolver(typeof valor === 'string' ? valor : null);
+ }
+diff --git a/frontend/src/components/CapaAvisos.tsx b/frontend/src/components/CapaAvisos.tsx
+index 086dd83..6017587 100644
+--- a/frontend/src/components/CapaAvisos.tsx
++++ b/frontend/src/components/CapaAvisos.tsx
+@@ -56,7 +56,7 @@ function Tostada({ a }: { a: Aviso }) {
+   );
+ }
+ 
+-function Cuadro({ d }: { d: Dialogo }) {
++function Cuadro({ d }: { d: Exclude<Dialogo, { clase: 'informe' }> }) {
+   const ref = useRef<HTMLDialogElement>(null);
+   const botonCancelar = useRef<HTMLButtonElement>(null);
+   const botonAceptar = useRef<HTMLButtonElement>(null);
+@@ -118,6 +118,55 @@ function Cuadro({ d }: { d: Dialogo }) {
+   );
+ }
+ 
++const textoDelInforme = (d: Extract<Dialogo, { clase: 'informe' }>) =>
++  [d.titulo, d.resumen, '', ...d.lineas.map((l, i) => `${i + 1}. ${l}`)].filter((x) => x !== undefined).join('\n');
++
++/** Lista larga completa: se desplaza, y se puede copiar o descargar como .txt. */
++function CuadroInforme({ d }: { d: Extract<Dialogo, { clase: 'informe' }> }) {
++  const ref = useRef<HTMLDialogElement>(null);
++  const [copiado, setCopiado] = useState(false);
++  const cerrar = () => resolverDialogo(d.id, null);
++  useEffect(() => {
++    const previo = document.activeElement as HTMLElement | null;
++    const el = ref.current;
++    if (el && !el.open) el.showModal();
++    return () => { if (previo?.isConnected) previo.focus({ preventScroll: true }); };
++  }, [d]);
++
++  async function copiar() {
++    const texto = textoDelInforme(d);
++    try { await navigator.clipboard.writeText(texto); }
++    catch {  // sin permiso del portapapeles: se selecciona el texto para copiarlo a mano
++      const r = document.createRange(); const nodo = ref.current?.querySelector('.av-lista'); if (nodo) { r.selectNodeContents(nodo); const sel = window.getSelection(); sel?.removeAllRanges(); sel?.addRange(r); }
++      return;
++    }
++    setCopiado(true); window.setTimeout(() => setCopiado(false), 2500);
++  }
++  function descargar() {
++    const url = URL.createObjectURL(new Blob(['\ufeff' + textoDelInforme(d)], { type: 'text/plain;charset=utf-8' }));
++    const a = document.createElement('a'); a.href = url; a.download = `${d.archivo ?? 'informe'}.txt`; a.click();
++    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
++  }
++  const idT = `av-t-${d.id}`;
++  return (
++    <dialog ref={ref} className="av-dialogo av-informe" aria-labelledby={idT}
++      onCancel={(e) => { e.preventDefault(); cerrar(); }} onClick={(e) => { if (e.target === ref.current) cerrar(); }}>
++      <div className="av-forma">
++        <div className="av-cabeza"><span className="av-badge"><Icono tipo="aviso" /></span><h2 id={idT}>{d.titulo}</h2></div>
++        {d.resumen && <p className="av-mensaje">{d.resumen}</p>}
++        <ol className="av-lista" tabIndex={0} aria-label={`${d.lineas.length} líneas`}>
++          {d.lineas.map((l, i) => <li key={i}>{l}</li>)}
++        </ol>
++        <div className="av-botones">
++          <button type="button" className="boton" onClick={() => void copiar()}>{copiado ? 'Copiado ✓' : 'Copiar todo'}</button>
++          <button type="button" className="boton" onClick={descargar}>Descargar .txt</button>
++          <button type="button" className="boton primario" onClick={cerrar} autoFocus>Cerrar</button>
++        </div>
++      </div>
++    </dialog>
++  );
++}
++
+ /** Se monta una sola vez (en main.tsx) y dibuja todos los mensajes de la app: avisos y cuadros de diálogo. */
+ export function CapaAvisos() {
+   const { avisos, dialogos } = useAvisos();
+@@ -135,7 +184,9 @@ export function CapaAvisos() {
+       <div ref={region} className="av-region" {...({ popover: 'manual' } as object)} role="region" aria-label="Avisos">
+         {avisos.map((a) => <Tostada key={a.id} a={a} />)}
+       </div>
+-      {dialogos[0] && <Cuadro key={dialogos[0].id} d={dialogos[0]} />}
++      {dialogos[0] && (dialogos[0].clase === 'informe'
++        ? <CuadroInforme key={dialogos[0].id} d={dialogos[0]} />
++        : <Cuadro key={dialogos[0].id} d={dialogos[0]} />)}
+     </>
+   );
+ }
+diff --git a/frontend/src/components/IntercambioBiblioteca.tsx b/frontend/src/components/IntercambioBiblioteca.tsx
+index cf67f79..7882fa3 100644
+--- a/frontend/src/components/IntercambioBiblioteca.tsx
++++ b/frontend/src/components/IntercambioBiblioteca.tsx
+@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
+ import { api, mensajeDe, urlExportarBiblioteca } from '../api';
+ import type { ApuOtraOut } from '../types';
+ import { hoy } from '../fechas';
++import { mostrarInforme } from '../avisos';
+ 
+ const bs = (t: string | null) => (t == null ? 'sin costo' : `Bs ${Number(t).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+ 
+@@ -35,7 +36,8 @@ export function IntercambioBiblioteca({ bid, nombre, onCambio, onMensaje, onCerr
+   const alternar = (id: number) => setElegidos((e) => (e.includes(id) ? e.filter((x) => x !== id) : [...e, id]));
+ 
+   function resumen(agregados: number, omitidos: string[], que: string) {
+-    const aviso = omitidos.length ? ` ${omitidos.length} omitido(s): ${omitidos.slice(0, 2).join(' ')}${omitidos.length > 2 ? ' …' : ''}` : '';
++    const aviso = omitidos.length ? ` ${omitidos.length} omitido(s): se abre la lista completa.` : '';
++    if (omitidos.length) void mostrarInforme({ titulo: `Lo que no se trajo a «${nombre}»`, resumen: `${agregados} ${que} traído(s); ${omitidos.length} omitido(s) o con aviso.`, lineas: omitidos, archivo: 'omitidos-importacion' });
+     onMensaje(`${agregados} ${que} traído(s) a «${nombre}».${aviso}`, agregados === 0 && omitidos.length > 0);
+   }
+ 
+diff --git a/frontend/src/components/avisos.css b/frontend/src/components/avisos.css
+index 976bf24..b45e2f8 100644
+--- a/frontend/src/components/avisos.css
++++ b/frontend/src/components/avisos.css
+@@ -86,3 +86,11 @@ dialog.av-dialogo::backdrop { background:rgba(10,20,26,.58); backdrop-filter:blu
+   .av-tiempo { display:none; }
+   .av-tostada.ok .av-icono path { stroke-dashoffset:0; animation:none; }
+ }
++
++/* Informe largo (avisos de una importación): ventana ancha con lista que se desplaza */
++dialog.av-dialogo.av-informe { width:min(860px, calc(100vw / var(--escala) - 24px)); }
++.av-informe .av-forma { display:flex; flex-direction:column; max-height:calc(100vh / var(--escala) - 48px); }
++.av-informe .av-lista { margin:8px 0 12px; padding:8px 12px 8px 34px; overflow:auto; flex:1 1 auto; min-height:120px; max-height:56vh;
++  border:1px solid var(--linea); border-radius:10px; font-size:.86rem; line-height:1.45; overflow-wrap:anywhere; user-select:text; }
++.av-informe .av-lista li { padding:2px 0; }
++.av-informe .av-botones { flex-wrap:wrap; }
+diff --git a/frontend/src/informeImportacion.test.ts b/frontend/src/informeImportacion.test.ts
+new file mode 100644
+index 0000000..5cada45
+--- /dev/null
++++ b/frontend/src/informeImportacion.test.ts
+@@ -0,0 +1,32 @@
++import { describe, expect, it } from 'vitest';
++import { lineasDeAlertas, resumenDeAlertas } from './informeImportacion';
++import type { AlertaFilaOut } from './types';
++
++const alerta = (nivel: AlertaFilaOut['nivel'], codigo: string, fila: number | null, mensaje: string): AlertaFilaOut => ({ nivel, codigo, fila, mensaje });
++
++describe('informe de importación', () => {
++  const alertas = [
++    alerta('advertencia', 'apu_repetido', 938, "El APU 'H >2 m' ya apareció en la fila 935. Se importan ambos."),
++    alerta('info', 'apu_sin_unidad', 5, 'Sin unidad.'),
++    alerta('error', 'tipo_desconocido', 12, 'tipo no reconocido'),
++    alerta('advertencia', 'apu_repetido', 9230, 'Repetido B'),
++  ];
++
++  it('muestra todas las líneas, sin recortar, con los errores primero', () => {
++    const l = lineasDeAlertas(alertas);
++    expect(l).toHaveLength(4);
++    expect(l[0]).toBe('[Error] Fila 12: tipo no reconocido');
++    expect(l[1]).toContain('Fila 938');
++    expect(l[3]).toBe('[Nota] Fila 5: Sin unidad.');
++  });
++
++  it('no pierde nada con cientos de avisos', () => {
++    const muchas = Array.from({ length: 803 }, (_, i) => alerta('advertencia', 'apu_repetido', i + 2, `aviso ${i}`));
++    expect(lineasDeAlertas(muchas)).toHaveLength(803);
++    expect(resumenDeAlertas(muchas)).toBe('803 aviso(s).');
++  });
++
++  it('el resumen cuenta por nivel y por tipo', () => {
++    expect(resumenDeAlertas(alertas)).toBe('1 error(es) · 2 aviso(s) · 1 nota(s). Por tipo: apu_repetido ×2 · apu_sin_unidad ×1 · tipo_desconocido ×1.');
++  });
++});
+diff --git a/frontend/src/informeImportacion.ts b/frontend/src/informeImportacion.ts
+new file mode 100644
+index 0000000..187bd28
+--- /dev/null
++++ b/frontend/src/informeImportacion.ts
+@@ -0,0 +1,26 @@
++import { mostrarInforme } from './avisos';
++import type { AlertaFilaOut } from './types';
++
++const ORDEN = { error: 0, advertencia: 1, info: 2 } as const;
++const ETIQUETA = { error: 'Error', advertencia: 'Aviso', info: 'Nota' } as const;
++
++/** Líneas legibles de las alertas de una importación: primero los errores, luego los avisos y al final las notas; dentro de cada grupo, por fila. */
++export function lineasDeAlertas(alertas: AlertaFilaOut[]): string[] {
++  return [...alertas]
++    .sort((a, b) => ORDEN[a.nivel] - ORDEN[b.nivel] || (a.fila ?? 0) - (b.fila ?? 0))
++    .map((a) => `[${ETIQUETA[a.nivel]}] ${a.fila ? `Fila ${a.fila}: ` : ''}${a.mensaje}`);
++}
++
++/** «3 errores · 800 avisos · 2 notas» y, si hay varios tipos, cuántos de cada código. */
++export function resumenDeAlertas(alertas: AlertaFilaOut[]): string {
++  const n = (nivel: AlertaFilaOut['nivel']) => alertas.filter((a) => a.nivel === nivel).length;
++  const partes = [[n('error'), 'error(es)'], [n('advertencia'), 'aviso(s)'], [n('info'), 'nota(s)']].filter(([c]) => c).map(([c, t]) => `${c} ${t}`);
++  const porCodigo = new Map<string, number>();
++  alertas.forEach((a) => porCodigo.set(a.codigo, (porCodigo.get(a.codigo) ?? 0) + 1));
++  const codigos = [...porCodigo].sort((a, b) => b[1] - a[1]).map(([c, k]) => `${c} ×${k}`).join(' · ');
++  return `${partes.join(' · ')}.${porCodigo.size > 1 ? ` Por tipo: ${codigos}.` : ''}`;
++}
++
++export function mostrarInformeDeImportacion(nombre: string, alertas: AlertaFilaOut[]): Promise<void> {
++  return mostrarInforme({ titulo: `Avisos de la importación de «${nombre}»`, resumen: resumenDeAlertas(alertas), lineas: lineasDeAlertas(alertas), archivo: 'avisos-importacion' });
++}

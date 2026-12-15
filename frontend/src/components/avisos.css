@@ -86,3 +86,11 @@ dialog.av-dialogo::backdrop { background:rgba(10,20,26,.58); backdrop-filter:blu
   .av-tiempo { display:none; }
   .av-tostada.ok .av-icono path { stroke-dashoffset:0; animation:none; }
 }
+
+/* Informe largo (avisos de una importación): ventana ancha con lista que se desplaza */
+dialog.av-dialogo.av-informe { width:min(860px, calc(100vw / var(--escala) - 24px)); }
+.av-informe .av-forma { display:flex; flex-direction:column; max-height:calc(100vh / var(--escala) - 48px); }
+.av-informe .av-lista { margin:8px 0 12px; padding:8px 12px 8px 34px; overflow:auto; flex:1 1 auto; min-height:120px; max-height:56vh;
+  border:1px solid var(--linea); border-radius:10px; font-size:.86rem; line-height:1.45; overflow-wrap:anywhere; user-select:text; }
+.av-informe .av-lista li { padding:2px 0; }
+.av-informe .av-botones { flex-wrap:wrap; }

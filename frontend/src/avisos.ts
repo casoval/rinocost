@@ -44,9 +44,20 @@ export interface OpcionesTexto {
   multilinea?: boolean;
 }
 
+export interface OpcionesInforme {
+  titulo: string;
+  /** Una línea de resumen sobre la lista (p. ej. «803 avisos»). */
+  resumen?: string;
+  /** TODAS las líneas, sin recortar: la ventana se desplaza y se pueden copiar o descargar. */
+  lineas: string[];
+  /** Nombre del .txt al descargar (sin extensión). */
+  archivo?: string;
+}
+
 export type Dialogo =
   | ({ clase: 'confirmar'; id: number; resolver: (v: boolean) => void } & OpcionesConfirmar)
-  | ({ clase: 'texto'; id: number; resolver: (v: string | null) => void } & OpcionesTexto);
+  | ({ clase: 'texto'; id: number; resolver: (v: string | null) => void } & OpcionesTexto)
+  | ({ clase: 'informe'; id: number; resolver: () => void } & OpcionesInforme);
 
 interface Estado { avisos: Aviso[]; dialogos: Dialogo[] }
 
@@ -103,11 +114,19 @@ export function pedirTexto(op: OpcionesTexto): Promise<string | null> {
   });
 }
 
+/** Muestra una lista larga completa (avisos de una importación, por ejemplo) en una ventana con desplazamiento, con «Copiar» y «Descargar». */
+export function mostrarInforme(op: OpcionesInforme): Promise<void> {
+  return new Promise<void>((resolver) => {
+    poner({ ...estado, dialogos: [...estado.dialogos, { clase: 'informe', id: siguiente++, resolver, ...op }] });
+  });
+}
+
 /** La capa de avisos llama a esto al cerrar un diálogo: lo quita de la cola (el siguiente, si hay, se muestra enseguida). */
 export function resolverDialogo(id: number, valor: boolean | string | null): void {
   const d = estado.dialogos.find((x) => x.id === id);
   if (!d) return;
   poner({ ...estado, dialogos: estado.dialogos.filter((x) => x.id !== id) });
   if (d.clase === 'confirmar') d.resolver(valor === true);
+  else if (d.clase === 'informe') d.resolver();
   else d.resolver(typeof valor === 'string' ? valor : null);
 }

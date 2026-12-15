@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from functools import lru_cache
 
+from ..importers.simbolos import limpiar
+
 
 def sin_tildes(texto: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", texto) if unicodedata.category(c) != "Mn")
@@ -62,6 +64,9 @@ def _num(s: str) -> str:
 def especificaciones_criticas(base: str) -> dict[str, str]:
     """`base` = texto en minúscula y sin tildes."""
     out: dict[str, str] = {}
+    if m := re.search(rf"(<=|=<|≤|>=|=>|≥|<|>)\s*{_N}", base):  # «H < 2 m» no es «H > 2 m»
+        op = {"=<": "<=", "≤": "<=", "=>": ">=", "≥": ">="}.get(m.group(1), m.group(1))
+        out["limite"] = f"{op}{_num(m.group(2))}"
     m = re.search(rf"\be\s*=\s*{_N}\s*(cm|mm)\b", base) or re.search(rf"\bespesor\s*(?:de\s*)?=?\s*{_N}\s*(cm|mm)\b", base)
     if m:
         mm = float(_num(m.group(1))) * (10 if m.group(2) == "cm" else 1)
@@ -113,7 +118,7 @@ class Texto:
 
 @lru_cache(maxsize=8192)
 def preparar(nombre: str) -> Texto:
-    base = sin_tildes((nombre or "").lower())
+    base = sin_tildes(limpiar(nombre or "").lower())
     specs = especificaciones_criticas(base)
     t = base
     for rx, rep in _ABREVIATURAS + _FRASES:
@@ -193,7 +198,7 @@ def _conflictos_de_texto(a: "Texto", b: "Texto") -> list[str]:
 ETIQUETAS = {"espesor": "Espesor", "dn": "Diámetro nominal (DN)", "diametro": "Diámetro", "awg": "Calibre AWG",
              "seccion": "Sección", "clase": "Clase", "psi": "Resistencia (psi)", "dosificacion": "Dosificación",
              "profundidad": "Profundidad", "hueco": "Tipo de ladrillo (huecos)", "medida": "Medidas",
-             "amperaje": "Amperaje", "voltaje": "Voltaje", "pulgadas": "Pulgadas"}
+             "amperaje": "Amperaje", "voltaje": "Voltaje", "pulgadas": "Pulgadas", "limite": "Límite (< o >)"}
 
 
 def puntaje(a: Texto, b: Texto) -> Puntaje:

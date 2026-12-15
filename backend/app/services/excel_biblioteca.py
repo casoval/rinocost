@@ -3,7 +3,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from ..db.models import Apu, ApuLinea, GrupoApu
-from ..importers.b1_parser import _clave, normalizar_unidad
+from ..importers.b1_parser import normalizar_unidad
+from ..importers.simbolos import clave_nombre as _clave
 
 
 def ruta_grupo(db, grupo_id) -> str:

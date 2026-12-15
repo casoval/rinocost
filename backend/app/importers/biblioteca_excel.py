@@ -13,6 +13,7 @@ Nada se corrige en silencio: lo dudoso se reporta como alerta con su número de 
 from __future__ import annotations
 
 import io
+import re
 from datetime import date, datetime
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -20,6 +21,7 @@ from pathlib import Path
 from typing import Any, BinaryIO, Optional, Union
 
 from .b1_parser import _clave, normalizar_unidad, parse_cantidad
+from .simbolos import clave_nombre as _clave_nombre, limpiar as _limpiar
 
 
 @dataclass
@@ -134,7 +136,7 @@ def _texto(v: Any) -> str:
         return ""
     if isinstance(v, float) and v.is_integer():
         v = int(v)
-    return str(v).strip()
+    return _limpiar(str(v))
 
 
 def _numero(v: Any) -> tuple[Optional[Decimal], bool]:
@@ -145,7 +147,7 @@ def _numero(v: Any) -> tuple[Optional[Decimal], bool]:
         return None, False
     if isinstance(v, (int, float, Decimal)):
         return Decimal(str(v)), True  # str() evita los artefactos binarios del float
-    n = parse_cantidad(str(v))
+    n = parse_cantidad(re.sub(r"(?i)\b(?:bs|usd|\$us)\.?|\$", "", _limpiar(str(v))))  # «Bs 12,50» también se lee
     return n, n is not None
 
 
@@ -226,7 +228,7 @@ def _leer_recursos(res: ResultadoBiblioteca, filas: list[tuple[int, list[Any]]])
             error("valor_negativo", f"precio negativo en '{nombre}'. Fila omitida.", nfila)
             continue
         unidad = _texto(v.get("unidad"))[:20]
-        clave = (tipo, _clave(nombre), normalizar_unidad(unidad))
+        clave = (tipo, _clave_nombre(nombre), normalizar_unidad(unidad))
         if clave in vistos:
             error("recurso_repetido", f"'{nombre}' está repetido: se usa la primera fila.", nfila, "advertencia")
             continue
@@ -241,10 +243,10 @@ def _completar_con_catalogo(res: ResultadoBiblioteca) -> None:
     """Lo que una línea deja vacío (unidad, precio, código, grupo, fecha) se toma de la hoja «Recursos»."""
     catalogo: dict[tuple[str, str], list[RecursoImportado]] = {}
     for r in res.recursos:
-        catalogo.setdefault((r.tipo, _clave(r.nombre)), []).append(r)
+        catalogo.setdefault((r.tipo, _clave_nombre(r.nombre)), []).append(r)
     for a in res.apus:
         for l in a.lineas:
-            posibles = catalogo.get((l.tipo, _clave(l.recurso)), [])
+            posibles = catalogo.get((l.tipo, _clave_nombre(l.recurso)), [])
             if l.unidad:
                 posibles = [r for r in posibles if not r.unidad or normalizar_unidad(r.unidad) == normalizar_unidad(l.unidad)]
             if len(posibles) != 1:
@@ -280,12 +282,13 @@ def _ajustar_cantidades(res: ResultadoBiblioteca) -> None:
 def aplicar_fecha(res: ResultadoBiblioteca, por_defecto: date) -> None:
     """Pone fecha a lo que no la trae: primero la que el mismo recurso tenga en otra fila con ese precio; si no, `por_defecto`."""
     todo = [(l.tipo, l.recurso, l) for a in res.apus for l in a.lineas] + [(r.tipo, r.nombre, r) for r in res.recursos]
+    u = lambda x: normalizar_unidad(x.unidad)  # el mismo nombre en otra unidad es otro recurso
     conocidas: dict[tuple, date] = {}
     for tipo, nombre, x in todo:
         if x.fecha:
-            conocidas.setdefault((tipo, _clave(nombre), x.precio_unitario), x.fecha)
+            conocidas.setdefault((tipo, _clave_nombre(nombre), u(x), x.precio_unitario), x.fecha)
     for tipo, nombre, x in todo:
-        x.fecha = x.fecha or conocidas.get((tipo, _clave(nombre), x.precio_unitario), por_defecto)
+        x.fecha = x.fecha or conocidas.get((tipo, _clave_nombre(nombre), u(x), x.precio_unitario), por_defecto)
     for a in res.apus:
         a.fecha = a.fecha or por_defecto
 
@@ -328,7 +331,9 @@ def leer_biblioteca_excel(fuente: Union[str, Path, BinaryIO, bytes]) -> Resultad
         if nfila <= n_cab or not any(_texto(c) for c in fila):
             continue
         nombre = _texto(celda(fila, "apu"))
-        if nombre and (actual is None or _clave(nombre) != _clave(actual.nombre) or _texto(celda(fila, "codigo")) not in ("", actual.codigo or "")):
+        unidad_fila = _texto(celda(fila, "unidad_apu"))
+        otra_unidad = bool(actual and unidad_fila and actual.unidad and normalizar_unidad(unidad_fila) != actual.unidad_normalizada)  # mismo nombre en otra unidad = otro APU
+        if nombre and (actual is None or _clave_nombre(nombre) != _clave_nombre(actual.nombre) or otra_unidad or _texto(celda(fila, "codigo")) not in ("", actual.codigo or "")):
             actual = ApuImportado(nombre=nombre, unidad="", codigo=_texto(celda(fila, "codigo")) or None, fila=nfila)
             res.apus.append(actual)
         if actual is None:
@@ -389,7 +394,7 @@ def leer_biblioteca_excel(fuente: Union[str, Path, BinaryIO, bytes]) -> Resultad
         if not a.unidad:
             res.alertas.append(AlertaFila("info", "apu_sin_unidad",
                                           f"El APU '{a.nombre}' no tiene unidad; no se podrá comprobar contra la unidad del B-1.", a.fila))
-        k = _clave(a.nombre) + "|" + normalizar_unidad(a.unidad)
+        k = _clave_nombre(a.nombre) + "|" + normalizar_unidad(a.unidad)
         if k in vistos:
             res.alertas.append(AlertaFila("advertencia", "apu_repetido",
                                           f"El APU '{a.nombre}' ya apareció en la fila {vistos[k]}. Se importan ambos.", a.fila))

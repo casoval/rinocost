@@ -19,6 +19,8 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Optional, Sequence
 
+from .simbolos import limpiar, sin_superindices
+
 # --------------------------------------------------------------------------
 # Modelos
 # --------------------------------------------------------------------------
@@ -134,18 +136,25 @@ _UNIDADES = {
     "dia": "dia", "día": "dia", "dias": "dia", "días": "dia",
     "h": "h", "hr": "h", "hrs": "h",
     "tn": "tn", "ton": "tn",
+    "kgs": "kg", "kilo": "kg", "kilos": "kg", "ud": "u", "uds": "u", "unids": "u", "unidades": "u",
+    "metro": "m", "metros": "m", "litro": "l", "litros": "l", "hora": "h", "horas": "h", "tonelada": "tn", "glob": "glb",
     "pie2": "pie2", "pie²": "pie2", "p2": "pie2", "gal": "gal", "galon": "gal", "galón": "gal", "hoja": "hoja", "rollo": "rollo", "bolsa": "bolsa", "saco": "saco",
 }
 
 
+def _forma_unidad(texto: str) -> str:
+    """«M²», «m 2», «M3-KM», «Hr.» → forma comparable (minúscula, sin puntos, espacios, guiones ni superíndices)."""
+    t = sin_superindices(limpiar(texto or "")).lower()
+    return re.sub(r"[\s.\-_^]", "", t)
+
+
 def normalizar_unidad(texto: str) -> str:
-    t = (texto or "").strip().lower().replace(".", "").replace(" ", "")
+    t = _forma_unidad(texto)
     return _UNIDADES.get(t, t)
 
 
 def unidad_conocida(texto: str) -> bool:
-    t = (texto or "").strip().lower().replace(".", "").replace(" ", "")
-    return t in _UNIDADES
+    return _forma_unidad(texto) in _UNIDADES
 
 
 def parse_cantidad(texto: str) -> Optional[Decimal]:

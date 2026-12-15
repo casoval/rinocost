@@ -360,7 +360,7 @@ def fusionar_excel(biblioteca_id: int, archivo: UploadFile = File(...), fecha: O
     excel_biblioteca.completar(db, b, resultado, previos, recursos_previos)
     sueltos, avisos_recursos = intercambio.agregar_recursos(db, b, resultado, recursos_previos)
     omitidos += avisos_recursos
-    avisos = [a.mensaje for a in resultado.alertas if a.nivel != "info"][:20]
+    avisos = [(f"Fila {a.fila}: " if a.fila else "") + a.mensaje for a in resultado.alertas if a.nivel != "info"]  # todos, sin recortar: la pantalla los muestra completos
     return ResultadoCopiaOut(agregados=agregados, recursos_agregados=sueltos, omitidos=omitidos + avisos, biblioteca=srv.a_biblioteca_out(b))
 
 

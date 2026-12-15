@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, mensajeDe, urlExportarBiblioteca } from '../api';
 import type { ApuOtraOut } from '../types';
 import { hoy } from '../fechas';
+import { mostrarInforme } from '../avisos';
 
 const bs = (t: string | null) => (t == null ? 'sin costo' : `Bs ${Number(t).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 
@@ -35,7 +36,8 @@ export function IntercambioBiblioteca({ bid, nombre, onCambio, onMensaje, onCerr
   const alternar = (id: number) => setElegidos((e) => (e.includes(id) ? e.filter((x) => x !== id) : [...e, id]));
 
   function resumen(agregados: number, omitidos: string[], que: string) {
-    const aviso = omitidos.length ? ` ${omitidos.length} omitido(s): ${omitidos.slice(0, 2).join(' ')}${omitidos.length > 2 ? ' …' : ''}` : '';
+    const aviso = omitidos.length ? ` ${omitidos.length} omitido(s): se abre la lista completa.` : '';
+    if (omitidos.length) void mostrarInforme({ titulo: `Lo que no se trajo a «${nombre}»`, resumen: `${agregados} ${que} traído(s); ${omitidos.length} omitido(s) o con aviso.`, lineas: omitidos, archivo: 'omitidos-importacion' });
     onMensaje(`${agregados} ${que} traído(s) a «${nombre}».${aviso}`, agregados === 0 && omitidos.length > 0);
   }
 

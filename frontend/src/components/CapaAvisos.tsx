@@ -56,7 +56,7 @@ function Tostada({ a }: { a: Aviso }) {
   );
 }
 
-function Cuadro({ d }: { d: Dialogo }) {
+function Cuadro({ d }: { d: Exclude<Dialogo, { clase: 'informe' }> }) {
   const ref = useRef<HTMLDialogElement>(null);
   const botonCancelar = useRef<HTMLButtonElement>(null);
   const botonAceptar = useRef<HTMLButtonElement>(null);
@@ -118,6 +118,55 @@ function Cuadro({ d }: { d: Dialogo }) {
   );
 }
 
+const textoDelInforme = (d: Extract<Dialogo, { clase: 'informe' }>) =>
+  [d.titulo, d.resumen, '', ...d.lineas.map((l, i) => `${i + 1}. ${l}`)].filter((x) => x !== undefined).join('\n');
+
+/** Lista larga completa: se desplaza, y se puede copiar o descargar como .txt. */
+function CuadroInforme({ d }: { d: Extract<Dialogo, { clase: 'informe' }> }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [copiado, setCopiado] = useState(false);
+  const cerrar = () => resolverDialogo(d.id, null);
+  useEffect(() => {
+    const previo = document.activeElement as HTMLElement | null;
+    const el = ref.current;
+    if (el && !el.open) el.showModal();
+    return () => { if (previo?.isConnected) previo.focus({ preventScroll: true }); };
+  }, [d]);
+
+  async function copiar() {
+    const texto = textoDelInforme(d);
+    try { await navigator.clipboard.writeText(texto); }
+    catch {  // sin permiso del portapapeles: se selecciona el texto para copiarlo a mano
+      const r = document.createRange(); const nodo = ref.current?.querySelector('.av-lista'); if (nodo) { r.selectNodeContents(nodo); const sel = window.getSelection(); sel?.removeAllRanges(); sel?.addRange(r); }
+      return;
+    }
+    setCopiado(true); window.setTimeout(() => setCopiado(false), 2500);
+  }
+  function descargar() {
+    const url = URL.createObjectURL(new Blob(['\ufeff' + textoDelInforme(d)], { type: 'text/plain;charset=utf-8' }));
+    const a = document.createElement('a'); a.href = url; a.download = `${d.archivo ?? 'informe'}.txt`; a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  const idT = `av-t-${d.id}`;
+  return (
+    <dialog ref={ref} className="av-dialogo av-informe" aria-labelledby={idT}
+      onCancel={(e) => { e.preventDefault(); cerrar(); }} onClick={(e) => { if (e.target === ref.current) cerrar(); }}>
+      <div className="av-forma">
+        <div className="av-cabeza"><span className="av-badge"><Icono tipo="aviso" /></span><h2 id={idT}>{d.titulo}</h2></div>
+        {d.resumen && <p className="av-mensaje">{d.resumen}</p>}
+        <ol className="av-lista" tabIndex={0} aria-label={`${d.lineas.length} líneas`}>
+          {d.lineas.map((l, i) => <li key={i}>{l}</li>)}
+        </ol>
+        <div className="av-botones">
+          <button type="button" className="boton" onClick={() => void copiar()}>{copiado ? 'Copiado ✓' : 'Copiar todo'}</button>
+          <button type="button" className="boton" onClick={descargar}>Descargar .txt</button>
+          <button type="button" className="boton primario" onClick={cerrar} autoFocus>Cerrar</button>
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
 /** Se monta una sola vez (en main.tsx) y dibuja todos los mensajes de la app: avisos y cuadros de diálogo. */
 export function CapaAvisos() {
   const { avisos, dialogos } = useAvisos();
@@ -135,7 +184,9 @@ export function CapaAvisos() {
       <div ref={region} className="av-region" {...({ popover: 'manual' } as object)} role="region" aria-label="Avisos">
         {avisos.map((a) => <Tostada key={a.id} a={a} />)}
       </div>
-      {dialogos[0] && <Cuadro key={dialogos[0].id} d={dialogos[0]} />}
+      {dialogos[0] && (dialogos[0].clase === 'informe'
+        ? <CuadroInforme key={dialogos[0].id} d={dialogos[0]} />
+        : <Cuadro key={dialogos[0].id} d={dialogos[0]} />)}
     </>
   );
 }
