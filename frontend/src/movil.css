@@ -98,6 +98,17 @@
   .paso strong { font-size:.88rem; }
   .paso .tenue { display:none; }
 
+  /* Fuera de «Presupuesto» (Cronograma, Cálculo, BIM…) el semáforo y los pasos no hacen falta: el contenido sube */
+  .principal:has(.pestanas-proyecto .pestana.activa:not(:first-child)) :is(.semaforo-resumen, .pasos) { display:none; }
+
+  /* ---- Administración: pestañas en una fila deslizable e indicadores de dos en dos ---- */
+  .adm-pestanas { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; margin-inline:-10px; padding-inline:10px; }
+  .adm-pestanas::-webkit-scrollbar { display:none; }
+  .adm-pestanas button { flex:none; white-space:nowrap; }
+  html .adm-kpis { grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; }
+  html .adm-kpi { flex-direction:column; align-items:flex-start; gap:6px; padding:12px; }
+  html .adm-kpi strong { font-size:1.35rem; }
+
   /* ---- Pestañas del proyecto ---- */
   html .pestana { padding:10px 13px; font-size:.95rem; }
 
