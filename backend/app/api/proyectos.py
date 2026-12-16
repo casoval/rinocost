@@ -11,6 +11,7 @@ from ..db.session import get_db
 from ..schemas import (
     CambioItemOut,
     ApuLibreOut, ItemMoverIn, MoverIn, ProyectoDuplicarIn, ItemEditIn, ItemNuevoIn, ItemsDeBibliotecaIn, ModuloEditIn, ModuloIn, ProyectoDatosIn, ProyectoNuevoIn,
+    ColumnaEditIn, ColumnaMoverIn, ColumnaNuevaIn, ExtrasIn, FormulaAyudaOut, FormulaProbarIn, FormulaProbarOut, PegarExtrasIn,
     AjusteAplicadoOut, AjusteIn, AjusteOut, PlanPdfOut, AgregarDesdeApuIn, AgregarOut, CompletarOut, OmitirIn, PreguntasOut, RespuestaIn, RespuestaOut, AgregarRecursoIn, ApuBusquedaOut, CandidatoOut, RecursoBusquedaOut, CronogramaIn, CronogramaOut, CronogramaPdfIn, ExportarIn, LineaEditIn, LineaNuevaIn, LineaRestablecerIn, PrecioIn, PrecioRecursoIn, ProyectoOut, CodigoSicoesIn, NumeracionIn, LlevarABibliotecaIn, ProyectoResumen, VincularAutoIn,
     VincularAutoOut, VincularIn,
 )
@@ -21,6 +22,7 @@ from ..exportadores.pdf import _cargar_logo
 from ..exportadores.pdf_cronograma import exportar_cronograma_pdf, extra_superior, plan_cronograma_pdf
 from ..services import ajuste as ajuste_srv
 from ..services import configuracion as config_srv
+from ..services import columnas as columnas_srv
 from ..services import costos as costos_srv
 from ..services import apu as apu_srv
 from ..services import busqueda as busqueda_srv
@@ -139,7 +141,8 @@ def _editar_un_item(db: Session, item_id: int, parcial: bool, cambiar):
     el proyecto entero como siempre."""
     antes = srv.aporte_de_item(db, item_id) if parcial else None
     item = cambiar()
-    if antes is not None:
+    # Con columnas fórmula, cambiar un ítem puede mover resultados de OTRAS filas (SUMA.PROYECTO…): la respuesta corta no alcanza.
+    if antes is not None and not columnas_srv.tiene_formulas(item.modulo.proyecto):
         return srv.cambio_de_item(item, antes)
     return srv.a_proyecto_out(db.get(Proyecto, item.modulo.proyecto_id))
 
@@ -436,6 +439,65 @@ def _convertir_errores(accion):
         raise HTTPException(status_code=422, detail=str(e)) from e
 
 
+# ---- Columnas propias del presupuesto (auxiliares: no entran en ningún precio ni total) --------------------------------------------
+
+@router.post("/{proyecto_id}/columnas", response_model=ProyectoOut, status_code=201)
+def crear_columna(proyecto_id: int, datos: ColumnaNuevaIn, db: Session = Depends(get_db)):
+    """Agrega una columna propia al presupuesto (texto, número, moneda, fecha, casilla, lista…)."""
+    proyecto = _o_404(db, proyecto_id)
+    _convertir_errores(lambda: columnas_srv.crear(db, proyecto, datos.titulo, datos.tipo, datos.config))
+    return srv.a_proyecto_out(proyecto)
+
+
+@router.get("/formulas/ayuda", response_model=FormulaAyudaOut)
+def ayuda_formulas():
+    """Las funciones de las fórmulas (con su ejemplo) y los valores de cada ítem que una fórmula puede citar: lo que muestra el editor."""
+    return columnas_srv.ayuda()
+
+
+@router.post("/{proyecto_id}/columnas/probar", response_model=FormulaProbarOut)
+def probar_formula(proyecto_id: int, datos: FormulaProbarIn, db: Session = Depends(get_db)):
+    """Prueba una fórmula SIN guardarla: si está bien escrita y qué resultado da en los primeros ítems. Un error de escritura es una
+    respuesta normal (ok=false, con el motivo y su posición), no un error HTTP."""
+    proyecto = _o_404(db, proyecto_id)
+    return columnas_srv.probar(proyecto, datos.formula, datos.columna_id, datos.titulo, srv.variables_item)
+
+
+@router.patch("/columnas/{columna_id}", response_model=ProyectoOut)
+def editar_columna(columna_id: int, datos: ColumnaEditIn, db: Session = Depends(get_db)):
+    """Renombra la columna, cambia su tipo (solo si sus valores siguen siendo válidos) o su configuración (decimales, total, ancho, visible, opciones)."""
+    col = _convertir_errores(lambda: columnas_srv.editar(db, columna_id, datos.model_dump(exclude_unset=True)))
+    return srv.a_proyecto_out(db.get(Proyecto, col.proyecto_id))
+
+
+@router.post("/columnas/{columna_id}/mover", response_model=ProyectoOut)
+def mover_columna(columna_id: int, datos: ColumnaMoverIn, db: Session = Depends(get_db)):
+    proyecto_id = _convertir_errores(lambda: columnas_srv.mover(db, columna_id, datos.direccion))
+    return srv.a_proyecto_out(db.get(Proyecto, proyecto_id))
+
+
+@router.delete("/columnas/{columna_id}", response_model=ProyectoOut)
+def borrar_columna(columna_id: int, db: Session = Depends(get_db)):
+    """Borra la columna y todos sus valores."""
+    proyecto_id = _convertir_errores(lambda: columnas_srv.borrar(db, columna_id))
+    return srv.a_proyecto_out(db.get(Proyecto, proyecto_id))
+
+
+@router.patch("/items/{item_id}/extras", response_model=ProyectoOut)
+def fijar_extras(item_id: int, datos: ExtrasIn, db: Session = Depends(get_db)):
+    """Cambia los valores de las columnas propias de un ítem (también los del B-1: son columnas auxiliares)."""
+    item = _convertir_errores(lambda: columnas_srv.fijar_valores(db, item_id, datos.valores))
+    return srv.a_proyecto_out(db.get(Proyecto, item.modulo.proyecto_id))
+
+
+@router.post("/{proyecto_id}/extras/pegar", response_model=ProyectoOut)
+def pegar_extras(proyecto_id: int, datos: PegarExtrasIn, db: Session = Depends(get_db)):
+    """Pega muchas celdas de una vez (desde Excel). Todo o nada: si una no es válida no se guarda ninguna."""
+    proyecto = _o_404(db, proyecto_id)
+    _convertir_errores(lambda: columnas_srv.pegar(db, proyecto, [(c.item_id, c.clave, c.valor) for c in datos.celdas]))
+    return srv.a_proyecto_out(proyecto)
+
+
 @router.patch("/apu-lineas/{linea_id}", response_model=ProyectoOut)
 def editar_linea(linea_id: int, datos: LineaEditIn, db: Session = Depends(get_db)):
     """Cambia la cantidad (rendimiento o consumo por unidad del ítem), el precio, la unidad o el origen de una línea."""
@@ -545,7 +607,9 @@ def exportar(proyecto_id: int, datos: ExportarIn, db: Session = Depends(get_db))
     crono = None
     if datos.cronograma is not None:
         crono = _convertir_errores(lambda: crono_srv.calcular_cronograma(proyecto, datos.cronograma)).model_dump(mode="json")
-    contenido = exportar_xlsx(srv.a_proyecto_out(proyecto).model_dump(mode="json"), crono, datos.solo,
+    datos_proyecto = srv.a_proyecto_out(proyecto).model_dump(mode="json")
+    datos_proyecto["variables_filas"] = columnas_srv.variables_para_excel(proyecto, srv.variables_item)  # lo del APU que usan las fórmulas
+    contenido = exportar_xlsx(datos_proyecto, crono, datos.solo,
                               datos.papel, datos.orientacion, _diseno_o_404(db, datos.diseno), config_srv.empresa_para_exportar(db))
     nombre = _nombre_seguro(proyecto.nombre)
     prefijo = {"b1": "formulario-B1", "b2": "formulario-B2"}.get(datos.solo or "", "presupuesto")

@@ -343,6 +343,22 @@ class Api(Base_):
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(r.json()["proyecto"]["total"], sim["total_despues"])
 
+    def test_aplicar_conserva_las_columnas_propias_y_su_copia_previa_tambien(self):
+        col = self.c.post(f"/proyectos/{self.p.id}/columnas", json={"titulo": "Observaciones", "tipo": "texto"}).json()["columnas"][0]
+        item_id = self.c.get(f"/proyectos/{self.p.id}").json()["modulos"][0]["items"][0]["id"]
+        self.assertEqual(self.c.patch(f"/proyectos/items/{item_id}/extras", json={"valores": {col["clave"]: "revisar con el cliente"}}).status_code, 200)
+        cuerpo = {"meta": {"tipo": "porcentaje", "direccion": "bajar", "valor": "4"}, "palancas": {"precio:material": {}}}  # con copia previa
+        r = self.c.post(f"/proyectos/{self.p.id}/ajuste/aplicar", json=cuerpo)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertGreater(r.json()["items_cambiados"], 0)  # de verdad se ajustó algo
+        valores = lambda proy: {i["id"]: i["extras"] for m in proy["modulos"] for i in m["items"] if i["id"] == item_id}  # noqa: E731
+        despues = r.json()["proyecto"]
+        self.assertEqual([c["clave"] for c in despues["columnas"]], [col["clave"]])
+        self.assertEqual(valores(despues), {item_id: {col["clave"]: "revisar con el cliente"}})
+        copia = self.c.get(f"/proyectos/{r.json()['copia_id']}").json()  # la copia «antes del ajuste» trae las columnas y sus valores
+        self.assertEqual([c["titulo"] for c in copia["columnas"]], ["Observaciones"])
+        self.assertEqual(copia["modulos"][0]["items"][0]["extras"], {col["clave"]: "revisar con el cliente"})
+
     def test_errores_son_422_y_404(self):
         r = self.c.post(f"/proyectos/{self.p.id}/ajuste/simular", json={"palancas": {"xx": {}}})
         self.assertEqual(r.status_code, 422)

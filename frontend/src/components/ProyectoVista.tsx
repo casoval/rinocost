@@ -2,9 +2,14 @@ import './plantillas.css';
 import { useCinta, type GrupoCinta, type IconoCinta } from '../cintaContexto';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { type CambioItem, api, mensajeDe } from '../api';
-import type { BibliotecaOut, ModoRecursos, ProyectoDatos, ProyectoOut, ModeloCostos, RecursoProyectoOut } from '../types';
+import type { BibliotecaOut, ColumnaOut, ModoRecursos, ProyectoDatos, ProyectoOut, ModeloCostos, RecursoProyectoOut, ValorExtra } from '../types';
 import type { SugerenciaCronograma } from '../tiposIa';
 import { CeldaPrecio } from './CeldaPrecio';
+import { CeldaCalculada } from './CeldaCalculada';
+import { CeldaTotal } from './CeldaTotal';
+import { CeldaExtra } from './CeldaExtra';
+import { EncabezadoColumna, MenuColumnas, VentanaColumna, type DatosColumna } from './ColumnasPropias';
+import { esCalculada, visibles } from '../columnas';
 import { ModeloProyecto } from './ModeloProyecto';
 import { AjustePresupuesto } from './AjustePresupuesto';
 import { ConflictosRupe } from './ConflictosRupe';
@@ -59,7 +64,7 @@ interface Props {
   modelos: ModeloCostos[];
   onModelosCambiaron: () => void;
   onActualizar: (p: ProyectoOut) => void;
-  onCambioItem: (c: CambioItem) => void;
+  onCambioItem: (c: CambioItem | ProyectoOut) => void;
   onBorrar: () => void;
   onDuplicar: () => void;
   onGuardarPlantilla: () => void;
@@ -114,6 +119,8 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   const [vistaMod, setVistaMod] = useVistaModulos(); // módulos en lista o en pestañas (barra inferior)
   const [barraInf, setBarraInf] = useBarraInferior(); // se puede ocultar desde «Apariencia y menú»
   const [moduloActivo, setModuloActivo] = useState<number | null>(proyecto.modulos[0]?.id ?? null);
+
+  const [ventanaColumna, setVentanaColumna] = useState<ColumnaOut | 'nueva' | null>(null); // crear o editar una columna propia
 
   const bibliotecaIds = bibliotecaSel === 'todas' ? bibliotecas.map((b) => b.id) : [bibliotecaSel];
 
@@ -305,6 +312,69 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   const enPestanas = vistaMod === 'pestanas' && barraInf; // las pestañas viven en la barra: sin ella, los módulos se ven en lista
   const idActivo = proyecto.modulos.some((m) => m.id === moduloActivo) ? moduloActivo : (proyecto.modulos[0]?.id ?? null); // si el módulo activo se borró, vale el primero
   const modulosVisibles = enPestanas ? proyecto.modulos.filter((m) => m.id === idActivo) : proyecto.modulos;
+  // ---- Columnas propias (auxiliares: no entran en ningún precio ni total) ----
+  const columnas = proyecto.columnas ?? [];
+  const cols = visibles(columnas);
+  const nCols = 6 + cols.length; // columnas de la tabla: las 6 fijas y las propias visibles
+  const totalesExtras = proyecto.totales_extras ?? {};
+  /** Ítems en el orden en que se ven en pantalla (módulo de la pestaña, módulos abiertos, búsqueda y filas ya mostradas): el pegado se reparte por ellos. */
+  const filasVisibles = modulosVisibles.flatMap((m) =>
+    !enPestanas && !q && cerrados.has(m.id) ? [] : m.items.filter(coincide).slice(0, limiteDe(m.id)).map((it) => it.id));
+
+  async function guardarColumna(d: DatosColumna) {
+    // Si la API rechaza algo, el error sube a la ventana (que sigue abierta) y se muestra allí.
+    const nuevo = ventanaColumna === 'nueva' || ventanaColumna === null
+      ? await api.crearColumna(proyecto.id, d)
+      : await api.editarColumna(ventanaColumna.id, d);
+    onActualizar(nuevo);
+    setVentanaColumna(null);
+  }
+  const cambiarVisible = (c: ColumnaOut, visible: boolean) => ejecutar(async () => onActualizar(await api.editarColumna(c.id, { config: { visible } })));
+  const moverColumna = (c: ColumnaOut, direccion: 'izquierda' | 'derecha') => ejecutar(async () => onActualizar(await api.moverColumna(c.id, direccion)));
+  const borrarColumna = (c: ColumnaOut) =>
+    window.confirm(`¿Borrar la columna “${c.titulo}”${c.en_uso ? ` y sus ${c.en_uso} ${c.en_uso === 1 ? 'valor' : 'valores'}` : ''}? No se puede deshacer.`)
+      ? ejecutar(async () => onActualizar(await api.borrarColumna(c.id)))
+      : undefined;
+
+  // Cada respuesta de la API trae el proyecto completo: si dos ediciones viajan a la vez y la más vieja responde al final, la pantalla
+  // mostraría un estado desactualizado (aunque el servidor guardó todo). Por eso las ediciones de columnas propias van una detrás de otra.
+  const cola = useRef<Promise<unknown>>(Promise.resolve());
+  function enCola<T>(tarea: () => Promise<T>): Promise<T> {
+    const r = cola.current.then(tarea, tarea);
+    cola.current = r.catch(() => undefined);
+    return r;
+  }
+
+  async function fijarExtra(itemId: number, clave: string, valor: ValorExtra) {
+    try {
+      setError('');
+      onActualizar(await enCola(() => api.fijarExtra(itemId, clave, valor)));
+    } catch (e) {
+      setError(mensajeDe(e));
+      throw e;
+    }
+  }
+
+  /** Pegado desde Excel: la matriz se reparte hacia abajo y a la derecha desde la celda donde se pegó, por las filas y columnas que se ven. */
+  function pegarDesde(itemId: number, clave: string, matriz: string[][]) {
+    const fila0 = filasVisibles.indexOf(itemId);
+    const col0 = cols.findIndex((c) => c.clave === clave);
+    if (fila0 < 0 || col0 < 0) return;
+    const celdas: { item_id: number; clave: string; valor: string }[] = [];
+    let fuera = 0;
+    matriz.forEach((fila, di) => fila.forEach((valor, dj) => {
+      const id = filasVisibles[fila0 + di];
+      const col = cols[col0 + dj];
+      if (id === undefined || col === undefined) fuera++;
+      else celdas.push({ item_id: id, clave: col.clave, valor });
+    }));
+    if (celdas.length === 0) { setError('Lo pegado queda fuera de la tabla: no hay filas ni columnas propias donde ponerlo.'); return; }
+    void ejecutar(async () => {
+      onActualizar(await enCola(() => api.pegarExtras(proyecto.id, celdas)));
+      setInfo(`Se pegaron ${celdas.length} ${celdas.length === 1 ? 'celda' : 'celdas'}.${fuera ? ` ${fuera} quedaron fuera de la tabla (no hay más filas o columnas) y no se pegaron.` : ''}`);
+    });
+  }
+
   const modulosBarra: ModuloBarra[] = proyecto.modulos.map((m) => ({
     id: m.id, codigo: m.codigo, nombre: m.nombre, total: m.total, items: m.items.length, conPrecio: m.items_con_precio,
     coincidencias: q ? m.items.filter(coincide).length : null,
@@ -544,12 +614,20 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
               })}>Trabajar sin módulos</button>
             </div>
           )}
+          <div className="barra-columnas">
+            <MenuColumnas columnas={columnas} ocupado={ocupado} onNueva={() => setVentanaColumna('nueva')} onVisible={cambiarVisible} />
+          </div>
           <div className="tabla-caja tabla-presupuesto">
-            <table>
+            <table className={cols.length > 0 ? 'con-extras' : undefined}>
               <thead>
                 <tr>
                   <th className="num">N°</th><th>Descripción</th><th>Unidad</th>
                   <th className="num">Cantidad</th><th className="num">Precio unitario</th><th className="num">Total (Bs)</th>
+                  {cols.map((c, i) => (
+                    <EncabezadoColumna key={c.id} columna={c} primera={i === 0} ultima={i === cols.length - 1} ocupado={ocupado}
+                                       onEditar={() => setVentanaColumna(c)} onMover={(d) => void moverColumna(c, d)}
+                                       onOcultar={() => void cambiarVisible(c, false)} onBorrar={() => void borrarColumna(c)} />
+                  ))}
                 </tr>
               </thead>
               <tbody>
@@ -606,16 +684,17 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                             </div>
                           </div>
                         </td>
+                        {cols.map((c) => <CeldaTotal key={c.id} c={c} valor={m.totales_extras?.[c.clave]} clase="total-extra" ayuda={c.config.total === 'promedio' ? 'Promedio del módulo' : c.config.total === 'suma' ? 'Suma del módulo' : undefined} />)}
                       </tr>
                       {formItem && 'moduloId' in formItem && formItem.moduloId === m.id && (
                         <tr className="formulario-fila">
-                          <td colSpan={6}>
+                          <td colSpan={nCols}>
                             <FormItem virtual={proyecto.modalidad === 'virtual'} textoBoton="Agregar ítem" ocupado={ocupado} onGuardar={(d) => void guardarItem(d)} onCancelar={() => setFormItem(null)} />
                           </td>
                         </tr>
                       )}
                       {!cerrado && m.items.length === 0 && !q && (
-                        <tr><td colSpan={6} className="tenue fila-vacia">Módulo vacío: usa «＋ Ítem» o «＋ Biblioteca».</td></tr>
+                        <tr><td colSpan={nCols} className="tenue fila-vacia">Módulo vacío: usa «＋ Ítem» o «＋ Biblioteca».</td></tr>
                       )}
                       {!cerrado && items.slice(0, limiteDe(m.id)).map((it) => {
                         const av = avisosPorItem.get(it.numero);
@@ -694,10 +773,18 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                                 )}
                               </td>
                               <td className="num" data-et="Total (Bs)">{bs(it.total)}</td>
+                              {cols.map((c) => (
+                                <td key={c.id} data-et={c.titulo} className={`celda-extra${esCalculada(c) ? ' celda-calculada' : ''}`}>
+                                  {esCalculada(c)
+                                    ? <CeldaCalculada columna={c} valor={it.calculados?.[c.clave]} etiqueta={`${c.titulo} del ítem ${it.etiqueta}`} />
+                                    : <CeldaExtra columna={c} valor={it.extras?.[c.clave]} etiqueta={`${c.titulo} del ítem ${it.etiqueta}`}
+                                                  onGuardar={(v) => fijarExtra(it.id, c.clave, v)} onPegar={(m) => pegarDesde(it.id, c.clave, m)} />}
+                                </td>
+                              ))}
                             </tr>
                             {formItem && 'itemId' in formItem && formItem.itemId === it.id && (
                               <tr className="formulario-fila">
-                                <td colSpan={6}>
+                                <td colSpan={nCols}>
                                   <FormItem virtual={proyecto.modalidad === 'virtual'} inicial={{ codigo: it.codigo ?? '', descripcion: it.descripcion, unidad: it.unidad, cantidad: it.cantidad_texto }} textoBoton="Guardar cambios"
                                             ocupado={ocupado} onGuardar={(d) => void guardarItem(d)} onCancelar={() => setFormItem(null)} />
                                 </td>
@@ -705,7 +792,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                             )}
                             {abierto && (
                               <tr className="detalle">
-                                <td colSpan={6}>
+                                <td colSpan={nCols}>
                                   <DetalleItem item={it} modo={modo} bibliotecaIds={bibliotecaIds} onActualizar={onActualizar} proyecto={proyecto} />
                                 </td>
                               </tr>
@@ -715,7 +802,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                       })}
                       {!cerrado && items.length > limiteDe(m.id) && (
                         <tr className="mas-filas">
-                          <td colSpan={6} className="tenue fila-vacia">
+                          <td colSpan={nCols} className="tenue fila-vacia">
                             Se muestran {limiteDe(m.id)} de {items.length} ítems.{' '}
                             <button type="button" className="boton chico" onClick={() => mostrarMas(m.id)}>Mostrar {Math.min(MAS_FILAS, items.length - limiteDe(m.id))} más</button>
                           </td>
@@ -725,6 +812,14 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                   );
                 })}
               </tbody>
+              {cols.some((c) => c.clave in totalesExtras) && (
+                <tfoot>
+                  <tr className="pie-extras">
+                    <td colSpan={6} className="num">Total de tus columnas</td>
+                    {cols.map((c) => <CeldaTotal key={c.id} c={c} valor={totalesExtras[c.clave]} clase="num" />)}
+                  </tr>
+                </tfoot>
+              )}
             </table>
           </div>
           {enPestanas && q && modulosVisibles.every((m) => !m.items.some(coincide)) && (
@@ -956,6 +1051,9 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
       {ajustando && (
         <AjustePresupuesto proyecto={proyecto} onCerrar={() => setAjustando(false)} onActualizar={onActualizar}
                            onAplicado={(p, aviso) => { onActualizar(p); setAjustando(false); setError(''); setInfo(aviso); }} />
+      )}
+      {ventanaColumna !== null && (
+        <VentanaColumna proyectoId={proyecto.id} columnas={columnas} inicial={ventanaColumna === 'nueva' ? undefined : ventanaColumna} onGuardar={guardarColumna} onCerrar={() => setVentanaColumna(null)} />
       )}
       {traerModulo !== null && (
         <TraerDeBiblioteca

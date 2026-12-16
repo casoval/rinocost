@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -124,6 +124,74 @@ class ItemOut(BaseModel):
     vinculo_confirmado: bool = False
     semaforo: Optional[str] = None  # confianza del precio del ítem (la de su línea menos confiable); None si no tiene precio
     origen: str = "b1"  # b1 | manual | biblioteca: de dónde viene el ítem (solo los que no son del B-1 se pueden editar)
+    extras: dict[str, Any] = {}  # valores de las columnas propias del proyecto: {clave de la columna: valor}
+    calculados: dict[str, Any] = {}  # resultado de las columnas fórmula: texto decimal, texto, true/false, null o {error, mensaje}
+
+
+class ColumnaOut(BaseModel):
+    """Columna propia del presupuesto (auxiliar: no entra en ningún precio ni total)."""
+    id: int
+    clave: str
+    titulo: str
+    tipo: str  # texto | texto_largo | numero | moneda | porcentaje | fecha | casilla | lista
+    orden: int
+    config: dict[str, Any]  # visible, ancho y, según el tipo: decimales, total, opciones
+    en_uso: int = 0  # cuántos ítems tienen valor en ella
+
+
+class ColumnaNuevaIn(BaseModel):
+    titulo: str
+    tipo: Literal["texto", "texto_largo", "numero", "moneda", "porcentaje", "fecha", "casilla", "lista", "formula"]
+    config: Optional[dict[str, Any]] = None
+
+
+class ColumnaEditIn(BaseModel):
+    titulo: Optional[str] = None
+    tipo: Optional[Literal["texto", "texto_largo", "numero", "moneda", "porcentaje", "fecha", "casilla", "lista", "formula"]] = None
+    config: Optional[dict[str, Any]] = None
+
+
+class FormulaProbarIn(BaseModel):
+    formula: str
+    columna_id: Optional[int] = None  # si se está editando una columna que ya existe
+    titulo: Optional[str] = None  # nombre de la columna nueva (para detectar que se cita a sí misma)
+
+
+class MuestraFormulaOut(BaseModel):
+    item_id: int
+    numero: int
+    descripcion: str
+    valor: Any = None  # texto decimal, texto, true/false, null o {error, mensaje}
+
+
+class FormulaProbarOut(BaseModel):
+    ok: bool
+    error: Optional[str] = None
+    posicion: Optional[int] = None  # dónde está el error en el texto escrito (empezando en 0)
+    muestras: list[MuestraFormulaOut] = []
+
+
+class FormulaAyudaOut(BaseModel):
+    variables: list[dict[str, Any]]
+    funciones: list[dict[str, Any]]
+
+
+class ColumnaMoverIn(BaseModel):
+    direccion: Literal["izquierda", "derecha"]
+
+
+class ExtrasIn(BaseModel):
+    valores: dict[str, Any]  # {clave de la columna: valor nuevo}; vacío o null borra el valor
+
+
+class CeldaExtraIn(BaseModel):
+    item_id: int
+    clave: str
+    valor: Any = None
+
+
+class PegarExtrasIn(BaseModel):
+    celdas: list[CeldaExtraIn]
 
 
 class NumeracionIn(BaseModel):
@@ -142,6 +210,7 @@ class ModuloOut(BaseModel):
     total: str
     items_con_precio: int
     editable: bool = False  # True si ningún ítem viene del B-1: se puede renombrar y borrar
+    totales_extras: dict[str, Any] = {}  # total (suma o promedio) de cada columna propia numérica que lo pide
 
 
 class AlertaOut(BaseModel):
@@ -183,6 +252,8 @@ class ProyectoOut(BaseModel):
     precio_referencial: Optional[str] = None
     modalidad: str = "fisica"  # fisica | virtual (RUPE del SICOES)
     cuce: Optional[str] = None
+    columnas: list[ColumnaOut] = []
+    totales_extras: dict[str, Any] = {}  # totales de todo el proyecto, por columna propia
 
 
 class CambioItemOut(BaseModel):

@@ -6,7 +6,8 @@ const centavos = (v: string | null | undefined) => (v == null ? 0 : Math.round(N
 const texto = (c: number) => (c / 100).toFixed(2);
 
 /** Pone en el proyecto un ítem recién editado y rehace los totales que dependen de él, sin volver a pedirlo todo. */
-export function aplicarCambioItem(p: ProyectoOut, c: CambioItem): ProyectoOut {
+export function aplicarCambioItem(p: ProyectoOut, c: CambioItem | ProyectoOut): ProyectoOut {
+  if (!('parcial' in c)) return c.id === p.id ? c : p; // llegó el proyecto entero (hay columnas fórmula)
   const nuevo = c.item;
   let total = 0;
   let conPrecio = 0;

@@ -1,0 +1,685 @@
+"""Columnas propias del presupuesto: la persona agrega las que quiera (observaciones, proveedor, fecha de cotización, un cálculo
+auxiliar…) como en una hoja de cálculo.
+
+Reglas de diseño:
+  * Son AUXILIARES: nunca entran en un precio, un total ni el Formulario B-1. Los campos del B-1 siguen bloqueados.
+  * La definición vive en `ColumnaProyecto`; los valores en `Item.extras` = {clave: valor}. La `clave` no cambia aunque se renombre
+    el título (así, más adelante, una fórmula no se rompe al renombrar).
+  * Los valores se validan SIEMPRE en el servidor, y un cambio con un valor inválido no guarda nada (ni en el pegado de muchas celdas).
+  * Los números se guardan como texto decimal ("12.5"), nunca como float: no hay errores de redondeo ni notación científica.
+  * Una columna de tipo «formula» no guarda valores: se calcula (services/formulas.py) con `Decimal` cada vez que se arma el proyecto.
+    Sus fórmulas citan las columnas por su NOMBRE (`[Costo real]`); al renombrar una columna se reescriben las fórmulas que la citan.
+"""
+from __future__ import annotations
+
+import copy
+import re
+import secrets
+from collections import Counter
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any, Callable, Optional
+
+from sqlalchemy.orm import Session
+
+from ..db.models import ColumnaProyecto, Item, Proyecto
+from ..importers.b1_parser import parse_cantidad
+from . import formulas as fm
+
+TIPOS = ("texto", "texto_largo", "numero", "moneda", "porcentaje", "fecha", "casilla", "lista", "formula")
+NUMERICOS = ("numero", "moneda", "porcentaje")
+TOTALES = ("ninguno", "suma", "promedio")
+MAX_COLUMNAS = 30
+MAX_CELDAS_PEGADO = 5000
+MAX_TEXTO = {"texto": 300, "texto_largo": 3000}
+MAX_OPCIONES, MAX_LARGO_OPCION = 50, 60
+LIMITE_NUMERO = Decimal("1e15")
+ANIO_MIN, ANIO_MAX = 1900, 2200
+# Nombres de las columnas fijas del presupuesto: no se pueden repetir (más adelante las fórmulas se escribirán con el nombre de la columna).
+# Valores de cada fila que una fórmula puede citar sin ser una columna propia. Costo directo, Materiales, Mano de obra y Equipo son POR UNIDAD
+# del ítem (lo que cuesta una unidad, antes de gastos generales, utilidad e impuestos) y salen del APU: vacíos si el ítem no tiene APU completo.
+VARIABLES = ("Cantidad", "Precio unitario", "Total", "Costo directo", "Materiales", "Mano de obra", "Equipo", "Unidad", "Descripción")
+SISTEMA = {v.casefold() for v in VARIABLES}
+ALIAS = {"descripcion": "descripción"}
+RESERVADOS = {"n°", "n", "ítem", "item", "total (bs)", "descripcion"} | SISTEMA
+ANCHO_DEFECTO = {"texto": 160, "texto_largo": 260, "numero": 110, "moneda": 120, "porcentaje": 100, "fecha": 130, "casilla": 90, "lista": 150, "formula": 130}
+FORMATOS = ("numero", "moneda", "porcentaje")
+_GRUPOS = (frozenset({"texto", "texto_largo"}), frozenset(NUMERICOS))
+
+
+# ---- Configuración de una columna ------------------------------------------------------------------------------------
+
+def normalizar_config(tipo: str, config: Optional[dict], anterior: Optional[dict] = None) -> dict:
+    """Config completa y válida para el tipo (lo que no se indica toma el valor anterior o el de por defecto)."""
+    if tipo not in TIPOS:
+        raise ValueError(f"Tipo de columna no válido: {tipo}.")
+    cfg = {**(anterior or {}), **(config or {})}
+    visible = cfg.get("visible", True)
+    if not isinstance(visible, bool):
+        raise ValueError("«visible» debe ser verdadero o falso.")
+    ancho = cfg.get("ancho")
+    ancho = ANCHO_DEFECTO[tipo] if ancho is None else ancho
+    if isinstance(ancho, bool) or not isinstance(ancho, int) or not 60 <= ancho <= 600:
+        raise ValueError("El ancho de la columna debe estar entre 60 y 600.")
+    salida: dict[str, Any] = {"visible": visible, "ancho": ancho}
+    if tipo in NUMERICOS:
+        dec = cfg.get("decimales", 2)
+        if isinstance(dec, bool) or not isinstance(dec, int) or not 0 <= dec <= 6:
+            raise ValueError("Los decimales deben ser un número entero entre 0 y 6.")
+        total = cfg.get("total", "ninguno" if tipo == "porcentaje" else "suma")
+        if total not in TOTALES:
+            raise ValueError("El total de la columna debe ser «ninguno», «suma» o «promedio».")
+        salida.update(decimales=dec, total=total)
+    if tipo == "formula":
+        texto = fm.normalizar(cfg.get("formula") if isinstance(cfg.get("formula"), str) else "")
+        if not texto:
+            raise ValueError("Escribe la fórmula de la columna.")
+        try:
+            fm.leer_formula(texto)
+        except fm.ErrorFormula as e:
+            raise ValueError(f"La fórmula no es válida: {e.mensaje}") from None
+        formato = cfg.get("formato", "numero")
+        if formato not in FORMATOS:
+            raise ValueError("El formato del resultado debe ser «numero», «moneda» o «porcentaje».")
+        dec = cfg.get("decimales", 2)
+        if isinstance(dec, bool) or not isinstance(dec, int) or not 0 <= dec <= 6:
+            raise ValueError("Los decimales deben ser un número entero entre 0 y 6.")
+        total = cfg.get("total", "ninguno")
+        if total not in TOTALES:
+            raise ValueError("El total de la columna debe ser «ninguno», «suma» o «promedio».")
+        salida.update(formula=texto, formato=formato, decimales=dec, total=total)
+    if tipo == "lista":
+        crudas = cfg.get("opciones")
+        if not isinstance(crudas, list):
+            raise ValueError("Escribe las opciones de la lista (al menos una).")
+        opciones: list[str] = []
+        for o in crudas:
+            t = " ".join(str(o).split())
+            if not t:
+                continue
+            if len(t) > MAX_LARGO_OPCION:
+                raise ValueError(f"Cada opción admite hasta {MAX_LARGO_OPCION} caracteres.")
+            if t.casefold() not in {x.casefold() for x in opciones}:
+                opciones.append(t)
+        if not opciones:
+            raise ValueError("Escribe las opciones de la lista (al menos una).")
+        if len(opciones) > MAX_OPCIONES:
+            raise ValueError(f"Una lista admite hasta {MAX_OPCIONES} opciones.")
+        salida["opciones"] = opciones
+    return salida
+
+
+def _titulo_valido(proyecto: Proyecto, texto: Optional[str], ignorar_id: Optional[int] = None) -> str:
+    t = " ".join((texto or "").split())
+    if not t:
+        raise ValueError("La columna necesita un nombre.")
+    if len(t) > 80:
+        raise ValueError("El nombre de la columna admite hasta 80 caracteres.")
+    if "[" in t or "]" in t:
+        raise ValueError("El nombre de la columna no puede llevar corchetes.")
+    if t.casefold() in RESERVADOS:
+        raise ValueError(f"«{t}» ya es una columna del presupuesto: elige otro nombre.")
+    if any(c.titulo.casefold() == t.casefold() and c.id != ignorar_id for c in proyecto.columnas):
+        raise ValueError(f"Ya tienes una columna llamada «{t}».")
+    return t
+
+
+def _clave_nueva(proyecto: Proyecto) -> str:
+    usadas = {c.clave for c in proyecto.columnas}
+    while True:
+        clave = "c_" + secrets.token_hex(3)
+        if clave not in usadas:
+            return clave
+
+
+# ---- Valores -----------------------------------------------------------------------------------------------------------
+
+_FECHA_ISO = re.compile(r"(\d{4})-(\d{1,2})-(\d{1,2})")
+_FECHA_LATINA = re.compile(r"(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2}|\d{4})")
+_SI = {"true", "1", "si", "sí", "x", "✓", "✔", "yes", "verdadero", "v", "s"}
+_NO = {"false", "0", "no", "n", "falso", "f"}
+
+
+def _decimal(valor: Any, titulo: str) -> Decimal:
+    if isinstance(valor, bool):
+        raise ValueError(f"En «{titulo}»: «{valor}» no es un número.")
+    if isinstance(valor, (int, float)):
+        d: Optional[Decimal] = Decimal(str(valor))
+    else:
+        t = str(valor).strip().replace("\u2212", "-")
+        t = re.sub(r"(?i)\bbs\.?|[$%]", "", t).strip()
+        negativo = t.startswith("-") or (t.startswith("(") and t.endswith(")"))
+        t = t.strip("()").lstrip("-+").strip()
+        d = parse_cantidad(t)
+        if d is not None and negativo:
+            d = -d
+    if d is None or not d.is_finite():
+        raise ValueError(f"En «{titulo}»: «{valor}» no es un número. Usa solo cifras, con coma para los decimales (por ejemplo 12,50).")
+    if abs(d) >= LIMITE_NUMERO:
+        raise ValueError(f"En «{titulo}»: el número es demasiado grande.")
+    return d
+
+
+def _a_texto_decimal(d: Decimal) -> str:
+    q = d.quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP)
+    t = format(q, "f")
+    if "." in t:
+        t = t.rstrip("0").rstrip(".")
+    return "0" if t in ("", "-0", "-") else t
+
+
+def _fecha(valor: Any, titulo: str) -> str:
+    t = str(valor).strip()
+    try:
+        d = None
+        if (m := _FECHA_ISO.fullmatch(t)):
+            d = date(int(m[1]), int(m[2]), int(m[3]))
+        elif (m := _FECHA_LATINA.fullmatch(t)):
+            d = date(int(m[3]) + (2000 if len(m[3]) == 2 else 0), int(m[2]), int(m[1]))
+        if d is not None:
+            if not ANIO_MIN <= d.year <= ANIO_MAX:  # casi seguro un error al teclear (por ejemplo 0202 en vez de 2026)
+                raise ValueError(f"En «{titulo}»: el año {d.year} no parece correcto (debe estar entre {ANIO_MIN} y {ANIO_MAX}).")
+            return d.isoformat()
+    except ValueError as e:
+        if "no parece correcto" in str(e):
+            raise
+    raise ValueError(f"En «{titulo}»: «{valor}» no es una fecha válida. Usa día/mes/año (por ejemplo 15/03/2026).")
+
+
+def normalizar_valor(col: ColumnaProyecto, valor: Any) -> Any:
+    """Valor listo para guardar, o None si la celda queda vacía. ValueError (mensaje claro) si no corresponde al tipo."""
+    if valor is None or (isinstance(valor, str) and not valor.strip()):
+        return None
+    tipo, titulo = col.tipo, col.titulo
+    if tipo == "formula":
+        raise ValueError(f"En «{titulo}»: es una columna calculada; su valor sale de la fórmula y no se escribe. Cambia la fórmula si quieres otro resultado.")
+    if tipo in MAX_TEXTO:
+        t = str(valor).replace("\r\n", "\n").replace("\r", "\n").strip()
+        if tipo == "texto":
+            t = " ".join(t.split())
+        if len(t) > MAX_TEXTO[tipo]:
+            raise ValueError(f"En «{titulo}» el texto admite hasta {MAX_TEXTO[tipo]} caracteres.")
+        return t or None
+    if tipo in NUMERICOS:
+        return _a_texto_decimal(_decimal(valor, titulo))
+    if tipo == "fecha":
+        return _fecha(valor, titulo)
+    if tipo == "casilla":
+        t = str(valor).strip().casefold()
+        if valor is True or t in _SI:
+            return True
+        if valor is False or t in _NO:
+            return None  # sin marcar = sin valor
+        raise ValueError(f"En «{titulo}»: «{valor}» no es sí ni no.")
+    if tipo == "lista":
+        t = " ".join(str(valor).split()).casefold()
+        for o in col.config.get("opciones", []):
+            if o.casefold() == t:
+                return o
+        raise ValueError(f"En «{titulo}»: «{valor}» no está en las opciones de la lista.")
+    raise ValueError(f"Tipo de columna no válido: {tipo}.")
+
+
+# ---- Búsquedas ----------------------------------------------------------------------------------------------------------
+
+def _columna(db: Session, columna_id: int) -> ColumnaProyecto:
+    c = db.get(ColumnaProyecto, columna_id)
+    if c is None:
+        raise LookupError("Columna no encontrada.")
+    return c
+
+
+def _items(proyecto: Proyecto) -> list[Item]:
+    return [it for m in proyecto.modulos for it in m.items]
+
+
+def _con_valor(proyecto: Proyecto, clave: str) -> list[Item]:
+    return [it for it in _items(proyecto) if (it.extras or {}).get(clave) is not None]
+
+
+def _poner(item: Item, clave: str, valor: Any) -> None:
+    """Cambia un valor reasignando el diccionario (SQLAlchemy no detecta cambios dentro de un JSON)."""
+    extras = dict(item.extras or {})
+    if valor is None:
+        extras.pop(clave, None)
+    else:
+        extras[clave] = valor
+    item.extras = extras or None
+
+
+# ---- Columnas -------------------------------------------------------------------------------------------------------------
+
+def crear(db: Session, proyecto: Proyecto, titulo: str, tipo: str, config: Optional[dict] = None) -> ColumnaProyecto:
+    if len(proyecto.columnas) >= MAX_COLUMNAS:
+        raise ValueError(f"Un proyecto admite hasta {MAX_COLUMNAS} columnas propias.")
+    titulo = _titulo_valido(proyecto, titulo)
+    config = normalizar_config(tipo, config)
+    clave = _clave_nueva(proyecto)
+    if tipo == "formula":
+        _validar_formula(proyecto, clave, titulo, config["formula"])
+    col = ColumnaProyecto(
+        proyecto_id=proyecto.id, clave=clave, titulo=titulo, tipo=tipo,
+        orden=max((c.orden for c in proyecto.columnas), default=0) + 1, config=config,
+    )
+    proyecto.columnas.append(col)
+    db.commit()
+    return col
+
+
+def editar(db: Session, columna_id: int, cambios: dict) -> ColumnaProyecto:
+    col = _columna(db, columna_id)
+    proyecto = col.proyecto
+    tipo = cambios.get("tipo", col.tipo)
+    titulo = _titulo_valido(proyecto, cambios["titulo"], col.id) if "titulo" in cambios else col.titulo
+    # al pasar a otro grupo de tipos solo se conserva lo común (visible, ancho); lo propio del tipo viejo no tiene sentido en el nuevo
+    anterior = col.config if _mismo_grupo(tipo, col.tipo) else {"visible": col.config.get("visible", True)}
+    config = normalizar_config(tipo, cambios.get("config"), anterior)
+    if tipo == "formula":
+        _validar_formula(proyecto, col.clave, titulo, config["formula"])
+    items = _con_valor(proyecto, col.clave)
+    if tipo != col.tipo and items and not _mismo_grupo(tipo, col.tipo):
+        raise ValueError(f"No se puede cambiar el tipo de «{col.titulo}» porque ya tiene {len(items)} "
+                         f"{'valor' if len(items) == 1 else 'valores'}. Crea una columna nueva del tipo que necesitas.")
+    if tipo == "lista":
+        permitidas = {o.casefold() for o in config["opciones"]}
+        usos = Counter(it.extras[col.clave] for it in items if str(it.extras[col.clave]).casefold() not in permitidas)
+        if usos:
+            valor, n = usos.most_common(1)[0]
+            raise ValueError(f"La opción «{valor}» está en uso en {n} {'ítem' if n == 1 else 'ítems'}: no se puede quitar de la lista.")
+    nuevos: dict[int, Any] = {}
+    if tipo != col.tipo:
+        # cambio dentro del mismo grupo: los valores existentes tienen que seguir siendo válidos en el tipo nuevo
+        prueba = ColumnaProyecto(titulo=titulo, tipo=tipo, config=config)
+        for it in items:
+            nuevos[it.id] = normalizar_valor(prueba, it.extras[col.clave])
+    if titulo != col.titulo:
+        _renombrar_en_formulas(proyecto, col, titulo)
+    col.titulo, col.tipo, col.config = titulo, tipo, config
+    for it in items:
+        if it.id in nuevos:
+            _poner(it, col.clave, nuevos[it.id])
+    db.commit()
+    return col
+
+
+def _mismo_grupo(a: str, b: str) -> bool:
+    return a == b or any(a in g and b in g for g in _GRUPOS)
+
+
+def mover(db: Session, columna_id: int, direccion: str) -> int:
+    col = _columna(db, columna_id)
+    proyecto = col.proyecto
+    columnas = sorted(proyecto.columnas, key=lambda c: (c.orden, c.id))
+    i = columnas.index(col)
+    j = i - 1 if direccion == "izquierda" else i + 1
+    if 0 <= j < len(columnas):
+        columnas[i], columnas[j] = columnas[j], columnas[i]
+    for n, c in enumerate(columnas, start=1):
+        c.orden = n
+    db.commit()
+    return proyecto.id
+
+
+def borrar(db: Session, columna_id: int) -> int:
+    """Borra la columna y todos sus valores."""
+    col = _columna(db, columna_id)
+    proyecto = col.proyecto
+    usan = _formulas_que_citan(proyecto, col)
+    if usan:
+        nombres = ", ".join(f"«{c.titulo}»" for c in usan)
+        raise ValueError(f"No se puede borrar «{col.titulo}»: la usa la fórmula de {nombres}. Cambia o borra primero esa fórmula.")
+    for it in _con_valor(proyecto, col.clave):
+        _poner(it, col.clave, None)
+    proyecto.columnas.remove(col)
+    db.commit()
+    return proyecto.id
+
+
+# ---- Valores de los ítems ----------------------------------------------------------------------------------------------------
+
+def _proyecto_de(item: Item) -> Proyecto:
+    return item.modulo.proyecto
+
+
+def fijar_valores(db: Session, item_id: int, valores: dict[str, Any]) -> Item:
+    """Cambia uno o varios valores de un ítem (de cualquier ítem, también los del B-1: son columnas auxiliares)."""
+    item = db.get(Item, item_id)
+    if item is None:
+        raise LookupError("Ítem no encontrado.")
+    por_clave = {c.clave: c for c in _proyecto_de(item).columnas}
+    nuevos = {}
+    for clave, valor in valores.items():
+        if clave not in por_clave:
+            raise LookupError("Esa columna ya no existe: actualiza la pantalla.")
+        nuevos[clave] = normalizar_valor(por_clave[clave], valor)  # si algo no es válido, no se guarda nada
+    for clave, v in nuevos.items():
+        _poner(item, clave, v)
+    db.commit()
+    return item
+
+
+def pegar(db: Session, proyecto: Proyecto, celdas: list[tuple[int, str, Any]]) -> int:
+    """Pega muchas celdas de una vez (desde Excel). Todo o nada: si una celda no es válida no se guarda ninguna y el mensaje dice cuál."""
+    if not celdas:
+        raise ValueError("No hay nada que pegar.")
+    if len(celdas) > MAX_CELDAS_PEGADO:
+        raise ValueError(f"Se pueden pegar hasta {MAX_CELDAS_PEGADO} celdas a la vez.")
+    por_clave = {c.clave: c for c in proyecto.columnas}
+    items = {it.id: it for it in _items(proyecto)}
+    plan: list[tuple[Item, str, Any]] = []
+    errores: list[str] = []
+    for item_id, clave, valor in celdas:
+        it, col = items.get(item_id), por_clave.get(clave)
+        if it is None or col is None:
+            raise LookupError("Alguna fila o columna ya no existe: actualiza la pantalla y vuelve a pegar.")
+        try:
+            plan.append((it, clave, normalizar_valor(col, valor)))
+        except ValueError as e:
+            errores.append(f"ítem {it.numero}: {str(e).removeprefix('En ')}")
+    if errores:
+        resto = f" … y {len(errores) - 5} más" if len(errores) > 5 else ""
+        raise ValueError("No se pegó nada. " + "; ".join(errores[:5]) + resto)
+    for it, clave, v in plan:
+        _poner(it, clave, v)
+    db.commit()
+    return len(plan)
+
+
+# ---- Totales y salida --------------------------------------------------------------------------------------------------------
+
+def totales(items: list[Item], columnas: list[ColumnaProyecto], calc: Optional[dict] = None) -> dict[str, Any]:
+    """Total por columna ({clave: texto con sus decimales}) solo para las numéricas (y las fórmulas) que piden suma o promedio.
+    None si no hay datos; si alguna celda calculada da error, el total es ese error (no se suma «lo que sí salió» en silencio)."""
+    calc = calc or {}
+    salida: dict[str, Any] = {}
+    for c in columnas:
+        calculada = c.tipo == "formula"
+        modo = c.config.get("total", "ninguno") if (c.tipo in NUMERICOS or calculada) else "ninguno"
+        if modo == "ninguno":
+            continue
+        if calculada:
+            celdas = [calc.get(it.id, {}).get(c.clave) for it in items]
+            con_error = [v for v in celdas if isinstance(v, fm.Err)]
+            if con_error:
+                salida[c.clave] = fm.a_json(fm.Err(con_error[0].codigo, f"{len(con_error)} {'celda tiene' if len(con_error) == 1 else 'celdas tienen'} error en esta columna."))
+                continue
+            valores = [v for v in celdas if isinstance(v, Decimal)]
+        else:
+            valores = [Decimal(it.extras[c.clave]) for it in items if (it.extras or {}).get(c.clave) is not None]
+        if not valores:
+            salida[c.clave] = None
+            continue
+        t = sum(valores, Decimal("0"))
+        if modo == "promedio":
+            t = t / len(valores)
+        dec = c.config.get("decimales", 2)
+        salida[c.clave] = format(t.quantize(Decimal(1).scaleb(-dec), rounding=ROUND_HALF_UP), "f")
+    return salida
+
+
+def usos(proyecto: Proyecto) -> Counter:
+    """Cuántos ítems tienen valor en cada columna."""
+    n: Counter = Counter()
+    for it in _items(proyecto):
+        for clave, v in (it.extras or {}).items():
+            if v is not None:
+                n[clave] += 1
+    return n
+
+
+def tiene_formulas(proyecto: Proyecto) -> bool:
+    return any(c.tipo == "formula" for c in proyecto.columnas)
+
+
+def restaurar(destino: Proyecto, datos: list[dict]) -> None:
+    """Columnas que vienen dentro de un archivo .rino: se validan como si la persona las creara (el archivo pudo editarse a mano)."""
+    if len(datos) > MAX_COLUMNAS:
+        raise ValueError(f"Un proyecto admite hasta {MAX_COLUMNAS} columnas propias.")
+    for d in datos:
+        clave = str(d["clave"])
+        if not re.fullmatch(r"c_[0-9a-f]{1,18}", clave) or any(c.clave == clave for c in destino.columnas):
+            raise ValueError("El archivo trae una columna propia no válida.")
+        titulo = _titulo_valido(destino, str(d["titulo"]))
+        destino.columnas.append(ColumnaProyecto(clave=clave, titulo=titulo, tipo=d["tipo"], orden=int(d["orden"]),
+                                                config=normalizar_config(d["tipo"], d.get("config"))))
+
+
+def copiar(origen: Proyecto, destino: Proyecto) -> None:
+    """Las columnas de un proyecto se copian a su duplicado (plantillas incluidas) con las mismas claves."""
+    for c in sorted(origen.columnas, key=lambda c: (c.orden, c.id)):
+        destino.columnas.append(ColumnaProyecto(clave=c.clave, titulo=c.titulo, tipo=c.tipo, orden=c.orden, config=copy.deepcopy(c.config)))
+
+
+# ---- Fórmulas ------------------------------------------------------------------------------------------------------------------------------------
+
+def _k(nombre: str) -> str:
+    """Nombre de columna para comparar: sin importar mayúsculas, y «Descripcion» = «Descripción»."""
+    k = " ".join(nombre.split()).casefold()
+    return ALIAS.get(k, k)
+
+
+def _dependencias(texto: str, por_titulo: dict[str, ColumnaProyecto]) -> set[str]:
+    """Claves de las columnas FÓRMULA que cita un texto de fórmula (las únicas que importan para el orden de cálculo)."""
+    try:
+        nodo = fm.leer_formula(texto)
+    except fm.ErrorFormula:
+        return set()
+    return {por_titulo[_k(n)].clave for n, _ in fm.referencias(nodo) if _k(n) in por_titulo and por_titulo[_k(n)].tipo == "formula"}
+
+
+def _validar_formula(proyecto: Proyecto, clave: str, titulo: str, texto: str, columnas: Optional[list[ColumnaProyecto]] = None) -> None:
+    """Que la fórmula cite columnas que existen, no a sí misma, y no forme un ciclo con las demás. ValueError con el motivo."""
+    try:
+        nodo = fm.leer_formula(texto)
+    except fm.ErrorFormula as e:
+        raise ValueError(f"La fórmula no es válida: {e.mensaje}") from None
+    otras = [c for c in (proyecto.columnas if columnas is None else columnas) if c.clave != clave]
+    por_titulo = {_k(c.titulo): c for c in otras}
+    for nombre, _ in fm.referencias(nodo):
+        k = _k(nombre)
+        if k in SISTEMA:
+            continue
+        if k == _k(titulo):
+            raise ValueError(f"La fórmula de «{titulo}» se cita a sí misma. Una columna no puede usar su propio resultado.")
+        if k not in por_titulo:
+            disponibles = ", ".join(f"[{v}]" for v in VARIABLES[:7]) + "".join(f", [{c.titulo}]" for c in otras)
+            raise ValueError(f"La columna «{nombre}» no existe. Puedes usar: {disponibles}.")
+    # ciclo: ¿alguna columna que esta fórmula cita termina citando de vuelta a esta?
+    esta = ColumnaProyecto(clave=clave, titulo=titulo, tipo="formula", config={"formula": texto})
+    todas = otras + [esta]
+    por_titulo_todas = {_k(c.titulo): c for c in todas}
+    grafo = {c.clave: _dependencias(c.config.get("formula", ""), por_titulo_todas) for c in todas if c.tipo == "formula"}
+    pila, vistos = list(grafo[clave]), set()
+    while pila:
+        actual = pila.pop()
+        if actual == clave:
+            raise ValueError(f"La fórmula de «{titulo}» forma un ciclo: usa columnas que a su vez dependen de «{titulo}».")
+        if actual not in vistos:
+            vistos.add(actual)
+            pila.extend(grafo.get(actual, ()))
+
+
+def _formulas_que_citan(proyecto: Proyecto, col: ColumnaProyecto) -> list[ColumnaProyecto]:
+    usan = []
+    for c in proyecto.columnas:
+        if c.tipo != "formula" or c.id == col.id:
+            continue
+        try:
+            nodo = fm.leer_formula(c.config.get("formula", ""))
+        except fm.ErrorFormula:
+            continue
+        if any(_k(n) == _k(col.titulo) for n, _ in fm.referencias(nodo)):
+            usan.append(c)
+    return usan
+
+
+def _renombrar_en_formulas(proyecto: Proyecto, col: ColumnaProyecto, nuevo: str) -> None:
+    """Al renombrar una columna, las fórmulas que la citan por su nombre se reescriben para seguir apuntando a ella."""
+    for c in _formulas_que_citan(proyecto, col):
+        c.config = {**c.config, "formula": fm.renombrar_referencia(c.config["formula"], col.titulo, nuevo)}
+
+
+class _Contexto:
+    """Todo lo que necesita calcular las fórmulas de un proyecto: filas, columnas, resultados ya calculados y caches de los agregados."""
+
+    def __init__(self, filas: list[tuple[Any, Item]], columnas: list[ColumnaProyecto], variables: dict[int, dict[str, Any]]):
+        self.filas, self.variables = filas, variables
+        self.por_titulo = {_k(c.titulo): c for c in columnas}
+        self.resultados: dict[str, dict[int, Any]] = {}  # clave de una columna fórmula → {id de ítem: valor}
+        self._cache: dict[tuple, list] = {}
+
+    def valor_columna(self, col: ColumnaProyecto, it: Item) -> Any:
+        if col.tipo == "formula":
+            hecho = self.resultados.get(col.clave)
+            return fm.Err("#CICLO!", f"«{col.titulo}» todavía no se puede calcular (forma un ciclo).") if hecho is None else hecho[it.id]
+        v = (it.extras or {}).get(col.clave)
+        if col.tipo in NUMERICOS:
+            return None if v is None else Decimal(v)
+        if col.tipo == "casilla":
+            return v is True
+        return v
+
+    def valor(self, nombre: str, it: Item) -> Any:
+        k = _k(nombre)
+        if k in SISTEMA:
+            return self.variables[it.id].get(k)
+        col = self.por_titulo.get(k)
+        if col is None:
+            return fm.Err("#NOMBRE?", f"No existe la columna «{nombre}».")
+        return self.valor_columna(col, it)
+
+    def columna(self, nombre: str, ambito: str, modulo: Any) -> list:
+        k = _k(nombre)
+        clave = (k, ambito, modulo.id if ambito == "modulo" else None)
+        if clave not in self._cache:
+            filas = [it for m, it in self.filas if ambito == "proyecto" or m.id == modulo.id]
+            self._cache[clave] = [self.valor(nombre, it) for it in filas]
+        return self._cache[clave]
+
+
+class _Entorno(fm.Entorno):
+    def __init__(self, ctx: _Contexto, modulo: Any, it: Item):
+        self.ctx, self.modulo, self.it = ctx, modulo, it
+
+    def valor(self, nombre: str):
+        return self.ctx.valor(nombre, self.it)
+
+    def columna(self, nombre: str, ambito: str):
+        return self.ctx.columna(nombre, ambito, self.modulo)
+
+
+def _orden_de_calculo(formulas: list[ColumnaProyecto], deps: dict[str, set[str]]) -> tuple[list[ColumnaProyecto], list[ColumnaProyecto]]:
+    """(columnas en el orden en que se pueden calcular, columnas atrapadas en un ciclo)."""
+    pendientes = {c.clave: c for c in formulas}
+    orden: list[ColumnaProyecto] = []
+    while True:
+        # lista para calcular = ninguna de las fórmulas que cita está pendiente (ni se cita a sí misma)
+        listas = [c for c in pendientes.values() if not (deps[c.clave] & set(pendientes))]
+        if not listas:
+            break
+        for c in listas:
+            orden.append(c)
+            del pendientes[c.clave]
+    return orden, list(pendientes.values())
+
+
+def calcular(proyecto: Proyecto, columnas: list[ColumnaProyecto], variables: Callable[[Item, set[str]], dict[str, Any]]) -> dict[int, dict[str, Any]]:
+    """Resultado de todas las columnas fórmula: {id de ítem: {clave de la columna: valor}} (valor: Decimal, texto, bool, None o `Err`).
+    `variables(item, nombres)` da lo propio de cada fila que una fórmula puede citar (Cantidad, Total, Materiales…): lo arma quien llama,
+    porque sale del modelo de costos."""
+    formulas = [c for c in columnas if c.tipo == "formula"]
+    if not formulas:
+        return {}
+    filas = [(m, it) for m in proyecto.modulos for it in m.items]
+    por_titulo = {_k(c.titulo): c for c in columnas}
+    arboles: dict[str, Any] = {}
+    usadas: set[str] = set()
+    deps: dict[str, set[str]] = {}
+    for c in formulas:
+        try:
+            arboles[c.clave] = fm.leer_formula(c.config.get("formula", ""))
+        except fm.ErrorFormula as e:
+            arboles[c.clave] = fm.Err("#VALOR!", f"La fórmula no es válida: {e.mensaje}")
+            deps[c.clave] = set()
+            continue
+        deps[c.clave] = set()
+        for nombre, _ in fm.referencias(arboles[c.clave]):
+            k = _k(nombre)
+            if k in SISTEMA:
+                usadas.add(k)
+            elif k in por_titulo and por_titulo[k].tipo == "formula":
+                deps[c.clave].add(por_titulo[k].clave)
+    ctx = _Contexto(filas, columnas, {it.id: variables(it, usadas) for _, it in filas})
+    orden, atrapadas = _orden_de_calculo(formulas, deps)
+    for c in atrapadas:
+        ctx.resultados[c.clave] = {it.id: fm.Err("#CICLO!", f"«{c.titulo}» forma un ciclo con otras columnas.") for _, it in filas}
+    for c in orden:
+        arbol = arboles[c.clave]
+        ctx.resultados[c.clave] = {it.id: arbol if isinstance(arbol, fm.Err) else fm.evaluar(arbol, _Entorno(ctx, m, it)) for m, it in filas}
+    salida: dict[int, dict[str, Any]] = {it.id: {} for _, it in filas}
+    for clave, por_item in ctx.resultados.items():
+        for item_id, v in por_item.items():
+            salida[item_id][clave] = v
+    return salida
+
+
+def probar(proyecto: Proyecto, formula: str, columna_id: Optional[int], titulo: Optional[str],
+           variables: Callable[[Item, set[str]], dict[str, Any]], cuantas: int = 5) -> dict[str, Any]:
+    """Prueba una fórmula SIN guardarla: dice si está bien escrita y qué resultado da en los primeros ítems."""
+    texto = fm.normalizar(formula)
+    desfase = max(formula.find(texto), 0) if texto else 0
+    actual = next((c for c in proyecto.columnas if c.id == columna_id), None) if columna_id is not None else None
+    nombre = actual.titulo if actual else " ".join((titulo or "").split()) or "(columna nueva)"
+    clave = actual.clave if actual else "c_prueba"
+    try:
+        fm.leer_formula(texto)
+        _validar_formula(proyecto, clave, nombre, texto)
+    except fm.ErrorFormula as e:
+        return {"ok": False, "error": e.mensaje, "posicion": None if e.pos is None else e.pos + desfase, "muestras": []}
+    except ValueError as e:
+        return {"ok": False, "error": str(e).removeprefix("La fórmula no es válida: "), "posicion": None, "muestras": []}
+    temporal = ColumnaProyecto(clave=clave, titulo=nombre, tipo="formula", orden=10**6, config={"formula": texto})
+    columnas = [c for c in proyecto.columnas if c.clave != clave] + [temporal]
+    calc = calcular(proyecto, columnas, variables)
+    muestras = [{"item_id": it.id, "numero": it.numero, "descripcion": it.descripcion, "valor": fm.a_json(calc[it.id][clave])}
+                for it in _items(proyecto)[:cuantas]]
+    return {"ok": True, "error": None, "posicion": None, "muestras": muestras}
+
+
+def variables_para_excel(proyecto: Proyecto, variables: Callable[[Item, set[str]], dict[str, Any]]) -> dict[int, dict[str, Any]]:
+    """{id de ítem: {costo directo/materiales/mano de obra/equipo: texto decimal}} de lo que usan las fórmulas: el Excel los lleva en
+    columnas auxiliares ocultas (esos valores salen del APU y no existen como columna en la hoja). Vacío si ninguna fórmula los usa."""
+    pedidas: set[str] = set()
+    for c in proyecto.columnas:
+        if c.tipo != "formula":
+            continue
+        try:
+            pedidas |= {_k(n) for n, _ in fm.referencias(fm.leer_formula(c.config.get("formula", "")))}
+        except fm.ErrorFormula:
+            continue
+    pedidas &= {"costo directo", "materiales", "mano de obra", "equipo"}
+    if not pedidas:
+        return {}
+    return {it.id: {k: fm.a_json(v) for k, v in variables(it, pedidas).items() if k in pedidas} for it in _items(proyecto)}
+
+
+def ayuda() -> dict[str, Any]:
+    """Lo que el editor de fórmulas muestra: funciones con su ejemplo y valores propios de cada fila."""
+    return {
+        "variables": [{"nombre": v, "ayuda": _AYUDA_VARIABLES[v]} for v in VARIABLES],
+        "funciones": [{"nombre": f.nombre, "ayuda": f.ayuda, "ejemplo": f.ejemplo, "minimo": f.minimo, "maximo": f.maximo, "agregado": f.agregado}
+                      for f in fm.FUNCIONES.values()],
+    }
+
+
+_AYUDA_VARIABLES = {
+    "Cantidad": "Cantidad del ítem.",
+    "Precio unitario": "Precio unitario del ítem (el final, con gastos generales, utilidad e impuestos).",
+    "Total": "Cantidad × precio unitario.",
+    "Costo directo": "Costo directo por unidad: materiales + mano de obra + equipo del APU. Vacío si el ítem no tiene APU completo.",
+    "Materiales": "Costo de materiales por unidad, según el APU.",
+    "Mano de obra": "Costo de mano de obra por unidad, según el APU.",
+    "Equipo": "Costo de equipo y herramientas por unidad, según el APU.",
+    "Unidad": "Unidad del ítem (texto).",
+    "Descripción": "Descripción del ítem (texto).",
+}

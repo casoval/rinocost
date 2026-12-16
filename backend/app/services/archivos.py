@@ -13,6 +13,7 @@ from ..importers.b1_parser import normalizar_unidad
 from ..prescom import escribir_ddp, leer_ddp
 from ..prescom.formula import a_modelo, adaptar, emparejar, es_estandar
 from .proyectos import total_item
+from . import columnas as columnas_srv
 from . import costos as costos_srv
 from .apu import recalcular_item
 
@@ -41,7 +42,8 @@ def guardar_rino(p: Proyecto) -> bytes:
         "requisitos": [_fila(r) for r in i.requisitos],
         "datos_tecnicos": [_fila(x) for x in i.datos_tecnicos]} for i in m.items]} for m in p.modulos]
     apus = [{**_fila(a), "ref": a.id, "lineas": [_fila(l) for l in a.lineas]} for a in p.apus]
-    doc = {"formato": "rinocost", "version": 1, "proyecto": _fila(p), "apus": apus, "modulos": modulos}
+    doc = {"formato": "rinocost", "version": 1, "proyecto": _fila(p), "apus": apus, "modulos": modulos,
+           "columnas": [_fila(c) for c in p.columnas]}
     return gzip.compress(json.dumps(doc, ensure_ascii=False).encode())
 
 
@@ -53,6 +55,7 @@ def _abrir_rino(db, contenido: bytes) -> Proyecto:
         raise ValueError("No es un archivo .rino compatible.")
     p = _nuevo(Proyecto, doc["proyecto"])
     db.add(p)
+    columnas_srv.restaurar(p, doc.get("columnas", []))  # los .rino de antes no las traen
     apus = {}
     for a in doc["apus"]:
         apu = apus[a["ref"]] = _nuevo(Apu, a)

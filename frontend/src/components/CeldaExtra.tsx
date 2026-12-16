@@ -1,0 +1,175 @@
+import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { esNumerica, esPegadoDeCeldas, formatearNumero, leerPegado, textoParaEditar } from '../columnas';
+import type { ColumnaOut, ValorExtra } from '../types';
+
+interface Props {
+  columna: ColumnaOut;
+  valor: ValorExtra | undefined;
+  etiqueta: string; // para lectores de pantalla: «Proveedor del ítem 3»
+  onGuardar: (nuevo: ValorExtra) => Promise<void>; // rechaza si la API no lo acepta (el error ya se muestra arriba)
+  onPegar: (matriz: string[][]) => void; // pegado de varias celdas desde Excel, a partir de esta celda
+}
+
+/** Enter y las flechas arriba/abajo se mueven por las celdas de la misma columna (como en Excel). */
+function irA(e: KeyboardEvent<HTMLElement>, grupo: string, paso: number) {
+  const campos = Array.from(document.querySelectorAll<HTMLElement>(`[data-grupo="${grupo}"]`));
+  e.preventDefault();
+  campos[campos.indexOf(e.currentTarget) + paso]?.focus();
+}
+
+/** Valor que se ve al instante mientras la API responde; se sincroniza con lo que llega de la API. */
+function useEspejo<T>(valor: T) {
+  const [v, setV] = useState(valor);
+  useEffect(() => setV(valor), [valor]);
+  return [v, setV] as const;
+}
+
+/** Celda editable de una columna propia: el control depende del tipo (texto, número, fecha, casilla, lista). */
+export function CeldaExtra(props: Props) {
+  const { columna } = props;
+  if (columna.tipo === 'casilla') return <CampoCasilla {...props} />;
+  if (columna.tipo === 'lista') return <CampoLista {...props} />;
+  if (columna.tipo === 'fecha') return <CampoFecha {...props} />;
+  return <CampoTexto {...props} />;
+}
+
+function CampoCasilla({ columna, valor, etiqueta, onGuardar }: Props) {
+  const [marcada, setMarcada] = useEspejo(valor === true);
+  return (
+    <input type="checkbox" className="extra-casilla" data-grupo={`x:${columna.clave}`} checked={marcada} aria-label={etiqueta}
+           onChange={(e) => {
+             setMarcada(e.target.checked);
+             onGuardar(e.target.checked ? true : null).catch(() => setMarcada(valor === true));
+           }}
+           onKeyDown={(e) => { if (e.key === 'ArrowDown' || e.key === 'Enter') irA(e, `x:${columna.clave}`, 1); else if (e.key === 'ArrowUp') irA(e, `x:${columna.clave}`, -1); }} />
+  );
+}
+
+function CampoLista({ columna, valor, etiqueta, onGuardar }: Props) {
+  const actual = typeof valor === 'string' ? valor : '';
+  const [elegida, setElegida] = useEspejo(actual);
+  const opciones = columna.config.opciones ?? [];
+  return (
+    <select className="extra" data-grupo={`x:${columna.clave}`} value={elegida} aria-label={etiqueta}
+            onChange={(e) => {
+              setElegida(e.target.value);
+              onGuardar(e.target.value || null).catch(() => setElegida(actual));
+            }}>
+      <option value="">—</option>
+      {actual && !opciones.includes(actual) && <option value={actual}>{actual}</option>}
+      {opciones.map((o) => <option key={o} value={o}>{o}</option>)}
+    </select>
+  );
+}
+
+function CampoFecha({ columna, valor, etiqueta, onGuardar, onPegar }: Props) {
+  const actual = typeof valor === 'string' ? valor : '';
+  const [fecha, setFecha] = useEspejo(actual);
+  const grupo = `x:${columna.clave}`;
+  // Se guarda al salir de la celda, no en cada cambio: al teclear el año, cada tecla da una fecha válida (0002, 0020, 0202…) y la
+  // respuesta de la API pisaría lo que la persona todavía está escribiendo.
+  function terminar() {
+    if (fecha === actual) return;
+    onGuardar(fecha || null).catch(() => setFecha(actual));
+  }
+  return (
+    <input type="date" className="extra extra-fecha" data-grupo={grupo} value={fecha} aria-label={etiqueta}
+           onChange={(e) => setFecha(e.target.value)}
+           onBlur={terminar}
+           // Un campo de fecha no acepta texto pegado: se lee aquí (por ejemplo «15/03/2026» desde Excel) y lo valida la API.
+           onPaste={(e) => { e.preventDefault(); const m = leerPegado(e.clipboardData.getData('text')); if (m.length) onPegar(m); }}
+           onKeyDown={(e) => { if (e.key === 'Enter') irA(e, grupo, 1); }} />
+  );
+}
+
+function CampoTexto({ columna, valor, etiqueta, onGuardar, onPegar }: Props) {
+  const numerica = esNumerica(columna.tipo);
+  const largo = columna.tipo === 'texto_largo';
+  const grupo = `x:${columna.clave}`;
+  const [editando, setEditando] = useState(false);
+  const [guardando, setGuardando] = useState(false);
+  const [texto, setTexto] = useState(textoParaEditar(valor));
+  const cancelado = useRef(false);
+  const campo = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
+
+  // Sin editar, el campo muestra lo que dice la API (los números, con su formato); al editar, lo que se escribe.
+  useEffect(() => { if (!editando && !guardando) setTexto(textoParaEditar(valor)); }, [valor, editando, guardando]);
+  useEffect(() => { if (editando) campo.current?.select(); }, [editando]);
+  // Lo que se ve: mientras se edita (o se guarda), lo que la persona escribe; si no, el valor con su formato. El texto de una columna
+  // de texto se muestra tal cual: solo los números llevan formato y coma decimal.
+  const visible = editando || guardando ? texto : numerica ? formatearNumero(typeof valor === 'string' ? valor : null, columna) : typeof valor === 'string' ? valor : '';
+
+  // El área de texto largo crece con su contenido.
+  useLayoutEffect(() => {
+    const el = campo.current;
+    if (largo && el) { el.style.height = 'auto'; el.style.height = `${el.scrollHeight + 2}px`; }
+  }, [largo, visible]);
+
+  function empezar() {
+    cancelado.current = false;
+    setTexto(numerica ? textoParaEditar(valor) : typeof valor === 'string' ? valor : '');
+    setEditando(true);
+  }
+
+  async function terminar() {
+    setEditando(false);
+    if (cancelado.current) { cancelado.current = false; return; }
+    const limpio = texto.trim();
+    const anterior = numerica ? textoParaEditar(valor) : typeof valor === 'string' ? valor : '';
+    if (limpio === anterior.trim()) return;
+    setGuardando(true);
+    try {
+      await onGuardar(limpio === '' ? null : limpio);
+    } catch {
+      /* el error ya se muestra arriba; vuelve el valor anterior */
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  function teclas(e: KeyboardEvent<HTMLInputElement & HTMLTextAreaElement>) {
+    if (e.key === 'Escape') {
+      cancelado.current = true;
+      e.currentTarget.blur();
+    } else if (e.key === 'Enter' && !(largo && e.shiftKey)) {
+      irA(e, grupo, 1); // en el texto largo, Mayús+Enter agrega una línea
+    } else if (!largo && e.key === 'ArrowDown') {
+      irA(e, grupo, 1);
+    } else if (!largo && e.key === 'ArrowUp') {
+      irA(e, grupo, -1);
+    }
+  }
+
+  function alPegar(e: ClipboardEvent<HTMLElement>) {
+    const pegado = e.clipboardData.getData('text');
+    if (!esPegadoDeCeldas(pegado)) return; // un texto normal se pega como siempre
+    e.preventDefault();
+    const matriz = leerPegado(pegado);
+    if (matriz.length === 1 && matriz[0].length === 1) {
+      setTexto(matriz[0][0]); // una sola celda (Excel la entrecomilla si tiene saltos de línea): sigue la edición normal
+    } else if (matriz.length) {
+      // Esta celda también recibe lo pegado (desde la API): su edición pendiente ya no vale. Si no se descarta, al salir de la celda se
+      // compararía el texto viejo con el valor pegado y se guardaría como si la persona lo hubiera borrado.
+      cancelado.current = true;
+      setEditando(false);
+      onPegar(matriz);
+    }
+  }
+
+  const comunes = {
+    ref: campo,
+    className: `extra${numerica ? ' num' : ''}`,
+    'data-grupo': grupo,
+    value: visible,
+    placeholder: '—',
+    'aria-label': etiqueta,
+    onChange: (e: { target: { value: string } }) => { cancelado.current = false; setEditando(true); setTexto(e.target.value); },
+    onFocus: empezar,
+    onBlur: () => void terminar(),
+    onKeyDown: teclas,
+    onPaste: alPegar,
+  };
+  return largo
+    ? <textarea {...comunes} rows={1} title="Enter guarda y baja; Mayús+Enter agrega una línea" maxLength={3000} />
+    : <input {...comunes} type="text" inputMode={numerica ? 'decimal' : undefined} maxLength={numerica ? 40 : 300} />;
+}

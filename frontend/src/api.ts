@@ -2,7 +2,7 @@ import { rastrear } from './actividad';
 import type { RupeVerificacion } from './types';
 import type {
   AgregarOut, ApuBusquedaOut, CompletarOut, ConfirmacionOut, PreguntasOut, RespuestaOut, BibliotecaOut, CandidatoOut, RecursoBusquedaOut, Confianza, CronogramaIn, CronogramaOut, CronogramaPdfIn, ImportacionBibliotecaOut, ModoRecursos, ProyectoOut, ProyectoResumen, ProyectoNuevo, ProyectoDatos, ApuLibreOut,
-  ModeloCostos, AjusteIn, AjusteOut, AjusteAplicadoOut, PlanPdfOut, OpcionesPapel, PlantillaOut, ProbarModeloOut, ApuOtraOut, ItemUsoOut, ResultadoBusqueda, TipoBusqueda, ResultadoCopiaOut, CalculoItemOut, VincularAutoOut, UnidadOut, EquivalenciaRecursoOut, GrupoOut, ApuResumenOut, RecursoBibOut, ApuBibDetalleOut, LineaNueva, TipoRecurso, HojaB2Out,
+  ModeloCostos, ConfigColumna, FormulaAyuda, FormulaPrueba, TipoColumna, ValorExtra, AjusteIn, AjusteOut, AjusteAplicadoOut, PlanPdfOut, OpcionesPapel, PlantillaOut, ProbarModeloOut, ApuOtraOut, ItemUsoOut, ResultadoBusqueda, TipoBusqueda, ResultadoCopiaOut, CalculoItemOut, VincularAutoOut, UnidadOut, EquivalenciaRecursoOut, GrupoOut, ApuResumenOut, RecursoBibOut, ApuBibDetalleOut, LineaNueva, TipoRecurso, HojaB2Out,
   ReferenciaAceroOut, PlanillaAceroOut, CuantiaAceroOut, VerificacionAceroOut,
   ResultadoCalculoOut, OpcionesCalculoOut, DatosPliegoOut, RangoBibliotecaOut, ResistenciaOut, OpcionesExtraOut,
   EmpresaIn, EmpresaOut, DisenoDef, DisenoOut, DisenosOut, VistaPreviaIn,
@@ -155,7 +155,7 @@ export interface PerfilPersonal {
   empresa: string | null; acepta_novedades: boolean; acepto_terminos: boolean; completo: boolean; faltan: string[];
 }
 
-/** Respuesta corta al editar un ítem: solo ese ítem (ver aplicarCambioItem). */
+/** Respuesta corta al editar un ítem: solo ese ítem (ver aplicarCambioItem). Con columnas fórmula el servidor manda el proyecto entero. */
 export interface CambioItem {
   parcial: true;
   item: ProyectoOut['modulos'][number]['items'][number];
@@ -165,10 +165,10 @@ export interface CambioItem {
 
 export const api = {
   cambiarItem: (id: number, cambios: { descripcion?: string; unidad?: string; cantidad?: string }, bloqueado: boolean) =>
-    bloqueado ? pedir<CambioItem>(`/proyectos/items/${id}/corregir?parcial=true`, J('POST', cambios))
-      : pedir<CambioItem>(`/proyectos/items/${id}?parcial=true`, J('PATCH', cambios)),
+    bloqueado ? pedir<CambioItem | ProyectoOut>(`/proyectos/items/${id}/corregir?parcial=true`, J('POST', cambios))
+      : pedir<CambioItem | ProyectoOut>(`/proyectos/items/${id}?parcial=true`, J('PATCH', cambios)),
   cambiarPrecioItem: (id: number, precio: string | null) =>
-    pedir<CambioItem>(`/proyectos/items/${id}/precio?parcial=true`, J('PATCH', { precio_unitario: precio })),
+    pedir<CambioItem | ProyectoOut>(`/proyectos/items/${id}/precio?parcial=true`, J('PATCH', { precio_unitario: precio })),
   // ---- Comunidad (mirar es público: no pide sesión) ----
   comunidadResumen: () => pedir<ResumenComunidad>('/comunidad/resumen'),
   comunidadCatalogo: (f: { q?: string; tipo?: TipoPublicacion | ''; orden?: OrdenCatalogo; ciudad?: string; pagina?: number; por_pagina?: number }) => {
@@ -431,6 +431,21 @@ export const api = {
     pedir<ProyectoOut>(`/proyectos/items/${itemId}/mover`, J('POST', destino)),
   duplicarProyecto: (id: number, nombre?: string) => pedir<ProyectoOut>(`/proyectos/${id}/duplicar`, J('POST', { nombre: nombre || null })),
   borrarItem: (itemId: number) => pedir<ProyectoOut>(`/proyectos/items/${itemId}`, J('DELETE')),
+  // Columnas propias del presupuesto (auxiliares: no entran en ningún precio ni total)
+  crearColumna: (proyectoId: number, d: { titulo: string; tipo: TipoColumna; config?: ConfigColumna }) =>
+    pedir<ProyectoOut>(`/proyectos/${proyectoId}/columnas`, J('POST', d)),
+  editarColumna: (columnaId: number, d: { titulo?: string; tipo?: TipoColumna; config?: ConfigColumna }) =>
+    pedir<ProyectoOut>(`/proyectos/columnas/${columnaId}`, J('PATCH', d)),
+  moverColumna: (columnaId: number, direccion: 'izquierda' | 'derecha') =>
+    pedir<ProyectoOut>(`/proyectos/columnas/${columnaId}/mover`, J('POST', { direccion })),
+  borrarColumna: (columnaId: number) => pedir<ProyectoOut>(`/proyectos/columnas/${columnaId}`, J('DELETE')),
+  fijarExtra: (itemId: number, clave: string, valor: ValorExtra) =>
+    pedir<ProyectoOut>(`/proyectos/items/${itemId}/extras`, J('PATCH', { valores: { [clave]: valor } })),
+  ayudaFormulas: () => pedir<FormulaAyuda>('/proyectos/formulas/ayuda'),
+  probarFormula: (proyectoId: number, d: { formula: string; columna_id?: number; titulo?: string }) =>
+    pedir<FormulaPrueba>(`/proyectos/${proyectoId}/columnas/probar`, J('POST', d)),
+  pegarExtras: (proyectoId: number, celdas: { item_id: number; clave: string; valor: string }[]) =>
+    pedir<ProyectoOut>(`/proyectos/${proyectoId}/extras/pegar`, J('POST', { celdas })),
   buscarApusBiblioteca: (texto: string, bibliotecaIds: number[]) => {
     const q = new URLSearchParams({ q: texto });
     bibliotecaIds.forEach((id) => q.append('biblioteca_ids', String(id)));

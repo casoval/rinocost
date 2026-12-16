@@ -64,6 +64,9 @@ class Proyecto(Base):
     alertas: Mapped[list["AlertaImportacion"]] = relationship(
         back_populates="proyecto", cascade="all, delete-orphan", order_by="AlertaImportacion.id"
     )
+    columnas: Mapped[list["ColumnaProyecto"]] = relationship(
+        back_populates="proyecto", cascade="all, delete-orphan", order_by="ColumnaProyecto.orden, ColumnaProyecto.id"
+    )
     apus: Mapped[list["Apu"]] = relationship(back_populates="proyecto", cascade="all, delete-orphan")
 
 
@@ -80,6 +83,22 @@ class Modulo(Base):
     items: Mapped[list["Item"]] = relationship(
         back_populates="modulo", cascade="all, delete-orphan", order_by="Item.orden"
     )
+
+
+class ColumnaProyecto(Base):
+    """Columna propia del presupuesto de un proyecto (observaciones, proveedor, cálculos auxiliares…). Sus valores viven en `Item.extras`
+    bajo `clave`, que no cambia aunque se renombre el título."""
+    __tablename__ = "columna_proyecto"
+    __table_args__ = (UniqueConstraint("proyecto_id", "clave", name="uq_columna_proyecto_clave"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    proyecto_id: Mapped[int] = mapped_column(ForeignKey("proyecto.id", ondelete="CASCADE"), index=True)
+    clave: Mapped[str] = mapped_column(String(20))
+    titulo: Mapped[str] = mapped_column(String(80))
+    tipo: Mapped[str] = mapped_column(String(20))  # texto | texto_largo | numero | moneda | porcentaje | fecha | casilla | lista
+    orden: Mapped[int] = mapped_column(Integer, default=0)
+    config: Mapped[dict] = mapped_column(JSON, default=dict)  # decimales, opciones, total, ancho, visible
+
+    proyecto: Mapped["Proyecto"] = relationship(back_populates="columnas")
 
 
 class Item(Base):
@@ -107,6 +126,9 @@ class Item(Base):
     apu_id: Mapped[Optional[int]] = mapped_column(ForeignKey("apu.id", ondelete="SET NULL"), index=True)
     vinculo_confianza: Mapped[Optional[str]] = mapped_column(String(10))  # alta | media | baja (del vínculo con la biblioteca)
     vinculo_confirmado: Mapped[bool] = mapped_column(Boolean, default=False)  # True si la persona lo eligió o confirmó
+    # Valores de las columnas propias del proyecto ({clave de la columna: valor}). Son auxiliares: NO entran en ningún precio ni total.
+    # Al cambiarlos se reasigna el diccionario entero (SQLAlchemy no detecta cambios hechos dentro de un JSON).
+    extras: Mapped[Optional[dict]] = mapped_column(JSON)
 
     modulo: Mapped["Modulo"] = relationship(back_populates="items")
     apu: Mapped[Optional["Apu"]] = relationship(foreign_keys="Item.apu_id")

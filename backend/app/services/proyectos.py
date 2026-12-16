@@ -15,14 +15,16 @@ from ..db.models import (
 from ..importers.b1_parser import ResultadoB1, normalizar_unidad, parse_cantidad
 from ..importers.spec_parser import ResultadoEspecificaciones, cruzar_con_b1
 from ..schemas import (CambioItemOut, NumeracionIn, 
-    AlertaOut, ApuProyectoOut, DatoTecnicoOut, DesgloseOut, ItemOut, LineaApuOut, ModuloOut, ProyectoOut, ProyectoResumen,
+    AlertaOut, ApuProyectoOut, ColumnaOut, DatoTecnicoOut, DesgloseOut, ItemOut, LineaApuOut, ModuloOut, ProyectoOut, ProyectoResumen,
     RequisitoOut, ResumenConfianzaOut,
 )
 from .apu import recursos_del_proyecto
 from .bibliotecas import costo_apu
+from . import columnas as columnas_srv
+from . import formulas as fm
 from . import costos as costos_srv
 from . import origen as origen_mod
-from ..matching import LineaApuNueva, semaforo as semaforo_mod
+from ..matching import LineaApuNueva, costos_directos, semaforo as semaforo_mod
 from ..matching import estimacion as estimacion_mod
 
 _DOS = Decimal("0.01")
@@ -152,6 +154,33 @@ def total_item(item: Item) -> Optional[Decimal]:
     return _redondear(Decimal(item.cantidad) * Decimal(item.precio_unitario))
 
 
+def variables_item(it: Item, usadas: set[str]) -> dict:
+    """Lo propio de un ítem que una fórmula puede citar, SOLO lo que alguna fórmula usa (calcular el APU de todos los ítems cuesta).
+    Claves en minúsculas, como las compara columnas.py. Vacío (None) si el dato no existe: nunca se inventa un número."""
+    v: dict = {}
+    if "cantidad" in usadas:
+        v["cantidad"] = None if it.cantidad is None else Decimal(it.cantidad)
+    if "precio unitario" in usadas:
+        v["precio unitario"] = None if it.precio_unitario is None else Decimal(it.precio_unitario)
+    if "total" in usadas:
+        v["total"] = total_item(it)
+    if "unidad" in usadas:
+        v["unidad"] = it.unidad
+    if "descripción" in usadas:
+        v["descripción"] = it.descripcion
+    if usadas & {"costo directo", "materiales", "mano de obra", "equipo"}:
+        d = None
+        if it.apu is not None:
+            d = costos_directos([LineaApuNueva(l.tipo, l.descripcion, l.unidad, None if l.cantidad is None else Decimal(l.cantidad),
+                                               None if l.precio_unitario is None else Decimal(l.precio_unitario), l.origen_dato,
+                                               l.origen_rendimiento, l.requerido_por_pliego, l.estado) for l in it.apu.lineas])
+        v["materiales"] = None if d is None else d.get("material", Decimal(0))
+        v["mano de obra"] = None if d is None else d.get("mano_obra", Decimal(0))
+        v["equipo"] = None if d is None else d.get("equipo", Decimal(0))
+        v["costo directo"] = None if d is None else sum(d.values(), Decimal(0))
+    return v
+
+
 def a_item_out(it: Item) -> ItemOut:
     """Un ítem listo para la API. Se usa también solo (hoja B-2 y PDF de un ítem) para no armar el proyecto entero."""
     t = total_item(it)
@@ -175,6 +204,7 @@ def a_item_out(it: Item) -> ItemOut:
         ],
         apu=_apu_out(it.apu), vinculo_confianza=it.vinculo_confianza,
         vinculo_confirmado=it.vinculo_confirmado, semaforo=semaforo_item(it), origen=it.origen or "b1",
+        extras=dict(it.extras or {}),
     )
 
 
@@ -197,6 +227,7 @@ def precargar_arbol(p: Proyecto) -> None:
         return
     db.execute(select(Proyecto).where(Proyecto.id == p.id).options(
         selectinload(Proyecto.alertas),
+        selectinload(Proyecto.columnas),
         selectinload(Proyecto.modulos).selectinload(Modulo.items).options(
             selectinload(Item.especificacion), selectinload(Item.requisitos), selectinload(Item.datos_tecnicos),
             selectinload(Item.apu).selectinload(Apu.lineas),
@@ -225,6 +256,9 @@ def codigo_de_modulo(ejemplo: str, n: int, guardado: str) -> str:
 def a_proyecto_out(p: Proyecto) -> ProyectoOut:
     precargar_arbol(p)
     modulos, total, n_items, con_precio = [], Decimal("0"), 0, 0
+    usos = columnas_srv.usos(p)
+    columnas = sorted(p.columnas, key=lambda c: (c.orden, c.id))  # ordenadas aquí: la lista en memoria puede traer el orden anterior a un cambio
+    calc = columnas_srv.calcular(p, columnas, variables_item)  # resultados de las columnas fórmula ({} si no hay)
     conf = NumeracionIn(**(p.numeracion or {}))
     for n_mod, m in enumerate(p.modulos, start=1):
         items, total_m, con_m = [], Decimal("0"), 0
@@ -236,11 +270,13 @@ def a_proyecto_out(p: Proyecto) -> ProyectoOut:
                 con_m += 1
             salida = a_item_out(it)
             salida.etiqueta = f"{n_mod}.{n_it}" if conf.items == "por_modulo" else str(it.numero)
+            salida.calculados = {clave: fm.a_json(v) for clave, v in calc.get(it.id, {}).items()}
             items.append(salida)
         modulos.append(
             ModuloOut(nombre_original=m.nombre_original, id=m.id, codigo=codigo_de_modulo(conf.modulo, n_mod, m.codigo), nombre=m.nombre, orden=m.orden, items=items,
                       total=_dos(total_m) or "0.00", items_con_precio=con_m,
-                      editable=not any(it.bloqueado for it in m.items))
+                      editable=not any(it.bloqueado for it in m.items),
+                      totales_extras=columnas_srv.totales(list(m.items), columnas, calc))
         )
         total += total_m
         n_items += len(items)
@@ -258,6 +294,9 @@ def a_proyecto_out(p: Proyecto) -> ProyectoOut:
         recursos=recursos_del_proyecto(p), resumen_confianza=resumen_confianza(p), es_plantilla=bool(p.es_plantilla),
         precio_referencial=_dos(None if p.precio_referencial is None else Decimal(p.precio_referencial)),
         modalidad=p.modalidad or "fisica", cuce=p.cuce,
+        columnas=[ColumnaOut(id=c.id, clave=c.clave, titulo=c.titulo, tipo=c.tipo, orden=c.orden, config=c.config, en_uso=usos[c.clave])
+                  for c in columnas],
+        totales_extras=columnas_srv.totales([it for m in p.modulos for it in m.items], columnas, calc),
     )
 
 
@@ -743,7 +782,7 @@ def _columnas(obj, excluir: set[str]) -> dict:
 
 def duplicar(db: Session, origen: Proyecto, nombre: Optional[str] = None, ajustar=None) -> Proyecto:
     """Copia completa e independiente: módulos, ítems (con lo que traen del pliego), APU con todas sus líneas y marcas de confianza,
-    modelo de cálculo, avisos y preguntas omitidas. Cambiar la copia no toca el original y viceversa."""
+    modelo de cálculo, columnas propias con sus valores, avisos y preguntas omitidas. Cambiar la copia no toca el original y viceversa."""
     titulo = _limpio(nombre, 200) or _limpio(f"{origen.nombre} (copia)", 200)
     nuevo = Proyecto(**_columnas(origen, {"id", "nombre", "creado_en", "modelo_costos"}), nombre=titulo,
                      modelo_costos=copy.deepcopy(origen.modelo_costos))
@@ -762,7 +801,7 @@ def duplicar(db: Session, origen: Proyecto, nombre: Optional[str] = None, ajusta
     for m in origen.modulos:
         modulo = Modulo(**_columnas(m, {"id", "proyecto_id"}))
         for it in m.items:
-            item = Item(**_columnas(it, {"id", "modulo_id", "apu_id"}),
+            item = Item(**_columnas(it, {"id", "modulo_id", "apu_id", "extras"}), extras=copy.deepcopy(it.extras),
                         apu_id=apus[it.apu_id].id if it.apu_id in apus else it.apu_id)
             if it.especificacion is not None:
                 item.especificacion = EspecificacionItem(**_columnas(it.especificacion, {"id", "item_id"}))
@@ -772,6 +811,7 @@ def duplicar(db: Session, origen: Proyecto, nombre: Optional[str] = None, ajusta
         nuevo.modulos.append(modulo)
     for a in origen.alertas:
         nuevo.alertas.append(AlertaImportacion(**_columnas(a, {"id", "proyecto_id"})))
+    columnas_srv.copiar(origen, nuevo)
     for clave in db.scalars(select(PreguntaOmitida.clave).where(PreguntaOmitida.proyecto_id == origen.id)).all():
         db.add(PreguntaOmitida(proyecto_id=nuevo.id, clave=clave))
     if ajustar is not None:

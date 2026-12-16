@@ -130,6 +130,56 @@ export interface ItemOut {
   vinculo_confirmado: boolean;
   semaforo: Semaforo | null; // confianza del precio del ítem (su línea menos confiable)
   origen: 'b1' | 'manual' | 'biblioteca'; // solo los que no son del B-1 se pueden editar
+  extras?: Record<string, ValorExtra>; // valores de las columnas propias del proyecto, por clave de columna
+  calculados?: Record<string, ValorCalculado>; // resultado de las columnas fórmula, por clave de columna
+}
+
+/** Valor de una celda de columna propia: texto (también número y fecha ISO, tal como los guarda la API), true (casilla marcada) o ausente. */
+export type ValorExtra = string | boolean | null;
+export type TipoColumna = 'texto' | 'texto_largo' | 'numero' | 'moneda' | 'porcentaje' | 'fecha' | 'casilla' | 'lista' | 'formula';
+
+/** Resultado de una celda calculada. Un NÚMERO viaja como texto decimal ("12.5"); un TEXTO, como {texto}; true/false; null = vacío; o un error. */
+export interface ErrorCalculo { error: string; mensaje: string }
+export type ValorCalculado = string | boolean | null | ErrorCalculo | { texto: string };
+export const esErrorCalculo = (v: unknown): v is ErrorCalculo => typeof v === 'object' && v !== null && 'error' in v;
+export const esTextoCalculado = (v: unknown): v is { texto: string } => typeof v === 'object' && v !== null && 'texto' in v;
+/** Total de una columna: texto decimal, null (sin datos) o el error que dejó una celda. */
+export type TotalValor = string | null | ErrorCalculo;
+export type TotalColumna = 'ninguno' | 'suma' | 'promedio';
+
+export interface ConfigColumna {
+  visible?: boolean;
+  ancho?: number;
+  decimales?: number; // solo numéricas
+  total?: TotalColumna; // solo numéricas
+  opciones?: string[]; // solo listas
+  formula?: string; // solo fórmulas (sin el «=» inicial)
+  formato?: 'numero' | 'moneda' | 'porcentaje'; // solo fórmulas: cómo se muestra un resultado numérico
+}
+
+/** Columna propia del presupuesto: auxiliar, no entra en ningún precio ni total. */
+export interface ColumnaOut {
+  id: number;
+  clave: string;
+  titulo: string;
+  tipo: TipoColumna;
+  orden: number;
+  config: ConfigColumna;
+  en_uso: number; // ítems con valor en esta columna
+}
+
+/** Ayuda del editor de fórmulas: lo que se puede citar y las funciones disponibles (viene de la API: una sola fuente de verdad). */
+export interface FormulaAyuda {
+  variables: { nombre: string; ayuda: string }[];
+  funciones: { nombre: string; ayuda: string; ejemplo: string; minimo: number; maximo: number | null; agregado: string | null }[];
+}
+
+/** Prueba de una fórmula sin guardarla: ¿está bien escrita? y qué da en los primeros ítems. */
+export interface FormulaPrueba {
+  ok: boolean;
+  error: string | null;
+  posicion: number | null; // dónde está el error en lo escrito (desde 0)
+  muestras: { item_id: number; numero: number; descripcion: string; valor: ValorCalculado }[];
 }
 
 export interface ModuloOut {
@@ -142,6 +192,7 @@ export interface ModuloOut {
   total: string;
   items_con_precio: number;
   editable: boolean; // ningún ítem viene del B-1: se puede renombrar y borrar
+  totales_extras?: Record<string, TotalValor>; // suma o promedio por columna propia numérica o fórmula que lo pide
 }
 
 export interface AlertaOut {
@@ -178,6 +229,8 @@ export interface ProyectoOut {
   /** fisica (B-1 impreso) o virtual (RUPE del SICOES). */
   modalidad?: 'fisica' | 'virtual';
   cuce?: string | null;
+  columnas?: ColumnaOut[];
+  totales_extras?: Record<string, TotalValor>;
 }
 
 /** Plantilla de proyecto: módulos e ítems con cantidades fijas y su análisis de precio, para empezar proyectos nuevos. */

@@ -252,7 +252,7 @@ export default function App() {
     recargar().catch(() => undefined);
   }
 
-  function itemCambiado(c: CambioItem) {
+  function itemCambiado(c: CambioItem | ProyectoOut) {
     setActual((p) => (p ? aplicarCambioItem(p, c) : p));  // sobre el estado más reciente: dos ediciones seguidas no se pisan
   }
   // El total de la lista de proyectos sigue al del proyecto abierto, sin volver a pedir las listas.

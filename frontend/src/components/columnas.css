@@ -1,0 +1,134 @@
+/* Columnas propias del presupuesto (auxiliares: no entran en ningún precio ni total) */
+
+@media screen and (min-width:801px) {
+/* La descripción no se aplasta cuando hay columnas propias: la tabla se desplaza hacia el lado dentro de su caja */
+table.con-extras { width:max-content; min-width:100%; }
+table.con-extras > thead > tr > th:nth-child(2) { min-width:300px; }
+
+/* N° y Descripción quedan fijos a la izquierda: al desplazarte hacia las columnas propias sigues viendo de qué ítem es cada fila
+   (como «inmovilizar paneles» en Excel). Las filas de módulo, de detalle y de formulario se desplazan normalmente. */
+table.con-extras > thead > tr > th:nth-child(-n+2),
+table.con-extras > tbody > tr:not(.modulo):not(.detalle):not(.formulario-fila) > td:nth-child(-n+2):not(.fila-vacia) { position:sticky; z-index:2; }
+table.con-extras > thead > tr > th:nth-child(-n+2) { z-index:3; }
+table.con-extras > tbody > tr:not(.modulo):not(.detalle):not(.formulario-fila) > td:nth-child(-n+2):not(.fila-vacia) { background:var(--superficie); }
+table.con-extras > tbody > tr:not(.modulo):not(.detalle):not(.formulario-fila):hover > td:nth-child(-n+2):not(.fila-vacia) { background:color-mix(in srgb, var(--plano-suave) 45%, var(--superficie)); }
+table.con-extras > thead > tr > th:nth-child(1),
+table.con-extras > tbody > tr:not(.modulo):not(.detalle):not(.formulario-fila) > td:nth-child(1):not(.fila-vacia) { left:0; width:64px; min-width:64px; max-width:64px; overflow-wrap:anywhere; }
+table.con-extras > thead > tr > th:nth-child(2),
+table.con-extras > tbody > tr:not(.modulo):not(.detalle):not(.formulario-fila) > td:nth-child(2):not(.fila-vacia) { left:64px; box-shadow:2px 0 0 var(--linea); }
+}
+
+.barra-columnas { display:flex; justify-content:flex-end; margin:0 0 6px; }
+
+th.col-extra { white-space:nowrap; }
+.col-extra-cab { display:flex; align-items:center; justify-content:space-between; gap:4px; }
+th.col-extra.num .col-extra-cab { flex-direction:row-reverse; }
+.col-extra-titulo { overflow:hidden; text-overflow:ellipsis; }
+.col-menu-boton { all:unset; box-sizing:border-box; cursor:pointer; padding:0 6px; line-height:1.4; border-radius:4px; color:var(--tinta-2); font-weight:700; }
+.col-menu-boton:hover, .col-menu-boton[aria-expanded="true"] { background:var(--plano-suave); color:var(--plano); }
+.col-menu-boton:focus-visible { outline:2px solid var(--plano); outline-offset:1px; }
+
+/* Celdas */
+td.celda-extra { padding:2px 4px; vertical-align:top; }
+input.extra, textarea.extra, select.extra { width:100%; box-sizing:border-box; padding:3px 6px; border:1px solid transparent; border-radius:4px; background:transparent; font:inherit; color:inherit; }
+input.extra:hover, textarea.extra:hover, select.extra:hover { border-color:var(--linea); }
+input.extra:focus, textarea.extra:focus, select.extra:focus { border-color:var(--plano); background:var(--superficie); outline:none; box-shadow:0 0 0 2px var(--plano-suave); }
+input.extra.num { text-align:right; font-variant-numeric:tabular-nums; }
+textarea.extra { resize:none; overflow:hidden; line-height:1.3; min-height:26px; display:block; }
+.extra-fecha { min-width:120px; }
+.extra-casilla { display:block; width:18px; height:18px; margin:5px auto 0; cursor:pointer; accent-color:var(--plano); }
+
+/* Totales: en la fila del módulo y al pie de la tabla */
+tr.modulo td.total-extra { padding:6px 9px; text-align:right; font-weight:650; font-variant-numeric:tabular-nums; color:var(--plano); white-space:nowrap; }
+tfoot tr.pie-extras td { font-weight:650; background:var(--papel); border-top:2px solid var(--linea); border-bottom:0; padding:6px 9px; }
+tfoot tr.pie-extras td.num { font-variant-numeric:tabular-nums; }
+
+/* Menús desplegables (se dibujan en el <body>, con posición fija) */
+.menu-flotante { position:fixed; z-index:80; min-width:230px; max-width:320px; padding:4px; background:var(--superficie); color:var(--tinta);
+  border:1px solid var(--linea); border-radius:8px; box-shadow:0 12px 32px -8px #00000055; display:grid; gap:1px; }
+.menu-flotante hr { border:0; border-top:1px solid var(--linea); margin:3px 0; width:100%; }
+.menu-nota { margin:2px 8px 4px; font-size:.82rem; color:var(--tinta-2); max-width:280px; }
+.menu-opcion { all:unset; box-sizing:border-box; display:flex; align-items:center; gap:8px; padding:6px 10px; border-radius:5px; cursor:pointer; font-size:.92rem; width:100%; }
+.menu-opcion:hover:not(:disabled), .menu-opcion:focus-visible { background:var(--plano-suave); }
+.menu-opcion:focus-visible { outline:2px solid var(--plano); outline-offset:-2px; }
+.menu-opcion:disabled { opacity:.45; cursor:default; }
+.menu-opcion.peligro { color:var(--error); }
+.menu-opcion.menu-nueva { margin-top:3px; border-top:1px solid var(--linea); border-radius:0 0 5px 5px; font-weight:600; color:var(--plano); }
+
+/* Ventana de crear o editar una columna */
+.form-columna { display:grid; gap:12px; max-width:520px; }
+.form-columna label { display:grid; gap:3px; font-size:.9rem; color:var(--tinta-2); }
+.form-columna .campo { width:100%; box-sizing:border-box; display:block; }
+.form-columna .nota { margin:2px 0 0; font-size:.82rem; }
+.form-columna .fila-dos { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+
+/* En el teléfono no se inmovilizan: N° y Descripción ocuparían casi toda la pantalla y no se verían las columnas propias */
+@media (max-width:800px) {
+  table.con-extras > thead > tr > th:nth-child(-n+2),
+  table.con-extras > tbody > tr:not(.modulo):not(.detalle):not(.formulario-fila) > td:nth-child(-n+2):not(.fila-vacia),
+  table.con-extras > tbody > tr.modulo > td.modulo-fijo { position:static; box-shadow:none; }
+  table.con-extras > thead > tr > th:nth-child(2) { min-width:220px; }
+  .menu-flotante { max-width:calc(100vw - 16px); }
+}
+
+/* ---- Columnas fórmula (calculadas) ---- */
+td.celda-calculada { background:color-mix(in srgb, var(--plano-suave) 35%, transparent); vertical-align:top; }
+.calculada { display:block; padding:3px 6px; min-height:20px; font-variant-numeric:tabular-nums; cursor:default; }
+.calculada.num { text-align:right; }
+.calculada.vacio { color:var(--tinta-2); opacity:.55; }
+.calculada.error { color:var(--error); font-weight:650; cursor:help; }
+.calculada.logico { text-align:center; }
+tfoot td.total-error, tr.modulo td.total-extra.total-error { color:var(--error); cursor:help; }
+.marca-fx { font-style:italic; font-family:Georgia, serif; font-weight:700; font-size:.82rem; margin-right:5px; padding:0 4px; border-radius:4px; background:var(--plano-suave); color:var(--plano); }
+
+/* ---- Editor de fórmulas ---- */
+.form-columna:has(.editor-formula) { max-width:none; }
+.editor-formula { display:grid; gap:10px; }
+.campo-formula { display:grid; gap:3px; font-size:.9rem; color:var(--tinta-2); }
+.caja-formula { display:flex; align-items:stretch; border:1px solid var(--linea); border-radius:6px; background:var(--superficie); overflow:hidden; }
+.caja-formula:focus-within { border-color:var(--plano); box-shadow:0 0 0 2px var(--plano-suave); }
+.caja-formula .igual { padding:8px 10px; background:var(--plano-suave); color:var(--plano); font:700 1rem ui-monospace, Consolas, monospace; }
+.caja-formula textarea { flex:1; border:0; outline:0; padding:8px 10px; resize:vertical; font:.95rem/1.45 ui-monospace, Consolas, "Courier New", monospace; background:transparent; color:var(--tinta); min-height:64px; }
+.caja-formula:has(textarea[aria-invalid="true"]) { border-color:var(--error); }
+.resultado-formula { min-height:56px; font-size:.9rem; }
+.resultado-formula p { margin:2px 0; }
+.resultado-formula .mensaje.error { display:grid; gap:4px; padding:8px 10px; }
+.ok-formula { color:var(--ok); font-weight:600; }
+.marca-error { display:block; padding:4px 8px; background:var(--superficie); border:1px solid var(--linea); border-radius:4px; font:.88rem ui-monospace, Consolas, monospace; white-space:pre-wrap; overflow-wrap:anywhere; }
+.marca-error mark { background:var(--error); color:#fff; border-radius:2px; padding:0 2px; }
+.muestras-formula { list-style:none; margin:4px 0; padding:0; font-size:.88rem; }
+.muestras-formula li { display:grid; grid-template-columns:34px minmax(0, 1fr) minmax(60px, auto); gap:8px; align-items:baseline; padding:3px 8px; border-bottom:1px solid var(--linea); }
+.muestras-formula .num { text-align:right; }
+.muestras-formula .desc-muestra { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.muestras-formula .valor-muestra { text-align:right; font-variant-numeric:tabular-nums; font-weight:600; white-space:nowrap; }
+.muestras-formula .valor-muestra.error { color:var(--error); cursor:help; }
+.muestras-formula .valor-muestra.texto, .muestras-formula .valor-muestra.logico { text-align:left; }
+.ayuda-formula { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+.ayuda-formula h4 { margin:0 0 6px; font-size:.9rem; }
+.ayuda-formula .nota { margin:6px 0 0; }
+.fichas { display:flex; flex-wrap:wrap; gap:5px; }
+.ficha { all:unset; box-sizing:border-box; cursor:pointer; padding:3px 9px; border:1px solid var(--linea); border-radius:999px; font-size:.84rem; background:var(--superficie); }
+.ficha:hover { border-color:var(--plano); background:var(--plano-suave); }
+.ficha:focus-visible { outline:2px solid var(--plano); outline-offset:1px; }
+.ficha.propia { border-color:var(--plano); color:var(--plano); }
+.lista-funciones { list-style:none; margin:6px 0 0; padding:0; max-height:200px; overflow:auto; border:1px solid var(--linea); border-radius:6px; }
+.funcion { all:unset; box-sizing:border-box; display:grid; grid-template-columns:150px 1fr; gap:8px; width:100%; padding:4px 8px; cursor:pointer; font-size:.84rem; border-bottom:1px solid var(--linea); }
+.funcion:hover, .funcion:focus-visible { background:var(--plano-suave); }
+.funcion code { font:600 .82rem ui-monospace, Consolas, monospace; color:var(--plano); }
+.funcion span { color:var(--tinta-2); }
+@media (max-width:800px) { .ayuda-formula { grid-template-columns:1fr; } .funcion { grid-template-columns:1fr; } }
+
+/* Que el contenido nunca sea más ancho que la ventana (en el teléfono se recortaba): las columnas de la cuadrícula parten de 0, no del ancho mínimo del contenido */
+.form-columna, .editor-formula, .ayuda-formula, .form-columna .fila-dos { grid-template-columns:minmax(0, 1fr); }
+.form-columna .fila-dos, .ayuda-formula { grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); }
+.form-columna > *, .editor-formula > *, .ayuda-formula > * { min-width:0; }
+.caja-formula textarea { min-width:0; width:100%; }
+@media (max-width:800px) { .ayuda-formula, .form-columna .fila-dos { grid-template-columns:minmax(0, 1fr); } }
+
+/* En teléfono cada ítem es una tarjeta (ver responsive.css): tus columnas van debajo, cada una con su rótulo. */
+@media (max-width:800px) {
+  .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila) > td.celda-extra[data-et] { grid-column:1 / -1 !important; grid-row:auto !important; }
+  .tabla-presupuesto tr.modulo td.total-extra { text-align:left; }
+  .tabla-presupuesto tr.modulo td.total-extra:empty, .tabla-presupuesto tfoot td:empty { display:none; }
+  .tabla-presupuesto tfoot, .tabla-presupuesto tfoot tr.pie-extras { display:block !important; }
+}

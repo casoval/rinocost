@@ -68,6 +68,7 @@ def _criterios(uid: int) -> tuple:
         (m.Unidad, or_(and_(m.Unidad.usuario_id.is_(None), m.Unidad.predefinida.is_(True)), m.Unidad.usuario_id == uid)),
         (m.Modulo, m.Modulo.proyecto_id.in_(proyectos)),
         (m.Item, m.Item.modulo_id.in_(modulos)),
+        (m.ColumnaProyecto, m.ColumnaProyecto.proyecto_id.in_(proyectos)),
         (m.EspecificacionItem, m.EspecificacionItem.item_id.in_(items)),
         (m.RequisitoRecurso, m.RequisitoRecurso.item_id.in_(items)),
         (m.DatoTecnicoItem, m.DatoTecnicoItem.item_id.in_(items)),
@@ -102,6 +103,7 @@ def _filtrar_lecturas(estado) -> None:
 # (tabla, columna, tabla a la que apunta): lo que se guarda debe apuntar a algo VISIBLE para la persona.
 _ENLACES = (
     (m.Modulo, "proyecto_id", m.Proyecto), (m.Item, "modulo_id", m.Modulo), (m.Item, "apu_id", m.Apu),
+    (m.ColumnaProyecto, "proyecto_id", m.Proyecto),
     (m.EspecificacionItem, "item_id", m.Item), (m.RequisitoRecurso, "item_id", m.Item), (m.RequisitoRecurso, "recurso_id", m.Recurso),
     (m.DatoTecnicoItem, "item_id", m.Item), (m.AlertaImportacion, "proyecto_id", m.Proyecto), (m.PreguntaOmitida, "proyecto_id", m.Proyecto),
     (m.Recurso, "biblioteca_id", m.Biblioteca), (m.GrupoApu, "biblioteca_id", m.Biblioteca), (m.GrupoApu, "padre_id", m.GrupoApu),

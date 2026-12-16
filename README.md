@@ -1411,3 +1411,11 @@ el total»); exportar la comparación de variantes a Excel/PDF; usar la antigüe
 
 - **Compartir:** al publicar (o desde la ficha publicada) se elige «Todo» o «Solo algunos ítems». Lo no elegido no se ve, no se cuenta y no se puede traer; lo que se agregue después no se comparte solo. Columna `publicacion.seleccion` (migración 0024).
 - **Traer:** en la ficha, «Elegir qué llevar» permite «Llevar todo» o «Llevar solo lo marcado».
+
+## Columnas propias del presupuesto
+
+En «Columnas ▾», sobre la tabla, se agregan columnas auxiliares (texto, número, monto, porcentaje, fecha, casilla, lista o fórmula). **No cambian precios ni totales.** Se puede pegar desde Excel; al exportar salen en la hoja «Mi presupuesto», no en el B-1 ni en el B-2.
+
+* Las fórmulas citan columnas por nombre (`[Total]/SUMA.PROYECTO([Total])*100`) y también `[Materiales]`, `[Mano de obra]`, `[Equipo]` y `[Costo directo]`. El servidor calcula (`services/formulas.py`), sin `eval`.
+* Se guardan en `columna_proyecto` e `item.extras` (migración 0028). Se copian al duplicar, en plantillas y en el archivo `.rino`; **no** se publican en la Comunidad.
+* Con columnas fórmula, `?parcial=true` devuelve el proyecto completo, porque un cambio puede mover otras filas.
