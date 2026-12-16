@@ -35,9 +35,15 @@ def completar(db, b, resultado, previos=frozenset(), recursos_previos=frozenset(
     """Tras importar: pone código, grupo y fechas a los ítems NUEVOS (los de `previos` no se tocan) y a sus recursos."""
     apus = db.scalars(select(Apu).where(Apu.biblioteca_id == b.id).order_by(Apu.id)
                       .options(selectinload(Apu.lineas).selectinload(ApuLinea.recurso)))  # en bloque, no uno por uno
-    nuevos = {(_clave(a.nombre), a.unidad_normalizada): a for a in apus if a.id not in previos}
+    nuevos: dict[tuple[str, str], list[Apu]] = {}
+    for a in apus:
+        if a.id not in previos:
+            nuevos.setdefault((_clave(a.nombre), a.unidad_normalizada), []).append(a)
     for imp in resultado.apus:
-        a = nuevos.get((_clave(imp.nombre), imp.unidad_normalizada))
+        # Si dos ítems tienen el mismo nombre y unidad (duplicado real), el 1.º del Excel va con el 1.º de la base, el 2.º con el 2.º:
+        # antes los dos caían en el último y el primero se quedaba sin grupo ni código.
+        pendientes = nuevos.get((_clave(imp.nombre), imp.unidad_normalizada))
+        a = pendientes.pop(0) if pendientes else None
         if a is None:
             continue
         a.fecha = imp.fecha

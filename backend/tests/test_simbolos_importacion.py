@@ -119,3 +119,104 @@ class TestImportacion(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---- con base de datos: el catálogo de recursos y el grupo de cada ítem ------------------------------
+import importlib.util  # noqa: E402
+
+if importlib.util.find_spec("sqlalchemy"):
+    from sqlalchemy import create_engine, func, select
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import StaticPool
+
+    from app.db import models
+    from app.db.base import Base
+    from app.services import bibliotecas as bib_srv
+    from app.services import excel_biblioteca, intercambio
+
+    class TestCatalogoEnBase(unittest.TestCase):
+        def setUp(self):
+            eng = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+            Base.metadata.create_all(eng)
+            self.db = sessionmaker(bind=eng, autoflush=False, expire_on_commit=False)()
+
+        def tearDown(self):
+            self.db.close()
+
+        def _importar(self, filas, recursos=()):
+            wb = Workbook()
+            ws = wb.active
+            ws.title = "Biblioteca"
+            for f in filas:
+                ws.append(f)
+            if recursos:
+                wr = wb.create_sheet("Recursos")
+                for f in recursos:
+                    wr.append(f)
+            buf = io.BytesIO()
+            wb.save(buf)
+            res = leer_biblioteca_excel(buf.getvalue())
+            b = bib_srv.crear_desde_excel(self.db, "T", res)
+            excel_biblioteca.completar(self.db, b, res)
+            _, avisos = intercambio.agregar_recursos(self.db, b, res)
+            return b, avisos
+
+        def test_recursos_que_solo_difieren_en_la_medida_siguen_siendo_distintos(self):
+            b, avisos = self._importar(
+                [CAB,
+                 ["TENDIDO TUBO 32", "m", "Material", "SUPERTUBO HDPE 32 mm", "m", 1, 10],
+                 ["TENDIDO TUBO 400", "m", "Material", "SUPERTUBO HDPE 400 mm", "m", 1, 900],
+                 ["CODO", "pza", "Material", "CODO 90° D=1/2\"", "pza", 1, 3],
+                 ["CODO 2", "pza", "Material", "CODO 90° D=3/4\"", "pza", 1, 5]],
+                recursos=[["Tipo", "Nombre", "Unidad", "Precio unitario"],
+                          ["Material", "SUPERTUBO HDPE 63 mm", "m", 40], ["Material", "SUPERTUBO HDPE 140 mm", "m", 200]])
+            self.assertEqual(self.db.scalar(select(func.count(models.Recurso.id)).where(models.Recurso.biblioteca_id == b.id)), 6)
+            self.assertEqual(avisos, [])  # antes: «otro precio» y se pisaba el precio de otra medida
+            precios = {r.nombre: float(r.precio_referencia) for r in b.recursos}
+            self.assertEqual(precios["SUPERTUBO HDPE 400 mm"], 900.0)
+            self.assertEqual(precios["SUPERTUBO HDPE 63 mm"], 40.0)
+
+        def test_mismo_nombre_en_otra_unidad_es_otro_recurso(self):
+            b, _ = self._importar([CAB,
+                                   ["A", "m2", "Material", "PINTURA LATEX", "l", 1, 30],
+                                   ["B", "m2", "Material", "PINTURA LATEX", "gal", 1, 110]])
+            self.assertEqual(sorted(r.unidad for r in b.recursos), ["gal", "l"])
+
+        def test_dos_items_duplicados_reciben_grupo_los_dos(self):
+            cab = CAB + ["Grupo", "Código"]  # cada ítem lleva su código, como en el Excel de Rino
+            b, _ = self._importar([cab,
+                                   ["BREACKER TRIFÁSICO DE 80 A", "pza", "Material", "BREAKER", "pza", 1, 100, "Eléctrica", "BIB-1"],
+                                   [None, None, "Mano de obra", "ELECTRICISTA", "h", 1, 20, None, None],
+                                   ["BREACKERTRIFASICO DE 80A", "pza", "Material", "BREAKER", "pza", 1, 110, "Eléctrica", "BIB-2"],
+                                   [None, None, "Mano de obra", "ELECTRICISTA", "h", 1, 20, None, None]])
+            self.assertEqual(len(b.apus), 2)
+            self.assertEqual([a.grupo_id is not None for a in b.apus], [True, True])  # antes el 1.º se quedaba «sin grupo»
+            self.assertEqual(sorted(a.codigo for a in b.apus), ["BIB-1", "BIB-2"])
+
+
+class TestLlevarAUnaBiblioteca(unittest.TestCase):
+    """«Llevar a biblioteca» desde un proyecto: una medida distinta no es el mismo ítem ni el mismo recurso."""
+
+    def _bib(self, *nombres):
+        from types import SimpleNamespace as NS
+
+        from app.services.editor_biblioteca import _nn
+        return NS(apus=[NS(nombre=n, nombre_normalizado=_nn(n), unidad_normalizada="m") for n in nombres])
+
+    def test_item_con_otra_medida_es_nuevo_y_con_la_misma_ya_existe(self):
+        from types import SimpleNamespace as NS
+
+        from app.services.llevar import _item_existente
+        b = self._bib('SUPERTUBO HDPE 32 mm (EQ=1") SDR13.6')
+        otro = NS(descripcion='SUPERTUBO HDPE 400 mm (EQ=16") SDR11', unidad="m")
+        mismo = NS(descripcion='Supertubo HDPE 32 mm (EQ=1") SDR13.6', unidad="m")
+        self.assertNotEqual(_item_existente(b, otro)[0], "existe")
+        self.assertEqual(_item_existente(b, mismo)[0], "existe")
+
+    def test_recursos_de_otra_medida_no_comparten_fila_de_decision(self):
+        from types import SimpleNamespace as NS
+
+        from app.services.llevar import clave
+        a = NS(tipo="Material", descripcion="CODO PVC D=1/2\"", unidad="pza", precio_unitario=3)
+        b = NS(tipo="Material", descripcion="CODO PVC D=3/4\"", unidad="pza", precio_unitario=3)
+        self.assertNotEqual(clave(a), clave(b))

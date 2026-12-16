@@ -26,7 +26,7 @@ from .bibliotecas import costo_apu as costos_directos_apu
 from ..matching.apu_modos import unidad_por_defecto
 from . import costos as costos_srv
 from . import unidades
-from .bibliotecas import _nombre_normalizado, precio_mas_usado
+from .bibliotecas import _nombre_normalizado, mismo_nombre, precio_mas_usado
 
 NOMBRE_TIPO = {"material": "Material", "mano_obra": "Mano de obra", "equipo": "Equipo"}
 
@@ -91,14 +91,14 @@ def exportar_excel(b: Biblioteca, db: Session, modelo) -> bytes:
 def _recurso_en(destino: Biblioteca, tipo: str, nombre: str, unidad: str) -> Optional[Recurso]:
     nn, uk = _nombre_normalizado(nombre) or nombre.lower(), normalizar_unidad(unidad)
     for r in destino.recursos:
-        if r.tipo == tipo and r.nombre_normalizado == nn and normalizar_unidad(r.unidad) == uk:
+        if r.tipo == tipo and r.nombre_normalizado == nn and normalizar_unidad(r.unidad) == uk and mismo_nombre(r.nombre, nombre):
             return r
     return None
 
 
 def _existe_apu(destino: Biblioteca, nombre: str, unidad: str) -> bool:
     nn, uk = _nombre_normalizado(nombre), normalizar_unidad(unidad)
-    return any(a.nombre_normalizado == nn and a.unidad_normalizada == uk for a in destino.apus)
+    return any(a.nombre_normalizado == nn and a.unidad_normalizada == uk and mismo_nombre(a.nombre, nombre) for a in destino.apus)
 
 
 def fusionar_excel(db: Session, destino: Biblioteca, resultado: ResultadoBiblioteca) -> tuple[int, list[str]]:
@@ -146,7 +146,7 @@ def agregar_recursos(db: Session, destino: Biblioteca, resultado: ResultadoBibli
             r = _recurso_en(destino, x.tipo, x.nombre, unidad)
         else:
             nn = _nombre_normalizado(x.nombre) or x.nombre.lower()
-            r = next((y for y in destino.recursos if y.tipo == x.tipo and y.nombre_normalizado == nn), None)
+            r = next((y for y in destino.recursos if y.tipo == x.tipo and y.nombre_normalizado == nn and mismo_nombre(y.nombre, x.nombre)), None)
         if r is None:
             r = Recurso(tipo=x.tipo, nombre=x.nombre[:200], nombre_normalizado=_nombre_normalizado(x.nombre) or x.nombre.lower(), unidad=unidad)
             destino.recursos.append(r)

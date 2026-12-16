@@ -7,7 +7,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, object_session, selectinload
 
 from ..db.models import Apu, ApuLinea, Biblioteca, Recurso
+from ..importers.b1_parser import normalizar_unidad
 from ..importers.biblioteca_excel import ResultadoBiblioteca
+from ..importers.simbolos import clave_nombre
 from ..matching import LineaApuNueva, costo_unitario, preparar
 from ..matching.apu_modos import unidad_por_defecto
 from ..schemas import ApuResumenOut, BibliotecaOut
@@ -15,7 +17,14 @@ from . import unidades
 
 
 def _nombre_normalizado(texto: str) -> str:
+    """Para BUSCAR: solo las palabras (sin números ni símbolos), así «codo 4» encuentra «CODO PVC D=4"». NO sirve para decidir
+    si dos nombres son el mismo ítem o recurso: «SUPERTUBO 32 mm» y «SUPERTUBO 400 mm» dan lo mismo. Para eso, `mismo_nombre`."""
     return " ".join(preparar(texto).tokens)
+
+
+def mismo_nombre(a: str, b: str) -> bool:
+    """¿Son el mismo ítem o recurso? Cuentan las medidas y los símbolos (< > + % Ø / "), no las mayúsculas, tildes ni espacios."""
+    return clave_nombre(a) == clave_nombre(b)
 
 
 def precio_mas_usado(precios) -> Optional[Decimal]:
@@ -36,8 +45,8 @@ def crear_desde_excel(db: Session, nombre: str, resultado: ResultadoBiblioteca) 
     El precio de referencia de cada recurso es el que más se repite en sus líneas (así se ve en las pestañas de
     Materiales, Mano de obra y Equipo)."""
     bib = Biblioteca(nombre=nombre, prioridad=siguiente_prioridad(db))
-    catalogo: dict[tuple[str, str], Recurso] = {}
-    precios_vistos: dict[tuple[str, str], list] = {}
+    catalogo: dict[tuple[str, str, str], Recurso] = {}
+    precios_vistos: dict[tuple[str, str, str], list] = {}
     for a in resultado.apus:
         apu = Apu(
             codigo=a.codigo, nombre=a.nombre, nombre_normalizado=_nombre_normalizado(a.nombre),
@@ -45,10 +54,10 @@ def crear_desde_excel(db: Session, nombre: str, resultado: ResultadoBiblioteca) 
         )
         for l in a.lineas:
             unidad_l = l.unidad or unidad_por_defecto(l.tipo)  # mano de obra y equipo sin unidad: horas
-            clave = (l.tipo, _nombre_normalizado(l.recurso) or l.recurso.lower())
+            clave = (l.tipo, clave_nombre(l.recurso), normalizar_unidad(unidad_l))  # mismo nombre en otra unidad = otro recurso
             recurso = catalogo.get(clave)
             if recurso is None:
-                recurso = Recurso(tipo=l.tipo, nombre=l.recurso, nombre_normalizado=clave[1], unidad=unidad_l)
+                recurso = Recurso(tipo=l.tipo, nombre=l.recurso, nombre_normalizado=_nombre_normalizado(l.recurso) or l.recurso.lower(), unidad=unidad_l)
                 catalogo[clave] = recurso
                 bib.recursos.append(recurso)
             precios_vistos.setdefault(clave, []).append(l.precio_unitario)

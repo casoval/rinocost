@@ -7,7 +7,9 @@ from sqlalchemy import select
 
 from ..db.models import Apu, ApuLinea, Recurso
 from ..importers.b1_parser import normalizar_unidad
+from ..importers.simbolos import clave_nombre
 from . import editor_biblioteca as ed
+from .bibliotecas import mismo_nombre
 
 UMBRAL = 0.8
 
@@ -22,7 +24,7 @@ def _txt(v):
 
 def clave(l) -> str:
     """Mismo recurso con otro precio = otra fila, para decidir cada precio por separado."""
-    return f"{l.tipo}|{ed._nn(l.descripcion[:200])}|{l.unidad.lower()}|{_txt(l.precio_unitario)}"
+    return f"{l.tipo}|{clave_nombre(l.descripcion[:200])}|{normalizar_unidad(l.unidad)}|{_txt(l.precio_unitario)}"
 
 
 def _parecido(nombre, candidatos):
@@ -42,7 +44,7 @@ def _items(proyecto, ids):
 def _item_existente(b, item):
     n = ed._nn(item.descripcion[:300])
     misma = [a for a in b.apus if a.unidad_normalizada == normalizar_unidad(item.unidad)]
-    exacto = next((a for a in misma if a.nombre_normalizado == n), None)
+    exacto = next((a for a in misma if a.nombre_normalizado == n and mismo_nombre(a.nombre, item.descripcion[:300])), None)  # «TUBO 32 mm» no es «TUBO 400 mm»
     if exacto is not None:
         return "existe", exacto
     p = _parecido(n, misma)

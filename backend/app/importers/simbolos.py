@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from functools import lru_cache
 
 _ESPACIOS = {"\u00a0", "\u2007", "\u202f", "\u2009", "\u2002", "\u2003", "\u2004", "\u2005", "\u2006", "\u200a", "\u3000",
              "\t", "\n", "\r", "\v", "\f"}
@@ -45,6 +46,7 @@ _SIGNOS = [
 ]
 
 
+@lru_cache(maxsize=100_000)
 def clave_nombre(texto: str) -> str:
     """Letras y números en minúscula y sin tildes, pero conservando lo que distingue ítems."""
     t = unicodedata.normalize("NFD", limpiar(texto).lower())

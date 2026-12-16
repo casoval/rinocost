@@ -18,7 +18,7 @@ from ..db.models import Apu, ApuLinea, Biblioteca, GrupoApu, Recurso
 from ..importers.b1_parser import normalizar_unidad
 from ..matching import LineaApuNueva, costo_unitario
 from . import unidades
-from .bibliotecas import _nombre_normalizado, siguiente_prioridad
+from .bibliotecas import _nombre_normalizado, mismo_nombre, siguiente_prioridad
 
 TIPOS_RECURSO = ("material", "mano_obra", "equipo")
 ORIGENES = ("biblioteca", "medido", "calculado", "similar", "comunitario", "referencial", "manual", "pendiente")
@@ -146,7 +146,7 @@ def listar_recursos(db: Session, b: Biblioteca, tipo: Optional[str] = None, q: O
 def _buscar_recurso(b: Biblioteca, tipo: str, nombre: str, unidad: str) -> Optional[Recurso]:
     nn, uk = _nn(nombre), normalizar_unidad(unidad)
     for r in b.recursos:
-        if r.tipo == tipo and r.nombre_normalizado == nn and normalizar_unidad(r.unidad) == uk:
+        if r.tipo == tipo and r.nombre_normalizado == nn and normalizar_unidad(r.unidad) == uk and mismo_nombre(r.nombre, nombre):
             return r
     return None
 
