@@ -21,6 +21,7 @@ from . import excel_biblioteca
 from ..db.models import Apu, ApuLinea, Biblioteca, Recurso
 from ..importers.biblioteca_excel import COLUMNAS, ResultadoBiblioteca, hoja_recursos
 from ..importers.b1_parser import normalizar_unidad
+from ..importers.simbolos import clave_nombre as _clave_nombre
 from ..matching import LineaApuNueva, costos_directos
 from .bibliotecas import costo_apu as costos_directos_apu
 from ..matching.apu_modos import unidad_por_defecto
@@ -140,17 +141,28 @@ def agregar_recursos(db: Session, destino: Biblioteca, resultado: ResultadoBibli
     """Hoja «Recursos»: crea los que faltan y completa los datos vacíos. A un recurso que YA estaba (`previos`) no se le cambia
     el precio ni la fecha. Devuelve (recursos nuevos sin ítem, avisos)."""
     agregados, avisos = 0, []
+    # Índice por (tipo, nombre exacto): antes se recorría TODA la lista de recursos por cada fila (cuadrático) y se consultaba la
+    # unidad a la base una vez por recurso.
+    indice: dict[tuple[str, str], list[Recurso]] = {}
+    for y in destino.recursos:
+        indice.setdefault((y.tipo, _clave_nombre(y.nombre)), []).append(y)
+    unidades_vistas: set[tuple[str, str]] = set()
     for x in resultado.recursos:
         unidad = x.unidad or unidad_por_defecto(x.tipo)
+        nn = _nombre_normalizado(x.nombre) or x.nombre.lower()
+        candidatos = indice.get((x.tipo, _clave_nombre(x.nombre)), ())
         if x.unidad:
-            r = _recurso_en(destino, x.tipo, x.nombre, unidad)
+            uk = normalizar_unidad(unidad)
+            r = next((y for y in candidatos if y.nombre_normalizado == (_nombre_normalizado(x.nombre) or x.nombre.lower()) and normalizar_unidad(y.unidad) == uk), None)
         else:
-            nn = _nombre_normalizado(x.nombre) or x.nombre.lower()
-            r = next((y for y in destino.recursos if y.tipo == x.tipo and y.nombre_normalizado == nn and mismo_nombre(y.nombre, x.nombre)), None)
+            r = next((y for y in candidatos if y.nombre_normalizado == nn), None)
         if r is None:
             r = Recurso(tipo=x.tipo, nombre=x.nombre[:200], nombre_normalizado=_nombre_normalizado(x.nombre) or x.nombre.lower(), unidad=unidad)
             destino.recursos.append(r)
-            unidades.registrar(db, x.tipo, unidad)
+            indice.setdefault((r.tipo, _clave_nombre(r.nombre)), []).append(r)
+            if (x.tipo, unidad) not in unidades_vistas:
+                unidades_vistas.add((x.tipo, unidad))
+                unidades.registrar(db, x.tipo, unidad)
             agregados += 1
         r.codigo, r.grupo = r.codigo or x.codigo, r.grupo or x.grupo
         precio = None if x.precio_unitario is None else float(x.precio_unitario)

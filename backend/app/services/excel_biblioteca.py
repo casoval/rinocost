@@ -18,7 +18,10 @@ def ruta_grupo(db, grupo_id) -> str:
     return " / ".join(partes)
 
 
-def _grupo(db, biblioteca_id, ruta):
+def _grupo(db, biblioteca_id, ruta, cache=None):
+    """`cache` (ruta → id) evita una consulta por ítem cuando muchos comparten el mismo grupo."""
+    if cache is not None and ruta in cache:
+        return cache[ruta]
     padre = None
     for nombre in [p.strip()[:200] for p in ruta.split("/") if p.strip()]:
         g = db.scalars(select(GrupoApu).where(GrupoApu.biblioteca_id == biblioteca_id, GrupoApu.padre_id == padre,
@@ -28,6 +31,8 @@ def _grupo(db, biblioteca_id, ruta):
             db.add(g)
             db.flush()
         padre = g.id
+    if cache is not None:
+        cache[ruta] = padre
     return padre
 
 
@@ -39,6 +44,7 @@ def completar(db, b, resultado, previos=frozenset(), recursos_previos=frozenset(
     for a in apus:
         if a.id not in previos:
             nuevos.setdefault((_clave(a.nombre), a.unidad_normalizada), []).append(a)
+    grupos_cache: dict[str, int | None] = {}
     for imp in resultado.apus:
         # Si dos ítems tienen el mismo nombre y unidad (duplicado real), el 1.º del Excel va con el 1.º de la base, el 2.º con el 2.º:
         # antes los dos caían en el último y el primero se quedaba sin grupo ni código.
@@ -48,7 +54,7 @@ def completar(db, b, resultado, previos=frozenset(), recursos_previos=frozenset(
             continue
         a.fecha = imp.fecha
         if imp.grupo:
-            a.grupo_id = _grupo(db, b.id, imp.grupo)
+            a.grupo_id = _grupo(db, b.id, imp.grupo, grupos_cache)
         for dato, linea in zip(imp.lineas, a.lineas):
             r = linea.recurso
             linea.fecha_precio = dato.fecha

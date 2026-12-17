@@ -1,3 +1,5 @@
+import logging
+import time
 from pathlib import Path
 from datetime import date
 from typing import Annotated, Optional
@@ -25,6 +27,7 @@ from ..services import editor_biblioteca as ed
 from ..services import excel_biblioteca, intercambio
 from .subida import leer_biblioteca_subida
 
+_log = logging.getLogger("uvicorn.error")  # uvicorn muestra INFO por defecto
 router = APIRouter(prefix="/bibliotecas", tags=["bibliotecas"])
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -45,13 +48,20 @@ def plantilla():
 def importar_excel(archivo: UploadFile = File(...), nombre: Optional[str] = Form(None), fecha: Optional[date] = Form(None),
                    db: Session = Depends(get_db)):
     """`fecha`: la que se pone a lo que el Excel trae sin fecha (si no se envía, la de hoy)."""
+    t0 = time.perf_counter()
     resultado = leer_biblioteca_subida(archivo)
+    t1 = time.perf_counter()
     aplicar_fecha(resultado, fecha or date.today())
     titulo = (nombre or "").strip() or Path(archivo.filename or "Biblioteca").stem
     biblioteca = srv.crear_desde_excel(db, titulo, resultado)
+    t2 = time.perf_counter()
     excel_biblioteca.completar(db, biblioteca, resultado)
+    t3 = time.perf_counter()
     _, avisos = intercambio.agregar_recursos(db, biblioteca, resultado)
+    t4 = time.perf_counter()
     resultado.alertas.extend(AlertaFila("advertencia", "recurso_con_otro_precio", m) for m in avisos)
+    _log.info("importar-excel %s: %d ítems, %d recursos | leer %.1fs, crear %.1fs, completar %.1fs, recursos %.1fs, total %.1fs",
+              archivo.filename, len(resultado.apus), len(resultado.recursos), t1 - t0, t2 - t1, t3 - t2, t4 - t3, t4 - t0)
     return ImportacionBibliotecaOut(
         biblioteca=srv.a_biblioteca_out(biblioteca),
         alertas=[AlertaFilaOut(nivel=a.nivel, codigo=a.codigo, mensaje=a.mensaje, fila=a.fila) for a in resultado.alertas],
