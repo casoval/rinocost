@@ -230,11 +230,15 @@ def precargar_arbol(p: Proyecto) -> None:
         selectinload(Proyecto.columnas),
         selectinload(Proyecto.modulos).selectinload(Modulo.items).options(
             selectinload(Item.especificacion), selectinload(Item.requisitos), selectinload(Item.datos_tecnicos),
-            selectinload(Item.apu).selectinload(Apu.lineas),
+            selectinload(Item.apu).selectinload(Apu.lineas).selectinload(ApuLinea.recurso),
         ),
     )).unique().all()
     # APU y bibliotecas de origen (de donde se copió cada APU): una sola consulta cada uno, así `session.get` los halla ya cargados.
-    origenes = {it.apu.origen_apu_id for m in p.modulos for it in m.items if it.apu is not None and it.apu.origen_apu_id is not None}
+    precargar_origenes(db, [it for m in p.modulos for it in m.items])
+
+
+def precargar_origenes(db: Session, items: list[Item]) -> None:
+    origenes = {it.apu.origen_apu_id for it in items if it.apu is not None and it.apu.origen_apu_id is not None}
     if origenes:
         from ..db.models import Biblioteca
         cargados = list(db.scalars(select(Apu).where(Apu.id.in_(origenes))).all())

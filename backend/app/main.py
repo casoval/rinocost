@@ -16,7 +16,7 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import FileResponse, JSONResponse
 
 from .api import (admin, admin_ia, ia as api_ia, ia_llamada as api_ia_llamada, archivos, auth, bibliotecas, bim, bim_vinculos, comunidad, configuracion, confirmaciones, equivalencias, foro, modelos,
-                  planes as api_planes, plantillas, proyectos, rendimientos, unidades)
+                  planes as api_planes, plantillas, proyectos, conjuntos, rendimientos, unidades)
 from .api.subida import leer_b1_subido
 from .auth.dependencias import usuario_actual
 from .db.alcance import ErrorAislamiento
@@ -56,7 +56,7 @@ async def _validacion(request: Request, exc: RequestValidationError):
 
 # Todo lo demás exige haber iniciado sesión; cada petición ve solo los datos de su dueño (db/alcance.py).
 _protegido = [Depends(usuario_actual)]
-for _router in (proyectos.router, bim.router, bim_vinculos.router, plantillas.router, bibliotecas.router, modelos.router, archivos.router,
+for _router in (conjuntos.router, proyectos.router, bim.router, bim_vinculos.router, plantillas.router, bibliotecas.router, modelos.router, archivos.router,
                 configuracion.router, unidades.router, equivalencias.router, confirmaciones.router, rendimientos.router, api_planes.router, api_ia.router):
     app.include_router(_router, dependencies=_protegido)
 app.include_router(api_ia_llamada.router)  # WebSocket de voz: comprueba sesión y origen por su cuenta

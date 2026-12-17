@@ -17,6 +17,7 @@ from typing import Any, Optional
 from openpyxl import Workbook
 from openpyxl.worksheet.properties import PageSetupProperties
 from openpyxl.comments import Comment
+from openpyxl.formatting.rule import FormulaRule
 from openpyxl.cell.cell import MergedCell
 from openpyxl.drawing.image import Image as ImagenXlsx
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -294,7 +295,53 @@ def _hoja_propia(wb: Workbook, p: dict) -> None:
             ws.column_dimensions[letra_de[c["clave"]]].hidden = True  # la usa una fórmula visible, pero la persona la había ocultado
     for v in aux:
         ws.column_dimensions[letra_aux[nombre(v)]].hidden = True
+    for c in cols:
+        _colorear(ws, c, letra_de[c["clave"]], items_con_filas)
     ws.freeze_panes = "C6"
+
+
+_RELLENOS = {"rojo": "F8CBC6", "naranja": "FBD9B5", "amarillo": "FFEF9E", "verde": "C9E9C0", "azul": "C5DDF7", "gris": "DDDDDD"}
+
+
+def _condicion_excel(c: dict, regla: dict, x: str) -> str:
+    """La regla de color de la aplicación escrita como condición de Excel sobre la celda x."""
+    tipo, op = c["tipo"], regla["op"]
+    texto = lambda t: '"' + t.replace('"', '""') + '"'  # noqa: E731
+    if op == "vacio":
+        return f'LEN({x}&"")=0'
+    if op == "no_vacio":
+        return f'LEN({x}&"")>0'
+    if tipo == "casilla":
+        return f'{x}="Sí"' if regla["valor"] == "si" else f'{x}<>"Sí"'
+    if op == "contiene":
+        patron = regla["valor"].replace("~", "~~").replace("*", "~*").replace("?", "~?")
+        return f'ISNUMBER(SEARCH({texto(patron)},{x}&""))'
+
+    def numero(v: str) -> str:
+        if tipo == "fecha":
+            a, m, d = v.split("-")
+            return f"DATE({int(a)},{int(m)},{int(d)})"
+        return str(Decimal(v) / 100) if tipo == "porcentaje" else v  # en Excel un porcentaje es una fracción
+
+    es_numero = tipo in ("numero", "moneda", "porcentaje", "fecha", "formula")
+    if op == "igual":
+        if es_numero:
+            try:
+                return f"AND(ISNUMBER({x}),{x}={numero(regla['valor'])})"
+            except ArithmeticError:  # fórmula comparada con un texto
+                pass
+        return f"{x}={texto(regla['valor'])}"
+    if op == "entre":
+        return f"AND(ISNUMBER({x}),{x}>={numero(regla['valor'])},{x}<={numero(regla['valor2'])})"
+    return f"AND(ISNUMBER({x}),{x}{'>' if op == 'mayor' else '<'}{numero(regla['valor'])})"
+
+
+def _colorear(ws, c: dict, letra: str, tramos: list[tuple[int, int]]) -> None:
+    for a, b in tramos:
+        for regla in c["config"].get("reglas", []):
+            relleno = PatternFill("solid", start_color=_RELLENOS[regla["color"]], end_color=_RELLENOS[regla["color"]])
+            ws.conditional_formatting.add(f"{letra}{a}:{letra}{b}",
+                                          FormulaRule(formula=[_condicion_excel(c, regla, f"{letra}{a}")], fill=relleno, stopIfTrue=True))
 
 
 def _formato_extra(c: dict) -> str:

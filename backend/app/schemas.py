@@ -265,6 +265,13 @@ class CambioItemOut(BaseModel):
     antes_total: Optional[str] = None
 
 
+class CambioLineasOut(BaseModel):
+    """Respuesta corta al editar o restablecer una línea (?parcial=true): solo los ítems que cambiaron y ese recurso."""
+    parcial: Literal[True] = True
+    cambios: list[CambioItemOut]
+    recursos: list[RecursoProyectoOut]
+
+
 class ProyectoResumen(BaseModel):
     id: int
     modalidad: str = "fisica"

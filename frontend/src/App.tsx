@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { type CambioItem, api, mensajeDe } from './api';
+import { type CambioItem, type CambioLineas, api, mensajeDe } from './api';
 import { aplicarCambioItem } from './cambioItem';
 import { mostrarInformeDeImportacion } from './informeImportacion';
 import { Bibliotecas } from './components/Bibliotecas';
@@ -252,7 +252,7 @@ export default function App() {
     recargar().catch(() => undefined);
   }
 
-  function itemCambiado(c: CambioItem | ProyectoOut) {
+  function itemCambiado(c: CambioItem | CambioLineas | ProyectoOut) {
     setActual((p) => (p ? aplicarCambioItem(p, c) : p));  // sobre el estado más reciente: dos ediciones seguidas no se pisan
   }
   // El total de la lista de proyectos sigue al del proyecto abierto, sin volver a pedir las listas.

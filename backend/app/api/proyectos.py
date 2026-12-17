@@ -9,7 +9,7 @@ from ..services import llevar
 from ..db.models import Biblioteca, Item, Modulo, Proyecto
 from ..db.session import get_db
 from ..schemas import (
-    CambioItemOut,
+    CambioItemOut, CambioLineasOut,
     ApuLibreOut, ItemMoverIn, MoverIn, ProyectoDuplicarIn, ItemEditIn, ItemNuevoIn, ItemsDeBibliotecaIn, ModuloEditIn, ModuloIn, ProyectoDatosIn, ProyectoNuevoIn,
     ColumnaEditIn, ColumnaMoverIn, ColumnaNuevaIn, ExtrasIn, FormulaAyudaOut, FormulaProbarIn, FormulaProbarOut, PegarExtrasIn,
     AjusteAplicadoOut, AjusteIn, AjusteOut, PlanPdfOut, AgregarDesdeApuIn, AgregarOut, CompletarOut, OmitirIn, PreguntasOut, RespuestaIn, RespuestaOut, AgregarRecursoIn, ApuBusquedaOut, CandidatoOut, RecursoBusquedaOut, CronogramaIn, CronogramaOut, CronogramaPdfIn, ExportarIn, LineaEditIn, LineaNuevaIn, LineaRestablecerIn, PrecioIn, PrecioRecursoIn, ProyectoOut, CodigoSicoesIn, NumeracionIn, LlevarABibliotecaIn, ProyectoResumen, VincularAutoIn,
@@ -498,20 +498,38 @@ def pegar_extras(proyecto_id: int, datos: PegarExtrasIn, db: Session = Depends(g
     return srv.a_proyecto_out(proyecto)
 
 
-@router.patch("/apu-lineas/{linea_id}", response_model=ProyectoOut)
-def editar_linea(linea_id: int, datos: LineaEditIn, db: Session = Depends(get_db)):
+def _editar_linea(db: Session, linea_id: int, parcial: bool, cambiar):
+    """Aplica un cambio de línea. Con `parcial` devuelve solo los ítems que cambiaron y el recurso; sin él, el proyecto entero."""
+    if not parcial:
+        return _proyecto_actualizado(db, _convertir_errores(cambiar))
+    proyecto_id, clave, items = _convertir_errores(lambda: apu_srv.items_con_el_recurso_de(db, linea_id))
+    srv.precargar_origenes(db, items)
+    antes = {it.id: srv.a_item_out(it) for it in items}
+    _convertir_errores(cambiar)
+    # Con columnas fórmula puede cambiar cualquier fila: se manda todo.
+    if columnas_srv.tiene_formulas(db.get(Proyecto, proyecto_id)):
+        return _proyecto_actualizado(db, proyecto_id)
+    cambios = []
+    for it in items:
+        previo = antes[it.id]
+        if srv.a_item_out(it) != previo:
+            cambios.append(srv.cambio_de_item(it, (previo.semaforo, previo.total)))
+    return CambioLineasOut(cambios=cambios, recursos=apu_srv.recursos_de_items(items, solo=clave))
+
+
+@router.patch("/apu-lineas/{linea_id}", response_model=Union[CambioLineasOut, ProyectoOut])
+def editar_linea(linea_id: int, datos: LineaEditIn, parcial: bool = False, db: Session = Depends(get_db)):
     """Cambia la cantidad (rendimiento o consumo por unidad del ítem), el precio, la unidad o el origen de una línea."""
     cambios = datos.model_dump(exclude_unset=True)
     aplicar = cambios.pop("aplicar_precio_a_recurso", True)
-    proyecto_id = _convertir_errores(lambda: apu_srv.editar_linea(db, linea_id, cambios, aplicar))
-    return _proyecto_actualizado(db, proyecto_id)
+    return _editar_linea(db, linea_id, parcial, lambda: apu_srv.editar_linea(db, linea_id, cambios, aplicar))
 
 
-@router.post("/apu-lineas/{linea_id}/restablecer", response_model=ProyectoOut)
-def restablecer_linea(linea_id: int, datos: LineaRestablecerIn, db: Session = Depends(get_db)):
+@router.post("/apu-lineas/{linea_id}/restablecer", response_model=Union[CambioLineasOut, ProyectoOut])
+def restablecer_linea(linea_id: int, datos: LineaRestablecerIn, parcial: bool = False, db: Session = Depends(get_db)):
     """Devuelve la cantidad y/o el precio de una línea al valor por defecto (biblioteca, pliego o método automático)."""
-    proyecto_id = _convertir_errores(lambda: apu_srv.restablecer_linea(db, linea_id, datos.campos, datos.aplicar_precio_a_recurso))
-    return _proyecto_actualizado(db, proyecto_id)
+    return _editar_linea(db, linea_id, parcial,
+                         lambda: apu_srv.restablecer_linea(db, linea_id, datos.campos, datos.aplicar_precio_a_recurso))
 
 
 @router.delete("/apu-lineas/{linea_id}", response_model=ProyectoOut)

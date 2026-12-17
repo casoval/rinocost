@@ -20,3 +20,14 @@ describe('aplicarCambioItem', () => {
     expect(r.resumen_confianza).toEqual({ items: { verde: 1, sin_precio: 1 }, montos: { verde: '0.20' } });
   });
 });
+
+describe('aplicarCambioItem con líneas', () => {
+  it('cambia varios ítems a la vez y el recurso tocado', () => {
+    const base = { ...proyecto, recursos: [{ clave: 'a', precio: '1' }, { clave: 'b', precio: '2' }] };
+    const cambio = (id: number) => ({ item: item(id, '1.00', 'verde') as never, antes_semaforo: 'verde', antes_total: id === 1 ? '0.10' : '0.20' });
+    const r = aplicarCambioItem(base as never, { parcial: true, cambios: [cambio(1), cambio(2)], recursos: [{ clave: 'b', precio: '9' }] as never }) as unknown as typeof base;
+    expect(r.total).toBe('2.00');
+    expect(r.resumen_confianza.montos.verde).toBe('2.00');
+    expect(r.recursos).toEqual([{ clave: 'a', precio: '1' }, { clave: 'b', precio: '9' }]);
+  });
+});

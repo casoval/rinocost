@@ -155,7 +155,13 @@ export interface ConfigColumna {
   opciones?: string[]; // solo listas
   formula?: string; // solo fórmulas (sin el «=» inicial)
   formato?: 'numero' | 'moneda' | 'porcentaje'; // solo fórmulas: cómo se muestra un resultado numérico
+  reglas?: ReglaColor[]; // colorear celdas según su valor
 }
+
+export type ColorRegla = 'rojo' | 'naranja' | 'amarillo' | 'verde' | 'azul' | 'gris';
+export type OpRegla = 'mayor' | 'menor' | 'igual' | 'entre' | 'contiene' | 'vacio' | 'no_vacio';
+export interface ReglaColor { op: OpRegla; color: ColorRegla; valor?: string; valor2?: string }
+export interface ConjuntoColumnas { id: number; nombre: string; creado_en: string; columnas: string[] }
 
 /** Columna propia del presupuesto: auxiliar, no entra en ningún precio ni total. */
 export interface ColumnaOut {

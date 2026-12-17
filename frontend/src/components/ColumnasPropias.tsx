@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { esCalculada, esNumerica, TIPOS_COLUMNA, tipoCompatible } from '../columnas';
-import type { ColumnaOut, ConfigColumna, TipoColumna, TotalColumna } from '../types';
+import type { ColumnaOut, ConfigColumna, ReglaColor, TipoColumna, TotalColumna } from '../types';
 import { EditorFormula } from './EditorFormula';
+import { EditorReglas } from './EditorReglas';
+import { FiltroColumna } from './FiltroColumna';
+import { operadoresDe } from '../reglas';
+import { filtroActivo, type Filtro, type Orden } from '../vista';
 import { Ventana } from './Ventana';
 import './columnas.css';
 
@@ -68,11 +72,12 @@ interface MenuColumnasProps {
   columnas: ColumnaOut[];
   ocupado: boolean;
   onNueva: () => void;
+  onConjuntos: () => void;
   onVisible: (c: ColumnaOut, visible: boolean) => void;
 }
 
 /** Botón «Columnas»: muestra u oculta cada columna propia y crea una nueva. */
-export function MenuColumnas({ columnas, ocupado, onNueva, onVisible }: MenuColumnasProps) {
+export function MenuColumnas({ columnas, ocupado, onNueva, onConjuntos, onVisible }: MenuColumnasProps) {
   const [abierto, setAbierto] = useState(false);
   const boton = useRef<HTMLButtonElement>(null);
   const cerrar = useCallback(() => setAbierto(false), []);
@@ -95,6 +100,7 @@ export function MenuColumnas({ columnas, ocupado, onNueva, onVisible }: MenuColu
             </label>
           ))}
           <button type="button" role="menuitem" className="menu-opcion menu-nueva" disabled={ocupado} onClick={() => { cerrar(); onNueva(); }}>＋ Nueva columna…</button>
+          <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado} onClick={() => { cerrar(); onConjuntos(); }}>Conjuntos guardados…</button>
         </MenuFlotante>
       )}
     </>
@@ -112,9 +118,13 @@ interface EncabezadoProps {
   onMover: (direccion: 'izquierda' | 'derecha') => void;
   onOcultar: () => void;
   onBorrar: () => void;
+  orden: Orden['dir'] | null; // cómo está ordenando esta columna la vista
+  filtro: Filtro | undefined;
+  onOrdenar: (dir: Orden['dir'] | null) => void;
+  onFiltrar: (f: Filtro | undefined) => void;
 }
 
-export function EncabezadoColumna({ columna, primera, ultima, ocupado, onEditar, onMover, onOcultar, onBorrar }: EncabezadoProps) {
+export function EncabezadoColumna({ columna, primera, ultima, ocupado, onEditar, onMover, onOcultar, onBorrar, orden, filtro, onOrdenar, onFiltrar }: EncabezadoProps) {
   const [abierto, setAbierto] = useState(false);
   const boton = useRef<HTMLButtonElement>(null);
   const cerrar = useCallback(() => setAbierto(false), []);
@@ -124,12 +134,18 @@ export function EncabezadoColumna({ columna, primera, ultima, ocupado, onEditar,
       <div className="col-extra-cab">
         <span className="col-extra-titulo" title={esCalculada(columna) ? `${columna.titulo} = ${columna.config.formula ?? ''}` : columna.titulo}>
           {esCalculada(columna) && <i className="marca-fx" aria-label="Columna calculada">ƒx</i>}{columna.titulo}
+          {orden && <span className="marca-vista" aria-label={orden === 'asc' ? 'Ordenada de menor a mayor' : 'Ordenada de mayor a menor'}> {orden === 'asc' ? '▲' : '▼'}</span>}
+          {filtroActivo(filtro) && <span className="marca-vista" aria-label="Filtrada"> ⏷</span>}
         </span>
         <button ref={boton} type="button" className="col-menu-boton" aria-haspopup="menu" aria-expanded={abierto}
                 aria-label={`Opciones de la columna ${columna.titulo}`} onClick={() => setAbierto((a) => !a)}>⋯</button>
       </div>
       {abierto && (
         <MenuFlotante ancla={boton} onCerrar={cerrar} alinear="derecha">
+          <button type="button" role="menuitem" className="menu-opcion" onClick={accion(() => onOrdenar(orden === 'asc' ? null : 'asc'))}>{orden === 'asc' ? '✓ ' : ''}Ordenar de menor a mayor (A→Z)</button>
+          <button type="button" role="menuitem" className="menu-opcion" onClick={accion(() => onOrdenar(orden === 'desc' ? null : 'desc'))}>{orden === 'desc' ? '✓ ' : ''}Ordenar de mayor a menor (Z→A)</button>
+          <FiltroColumna columna={columna} filtro={filtro} onFiltrar={onFiltrar} />
+          <hr />
           <button type="button" role="menuitem" className="menu-opcion" onClick={accion(onEditar)}>{esCalculada(columna) ? 'Editar fórmula…' : 'Editar columna…'}</button>
           <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado || primera} onClick={accion(() => onMover('izquierda'))}>← Mover a la izquierda</button>
           <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado || ultima} onClick={accion(() => onMover('derecha'))}>Mover a la derecha →</button>
@@ -167,6 +183,7 @@ export function VentanaColumna({ proyectoId, columnas, inicial, onGuardar, onCer
   const [formula, setFormula] = useState(inicial?.config.formula ?? '');
   const [formato, setFormato] = useState<'numero' | 'moneda' | 'porcentaje'>(inicial?.config.formato ?? 'numero');
   const [formulaValida, setFormulaValida] = useState(inicial?.tipo === 'formula');
+  const [reglas, setReglas] = useState<ReglaColor[]>(inicial?.config.reglas ?? []);
   const [error, setError] = useState('');
   const [guardando, setGuardando] = useState(false);
   const ayuda = TIPOS_COLUMNA.find((t) => t.valor === tipo)?.ayuda ?? '';
@@ -176,6 +193,7 @@ export function VentanaColumna({ proyectoId, columnas, inicial, onGuardar, onCer
 
   function cambiarTipo(nuevo: TipoColumna) {
     setTipo(nuevo);
+    setReglas(tipoCompatible(tipo, nuevo) ? reglas : []);
     if (!editando) setTotal(nuevo === 'porcentaje' || nuevo === 'formula' ? 'ninguno' : 'suma');
   }
 
@@ -185,6 +203,7 @@ export function VentanaColumna({ proyectoId, columnas, inicial, onGuardar, onCer
     const config: ConfigColumna = { ancho: ancho === '' ? ANCHO_DEFECTO[tipo] : ancho };
     if (esNumerica(tipo)) Object.assign(config, { decimales, total });
     if (tipo === 'formula') Object.assign(config, { formula, formato, decimales, total });
+    config.reglas = reglas.filter((r) => operadoresDe({ tipo }).includes(r.op)); // [] quita las que había
     if (tipo === 'lista') config.opciones = opciones.split('\n').map((o) => o.trim()).filter(Boolean);
     try {
       setError('');
@@ -259,6 +278,7 @@ export function VentanaColumna({ proyectoId, columnas, inicial, onGuardar, onCer
             {editando && <span className="tenue nota">No puedes quitar una opción que algún ítem esté usando.</span>}
           </label>
         )}
+        <EditorReglas tipo={tipo} reglas={reglas} onCambiar={setReglas} />
         <label>Ancho de la columna
           <select className="campo" value={ancho} onChange={(e) => setAncho(e.target.value === '' ? '' : Number(e.target.value))}>
             <option value="">Según el tipo</option>

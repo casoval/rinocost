@@ -1,6 +1,6 @@
 import { meses } from '../fechas';
 import { useEffect, useRef, useState } from 'react';
-import { api, mensajeDe } from '../api';
+import { api, mensajeDe, type CambioLineas } from '../api';
 import type { HojaB2Out, ItemOut, LineaApuOut, ModoRecursos, ProyectoOut } from '../types';
 import { BuscadorApu } from './BuscadorApu';
 import { BuscadorRecurso } from './BuscadorRecurso';
@@ -49,6 +49,7 @@ interface Props {
   modo: ModoRecursos;
   bibliotecaIds: number[];
   onActualizar: (p: ProyectoOut) => void;
+  onCambioLineas: (c: CambioLineas | ProyectoOut) => void;
   /** El proyecto del ítem: con él aparece «✨ Con IA» (vincular APU y revisar rendimientos de este ítem). Sin él (o en una plantilla) no se ofrece. */
   proyecto?: ProyectoOut;
 }
@@ -92,7 +93,7 @@ function AgregarRecurso({ tipo, ocupado, onAgregar }: { tipo: LineaApuOut['tipo'
   );
 }
 
-export function DetalleItem({ item, modo, bibliotecaIds, onActualizar, proyecto }: Props) {
+export function DetalleItem({ item, modo, bibliotecaIds, onActualizar, onCambioLineas, proyecto }: Props) {
   const [buscando, setBuscando] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState('');
@@ -123,10 +124,11 @@ export function DetalleItem({ item, modo, bibliotecaIds, onActualizar, proyecto 
   }
 
   // Para las celdas: si falla, avisa arriba y relanza para que la celda vuelva a su valor anterior.
-  async function guardar(accion: () => Promise<ProyectoOut>) {
+  /** Editar o restablecer una línea: el servidor devuelve solo lo que cambió. */
+  async function guardarLinea(accion: () => Promise<CambioLineas | ProyectoOut>) {
     try {
       setError('');
-      onActualizar(await accion());
+      onCambioLineas(await accion());
     } catch (e) {
       setError(mensajeDe(e));
       throw e;
@@ -228,21 +230,21 @@ export function DetalleItem({ item, modo, bibliotecaIds, onActualizar, proyecto 
                           </td>
                           <td>
                             <CeldaTexto valor={l.unidad} etiqueta={`Unidad de ${l.descripcion}`}
-                                        onGuardar={(v) => guardar(() => api.editarLinea(l.id, { unidad: v })).then(() => undefined)} />
+                                        onGuardar={(v) => guardarLinea(() => api.editarLineaParcial(l.id, { unidad: v })).then(() => undefined)} />
                           </td>
                           <td className="num" title={l.origen_cantidad ? `Cantidad — ${l.origen_cantidad}` : undefined}>
                             <CeldaPrecio valor={l.cantidad} grupo={`cant-${item.id}`} ancho={96}
                                          etiqueta={`Cantidad de ${l.descripcion} por unidad del ítem`}
-                                         onGuardar={(v) => guardar(() => api.editarLinea(l.id, { cantidad: v })).then(() => undefined)}
+                                         onGuardar={(v) => guardarLinea(() => api.editarLineaParcial(l.id, { cantidad: v })).then(() => undefined)}
                                          valorBase={l.cantidad_base}
-                                         onRestablecer={() => guardar(() => api.restablecerLinea(l.id, ['cantidad'])).then(() => undefined)} />
+                                         onRestablecer={() => guardarLinea(() => api.restablecerLineaParcial(l.id, ['cantidad'])).then(() => undefined)} />
                           </td>
                           <td className="num" title={l.origen_precio ? `Precio — ${l.origen_precio}` : undefined}>
                             <CeldaPrecio valor={l.precio_unitario} grupo={`prec-${item.id}`} ancho={96}
                                          etiqueta={`Precio de ${l.descripcion}`}
-                                         onGuardar={(v) => guardar(() => api.editarLinea(l.id, { precio_unitario: v, aplicar_precio_a_recurso: aplicarPrecio })).then(() => undefined)}
+                                         onGuardar={(v) => guardarLinea(() => api.editarLineaParcial(l.id, { precio_unitario: v, aplicar_precio_a_recurso: aplicarPrecio })).then(() => undefined)}
                                          valorBase={l.precio_base}
-                                         onRestablecer={() => guardar(() => api.restablecerLinea(l.id, ['precio_unitario'], aplicarPrecio)).then(() => undefined)} />
+                                         onRestablecer={() => guardarLinea(() => api.restablecerLineaParcial(l.id, ['precio_unitario'], aplicarPrecio)).then(() => undefined)} />
                             {l.fecha_precio && (
                               <small className="tenue" style={{ display: 'block' }} title="Fecha del precio">
                                 {meses(l.fecha_precio) >= 6 ? `⚠ hace ${meses(l.fecha_precio)} meses` : l.fecha_precio.split('-').reverse().join('/')}
@@ -255,7 +257,7 @@ export function DetalleItem({ item, modo, bibliotecaIds, onActualizar, proyecto 
                               className="mini"
                               value={l.origen_rendimiento}
                               aria-label={`Origen del rendimiento de ${l.descripcion}`}
-                              onChange={(e) => void guardar(() => api.editarLinea(l.id, { origen_rendimiento: e.target.value })).catch(() => undefined)}
+                              onChange={(e) => void guardarLinea(() => api.editarLineaParcial(l.id, { origen_rendimiento: e.target.value })).catch(() => undefined)}
                             >
                               {ORIGENES_RENDIMIENTO.map(([valor, rotulo]) => <option key={valor} value={valor}>{rotulo}</option>)}
                               {!ORIGENES_RENDIMIENTO.some(([valor]) => valor === l.origen_rendimiento) && (

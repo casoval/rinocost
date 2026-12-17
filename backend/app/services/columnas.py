@@ -106,6 +106,61 @@ def normalizar_config(tipo: str, config: Optional[dict], anterior: Optional[dict
         if len(opciones) > MAX_OPCIONES:
             raise ValueError(f"Una lista admite hasta {MAX_OPCIONES} opciones.")
         salida["opciones"] = opciones
+    reglas = _reglas_validas(tipo, cfg.get("reglas"))
+    if reglas:
+        salida["reglas"] = reglas
+    return salida
+
+
+# ---- Colores según condiciones (solo presentación) --------------------------------------------------------------------
+
+COLORES = ("rojo", "naranja", "amarillo", "verde", "azul", "gris")
+MAX_REGLAS = 5
+_OPS_NUMERO = ("mayor", "menor", "igual", "entre", "vacio", "no_vacio")
+_OPS_TEXTO = ("igual", "contiene", "vacio", "no_vacio")
+OPERADORES = {**{t: _OPS_NUMERO for t in (*NUMERICOS, "fecha")}, "formula": (*_OPS_NUMERO, "contiene"),
+              "texto": _OPS_TEXTO, "texto_largo": _OPS_TEXTO, "lista": _OPS_TEXTO, "casilla": ("igual",)}
+
+
+def _reglas_validas(tipo: str, reglas: Any) -> list[dict]:
+    """Reglas «si la celda cumple X, píntala de color Y». Vale la primera que se cumpla. No cambian ningún valor."""
+    if not reglas:
+        return []
+    if not isinstance(reglas, list) or len(reglas) > MAX_REGLAS:
+        raise ValueError(f"Cada columna admite hasta {MAX_REGLAS} reglas de color.")
+
+    def valor(v: Any) -> str:
+        t = str("" if v is None else v).strip()
+        if not t or len(t) > 100:
+            raise ValueError("Cada regla de color necesita un valor (hasta 100 caracteres).")
+        if tipo in NUMERICOS:
+            return _a_texto_decimal(_decimal(t, "regla de color"))
+        if tipo == "fecha":
+            return _fecha(t, "regla de color")
+        if tipo == "casilla":
+            if t.casefold() not in ("si", "sí", "no"):
+                raise ValueError("En una casilla la regla solo puede ser «sí» o «no».")
+            return "no" if t.casefold() == "no" else "si"
+        return t
+
+    salida = []
+    for r in reglas:
+        if not isinstance(r, dict) or r.get("color") not in COLORES or r.get("op") not in OPERADORES.get(tipo, ()):
+            raise ValueError("Hay una regla de color no válida para este tipo de columna.")
+        limpia = {"op": r["op"], "color": r["color"]}
+        if r["op"] not in ("vacio", "no_vacio"):
+            v = r.get("valor")
+            # en una fórmula, mayor/menor/entre comparan números
+            if tipo == "formula" and r["op"] in ("mayor", "menor", "entre"):
+                v = _a_texto_decimal(_decimal(v, "regla de color"))
+            limpia["valor"] = valor(v)
+        if r["op"] == "entre":
+            v2 = r.get("valor2")
+            limpia["valor2"] = _a_texto_decimal(_decimal(v2, "regla de color")) if tipo == "formula" else valor(v2)
+            a, b = limpia["valor"], limpia["valor2"]
+            if (a > b) if tipo == "fecha" else (Decimal(a) > Decimal(b)):
+                limpia["valor"], limpia["valor2"] = b, a
+        salida.append(limpia)
     return salida
 
 

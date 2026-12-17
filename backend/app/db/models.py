@@ -170,7 +170,7 @@ class RequisitoRecurso(Base):
     pagina: Mapped[int] = mapped_column(Integer)
     fragmento: Mapped[str] = mapped_column(Text)
     estado: Mapped[str] = mapped_column(String(20), default="pendiente")  # pendiente | vinculado | confirmado | descartado
-    recurso_id: Mapped[Optional[int]] = mapped_column(ForeignKey("recurso.id", ondelete="SET NULL"))
+    recurso_id: Mapped[Optional[int]] = mapped_column(ForeignKey("recurso.id", ondelete="SET NULL"), index=True)
 
 
 class DatoTecnicoItem(Base):
@@ -256,7 +256,7 @@ class GrupoApu(Base):
     __tablename__ = "grupo_apu"
     id: Mapped[int] = mapped_column(primary_key=True)
     biblioteca_id: Mapped[int] = mapped_column(ForeignKey("biblioteca.id", ondelete="CASCADE"), index=True)
-    padre_id: Mapped[Optional[int]] = mapped_column(ForeignKey("grupo_apu.id", ondelete="SET NULL"))
+    padre_id: Mapped[Optional[int]] = mapped_column(ForeignKey("grupo_apu.id", ondelete="SET NULL"), index=True)
     nombre: Mapped[str] = mapped_column(String(200))
     orden: Mapped[int] = mapped_column(Integer, default=0)
 
@@ -280,7 +280,7 @@ class Apu(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     biblioteca_id: Mapped[Optional[int]] = mapped_column(ForeignKey("biblioteca.id", ondelete="CASCADE"), index=True)
     proyecto_id: Mapped[Optional[int]] = mapped_column(ForeignKey("proyecto.id", ondelete="CASCADE"), index=True)
-    origen_apu_id: Mapped[Optional[int]] = mapped_column(ForeignKey("apu.id", ondelete="SET NULL"))
+    origen_apu_id: Mapped[Optional[int]] = mapped_column(ForeignKey("apu.id", ondelete="SET NULL"), index=True)
     codigo: Mapped[Optional[str]] = mapped_column(String(40))
     nombre: Mapped[str] = mapped_column(String(300))
     nombre_normalizado: Mapped[str] = mapped_column(String(300), default="", index=True)
@@ -359,7 +359,7 @@ class Equivalencia(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     usuario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"), index=True)  # dueño; None = sin dueño (aún no asignado)
     clave: Mapped[str] = mapped_column(String(400), index=True)
-    apu_id: Mapped[int] = mapped_column(ForeignKey("apu.id", ondelete="CASCADE"))
+    apu_id: Mapped[int] = mapped_column(ForeignKey("apu.id", ondelete="CASCADE"), index=True)
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
 
 
@@ -400,6 +400,18 @@ class PerfilCostos(Base):
     nombre: Mapped[str] = mapped_column(String(120))
     descripcion: Mapped[Optional[str]] = mapped_column(Text)
     definicion: Mapped[dict] = mapped_column(JSON)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+
+
+class ConjuntoColumnas(Base):
+    """Juego de columnas propias (sin valores) que la persona guarda para usarlo en otros proyectos."""
+
+    __tablename__ = "conjunto_columnas"
+    __table_args__ = (UniqueConstraint("usuario_id", "nombre", name="uq_conjunto_columnas_usuario_nombre"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"), index=True)
+    nombre: Mapped[str] = mapped_column(String(80))
+    columnas: Mapped[list] = mapped_column(JSON)  # [{titulo, tipo, config}]
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
 
 

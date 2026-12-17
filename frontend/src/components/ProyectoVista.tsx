@@ -1,7 +1,7 @@
 import './plantillas.css';
 import { useCinta, type GrupoCinta, type IconoCinta } from '../cintaContexto';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { type CambioItem, api, mensajeDe } from '../api';
+import { type CambioItem, type CambioLineas, api, mensajeDe } from '../api';
 import type { BibliotecaOut, ColumnaOut, ModoRecursos, ProyectoDatos, ProyectoOut, ModeloCostos, RecursoProyectoOut, ValorExtra } from '../types';
 import type { SugerenciaCronograma } from '../tiposIa';
 import { CeldaPrecio } from './CeldaPrecio';
@@ -10,6 +10,9 @@ import { CeldaTotal } from './CeldaTotal';
 import { CeldaExtra } from './CeldaExtra';
 import { EncabezadoColumna, MenuColumnas, VentanaColumna, type DatosColumna } from './ColumnasPropias';
 import { esCalculada, visibles } from '../columnas';
+import { colorDe } from '../reglas';
+import { filtroActivo, ordenar, pasa, type Filtros, type Orden } from '../vista';
+import { VentanaConjuntos } from './ConjuntosColumnas';
 import { ModeloProyecto } from './ModeloProyecto';
 import { AjustePresupuesto } from './AjustePresupuesto';
 import { ConflictosRupe } from './ConflictosRupe';
@@ -64,7 +67,7 @@ interface Props {
   modelos: ModeloCostos[];
   onModelosCambiaron: () => void;
   onActualizar: (p: ProyectoOut) => void;
-  onCambioItem: (c: CambioItem | ProyectoOut) => void;
+  onCambioItem: (c: CambioItem | CambioLineas | ProyectoOut) => void;
   onBorrar: () => void;
   onDuplicar: () => void;
   onGuardarPlantilla: () => void;
@@ -121,6 +124,29 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   const [moduloActivo, setModuloActivo] = useState<number | null>(proyecto.modulos[0]?.id ?? null);
 
   const [ventanaColumna, setVentanaColumna] = useState<ColumnaOut | 'nueva' | null>(null); // crear o editar una columna propia
+
+  const [verConjuntos, setVerConjuntos] = useState(false);
+  // Filtros y orden por columnas propias: son de la vista, no se guardan.
+  const [vista, setVista] = useState<{ proyecto: number; orden: Orden | null; filtros: Filtros }>({ proyecto: proyecto.id, orden: null, filtros: {} });
+  const { orden: ordenVista, filtros } = vista.proyecto === proyecto.id ? vista : { orden: null, filtros: {} as Filtros };
+  const ponerOrden = (o: Orden | null) => setVista({ proyecto: proyecto.id, orden: o, filtros });
+  const ponerFiltros = (f: Filtros) => setVista({ proyecto: proyecto.id, orden: ordenVista, filtros: f });
+  // Se calcula al cambiar el criterio (o al entrar y salir ítems), no al editar un valor: como en Excel, la fila no salta mientras escribes.
+  const columnasFiltradas = visibles(proyecto.columnas ?? []).filter((c) => filtroActivo(filtros[c.clave]));
+  const columnaOrden = visibles(proyecto.columnas ?? []).find((c) => c.clave === ordenVista?.clave);
+  const firmaVista = JSON.stringify([proyecto.id, columnaOrden ? ordenVista : null, columnasFiltradas.map((c) => [c.clave, filtros[c.clave]]),
+    proyecto.modulos.map((m) => [m.id, m.items.map((i) => i.id)])]);
+  const { ocultos, rango } = useMemo(() => {
+    const ocultos = new Set<number>();
+    const rango = new Map<number, number>();
+    for (const m of proyecto.modulos) {
+      for (const it of m.items) if (!columnasFiltradas.every((c) => pasa(it, c, filtros[c.clave]))) ocultos.add(it.id);
+      if (columnaOrden && ordenVista) ordenar(m.items, columnaOrden, ordenVista.dir).forEach((it, i) => rango.set(it.id, i));
+    }
+    return { ocultos, rango };
+  }, [firmaVista]); // a propósito solo la firma
+  const enOrden = <T extends { id: number }>(items: T[]) => (rango.size ? [...items].sort((a, b) => (rango.get(a.id) ?? 0) - (rango.get(b.id) ?? 0)) : items);
+  const vistaActiva = columnasFiltradas.length > 0 || rango.size > 0;
 
   const bibliotecaIds = bibliotecaSel === 'todas' ? bibliotecas.map((b) => b.id) : [bibliotecaSel];
 
@@ -308,7 +334,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   const esPlantilla = !!proyecto.es_plantilla;
 
   // ---- Módulos: lista o pestañas, y contraer / expandir todo ----
-  const coincide = (it: { numero: number; descripcion: string }) => !q || String(it.numero) === q || it.descripcion.toLowerCase().includes(q);
+  const coincide = (it: { id: number; numero: number; descripcion: string }) => !ocultos.has(it.id) && (!q || String(it.numero) === q || it.descripcion.toLowerCase().includes(q));
   const enPestanas = vistaMod === 'pestanas' && barraInf; // las pestañas viven en la barra: sin ella, los módulos se ven en lista
   const idActivo = proyecto.modulos.some((m) => m.id === moduloActivo) ? moduloActivo : (proyecto.modulos[0]?.id ?? null); // si el módulo activo se borró, vale el primero
   const modulosVisibles = enPestanas ? proyecto.modulos.filter((m) => m.id === idActivo) : proyecto.modulos;
@@ -319,7 +345,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   const totalesExtras = proyecto.totales_extras ?? {};
   /** Ítems en el orden en que se ven en pantalla (módulo de la pestaña, módulos abiertos, búsqueda y filas ya mostradas): el pegado se reparte por ellos. */
   const filasVisibles = modulosVisibles.flatMap((m) =>
-    !enPestanas && !q && cerrados.has(m.id) ? [] : m.items.filter(coincide).slice(0, limiteDe(m.id)).map((it) => it.id));
+    !enPestanas && !q && cerrados.has(m.id) ? [] : enOrden(m.items.filter(coincide)).slice(0, limiteDe(m.id)).map((it) => it.id));
 
   async function guardarColumna(d: DatosColumna) {
     // Si la API rechaza algo, el error sube a la ventana (que sigue abierta) y se muestra allí.
@@ -615,7 +641,13 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
             </div>
           )}
           <div className="barra-columnas">
-            <MenuColumnas columnas={columnas} ocupado={ocupado} onNueva={() => setVentanaColumna('nueva')} onVisible={cambiarVisible} />
+            {vistaActiva && (
+              <p className="aviso-vista" role="status">
+                Mostrando {proyecto.total_items - ocultos.size} de {proyecto.total_items} ítems{rango.size > 0 && columnaOrden ? `, ordenados por «${columnaOrden.titulo}»` : ''}. Los totales incluyen todos.{' '}
+                <button type="button" className="enlace" onClick={() => setVista({ proyecto: proyecto.id, orden: null, filtros: {} })}>Quitar filtros y orden</button>
+              </p>
+            )}
+            <MenuColumnas columnas={columnas} ocupado={ocupado} onNueva={() => setVentanaColumna('nueva')} onConjuntos={() => setVerConjuntos(true)} onVisible={cambiarVisible} />
           </div>
           <div className="tabla-caja tabla-presupuesto">
             <table className={cols.length > 0 ? 'con-extras' : undefined}>
@@ -626,15 +658,18 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                   {cols.map((c, i) => (
                     <EncabezadoColumna key={c.id} columna={c} primera={i === 0} ultima={i === cols.length - 1} ocupado={ocupado}
                                        onEditar={() => setVentanaColumna(c)} onMover={(d) => void moverColumna(c, d)}
-                                       onOcultar={() => void cambiarVisible(c, false)} onBorrar={() => void borrarColumna(c)} />
+                                       onOcultar={() => void cambiarVisible(c, false)} onBorrar={() => void borrarColumna(c)}
+                                       orden={ordenVista?.clave === c.clave ? ordenVista.dir : null} filtro={filtros[c.clave]}
+                                       onOrdenar={(dir) => ponerOrden(dir ? { clave: c.clave, dir } : null)}
+                                       onFiltrar={(f) => { const n = { ...filtros }; if (f) n[c.clave] = f; else delete n[c.clave]; ponerFiltros(n); }} />
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {modulosVisibles.map((m) => {
                   const mi = proyecto.modulos.indexOf(m); // lugar real (para subir y bajar), aunque solo se vea un módulo
-                  const items = m.items.filter(coincide);
-                  if (q && items.length === 0) return null;
+                  const items = enOrden(m.items.filter(coincide));
+                  if ((q || (columnasFiltradas.length > 0 && m.items.length > 0)) && items.length === 0) return null;
                   const cerrado = !enPestanas && !q && cerrados.has(m.id); // con pestañas, el módulo elegido siempre está abierto
                   return (
                     <Fragment key={m.id}>
@@ -745,9 +780,9 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                                       <>
                                         <button type="button" className="enlace quitar-fila" onClick={() => void borrarItem(it.id, it.numero)}>Quitar</button>
                                         <span className="fila-extra">
-                                          <button type="button" className="enlace" disabled={ocupado || m.items[0] === it} aria-label={`Subir el ítem ${it.numero}`}
+                                          <button type="button" className="enlace" disabled={ocupado || rango.size > 0 || m.items[0] === it} aria-label={`Subir el ítem ${it.numero}`}
                                                   title="Subir un lugar" onClick={() => void mover(() => api.moverItem(it.id, { direccion: 'arriba' }))}>▲</button>
-                                          <button type="button" className="enlace" disabled={ocupado || m.items[m.items.length - 1] === it} aria-label={`Bajar el ítem ${it.numero}`}
+                                          <button type="button" className="enlace" disabled={ocupado || rango.size > 0 || m.items[m.items.length - 1] === it} aria-label={`Bajar el ítem ${it.numero}`}
                                                   title="Bajar un lugar" onClick={() => void mover(() => api.moverItem(it.id, { direccion: 'abajo' }))}>▼</button>
                                           {proyecto.modulos.length > 1 && (
                                             <select className="mover-a" value="" disabled={ocupado} aria-label={`Mover el ítem ${it.numero} a otro módulo`}
@@ -774,7 +809,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                               </td>
                               <td className="num" data-et="Total (Bs)">{bs(it.total)}</td>
                               {cols.map((c) => (
-                                <td key={c.id} data-et={c.titulo} className={`celda-extra${esCalculada(c) ? ' celda-calculada' : ''}`}>
+                                <td key={c.id} data-et={c.titulo} className={`celda-extra${esCalculada(c) ? ' celda-calculada' : ''} ${colorDe(c, esCalculada(c) ? it.calculados?.[c.clave] : it.extras?.[c.clave]) ? `color-${colorDe(c, esCalculada(c) ? it.calculados?.[c.clave] : it.extras?.[c.clave])}` : ''}`}>
                                   {esCalculada(c)
                                     ? <CeldaCalculada columna={c} valor={it.calculados?.[c.clave]} etiqueta={`${c.titulo} del ítem ${it.etiqueta}`} />
                                     : <CeldaExtra columna={c} valor={it.extras?.[c.clave]} etiqueta={`${c.titulo} del ítem ${it.etiqueta}`}
@@ -793,7 +828,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                             {abierto && (
                               <tr className="detalle">
                                 <td colSpan={nCols}>
-                                  <DetalleItem item={it} modo={modo} bibliotecaIds={bibliotecaIds} onActualizar={onActualizar} proyecto={proyecto} />
+                                  <DetalleItem item={it} modo={modo} bibliotecaIds={bibliotecaIds} onActualizar={onActualizar} onCambioLineas={onCambioItem} proyecto={proyecto} />
                                 </td>
                               </tr>
                             )}
@@ -1051,6 +1086,10 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
       {ajustando && (
         <AjustePresupuesto proyecto={proyecto} onCerrar={() => setAjustando(false)} onActualizar={onActualizar}
                            onAplicado={(p, aviso) => { onActualizar(p); setAjustando(false); setError(''); setInfo(aviso); }} />
+      )}
+      {verConjuntos && (
+        <VentanaConjuntos proyectoId={proyecto.id} hayColumnas={columnas.length > 0} onCerrar={() => setVerConjuntos(false)}
+                          onAplicado={(p, aviso) => { onActualizar(p); setVerConjuntos(false); setError(''); setInfo(aviso); }} />
       )}
       {ventanaColumna !== null && (
         <VentanaColumna proyectoId={proyecto.id} columnas={columnas} inicial={ventanaColumna === 'nueva' ? undefined : ventanaColumna} onGuardar={guardarColumna} onCerrar={() => setVentanaColumna(null)} />

@@ -1,5 +1,5 @@
 import { rastrear } from './actividad';
-import type { RupeVerificacion } from './types';
+import type { ConjuntoColumnas, RupeVerificacion } from './types';
 import type {
   AgregarOut, ApuBusquedaOut, CompletarOut, ConfirmacionOut, PreguntasOut, RespuestaOut, BibliotecaOut, CandidatoOut, RecursoBusquedaOut, Confianza, CronogramaIn, CronogramaOut, CronogramaPdfIn, ImportacionBibliotecaOut, ModoRecursos, ProyectoOut, ProyectoResumen, ProyectoNuevo, ProyectoDatos, ApuLibreOut,
   ModeloCostos, ConfigColumna, FormulaAyuda, FormulaPrueba, TipoColumna, ValorExtra, AjusteIn, AjusteOut, AjusteAplicadoOut, PlanPdfOut, OpcionesPapel, PlantillaOut, ProbarModeloOut, ApuOtraOut, ItemUsoOut, ResultadoBusqueda, TipoBusqueda, ResultadoCopiaOut, CalculoItemOut, VincularAutoOut, UnidadOut, EquivalenciaRecursoOut, GrupoOut, ApuResumenOut, RecursoBibOut, ApuBibDetalleOut, LineaNueva, TipoRecurso, HojaB2Out,
@@ -153,6 +153,25 @@ export interface PerfilPersonal {
   nombres: string; apellidos: string; pais: string | null; ciudad: string | null; telefono: string | null; telefono_pais: string | null;
   fecha_nacimiento: string | null; profesion: string | null; profesion_otro: string | null; como_supo: string | null; como_supo_detalle: string | null;
   empresa: string | null; acepta_novedades: boolean; acepto_terminos: boolean; completo: boolean; faltan: string[];
+}
+
+export interface CambiosLinea {
+  cantidad?: string | null;
+  precio_unitario?: string | null;
+  unidad?: string;
+  origen_rendimiento?: string;
+  /** Cómo se calculó la cantidad (si vino de una calculadora). */
+  formula?: string;
+  /** Marca la cantidad como estimación (naranja): valor elegido de una tabla de referencia. */
+  estimacion?: { minimo: string; maximo: string; n?: number; nota?: string };
+  aplicar_precio_a_recurso?: boolean;
+}
+
+/** Respuesta corta al editar una línea: los ítems que cambiaron y el recurso tocado (ver aplicarCambioItem). */
+export interface CambioLineas {
+  parcial: true;
+  cambios: Omit<CambioItem, 'parcial'>[];
+  recursos: NonNullable<ProyectoOut['recursos']>;
 }
 
 /** Respuesta corta al editar un ítem: solo ese ítem (ver aplicarCambioItem). Con columnas fórmula el servidor manda el proyecto entero. */
@@ -438,6 +457,11 @@ export const api = {
     pedir<ProyectoOut>(`/proyectos/columnas/${columnaId}`, J('PATCH', d)),
   moverColumna: (columnaId: number, direccion: 'izquierda' | 'derecha') =>
     pedir<ProyectoOut>(`/proyectos/columnas/${columnaId}/mover`, J('POST', { direccion })),
+  conjuntos: () => pedir<ConjuntoColumnas[]>('/conjuntos-columnas'),
+  guardarConjunto: (nombre: string, proyectoId: number) => pedir<ConjuntoColumnas>('/conjuntos-columnas', J('POST', { nombre, proyecto_id: proyectoId })),
+  borrarConjunto: (id: number) => pedir<void>(`/conjuntos-columnas/${id}`, J('DELETE')),
+  aplicarConjunto: (id: number, proyectoId: number) =>
+    pedir<{ proyecto: ProyectoOut; agregadas: string[]; avisos: string[] }>(`/conjuntos-columnas/${id}/aplicar`, J('POST', { proyecto_id: proyectoId })),
   borrarColumna: (columnaId: number) => pedir<ProyectoOut>(`/proyectos/columnas/${columnaId}`, J('DELETE')),
   fijarExtra: (itemId: number, clave: string, valor: ValorExtra) =>
     pedir<ProyectoOut>(`/proyectos/items/${itemId}/extras`, J('PATCH', { valores: { [clave]: valor } })),
@@ -480,17 +504,7 @@ export const api = {
   borrar: (id: number) => pedir<void>(`/proyectos/${id}`, { method: 'DELETE' }),
   editarLinea: (
     lineaId: number,
-    cambios: {
-      cantidad?: string | null;
-      precio_unitario?: string | null;
-      unidad?: string;
-      origen_rendimiento?: string;
-      /** Cómo se calculó la cantidad (si vino de una calculadora). */
-      formula?: string;
-      /** Marca la cantidad como estimación (naranja): valor elegido de una tabla de referencia. */
-      estimacion?: { minimo: string; maximo: string; n?: number; nota?: string };
-      aplicar_precio_a_recurso?: boolean;
-    },
+    cambios: CambiosLinea,
   ) =>
     pedir<ProyectoOut>(`/proyectos/apu-lineas/${lineaId}`, {
       method: 'PATCH', headers: JSON_HEADERS, body: JSON.stringify(cambios),
@@ -520,6 +534,11 @@ export const api = {
     pedir<ProyectoOut>(`/proyectos/apu-lineas/${lineaId}/restablecer`, {
       method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ campos, aplicar_precio_a_recurso: aplicarPrecioARecurso }),
     }),
+  editarLineaParcial: (lineaId: number, cambios: CambiosLinea) =>
+    pedir<CambioLineas | ProyectoOut>(`/proyectos/apu-lineas/${lineaId}?parcial=true`, J('PATCH', cambios)),
+  restablecerLineaParcial: (lineaId: number, campos: ('cantidad' | 'precio_unitario')[], aplicarPrecioARecurso = true) =>
+    pedir<CambioLineas | ProyectoOut>(`/proyectos/apu-lineas/${lineaId}/restablecer?parcial=true`,
+      J('POST', { campos, aplicar_precio_a_recurso: aplicarPrecioARecurso })),
   eliminarLinea: (lineaId: number) => pedir<ProyectoOut>(`/proyectos/apu-lineas/${lineaId}`, { method: 'DELETE' }),
   agregarLinea: (
     itemId: number,

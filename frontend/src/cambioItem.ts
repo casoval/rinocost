@@ -1,19 +1,27 @@
-import type { CambioItem } from './api';
+import type { CambioItem, CambioLineas } from './api';
 import type { ProyectoOut } from './types';
 
 // Los importes se suman en centavos enteros: así dan exactamente lo mismo que el cálculo del servidor.
 const centavos = (v: string | null | undefined) => (v == null ? 0 : Math.round(Number(v) * 100));
 const texto = (c: number) => (c / 100).toFixed(2);
 
-/** Pone en el proyecto un ítem recién editado y rehace los totales que dependen de él, sin volver a pedirlo todo. */
-export function aplicarCambioItem(p: ProyectoOut, c: CambioItem | ProyectoOut): ProyectoOut {
+/** Pone en el proyecto lo recién editado y rehace los totales que dependen de ello, sin volver a pedirlo todo. */
+export function aplicarCambioItem(p: ProyectoOut, c: CambioItem | CambioLineas | ProyectoOut): ProyectoOut {
   if (!('parcial' in c)) return c.id === p.id ? c : p; // llegó el proyecto entero (hay columnas fórmula)
-  const nuevo = c.item;
+  const lista = 'cambios' in c ? c.cambios : [c];
+  const nuevos = new Map(lista.map((x) => [x.item.id, x]));
+  const anteriores = new Map<number, ProyectoOut['modulos'][number]['items'][number]>();
   let total = 0;
   let conPrecio = 0;
   const modulos = p.modulos.map((m) => {
-    const tiene = m.items.some((i) => i.id === nuevo.id);
-    const items = tiene ? m.items.map((i) => (i.id === nuevo.id ? { ...nuevo, etiqueta: i.etiqueta } : i)) : m.items;
+    let tiene = false;
+    const items = m.items.map((i) => {
+      const x = nuevos.get(i.id);
+      if (!x) return i;
+      tiene = true;
+      anteriores.set(i.id, i);
+      return { ...x.item, etiqueta: i.etiqueta };
+    });
     const suma = items.reduce((s, i) => s + centavos(i.total), 0);
     const n = items.filter((i) => i.precio_unitario != null).length;
     total += suma;
@@ -30,17 +38,29 @@ export function aplicarCambioItem(p: ProyectoOut, c: CambioItem | ProyectoOut): 
       cuantos[k as keyof typeof cuantos] += signo;
       if (semaforo) montos[semaforo as keyof typeof montos] = texto(centavos(montos[semaforo as keyof typeof montos]) + signo * centavos(importe));
     };
-    mover(c.antes_semaforo, c.antes_total, -1);
-    mover(nuevo.semaforo, nuevo.total, 1);
+    lista.forEach((x) => {
+      if (!anteriores.has(x.item.id)) return;
+      mover(x.antes_semaforo, x.antes_total, -1);
+      mover(x.item.semaforo, x.item.total, 1);
+    });
     resumen = { items: cuantos, montos };
   }
 
-  // La lista de precios muestra el texto y la unidad del ítem donde se usa cada recurso.
-  const antes = p.modulos.flatMap((m) => m.items).find((i) => i.id === nuevo.id);
-  const cambioTexto = antes != null && (antes.descripcion !== nuevo.descripcion || antes.unidad !== nuevo.unidad);
-  const recursos = !cambioTexto ? p.recursos : p.recursos.map((r) => (r.usado_en.some((u) => u.item_id === nuevo.id)
-    ? { ...r, usado_en: r.usado_en.map((u) => (u.item_id === nuevo.id ? { ...u, item_descripcion: nuevo.descripcion, item_unidad: nuevo.unidad ?? '' } : u)) }
-    : r));
+  let recursos = p.recursos;
+  if ('cambios' in c) {
+    // al editar una línea el servidor manda rehecho el recurso tocado: se cambia en su sitio
+    const porClave = new Map(c.recursos.map((r) => [r.clave, r]));
+    recursos = p.recursos.map((r) => porClave.get(r.clave) ?? r);
+  } else {
+    // La lista de precios muestra el texto y la unidad del ítem donde se usa cada recurso.
+    const nuevo = c.item;
+    const antes = anteriores.get(nuevo.id);
+    if (antes && (antes.descripcion !== nuevo.descripcion || antes.unidad !== nuevo.unidad)) {
+      recursos = p.recursos.map((r) => (r.usado_en.some((u) => u.item_id === nuevo.id)
+        ? { ...r, usado_en: r.usado_en.map((u) => (u.item_id === nuevo.id ? { ...u, item_descripcion: nuevo.descripcion, item_unidad: nuevo.unidad ?? '' } : u)) }
+        : r));
+    }
+  }
 
   return { ...p, modulos, recursos, total: texto(total), items_con_precio: conPrecio, resumen_confianza: resumen };
 }

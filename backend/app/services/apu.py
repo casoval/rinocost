@@ -5,9 +5,9 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Optional, Sequence
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session, object_session
+from sqlalchemy.orm import Session, object_session, selectinload
 
-from ..db.models import AlertaImportacion, Apu, ApuLinea, Biblioteca, Equivalencia, Item, Proyecto, Recurso
+from ..db.models import AlertaImportacion, Apu, ApuLinea, Biblioteca, Equivalencia, Item, Modulo, Proyecto, Recurso
 from ..importers.b1_parser import parse_cantidad
 from ..matching import (
     ApuRef, ApuSimilar, Candidato, Estimador, LineaApuNueva, LineaBib, MuestraLinea, RecursoCat, RequisitoRef, armar_lineas,
@@ -60,7 +60,7 @@ def _apus_de_biblioteca(db: Session, biblioteca_ids: Optional[Sequence[int]]) ->
     consulta = select(Apu).join(Biblioteca, Apu.biblioteca_id == Biblioteca.id).where(Apu.biblioteca_id.is_not(None))
     if biblioteca_ids:
         consulta = consulta.where(Apu.biblioteca_id.in_(list(biblioteca_ids)))
-    return list(db.scalars(consulta.order_by(Biblioteca.prioridad, Biblioteca.id, Apu.id)).all())
+    return list(db.scalars(consulta.order_by(Biblioteca.prioridad, Biblioteca.id, Apu.id).options(selectinload(Apu.lineas))).all())
 
 
 def _contexto_ranking(db: Session, apus: Sequence[Apu]):
@@ -582,6 +582,22 @@ def editar_linea(db: Session, linea_id: int, cambios: dict, aplicar_precio_a_rec
     return proyecto_id
 
 
+def items_con_el_recurso_de(db: Session, linea_id: int) -> tuple[int, str, list[Item]]:
+    """(proyecto, clave del recurso, ítems que lo usan, en el orden del proyecto y ya cargados): todo lo que puede cambiar al
+    editar o restablecer una línea."""
+    linea = _linea_editable(db, linea_id)
+    proyecto_id, clave = linea.apu.proyecto_id, clave_recurso(linea.tipo, linea.descripcion)
+    filas = db.execute(select(ApuLinea.apu_id, ApuLinea.tipo, ApuLinea.descripcion).join(Apu, ApuLinea.apu_id == Apu.id)
+                       .where(Apu.proyecto_id == proyecto_id)).all()
+    apu_ids = {a for a, tipo, descripcion in filas if clave_recurso(tipo, descripcion) == clave}
+    items = list(db.scalars(
+        select(Item).join(Modulo, Item.modulo_id == Modulo.id).where(Item.apu_id.in_(apu_ids))
+        .order_by(Modulo.orden, Modulo.id, Item.orden, Item.id)
+        .options(selectinload(Item.especificacion), selectinload(Item.requisitos), selectinload(Item.datos_tecnicos),
+                 selectinload(Item.apu).selectinload(Apu.lineas).selectinload(ApuLinea.recurso))).all())
+    return proyecto_id, clave, items
+
+
 def _marcar_estimacion_cantidad(linea: ApuLinea, e: dict) -> None:
     """Una cantidad elegida de una tabla de referencia (no escrita por la persona ni calculada con datos de su proyecto) queda como
     ESTIMACIÓN (semáforo naranja), con el rango que la persona vio. `e`: {minimo, maximo, n?, nota?}."""
@@ -883,31 +899,37 @@ def _txt_dec(v: Optional[Decimal]) -> Optional[str]:
 def recursos_del_proyecto(proyecto: Proyecto) -> list[RecursoProyectoOut]:
     """Lista única de los recursos que usan los APU del proyecto, con su precio (para cargarlos de una vez) y los ítems donde
     se usa cada uno (con su cantidad, precio e importe en cada ítem)."""
+    return recursos_de_items([it for m in proyecto.modulos for it in m.items])
+
+
+def recursos_de_items(items: Sequence[Item], solo: Optional[str] = None) -> list[RecursoProyectoOut]:
+    """Lo mismo, a partir de una lista de ítems en el orden del proyecto. Con `solo` (clave de recurso) arma únicamente ese."""
     grupos: dict[str, dict] = {}
-    for m in proyecto.modulos:
-        for it in m.items:
-            if it.apu is None:
+    for it in items:
+        if it.apu is None:
+            continue
+        origen_apu = origen_mod.nombre_apu_origen(it.apu)  # una vez por ítem, no por cada línea
+        origen_bib = origen_mod.biblioteca_del_apu(it.apu)
+        for l in it.apu.lineas:
+            if solo is not None and clave_recurso(l.tipo, l.descripcion) != solo:
                 continue
-            origen_apu = origen_mod.nombre_apu_origen(it.apu)  # una vez por ítem, no por cada línea
-            origen_bib = origen_mod.biblioteca_del_apu(it.apu)
-            for l in it.apu.lineas:
-                g = grupos.setdefault(clave_recurso(l.tipo, l.descripcion),
-                                      {"tipo": l.tipo, "nombre": l.descripcion, "unidad": "", "items": set(), "precios": [], "usos": [], "bases": []})
-                g["items"].add(it.id)
-                base_precio = origen_mod.valor_base(l, "precio")
-                if base_precio is not None:
-                    g["bases"].append(Decimal(base_precio))
-                g["precios"].append(None if l.precio_unitario is None else Decimal(l.precio_unitario))
-                if not g["unidad"] and l.unidad:
-                    g["unidad"] = l.unidad
-                cant = None if l.cantidad is None else Decimal(l.cantidad)
-                prec = None if l.precio_unitario is None else Decimal(l.precio_unitario)
-                importe = None if cant is None or prec is None else (cant * prec).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-                color = None if importe is None else (semaforo_mod.de_clase(l.confianza) if l.confianza else semaforo_mod.VERDE)
-                g["usos"].append(UsoRecursoOut(
-                    item_id=it.id, item_numero=it.numero, item_descripcion=it.descripcion, item_unidad=it.unidad or "", linea_id=l.id,
-                    unidad=l.unidad or "", cantidad=_txt_dec(cant), precio=_txt_dec(prec), importe=_txt_dec(importe), confianza=color,
-                    origen_cantidad=origen_mod.origen_cantidad(l, origen_apu, origen_bib), origen_precio=origen_mod.origen_precio(l, origen_apu, origen_bib)))
+            g = grupos.setdefault(clave_recurso(l.tipo, l.descripcion),
+                                  {"tipo": l.tipo, "nombre": l.descripcion, "unidad": "", "items": set(), "precios": [], "usos": [], "bases": []})
+            g["items"].add(it.id)
+            base_precio = origen_mod.valor_base(l, "precio")
+            if base_precio is not None:
+                g["bases"].append(Decimal(base_precio))
+            g["precios"].append(None if l.precio_unitario is None else Decimal(l.precio_unitario))
+            if not g["unidad"] and l.unidad:
+                g["unidad"] = l.unidad
+            cant = None if l.cantidad is None else Decimal(l.cantidad)
+            prec = None if l.precio_unitario is None else Decimal(l.precio_unitario)
+            importe = None if cant is None or prec is None else (cant * prec).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            color = None if importe is None else (semaforo_mod.de_clase(l.confianza) if l.confianza else semaforo_mod.VERDE)
+            g["usos"].append(UsoRecursoOut(
+                item_id=it.id, item_numero=it.numero, item_descripcion=it.descripcion, item_unidad=it.unidad or "", linea_id=l.id,
+                unidad=l.unidad or "", cantidad=_txt_dec(cant), precio=_txt_dec(prec), importe=_txt_dec(importe), confianza=color,
+                origen_cantidad=origen_mod.origen_cantidad(l, origen_apu, origen_bib), origen_precio=origen_mod.origen_precio(l, origen_apu, origen_bib)))
     salida = []
     for clave, g in grupos.items():
         distintos = {p for p in g["precios"] if p is not None}

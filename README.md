@@ -1419,3 +1419,6 @@ En «Columnas ▾», sobre la tabla, se agregan columnas auxiliares (texto, núm
 * Las fórmulas citan columnas por nombre (`[Total]/SUMA.PROYECTO([Total])*100`) y también `[Materiales]`, `[Mano de obra]`, `[Equipo]` y `[Costo directo]`. El servidor calcula (`services/formulas.py`), sin `eval`.
 * Se guardan en `columna_proyecto` e `item.extras` (migración 0028). Se copian al duplicar, en plantillas y en el archivo `.rino`; **no** se publican en la Comunidad.
 * Con columnas fórmula, `?parcial=true` devuelve el proyecto completo, porque un cambio puede mover otras filas.
+* **Filtros y orden:** en el menú «⋯» de cada columna propia. Solo cambian lo que se ve (dentro de cada módulo); no se guardan y los totales incluyen todo.
+* **Colores:** hasta 5 reglas por columna (ventana «Editar columna»); también salen en el Excel como formato condicional.
+* **Conjuntos:** «Columnas ▾ → Conjuntos guardados» guarda las definiciones (sin valores) para usarlas en otros proyectos. Son de cada persona (migración 0029).

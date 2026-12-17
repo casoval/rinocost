@@ -380,6 +380,10 @@ class TestApiAmpliada(unittest.TestCase):
     def setUpClass(cls):
         cls.c = TestClient(app)
 
+    def setUp(self):
+        from app.auth.pruebas import usuario_de_prueba
+        usuario_de_prueba(app)  # sin esto solo pasaba si otra prueba dejaba la sesión puesta
+
     def test_opciones(self):
         o = self.c.get("/rendimientos/opciones-extra").json()
         self.assertEqual(len(o["encofrado"]["elementos"]), 9)
