@@ -254,6 +254,12 @@ class ProyectoOut(BaseModel):
     cuce: Optional[str] = None
     columnas: list[ColumnaOut] = []
     totales_extras: dict[str, Any] = {}  # totales de todo el proyecto, por columna propia
+    # Moneda del proyecto y su cambio congelado. Todos los montos de este objeto siguen en BOLIVIANOS: la pantalla los convierte con `tc_valor`.
+    moneda: str = "BOB"
+    tc_valor: Optional[str] = None
+    tc_fecha: Optional[date] = None
+    tc_fuente: Optional[str] = None
+    avisos_moneda: list[dict] = []
 
 
 class CambioItemOut(BaseModel):
@@ -270,12 +276,6 @@ class CambioLineasOut(BaseModel):
     parcial: Literal[True] = True
     cambios: list[CambioItemOut]
     recursos: list[RecursoProyectoOut]
-    # Moneda del proyecto y su cambio congelado. Todos los montos de este objeto siguen en BOLIVIANOS: la pantalla los convierte con `tc_valor`.
-    moneda: str = "BOB"
-    tc_valor: Optional[str] = None
-    tc_fecha: Optional[date] = None
-    tc_fuente: Optional[str] = None
-    avisos_moneda: list[dict] = []
 
 
 class ProyectoResumen(BaseModel):

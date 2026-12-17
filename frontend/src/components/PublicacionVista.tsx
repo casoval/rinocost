@@ -6,7 +6,7 @@ import { enlaces, recordarDestino } from '../ruta';
 import { usePublicaciones } from '../publicaciones';
 import type { ContenidoBiblioteca, ContenidoProyecto, LlevarOut, PublicacionDetalle } from '../tiposComunidad';
 import { antiguedadPrecios, fechaCorta } from '../formatoComunidad';
-import { importe, nombreMoneda, vistaActual } from '../moneda';
+import { nombreMoneda, vistaActual } from '../moneda';
 import { SelectorMonedaVista } from './SelectorMonedaVista';
 import { Avatar } from './Avatar';
 import { DialogoReporte, type ObjetivoReporte } from './DialogoReporte';

@@ -1,7 +1,7 @@
 import './plantillas.css';
 import { useCinta, type GrupoCinta, type IconoCinta } from '../cintaContexto';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { type CambioItem, type CambioLineas, api, descargar, mensajeDe, nombreArchivo } from '../api';
+import { type CambioItem, type CambioLineas, api, mensajeDe } from '../api';
 import type { BibliotecaOut, ColumnaOut, ModoRecursos, ProyectoDatos, ProyectoOut, ModeloCostos, RecursoProyectoOut, ValorExtra } from '../types';
 import { fijarVistaProyecto, importe, ladoDe, monedaDeEntrada, monto as bs, restaurarVistaUsuario, simbolo, vistaDeProyecto } from '../moneda';
 import { cambioDe, useMonedas } from '../monedaContexto';

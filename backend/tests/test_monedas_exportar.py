@@ -1,5 +1,7 @@
 """Exportar en la moneda del proyecto: Excel y PDF (B-1, B-2) salen en esa moneda, con el importe en letras, la nota del cambio, y SIN romper
 la aritmética: el precio de cada recurso se convierte y todo se recalcula, así el B-1, el B-2 y los totales coinciden entre sí."""
+import os
+os.environ.setdefault("REGISTRO_SIN_VERIFICAR", "1")  # estas pruebas crean cuentas sin código al correo
 import importlib.util
 import io
 import unittest

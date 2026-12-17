@@ -1,14 +1,14 @@
 """Moneda de origen de los precios de recursos de las bibliotecas (lo que la persona escribió en otra moneda).
 
-Revisión: 0017 · Anterior: 0016 · Creada: 2026-12-13
+Revisión: 0034 · Anterior: 0033 · Creada: 2026-12-13
 Idempotente como las anteriores. Los recursos que ya existían quedan sin origen (escritos en bolivianos).
 """
 from alembic import context, op
 import sqlalchemy as sa
 
 
-revision = '0017'
-down_revision = '0016'
+revision = '0034'
+down_revision = '0033'
 branch_labels = None
 depends_on = None
 

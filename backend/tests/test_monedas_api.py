@@ -1,5 +1,7 @@
 """Monedas por la API: cotizaciones, preferencias de cada persona, moneda y cambio congelado del proyecto, precios escritos en otra
 moneda (con su moneda de origen) y aislamiento entre personas. Los bancos centrales se reemplazan por respuestas de ejemplo."""
+import os
+os.environ.setdefault("REGISTRO_SIN_VERIFICAR", "1")  # estas pruebas crean cuentas sin código al correo
 import importlib.util
 import unittest
 from decimal import Decimal

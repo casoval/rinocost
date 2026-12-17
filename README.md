@@ -1021,7 +1021,7 @@ que puedan **bajarla completa**; el sistema debe poder retirar una biblioteca. N
 ## 17. Registro de cambios
 **13-dic-2026 — Monedas: cotizaciones de bancos centrales, vista en otra moneda, cambio congelado por proyecto y exportación en esa moneda**
 - **Regla de oro:** todo se sigue guardando y calculando en **bolivianos**. La moneda solo decide cómo se ve y cómo se interpreta lo que se escribe. Cambio siempre = «bolivianos por 1 unidad».
-- **Datos (migración `0016`):** `tipo_cambio` (cotización compartida: moneda, fecha del dato, fuente, `oficial`|`cruzado`, detalle), `preferencia_moneda` (por persona: principal, secundaria, ver ambas,
+- **Datos (migración `0033`):** `tipo_cambio` (cotización compartida: moneda, fecha del dato, fuente, `oficial`|`cruzado`, detalle), `preferencia_moneda` (por persona: principal, secundaria, ver ambas,
   cambios manuales), `proyecto.moneda/tc_valor/tc_fecha/tc_fuente` (cambio **congelado**) y `item`/`apu_linea` `.moneda_origen/.monto_origen` (lo que la persona escribió en otra moneda). El catálogo
   de monedas vive en código (`app/monedas/catalogo.py`): BOB, USD, EUR, PEN, CLP, ARS, BRL, PYG, COP, MXN, VES.
 - **Fuentes (`app/monedas/fuentes.py`):** BCB (página del TCO, HTML: es el precio de **compra**; desde jun-2026 se fija a diario), BCRP, BCRA, Banco Central do Brasil (PTAX) y BCE. Solo el BCB da bolivianos,
@@ -1044,8 +1044,8 @@ que puedan **bajarla completa**; el sistema debe poder retirar una biblioteca. N
   (`precios_moneda` se envía siempre `BOB`; el valor antiguo se ignora al mostrar).
 - **Frontend:** `src/moneda.ts` (vista, formato, entrada de precios) reemplaza a varias copias de `bs()`; `monedaContexto.tsx`; pantalla «Monedas» (`PanelMonedas`); control `MonedaProyecto` con vista de referencia
   temporal (no guarda y no deja editar). **Regla: nunca mostrar un número convertido donde lo que se escribe se interpreta como bolivianos.**
-- **Al desplegar:** `alembic upgrade head` (`0016` y `0017`), pulsar «Actualizar» en la pantalla Monedas y **revisar `ConfiguracionIa.tipo_cambio_bob_usd`** (el valor por defecto 6,96 está desactualizado: el dólar oficial pasó de 11).
-- **Bibliotecas en otra moneda (migración `0017`):** `recurso.moneda_origen/monto_origen`. En el editor de bibliotecas lo que se escribe se interpreta en la moneda que la persona ve (con SU cambio de hoy), se guarda en
+- **Al desplegar:** `alembic upgrade head` (`0033` y `0034`), pulsar «Actualizar» en la pantalla Monedas y **revisar `ConfiguracionIa.tipo_cambio_bob_usd`** (el valor por defecto 6,96 está desactualizado: el dólar oficial pasó de 11).
+- **Bibliotecas en otra moneda (migración `0034`):** `recurso.moneda_origen/monto_origen`. En el editor de bibliotecas lo que se escribe se interpreta en la moneda que la persona ve (con SU cambio de hoy), se guarda en
   bolivianos y se recuerda lo escrito (recursos y líneas; duplicar y copiar lo conservan; una línea sin precio propio hereda el del recurso con su origen). `POST /bibliotecas/{id}/actualizar-cambio {moneda}` recalcula,
   con el cambio de hoy, solo lo escrito en esa moneda (botón «Recalcular lo que escribí en USD al cambio de hoy»). El precio que se rellena solo al elegir un recurso existente no se reenvía.
 - **Pruebas:** `tests/test_monedas_fuentes.py`, `test_monedas_api.py`, `test_monedas_exportar.py`, `test_monedas_bibliotecas.py`, `test_monedas_pantallas.py`, `src/moneda.test.ts`. `test_calculadoras_ampliadas` falla desde antes (401 sin sesión); no es de esta función.

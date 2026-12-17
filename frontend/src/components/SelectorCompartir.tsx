@@ -46,7 +46,7 @@ export function SelectorCompartir({ tipo, objetoId, valor, onCambio }: Props) {
         <div className="selector-compartir">
           <p role="status"><strong>{marcados.size}</strong> ítem(s) marcados{marcados.size === 0 ? ': marca al menos uno.' : '.'}</p>
           {tipo === 'biblioteca'
-            ? <ContenidoBib c={contenido as ContenidoBiblioteca} moneda={null} items={marcados} filtro={filtro} setFiltro={setFiltro} puedeElegir verbo="Compartir" marcar={marcar} />
+            ? <ContenidoBib c={contenido as ContenidoBiblioteca} items={marcados} filtro={filtro} setFiltro={setFiltro} puedeElegir verbo="Compartir" marcar={marcar} />
             : <ContenidoProy c={contenido as ContenidoProyecto} items={marcados} modulos={new Set()} filtro={filtro} setFiltro={setFiltro} puedeElegir verbo="Compartir" marcarItems={marcar} />}
         </div>
       )}
