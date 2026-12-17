@@ -149,15 +149,33 @@
   .bim-visor-lienzo, .bim-visor-vacio { height:52vh; min-height:300px; }
   .bim-visor-cuerpo { gap:8px; }
 
+  /* Auditoría: cada registro como tarjeta (fecha y acción arriba, quién y sobre qué debajo) */
+  .adm-tabla.chica, .adm-tabla.chica tbody, .adm-tabla.chica tr, .adm-tabla.chica td { display:block; width:100%; min-width:0; max-width:100%; }
+  .adm-tabla.chica thead { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
+  .adm-tabla.chica tr { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 10px; padding:10px 12px; border-bottom:1px solid var(--linea); }
+  .adm-tabla.chica tr:last-child { border-bottom:0; }
+  .adm-tabla.chica td { padding:0; border:0; font-size:.88rem; overflow-wrap:anywhere; }
+  .adm-tabla.chica td:nth-child(3) { grid-column:1; grid-row:1; font-weight:650; }
+  .adm-tabla.chica td:nth-child(1) { grid-column:2; grid-row:1; font-size:.76rem; color:var(--tinta-2); text-align:right; }
+  .adm-tabla.chica td:nth-child(2) { grid-column:1 / -1; grid-row:2; color:var(--tinta-2); }
+  .adm-tabla.chica td:nth-child(4) { grid-column:1; grid-row:3; }
+  .adm-tabla.chica td:nth-child(5) { grid-column:2; grid-row:3; text-align:right; }
+  .adm-tabla.chica td[colspan] { grid-column:1 / -1; grid-row:auto; font-weight:400; text-align:left; }
+  .adm-tabla.chica td:nth-child(4)::before { content:"Sobre: "; color:var(--tinta-2); font-size:.78rem; }
+  .adm-tabla.chica td[colspan]::before { content:none; }
+  .adm-json { max-width:calc(100vw - 48px); overflow:auto; font-size:.76rem; }
+
   /* ---- Pestañas del proyecto ---- */
   html .pestana { padding:10px 13px; font-size:.95rem; }
 
   /* ---- Barra de búsqueda y atajos del presupuesto ---- */
   html .barra { flex-direction:row; flex-wrap:wrap; justify-content:stretch; gap:6px; }
   html .barra input { flex:1 1 100%; max-width:none; }
-  html .barra .boton { flex:1 1 auto; }
+  html .barra .boton { flex:0 1 auto; }
   html .barra > .tenue { display:none; }
-  html .barra-columnas { margin-bottom:6px; }
+  /* «Columnas» va justo debajo, alineada a la derecha y compacta */
+  html .barra { margin-bottom:4px; }
+  html .barra-columnas { margin:0 0 6px; }
 
   /* ---- Módulos: encabezado en tres líneas claras ---- */
   .tabla-presupuesto tr.modulo { margin-top:14px; border-radius:12px 12px 0 0; }
