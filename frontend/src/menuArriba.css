@@ -1,0 +1,27 @@
+/* Barra de menú ARRIBA (modo «Simple») en pantallas medianas: que no se rompa al agregar secciones (p. ej. «Monedas»).
+   - Ningún elemento se encoge: si no cabe todo, la franja se desplaza en horizontal en vez de aplastar «el proyecto abierto».
+   - El nombre del proyecto abierto se recorta con «…».
+   - «Diseño de formularios» se muestra como «Diseño» solo en esta barra. */
+.lateral .t-corto { display:none; }
+
+@media (min-width:801px) {
+  html:root[data-menu-pos="arriba"] .lateral li,
+  html:root[data-menu-pos="arriba"] .lateral .opcion,
+  html:root[data-menu-pos="arriba"] .lateral .lat-seccion { flex:none; }
+  html:root[data-menu-pos="arriba"] .lateral .proyecto.sub { flex:0 1 auto; min-width:0; max-width:170px; overflow:hidden; white-space:nowrap; }
+  html:root[data-menu-pos="arriba"] .lateral .proyecto.sub :is(.lat-texto, strong) { display:block; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  html:root[data-menu-pos="arriba"] .lateral .t-largo { display:none; }
+  html:root[data-menu-pos="arriba"] .lateral .t-corto { display:inline; }
+}
+
+@media (min-width:1101px) and (max-width:1500px) {
+  html:root[data-menu-pos="arriba"] .lateral { gap:8px; padding:0 10px; }
+  html:root[data-menu-pos="arriba"] .lateral .opcion { padding:6px 7px; font-size:.9rem; }
+  html:root[data-menu-pos="arriba"] .lateral .lat-seccion { padding:0 5px; }
+  html:root[data-menu-pos="arriba"] .lateral .proyecto.sub { max-width:120px; }
+}
+
+/* Sin sitio para el atajo del proyecto abierto (ya aparece en la cabecera del proyecto) */
+@media (min-width:1101px) and (max-width:1400px) {
+  html:root[data-menu-pos="arriba"] .lateral .proyecto.sub { display:none; }
+}

@@ -11,6 +11,7 @@ import './estilos-tematicos.css';
 import './animaciones.css';
 import './responsive.css';
 import './movil.css';
+import './menuArriba.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

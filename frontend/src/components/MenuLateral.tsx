@@ -52,7 +52,7 @@ function Icono({ forma }: { forma: Dibujo }) {
 interface Seccion {
   titulo: string;
   nota?: string;
-  opciones: { id: Vista; titulo: string; ayuda: string; icono: Dibujo }[];
+  opciones: { id: Vista; titulo: string; corto?: string; ayuda: string; icono: Dibujo }[];
 }
 
 const SECCIONES: Seccion[] = [
@@ -68,7 +68,7 @@ const SECCIONES: Seccion[] = [
   {
     titulo: 'Ajustes',
     opciones: [
-      { id: 'diseno', titulo: 'Diseño de formularios', ayuda: 'Letras, colores y encabezados', icono: 'pincel' },
+      { id: 'diseno', titulo: 'Diseño de formularios', corto: 'Diseño', ayuda: 'Letras, colores y encabezados', icono: 'pincel' },
       { id: 'monedas', titulo: 'Monedas', ayuda: 'Dólares, euros… y cotizaciones', icono: 'moneda' },
       { id: 'configuracion', titulo: 'Configuración', ayuda: 'Datos de tu empresa y logo', icono: 'engranaje' },
     ],
@@ -294,7 +294,7 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEd
                     <button type="button" className={vista === o.id ? 'opcion activa' : 'opcion'}
                             aria-current={vista === o.id ? 'page' : undefined} onClick={() => cambiar(o.id)} title={o.titulo}>
                       <Icono forma={o.icono} />
-                      <span className="lat-texto"><strong>{o.titulo}</strong><span className="tenue">{o.ayuda}</span></span>
+                      <span className="lat-texto"><strong>{o.corto ? <><span className="t-largo">{o.titulo}</span><span className="t-corto">{o.corto}</span></> : o.titulo}</strong><span className="tenue">{o.ayuda}</span></span>
                     </button>
                     {o.id === 'bibliotecas' && enEdicion?.plantilla && filaAbierta}
                   </li>

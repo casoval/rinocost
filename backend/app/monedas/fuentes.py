@@ -17,6 +17,8 @@ Fuentes (verificadas leyendo sus páginas y documentación; la conexión real se
 import html
 import json
 import re
+import socket
+import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -62,6 +64,24 @@ class Cotizacion:
 
 
 # ------------------------------------------------------------------------------------------------ descarga
+def _motivo_de_red(e: BaseException) -> str:
+    """Por qué falló la conexión, en palabras (para que se pueda corregir: certificado, DNS, tiempo agotado, bloqueo...)."""
+    causa = getattr(e, "reason", e)
+    if isinstance(causa, ssl.SSLCertVerificationError):
+        return "el certificado de seguridad del sitio no se pudo verificar en este equipo"
+    if isinstance(causa, ssl.SSLError):
+        return "falló la conexión segura (SSL)"
+    if isinstance(causa, socket.gaierror):
+        return "no se encontró el servidor (revisa internet o el DNS)"
+    if isinstance(causa, (TimeoutError, socket.timeout)):
+        return "tardó demasiado en responder"
+    if isinstance(causa, ConnectionRefusedError):
+        return "el servidor rechazó la conexión"
+    if isinstance(causa, ConnectionResetError):
+        return "el servidor cortó la conexión (puede estar bloqueando este equipo)"
+    return type(causa).__name__ + (f": {causa}" if str(causa) else "")
+
+
 def descargar_texto(url: str, *, timeout: int = 15, max_bytes: int = 2_000_000) -> str:
     """GET con tiempo límite y tamaño máximo. Cualquier fallo de red sale como ErrorFuente."""
     host = urllib.parse.urlparse(url).netloc
@@ -72,7 +92,7 @@ def descargar_texto(url: str, *, timeout: int = 15, max_bytes: int = 2_000_000) 
     except urllib.error.HTTPError as e:
         raise ErrorFuente(f"{host} respondió con error {e.code}.") from e
     except (urllib.error.URLError, TimeoutError, OSError) as e:
-        raise ErrorFuente(f"No se pudo conectar con {host}.") from e
+        raise ErrorFuente(f"No se pudo conectar con {host}: {_motivo_de_red(e)}.") from e
     if len(datos) > max_bytes:
         raise ErrorFuente(f"{host} devolvió una respuesta demasiado grande.")
     return datos.decode("utf-8", errors="replace")
