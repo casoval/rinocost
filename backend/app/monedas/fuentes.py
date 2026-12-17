@@ -16,6 +16,8 @@ Fuentes (verificadas leyendo sus páginas y documentación; la conexión real se
 """
 import html
 import json
+import logging
+import os
 import re
 import socket
 import ssl
@@ -64,11 +66,32 @@ class Cotizacion:
 
 
 # ------------------------------------------------------------------------------------------------ descarga
+log = logging.getLogger(__name__)
+
+
+def _contexto_ssl(host: str) -> ssl.SSLContext:
+    """Contexto SSL para descargar. Por defecto verifica el certificado con las autoridades del sistema.
+    - RINOCOST_CA_BUNDLE=ruta\\archivo.pem  añade autoridades de confianza (la raíz que falta o la de un proxy/antivirus de la empresa). RECOMENDADO.
+    - RINOCOST_SSL_SIN_VERIFICAR=www.bcb.gob.bo  (lista separada por comas) NO verifica el certificado de ESOS sitios. Último recurso: solo para
+      páginas públicas de cotizaciones, y quien esté en la red puede falsear el dato. Queda un aviso en el registro."""
+    ctx = ssl.create_default_context()
+    ruta = os.environ.get("RINOCOST_CA_BUNDLE", "").strip()
+    if ruta:
+        ctx.load_verify_locations(cafile=ruta)
+    sin_verificar = {h.strip().lower() for h in os.environ.get("RINOCOST_SSL_SIN_VERIFICAR", "").split(",") if h.strip()}
+    if host.lower() in sin_verificar:
+        log.warning("Cotizaciones: se descarga de %s SIN verificar el certificado (RINOCOST_SSL_SIN_VERIFICAR).", host)
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+    return ctx
+
+
 def _motivo_de_red(e: BaseException) -> str:
     """Por qué falló la conexión, en palabras (para que se pueda corregir: certificado, DNS, tiempo agotado, bloqueo...)."""
     causa = getattr(e, "reason", e)
     if isinstance(causa, ssl.SSLCertVerificationError):
-        return "el certificado de seguridad del sitio no se pudo verificar en este equipo"
+        return ("el certificado de seguridad del sitio no se pudo verificar en este equipo (si dice «self-signed certificate in chain», falta una autoridad "
+                "de confianza: ver RINOCOST_CA_BUNDLE)")
     if isinstance(causa, ssl.SSLError):
         return "falló la conexión segura (SSL)"
     if isinstance(causa, socket.gaierror):
@@ -87,7 +110,7 @@ def descargar_texto(url: str, *, timeout: int = 15, max_bytes: int = 2_000_000) 
     host = urllib.parse.urlparse(url).netloc
     req = urllib.request.Request(url, headers={"User-Agent": "RinoCost/1.0 (cotizaciones de bancos centrales)", "Accept": "*/*"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310  (URLs fijas de este módulo)
+        with urllib.request.urlopen(req, timeout=timeout, context=_contexto_ssl(host)) as r:  # noqa: S310  (URLs fijas de este módulo)
             datos = r.read(max_bytes + 1)
     except urllib.error.HTTPError as e:
         raise ErrorFuente(f"{host} respondió con error {e.code}.") from e

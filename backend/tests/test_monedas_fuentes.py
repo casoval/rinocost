@@ -207,3 +207,23 @@ class TodasLasFuentes(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ContextoSslTest(unittest.TestCase):
+    def _con(self, **env):
+        import os
+        from unittest import mock
+        base = {"RINOCOST_CA_BUNDLE": "", "RINOCOST_SSL_SIN_VERIFICAR": ""}
+        with mock.patch.dict(os.environ, {**base, **env}):
+            return fuentes._contexto_ssl("www.bcb.gob.bo")
+
+    def test_por_defecto_verifica(self):
+        import ssl
+        c = self._con()
+        self.assertEqual(c.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(c.check_hostname)
+
+    def test_solo_el_sitio_nombrado_se_deja_sin_verificar(self):
+        import ssl
+        self.assertEqual(self._con(RINOCOST_SSL_SIN_VERIFICAR="www.bcb.gob.bo").verify_mode, ssl.CERT_NONE)
+        self.assertEqual(self._con(RINOCOST_SSL_SIN_VERIFICAR="otro.sitio.com").verify_mode, ssl.CERT_REQUIRED)
