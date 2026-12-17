@@ -227,3 +227,10 @@ class ContextoSslTest(unittest.TestCase):
         import ssl
         self.assertEqual(self._con(RINOCOST_SSL_SIN_VERIFICAR="www.bcb.gob.bo").verify_mode, ssl.CERT_NONE)
         self.assertEqual(self._con(RINOCOST_SSL_SIN_VERIFICAR="otro.sitio.com").verify_mode, ssl.CERT_REQUIRED)
+
+    def test_acepta_el_sitio_pegado_como_enlace_o_como_dominio_padre(self):
+        import ssl
+        for valor in ("[www.bcb.gob.bo](https://www.bcb.gob.bo)", "https://www.bcb.gob.bo/x", "bcb.gob.bo", "WWW.BCB.GOB.BO"):
+            self.assertEqual(self._con(RINOCOST_SSL_SIN_VERIFICAR=valor).verify_mode, ssl.CERT_NONE, valor)
+        self.assertEqual(self._con(RINOCOST_SSL_SIN_VERIFICAR="[otro.com](https://otro.com)").verify_mode, ssl.CERT_REQUIRED)
+        self.assertEqual(self._con(RINOCOST_SSL_SIN_VERIFICAR="gob.bo.falso.com").verify_mode, ssl.CERT_REQUIRED)

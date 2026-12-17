@@ -69,6 +69,16 @@ class Cotizacion:
 log = logging.getLogger(__name__)
 
 
+def _nombre_de_sitio(texto: str) -> str:
+    """Deja solo el nombre del sitio, aunque lo hayan pegado como enlace: «[www.x.bo](https://www.x.bo)», «https://www.x.bo/a» o «www.x.bo»."""
+    t = texto.strip().lower()
+    m = re.match(r"^\[([^\]]*)\]\(", t)
+    if m:
+        t = m.group(1)
+    t = re.sub(r"^[a-z]+://", "", t)
+    return re.split(r"[/:?#\s\])]", t, maxsplit=1)[0].strip("[]() ")
+
+
 def _contexto_ssl(host: str) -> ssl.SSLContext:
     """Contexto SSL para descargar. Por defecto verifica el certificado con las autoridades del sistema.
     - RINOCOST_CA_BUNDLE=ruta\\archivo.pem  añade autoridades de confianza (la raíz que falta o la de un proxy/antivirus de la empresa). RECOMENDADO.
@@ -78,8 +88,9 @@ def _contexto_ssl(host: str) -> ssl.SSLContext:
     ruta = os.environ.get("RINOCOST_CA_BUNDLE", "").strip()
     if ruta:
         ctx.load_verify_locations(cafile=ruta)
-    sin_verificar = {h.strip().lower() for h in os.environ.get("RINOCOST_SSL_SIN_VERIFICAR", "").split(",") if h.strip()}
-    if host.lower() in sin_verificar:
+    sin_verificar = {_nombre_de_sitio(h) for h in os.environ.get("RINOCOST_SSL_SIN_VERIFICAR", "").split(",") if h.strip()}
+    sin_verificar.discard("")
+    if any(host.lower() == h or host.lower().endswith("." + h) for h in sin_verificar):
         log.warning("Cotizaciones: se descarga de %s SIN verificar el certificado (RINOCOST_SSL_SIN_VERIFICAR).", host)
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
