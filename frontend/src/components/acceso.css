@@ -22,8 +22,8 @@
 .acceso-cuadricula { display:grid; grid-template-columns:1fr 1fr; gap:12px; align-items:start; }
 @media (max-width:359px) { .acceso-cuadricula { grid-template-columns:1fr; } }
 .acceso-cuadricula > * { min-width:0; }
-.campo { display:grid; gap:4px; }
-.campo-titulo { font-size:.9rem; color:var(--tinta-2); }
+.acceso-campo { display:grid; gap:4px; }
+.acceso-campo-titulo { font-size:.9rem; color:var(--tinta-2); }
 .acceso-opcional { font-size:.8rem; opacity:.85; }
 .acceso-explica { margin:0; text-align:center; color:var(--tinta-2); font-size:.92rem; line-height:1.45; overflow-wrap:anywhere; }
 .acceso-explica strong { color:var(--tinta); }
@@ -42,7 +42,7 @@
 .clave-ver:hover { border-color:var(--plano); }
 .clave-ver:focus-visible { outline:2px solid var(--plano); outline-offset:1px; }
 
-.acceso-tarjeta label.casilla { display:flex; align-items:flex-start; gap:10px; font-size:.9rem; color:var(--tinta); line-height:1.35; cursor:pointer; }
+.acceso-tarjeta label.acceso-casilla { display:flex; align-items:flex-start; gap:10px; font-size:.9rem; color:var(--tinta); line-height:1.35; cursor:pointer; }
 .acceso-tarjeta input[type="checkbox"] { flex:none; width:18px; height:18px; margin:1px 0 0; padding:0; accent-color:var(--plano); }
 
 .perfil-progreso { display:grid; gap:6px; font-size:.85rem; color:var(--tinta-2); }
@@ -51,3 +51,9 @@
 .perfil-botones { display:flex; gap:10px; }
 .perfil-botones .boton { flex:1; }
 @media (prefers-reduced-motion:no-preference) { .perfil-barra i { transition:width .25s; } }
+
+/* Todos los campos del formulario con la misma altura (el desplegable de países y los campos de texto salían con alturas distintas). */
+.acceso-tarjeta input:not([type="checkbox"]), .acceso-tarjeta select, .acceso-tarjeta .pais-boton { box-sizing:border-box; height:38px; }
+
+/* Los campos de una rejilla de dos columnas se encogen con su columna (un <input> trae un ancho propio de ~20 caracteres y, sin esto, se salía de la tarjeta en celulares). */
+.acceso-cuadricula input, .acceso-cuadricula select, .acceso-tarjeta .telefono-fila input { min-width:0; width:100%; box-sizing:border-box; }

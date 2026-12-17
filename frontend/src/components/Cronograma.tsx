@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { CampoFecha } from './CampoFecha';
 import { api, descargar, mensajeDe, nombreArchivo } from '../api';
 import type { ActividadCronoOut, CronogramaIn, CronogramaOut, EscalaPdf, ForzadoOut, ObjetivoCrono, OrientacionPdf, PapelPdf, PlanPdfOut, ProyectoOut, RecomendacionTiempoOut, Secuencia, TipoCalendario, TipoPlazo } from '../types';
 import type { SugerenciaCronograma } from '../tiposIa';
@@ -510,7 +511,7 @@ function PanelCronograma({ proyecto, sugerencia, onSugerencia }: PropsCrono) {
         )}
         <label className="crono-campo">
           <span>Inicio de obra <small>(opcional: sin fecha, el cronograma se cuenta en «Día 1, Día 2…»)</small></span>
-          <input type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} />
+          <CampoFecha etiqueta="Inicio de obra" valor={inicio} alCambiar={setInicio} />
         </label>
         <div className="crono-campo">
           <span>Horas de trabajo por día <small>(normal: 8; edítalo si hay horas extra o turnos)</small></span>
@@ -800,7 +801,7 @@ function PanelCronograma({ proyecto, sugerencia, onSugerencia }: PropsCrono) {
                                 <span className="tenue"> · {fd(m.inicio)} – {fd(m.fin)}</span>
                                 {!sinFecha && <label className="crono-hito">
                                   Hito (fecha límite)
-                                  <input type="date" defaultValue={m.hito ?? ''} onBlur={(e) => cambiarHito(m.id, e.target.value)} />
+                                  <CampoFecha etiqueta={`Hito de ${m.nombre ?? 'la etapa'}`} valor={m.hito ?? ''} alConfirmar={(v) => cambiarHito(m.id, v)} />
                                 </label>}
                                 {m.atraso_dias > 0 && <span className="crono-chip mal">atraso: {m.atraso_dias} días{enCalendario ? '' : ' hábiles'}</span>}
                                 {!sinFecha && m.hito && m.atraso_dias === 0 && <span className="crono-chip bien">cumple el hito</span>}

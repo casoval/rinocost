@@ -524,6 +524,31 @@ class RegistroPendiente(Base):
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
 
 
+class RecuperacionClave(Base):
+    """Alguien que pidió cambiar su contraseña con un código enviado a su correo.
+
+    Hay una fila por cada correo que se escribió en «¿Olvidaste tu contraseña?», EXISTA O NO la cuenta (`usuario_id` queda vacío si no existe y
+    nunca se manda correo): así la respuesta, los tiempos de espera y los topes son los mismos y el formulario no sirve para averiguar qué correos
+    están registrados. Del código solo se guarda un hash con sal (vive 10 minutos). Al usarlo la fila pierde el código y se queda 24 horas
+    (`usado_en`) para que siga contando en los límites de envío; después se borra sola.
+    """
+
+    __tablename__ = "recuperacion_clave"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    correo: Mapped[str] = mapped_column(String(254), unique=True)
+    usuario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), index=True)
+    sal: Mapped[str] = mapped_column(String(32), default="")
+    codigo_hash: Mapped[str] = mapped_column(String(64), default="")
+    expira_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+    intentos: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # veces que se escribió mal el código vigente
+    envios_hora: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    ventana_desde: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+    ultimo_envio_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora, index=True)
+    ip: Mapped[Optional[str]] = mapped_column(String(64), index=True)
+    usado_en: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+
+
 class Sesion(Base):
     """Sesión iniciada. Solo se guarda el hash (SHA-256) del token: quien lea la base no puede usarlo. Se revoca al cerrar sesión."""
 

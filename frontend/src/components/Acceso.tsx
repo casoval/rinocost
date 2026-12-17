@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, mensajeDe, type UsuarioActual } from '../api';
 import logoClaro from '../assets/logo-claro.png';
+import { RecuperarClave } from './RecuperarClave';
 import './acceso.css';
 
 interface Props { onEntra: (u: UsuarioActual) => void; aviso?: string; modoInicial?: 'entrar' | 'crear' }
@@ -14,7 +15,7 @@ const soloDigitos = (t: string) => t.replace(/\D/g, '').slice(0, LARGO_CODIGO);
  * existe al escribir el código bien; después la app pide el resto de los datos personales (`CompletarPerfil`).
  */
 export function Acceso({ onEntra, aviso, modoInicial = 'entrar' }: Props) {
-  const [modo, setModo] = useState<'entrar' | 'crear'>(modoInicial);
+  const [modo, setModo] = useState<'entrar' | 'crear' | 'recuperar'>(modoInicial);
   const [paso, setPaso] = useState<'cuenta' | 'codigo'>('cuenta');
   const [correo, setCorreo] = useState('');
   const [nombres, setNombres] = useState('');
@@ -105,6 +106,7 @@ export function Acceso({ onEntra, aviso, modoInicial = 'entrar' }: Props) {
   }
 
   const cambiarModo = () => { setModo(modo === 'entrar' ? 'crear' : 'entrar'); setPaso('cuenta'); setError(''); setInfo(''); };
+  if (modo === 'recuperar') return <RecuperarClave correoInicial={correo} onEntra={onEntra} alVolver={() => { setModo('entrar'); setError(''); setInfo(''); }} />;
   const enCodigo = modo === 'crear' && paso === 'codigo';
 
   return (
@@ -162,6 +164,7 @@ export function Acceso({ onEntra, aviso, modoInicial = 'entrar' }: Props) {
               {enviando ? 'Un momento…' : modo === 'entrar' ? 'Entrar' : 'Continuar'}
             </button>
             {modo === 'crear' && <button type="button" className="acceso-cambio" onClick={yaTengoUnCodigo}>Ya tengo un código</button>}
+            {modo === 'entrar' && <button type="button" className="acceso-cambio" onClick={() => { setModo('recuperar'); setError(''); }}>¿Olvidaste tu contraseña?</button>}
           </form>
         )}
 

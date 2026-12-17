@@ -1,11 +1,11 @@
 """Registro, inicio y cierre de sesión. Es la única parte de la API que se puede usar sin haber iniciado sesión."""
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
 
-from ..auth import ajustes, opciones, perfil, registro as registro_con_codigo, servicio
+from ..auth import ajustes, opciones, perfil, recuperacion, registro as registro_con_codigo, servicio
 from ..auth.dependencias import token_de, usuario_actual
-from ..auth.esquemas import (CambiarClaveIn, EnvioOut, LoginIn, PerfilIn, PerfilOut, RegistroIn, ReenviarCodigoIn, SolicitarRegistroIn,
-                             UsuarioOut, VerificarCodigoIn)
+from ..auth.esquemas import (CambiarClaveIn, EnvioOut, LoginIn, PerfilIn, PerfilOut, RegistroIn, ReenviarCodigoIn, RestablecerClaveIn,
+                             SolicitarRecuperacionIn, SolicitarRegistroIn, UsuarioOut, VerificarCodigoIn)
 from ..db.models import Usuario
 from ..db.session import get_db
 
@@ -73,6 +73,30 @@ def verificar_registro(datos: VerificarCodigoIn, request: Request, resp: Respons
     _exigir_registro_abierto()
     try:
         u = registro_con_codigo.verificar(db, datos.correo, datos.codigo)
+    except servicio.ErrorCuenta as e:
+        raise _error(e) from e
+    return _abrir(db, request, resp, u)
+
+
+@router.post("/recuperar/solicitar", response_model=EnvioOut, status_code=202)
+def solicitar_recuperacion(datos: SolicitarRecuperacionIn, request: Request, tareas: BackgroundTasks, db: Session = Depends(get_db)):
+    """«¿Olvidaste tu contraseña?»: manda un código al correo SI hay una cuenta activa. La respuesta es la misma exista o no (no delata qué correos están
+    registrados) y el correo se envía en segundo plano. El registro cerrado (REGISTRO_ABIERTO=0) no impide recuperar la contraseña."""
+    try:
+        mensaje = recuperacion.solicitar(db, datos.correo, _ip(request))
+        correo = servicio.normalizar_correo(datos.correo)
+    except servicio.ErrorCuenta as e:
+        raise _error(e) from e
+    if mensaje is not None:
+        tareas.add_task(recuperacion.enviar, mensaje)
+    return EnvioOut(correo=correo, vence_en_seg=registro_con_codigo.CODIGO_VIDA_MIN * 60, reenviar_en_seg=registro_con_codigo.ESPERA_REENVIO_SEG)
+
+
+@router.post("/recuperar/restablecer", response_model=UsuarioOut)
+def restablecer_clave(datos: RestablecerClaveIn, request: Request, resp: Response, db: Session = Depends(get_db)):
+    """Con el código del correo cambia la contraseña, cierra las demás sesiones de la cuenta y deja abierta una sesión nueva."""
+    try:
+        u = recuperacion.restablecer(db, datos.correo, datos.codigo, datos.clave)
     except servicio.ErrorCuenta as e:
         raise _error(e) from e
     return _abrir(db, request, resp, u)

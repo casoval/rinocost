@@ -89,3 +89,14 @@ class PerfilOut(BaseModel):
     acepto_terminos: bool = False  # True solo si aceptó la versión vigente de los términos
     completo: bool = False
     faltan: list[str] = []
+
+
+# --- Recuperar la contraseña ---
+class SolicitarRecuperacionIn(BaseModel):
+    correo: str = Field(max_length=254)
+
+
+class RestablecerClaveIn(BaseModel):
+    correo: str = Field(max_length=254)
+    codigo: str = Field(max_length=20)
+    clave: str = Field(max_length=128)

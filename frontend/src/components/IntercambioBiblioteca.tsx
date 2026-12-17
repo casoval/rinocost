@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { CampoFecha } from './CampoFecha';
 import { api, mensajeDe, urlExportarBiblioteca } from '../api';
 import type { ApuOtraOut } from '../types';
 import { hoy } from '../fechas';
@@ -101,7 +102,7 @@ export function IntercambioBiblioteca({ bid, nombre, onCambio, onMensaje, onCerr
             <span className="tenue">Suma los ítems de un Excel a esta biblioteca (sin crear otra). Sirve para traer lo que exportaste de otra base.</span>
             <label className="tenue">
               Fecha para precios sin cotización{' '}
-              <input type="date" className="campo" value={fecha} onChange={(e) => setFecha(e.target.value)} />
+              <CampoFecha className="campo" etiqueta="Fecha para precios sin cotización" valor={fecha} alCambiar={setFecha} />
             </label>
             <button type="button" className="boton" disabled={ocupado} onClick={() => archivo.current?.click()}>Elegir archivo Excel…</button>
             <input ref={archivo} type="file" accept=".xlsx,.xlsm" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void traerExcel(f); e.target.value = ''; }} />

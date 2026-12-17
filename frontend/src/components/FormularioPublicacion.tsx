@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { CampoFecha } from './CampoFecha';
 import type { TipoPublicacion, Visibilidad } from '../tiposComunidad';
 import { SelectorCompartir } from './SelectorCompartir';
 
@@ -64,7 +65,7 @@ export function FormularioPublicacion({ tipo, objetoId, inicial, textoBoton, ocu
             <datalist id="monedas-com"><option value="BOB" /><option value="USD" /><option value="EUR" /></datalist>
           </label>
           <label className="campo-bloque">Precios al día
-            <input className="campo" type="date" value={v.precios_fecha} max={hoyISO()} onChange={(e) => cambiar('precios_fecha', e.target.value)} />
+            <CampoFecha className="campo" etiqueta="Precios al día" valor={v.precios_fecha} max={hoyISO()} alCambiar={(x) => cambiar('precios_fecha', x)} />
           </label>
         </div>
         <button type="button" className="enlace" onClick={() => cambiar('precios_fecha', hoyISO())}>Marcar como actualizados hoy</button>

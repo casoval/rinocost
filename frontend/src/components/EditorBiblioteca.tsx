@@ -1,4 +1,5 @@
 import { AreaNombre } from './AreaNombre';
+import { CampoFecha } from './CampoFecha';
 import { meses } from '../fechas';
 import { Fragment, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { api, mensajeDe, urlExportarBiblioteca, URL_PLANTILLA } from '../api';
@@ -411,7 +412,7 @@ function EditorItem({ item, grupos, filas, recursos, unidadesDe, otras, modelo, 
       <div className="fila-campos">
         <label>Nombre<Campo valor={item.nombre} largo etiqueta="Nombre del ítem" ancho="100%" onGuardar={(v) => v && void guardar({ nombre: v })} /></label>
         <label>Unidad del ítem<Campo valor={item.unidad} etiqueta="Unidad del ítem" lista="u-item" ancho="9em" placeholder="m2, m3, Pza…" onGuardar={(v) => void guardar({ unidad: v })} /></label>
-        <label>Fecha<input type="date" className="campo" key={item.id} defaultValue={item.fecha ?? ''} onBlur={(e) => e.target.value !== (item.fecha ?? '') && void guardar({ fecha: e.target.value || null })} /></label>
+        <label>Fecha<CampoFecha className="campo" etiqueta="Fecha" key={item.id} valor={item.fecha ?? ''} alConfirmar={(v) => void guardar({ fecha: v || null })} /></label>
         <label>Código<Campo valor={item.codigo ?? ''} etiqueta="Código" ancho="8em" onGuardar={(v) => void guardar({ codigo: v })} /></label>
         <label>Grupo
           <select aria-label="Grupo del ítem" value={item.grupo_id ?? ''} onChange={(e) => void guardar({ grupo_id: e.target.value === '' ? null : Number(e.target.value) })}>
@@ -606,7 +607,7 @@ function PestanaRecursos({ bid, tipo, recursos, unidades, otras, bibliotecas, nu
               <td><Campo valor={r.grupo ?? ''} etiqueta={`Grupo de ${r.nombre}`} lista={`g-${tipo}`} ancho="9em" onGuardar={(v) => void ok(onCambiar(r.id, { grupo: v }))} /></td>
               <td><Campo valor={r.unidad} etiqueta={`Unidad de ${r.nombre}`} lista={`u-${tipo}`} ancho="8em" onGuardar={(v) => v && void ok(onCambiar(r.id, { unidad: v }))} /></td>
               <td className="num"><Campo num valor={r.precio_referencia ?? ''} etiqueta={`Precio de ${r.nombre}`} ancho="7em" onGuardar={(v) => void ok(onCambiar(r.id, { precio_referencia: v === '' ? null : v }))} /></td>
-              <td><input type="date" className="campo" aria-label={`Fecha de cotización de ${r.nombre}`} key={r.fecha_cotizacion} defaultValue={r.fecha_cotizacion ?? ''} onBlur={(e) => e.target.value !== (r.fecha_cotizacion ?? '') && void ok(onCambiar(r.id, { fecha_cotizacion: e.target.value || null }))} /></td>
+              <td><CampoFecha className="campo" etiqueta={`Fecha de cotización de ${r.nombre}`} key={r.fecha_cotizacion} valor={r.fecha_cotizacion ?? ''} alConfirmar={(v) => void ok(onCambiar(r.id, { fecha_cotizacion: v || null }))} /></td>
               <td className="col-usos"><SeUsaEn r={r} numeros={numeros} onIr={onIrAItem} abierto={desplegado === r.id} onAlternar={() => setDesplegado((d) => (d === r.id ? null : r.id))} /></td>
               <td><button type="button" className="quitar" aria-label={`Borrar ${r.nombre}`} onClick={async () => {
                 if (r.usos === 0 || await confirmar({ titulo: 'Borrar el recurso', mensaje: `«${r.nombre}» se usa en ${r.usos} línea(s). Si lo borras, esas líneas conservan su texto pero dejan de estar ligadas al recurso. ¿Borrar?`, peligro: true, aceptar: 'Borrar' })) void ok(onBorrar(r.id, r.usos > 0));

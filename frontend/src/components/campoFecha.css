@@ -1,0 +1,44 @@
+/* Campo de fecha (día/mes/año) con calendario en español. Usa las variables de color de la app: sigue el modo claro y el oscuro. */
+.fecha-campo { position:relative; display:inline-block; min-width:9.5em; max-width:100%; vertical-align:middle; }
+.fecha-campo.fecha-llena { display:block; width:100%; }
+.fecha-fila { position:relative; display:block; }
+.fecha-campo .fecha-fila input.fecha-entrada { width:100%; box-sizing:border-box; padding-right:2.4rem; font-variant-numeric:tabular-nums; }
+.fecha-boton { position:absolute; top:2px; right:2px; bottom:2px; width:2rem; display:grid; place-items:center; padding:0; color:var(--tinta-2); background:none; border:0; border-radius:4px; cursor:pointer; }
+.fecha-boton:hover:not(:disabled) { color:var(--plano); background:var(--plano-suave); }
+.fecha-boton:focus-visible { outline:2px solid var(--plano); outline-offset:0; }
+.fecha-boton:disabled { opacity:.5; cursor:not-allowed; }
+.fecha-error { display:block; margin-top:4px; font-size:.82rem; line-height:1.3; color:var(--error, #B3261E); white-space:normal; }
+.fecha-campo input[aria-invalid="true"] { border-color:var(--error, #B3261E); }
+
+/* El calendario se dibuja fuera del formulario (en <body> o en la ventana modal), así que no hereda nada de él. */
+.fecha-panel { position:fixed; z-index:2000; box-sizing:border-box; max-width:calc(100vw - 16px); padding:10px; color:var(--tinta); background:var(--superficie); border:1px solid var(--linea); border-radius:10px; box-shadow:0 10px 30px rgba(0,0,0,.22); font-size:.9rem; line-height:1.2; }
+.fecha-panel:focus { outline:none; }
+.fecha-cab { display:grid; grid-template-columns:auto 1fr auto auto; grid-template-areas:"ant mes anio sig"; gap:6px; align-items:center; margin-bottom:8px; }
+.fecha-cab > :nth-child(1) { grid-area:ant; } .fecha-cab > :nth-child(2) { grid-area:mes; } .fecha-cab > :nth-child(3) { grid-area:anio; } .fecha-cab > :nth-child(4) { grid-area:sig; }
+.fecha-nav { width:32px; height:32px; padding:0; font:inherit; font-size:1.3rem; line-height:1; color:var(--tinta); background:none; border:1px solid var(--linea); border-radius:6px; cursor:pointer; }
+.fecha-nav:hover:not(:disabled) { border-color:var(--plano); color:var(--plano); }
+.fecha-nav:disabled { opacity:.35; cursor:not-allowed; }
+.fecha-select { min-width:0; padding:5px 4px; font:inherit; color:var(--tinta); background:var(--superficie); border:1px solid var(--linea); border-radius:6px; }
+.fecha-nav:focus-visible, .fecha-select:focus-visible, .fecha-pie button:focus-visible { outline:2px solid var(--plano); outline-offset:1px; }
+
+/* La app tiene reglas globales para table, th y td (ancho mínimo de 640 px, relleno, bordes, fondo y resalte al pasar el mouse): aquí se anulan. */
+.fecha-panel .fecha-tabla { width:100%; min-width:0; border-collapse:collapse; table-layout:fixed; font-variant-numeric:tabular-nums; }
+.fecha-panel .fecha-tabla th, .fecha-panel .fecha-tabla td { position:static; padding:1px; border:0; background:none; text-align:center; vertical-align:middle; }
+.fecha-panel .fecha-tabla th { padding:4px 0; font-size:.74rem; font-weight:600; color:var(--tinta-2); }
+.fecha-panel .fecha-tabla tbody tr:hover td { background:none; }
+.fecha-dia { width:100%; height:34px; padding:0; font:inherit; color:var(--tinta); background:none; border:0; border-radius:50%; cursor:pointer; font-variant-numeric:tabular-nums; }
+.fecha-dia:hover:not(:disabled) { background:var(--plano-suave); }
+.fecha-dia.fuera { color:var(--tinta-2); opacity:.6; }
+.fecha-dia.hoy { box-shadow:inset 0 0 0 1px var(--plano); }
+.fecha-dia.elegido, .fecha-dia.elegido:hover:not(:disabled) { color:#fff; background:var(--btn-prim, var(--plano)); font-weight:600; opacity:1; }
+.fecha-dia:disabled { opacity:.3; cursor:not-allowed; }
+.fecha-dia:focus-visible { outline:2px solid var(--plano); outline-offset:1px; }
+
+.fecha-pie { display:flex; justify-content:space-between; margin-top:8px; padding-top:6px; border-top:1px solid var(--linea); }
+.fecha-pie button { padding:4px 8px; font:inherit; color:var(--plano); background:none; border:0; border-radius:4px; cursor:pointer; }
+.fecha-pie button:hover:not(:disabled) { background:var(--plano-suave); }
+.fecha-pie button:disabled { opacity:.4; cursor:not-allowed; }
+
+/* Fecha y hora juntas */
+.fecha-hora-fila { display:inline-flex; gap:6px; align-items:flex-start; flex-wrap:wrap; }
+.fecha-hora { width:5.5em; box-sizing:border-box; text-align:center; font-variant-numeric:tabular-nums; }

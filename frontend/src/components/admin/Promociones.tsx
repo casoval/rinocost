@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { CampoFechaHora } from '../CampoFecha';
 import { api, mensajeDe } from '../../api';
 import type { PlanAdmin, PromocionAdmin, PromocionNueva, UsuarioAdmin } from '../../tiposAdmin';
 import { bs, fecha } from './formato';
@@ -61,8 +62,8 @@ export function Promociones({ promos, planes, usuarios, onCambio }: { promos: Pr
             {usuarios.map((u) => <option key={u.id} value={u.id}>{u.correo}</option>)}
           </select>
         </label>
-        <label>Desde <span className="tenue">(vacío = ya)</span> <input type="datetime-local" value={f.inicio} onChange={(e) => campo('inicio', e.target.value)} /></label>
-        <label>Hasta <span className="tenue">(vacío = sin fin)</span> <input type="datetime-local" value={f.fin} onChange={(e) => campo('fin', e.target.value)} /></label>
+        <label>Desde <span className="tenue">(vacío = ya)</span> <CampoFechaHora etiqueta="Desde" valor={f.inicio} alCambiar={(v) => campo('inicio', v)} /></label>
+        <label>Hasta <span className="tenue">(vacío = sin fin)</span> <CampoFechaHora etiqueta="Hasta" valor={f.fin} alCambiar={(v) => campo('fin', v)} /></label>
         <div className="adm-pie-fila ancho">
           <button type="submit" className="boton primario">Crear promoción</button>
           <span className="tenue">La promoción para una persona gana sobre la general. Las horas son de Bolivia.</span>

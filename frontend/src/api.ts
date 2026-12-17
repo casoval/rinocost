@@ -263,6 +263,10 @@ export const api = {
   reenviarCodigo: (correo: string) => pedir<EnvioCodigo>('/auth/registro/reenviar', J('POST', { correo })),
   /** Paso 2: con el código correcto se crea la cuenta y queda la sesión abierta. */
   verificarRegistro: (correo: string, codigo: string) => pedir<UsuarioActual>('/auth/registro/verificar', J('POST', { correo, codigo })),
+  /** «¿Olvidaste tu contraseña?»: manda un código al correo si hay una cuenta. La respuesta es la misma exista o no (no se puede averiguar qué correos están registrados). */
+  solicitarRecuperacion: (correo: string) => pedir<EnvioCodigo>('/auth/recuperar/solicitar', J('POST', { correo })),
+  /** Con el código del correo cambia la contraseña, cierra las demás sesiones y deja la sesión abierta. */
+  restablecerClave: (correo: string, codigo: string, clave: string) => pedir<UsuarioActual>('/auth/recuperar/restablecer', J('POST', { correo, codigo, clave })),
   perfil: () => pedir<PerfilPersonal>('/auth/perfil'),
   guardarPerfil: (d: PerfilEnvio) => pedir<UsuarioActual>('/auth/perfil', J('PUT', d)),
   logout: () => pedir<void>('/auth/logout', { method: 'POST' }),

@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { Acceso } from './Acceso';
+import { RecuperarClave } from './RecuperarClave';
+import { CampoFecha, CampoFechaHora } from './CampoFecha';
 import { CampoTelefono } from './CampoTelefono';
 import { SelectorPais } from './SelectorPais';
 
@@ -62,5 +64,62 @@ describe('pantalla de acceso', () => {
     expect(html).toContain('Continuar');
     expect(html).toContain('Ya tengo un código');
     expect(html).toContain('type="password"');
+  });
+});
+
+describe('campo de fecha (cerrado)', () => {
+  it('muestra la fecha como día/mes/año aunque el navegador esté en inglés', () => {
+    const html = renderToStaticMarkup(<CampoFecha etiqueta="Fecha de nacimiento" valor="1990-03-15" alCambiar={() => {}} />);
+    expect(html).toContain('value="15/03/1990"');
+    expect(html).toContain('placeholder="dd/mm/aaaa"');
+    expect(html).toContain('type="text"');
+    expect(html).not.toContain('type="date"');
+    expect(html).toContain('aria-label="Abrir calendario: Fecha de nacimiento"');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain('role="dialog"');
+    expect(html).not.toContain('role="alert"');
+  });
+
+  it('vacío: solo la guía', () => {
+    const html = renderToStaticMarkup(<CampoFecha etiqueta="Fecha" valor="" alCambiar={() => {}} />);
+    expect(html).toContain('value=""');
+    expect(html).toContain('placeholder="dd/mm/aaaa"');
+  });
+
+  it('una fecha fuera del máximo avisa con el límite en día/mes/año', () => {
+    const html = renderToStaticMarkup(<CampoFecha etiqueta="Fecha" valor="2030-01-01" max="2026-12-31" alCambiar={() => {}} />);
+    expect(html).toContain('La fecha no puede ser posterior al 31/12/2026.');
+    expect(html).toContain('aria-invalid="true"');
+  });
+
+  it('el aviso puede ser el propio del campo (mayoría de edad)', () => {
+    const html = renderToStaticMarkup(<CampoFecha etiqueta="Fecha" valor="2015-01-01" max="2008-12-14" mensajeMax="Tienes que ser mayor de 18 años." alCambiar={() => {}} />);
+    expect(html).toContain('Tienes que ser mayor de 18 años.');
+  });
+
+  it('fecha y hora: la fecha en día/mes/año y la hora en 24 horas', () => {
+    const html = renderToStaticMarkup(<CampoFechaHora etiqueta="Desde" valor="2027-02-01T14:30" alCambiar={() => {}} />);
+    expect(html).toContain('value="01/02/2027"');
+    expect(html).toContain('value="14:30"');
+    expect(html).toContain('placeholder="hh:mm"');
+    expect(html).not.toContain('datetime-local');
+  });
+});
+
+describe('recuperar la contraseña', () => {
+  it('iniciar sesión ofrece «¿Olvidaste tu contraseña?», y crear cuenta no', () => {
+    expect(renderToStaticMarkup(<Acceso onEntra={() => {}} />)).toContain('¿Olvidaste tu contraseña?');
+    expect(renderToStaticMarkup(<Acceso onEntra={() => {}} modoInicial="crear" />)).not.toContain('¿Olvidaste tu contraseña?');
+  });
+
+  it('el primer paso pide solo el correo (ya escrito si venía del inicio de sesión)', () => {
+    const html = renderToStaticMarkup(<RecuperarClave correoInicial="ana@ejemplo.bo" onEntra={() => {}} alVolver={() => {}} />);
+    expect(html).toContain('Recuperar contraseña');
+    expect(html).toContain('value="ana@ejemplo.bo"');
+    expect(html).toContain('Enviar código');
+    expect(html).toContain('Ya tengo un código');
+    expect(html).toContain('Volver a iniciar sesión');
+    expect(html).toContain('Si existe');   // jamás se afirma que la cuenta exista
+    expect(html).not.toContain('Contraseña nueva');
   });
 });

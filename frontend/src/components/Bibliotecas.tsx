@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { CampoFecha } from './CampoFecha';
 import { useCinta } from '../cintaContexto';
 import { URL_PLANTILLA, urlExportarBiblioteca } from '../api';
 import { hoy } from '../fechas';
@@ -79,7 +80,7 @@ export function Bibliotecas({ bibliotecas, onImportar, onBorrar, onMensaje, onCr
             <span className="tenue">Trae una biblioteca completa de otra base o de otro programa. Se crea como una biblioteca nueva.</span>
             <label className="tenue">
               Fecha para precios sin cotización{' '}
-              <input type="date" className="campo" value={fecha} onChange={(e) => setFecha(e.target.value)} />
+              <CampoFecha className="campo" etiqueta="Fecha para precios sin cotización" valor={fecha} alCambiar={setFecha} />
             </label>
             <div className="acciones">
               <button type="button" className="boton primario" onClick={() => entrada.current?.click()}>Elegir archivo Excel…</button>

@@ -23,12 +23,12 @@ import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from .. import correo as correo_saliente
 from ..db.models import PerfilUsuario, RegistroPendiente, Usuario
-from . import ajustes, claves, dominios, perfil, servicio
+from . import ajustes, claves, dominios, limites, perfil, servicio
 from .servicio import ErrorCuenta, _ahora, con_zona, normalizar_correo
 
 log = logging.getLogger("rinocost.registro")
@@ -38,10 +38,9 @@ CODIGO_VIDA_MIN = 10
 MAX_INTENTOS_CODIGO = 5
 ESPERA_REENVIO_SEG = 60
 MAX_ENVIOS_HORA = 5  # por correo
-MAX_POR_IP_HORA = 10
-VIDA_PENDIENTE = timedelta(hours=24)  # pasado este tiempo sin actividad, el pendiente se borra
-_HORA = timedelta(hours=1)
-_LOCALES = {"127.0.0.1", "::1", "localhost"}  # detrás de un proxy sin cabecera de confianza todas las IP serían esta: no sirve para limitar
+MAX_POR_IP_HORA = limites.MAX_POR_IP_HORA
+VIDA_PENDIENTE = limites.VIDA_FILAS  # pasado este tiempo sin actividad, el pendiente se borra
+_HORA = limites.HORA
 
 
 @dataclass
@@ -90,16 +89,7 @@ def _comprobar_limites(db: Session, fila: RegistroPendiente | None, ip: str | No
             raise ErrorCuenta(f"Espera {math.ceil(faltan)} segundos para pedir otro código.", 429)
         if con_zona(fila.ventana_desde) > ahora - _HORA and fila.envios_hora >= MAX_ENVIOS_HORA:
             raise ErrorCuenta("Pediste demasiados códigos para este correo. Inténtalo de nuevo en un rato.", 429)
-    reciente = RegistroPendiente.ultimo_envio_en > ahora - _HORA
-    if ip and ip not in _LOCALES:
-        de_la_ip = db.scalar(select(func.count()).select_from(RegistroPendiente).where(RegistroPendiente.ip == ip, reciente))
-        if de_la_ip >= MAX_POR_IP_HORA:
-            raise ErrorCuenta("Hay demasiadas solicitudes desde tu conexión. Inténtalo de nuevo en un rato.", 429)
-    # Cuentan también las filas ya verificadas (siguen 24 h): si no, bastaría verificar cada una para escapar de los límites.
-    en_la_hora = db.scalar(select(func.count()).select_from(RegistroPendiente).where(reciente))
-    en_el_dia = db.scalar(select(func.count()).select_from(RegistroPendiente).where(RegistroPendiente.ultimo_envio_en > ahora - VIDA_PENDIENTE))
-    if en_la_hora >= ajustes.maximo_solicitudes_hora() or en_el_dia >= ajustes.maximo_solicitudes_dia():
-        raise ErrorCuenta("Hay muchas solicitudes de registro en este momento. Inténtalo de nuevo en unos minutos.", 429)
+    limites.comprobar(db, ip, ahora)   # por IP y totales: cuentan también la recuperación de contraseña, que usa el mismo buzón
 
 
 def _preparar_envio(fila: RegistroPendiente, ip: str | None, ahora: datetime) -> str:

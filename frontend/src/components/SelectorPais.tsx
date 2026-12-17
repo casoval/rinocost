@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
 import type { CountryCode } from 'libphonenumber-js/max';
 import { buscarPaises, GRUPOS, paisPorCodigo, urlBandera, type Pais } from '../paises';
+import { useFlotante } from './useFlotante';
 import './selectorPais.css';
 
 interface Props {
@@ -28,27 +30,35 @@ export function SelectorPais({ valor, alElegir, modo, etiqueta, id, placeholder 
   const raiz = useRef<HTMLDivElement>(null);
   const boton = useRef<HTMLButtonElement>(null);
   const campo = useRef<HTMLInputElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const idLista = useId();
+  const pos = useFlotante(raiz, panel, abierto, 320);
 
   const hayConsulta = consulta.trim() !== '';
   const grupos = useMemo(() => (hayConsulta ? [{ titulo: '', paises: buscarPaises(consulta) }] : GRUPOS), [consulta, hayConsulta]);
   const planas = useMemo(() => grupos.flatMap((g) => g.paises), [grupos]);
   const actual = paisPorCodigo(valor);
   const idOpcion = (p: Pais) => `${idLista}-${p.codigo}`;
+  const host = abierto ? raiz.current?.closest('dialog') ?? document.body : null;   // dentro de una ventana modal, la lista tiene que vivir en ella
 
   // Al abrir: lista completa, resaltado el país elegido y el cursor en el buscador.
   useEffect(() => {
     if (!abierto) return;
     setConsulta('');
     setActivo(Math.max(0, GRUPOS.flatMap((g) => g.paises).findIndex((p) => p.codigo === valor)));
-    campo.current?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- solo al abrir
   }, [abierto]);
+
+  // El cursor va al buscador cuando el panel ya está colocado: mientras se mide está oculto y un elemento oculto no puede recibir el foco.
+  const colocado = pos !== null;
+  useEffect(() => {
+    if (abierto && colocado) campo.current?.focus({ preventScroll: true });
+  }, [abierto, colocado]);
 
   // Cerrar al tocar fuera.
   useEffect(() => {
     if (!abierto) return;
-    const fuera = (e: PointerEvent) => { if (raiz.current && !raiz.current.contains(e.target as Node)) setAbierto(false); };
+    const fuera = (e: PointerEvent) => { const t = e.target as Node; if (!raiz.current?.contains(t) && !panel.current?.contains(t)) setAbierto(false); };
     document.addEventListener('pointerdown', fuera);
     return () => document.removeEventListener('pointerdown', fuera);
   }, [abierto]);
@@ -89,8 +99,8 @@ export function SelectorPais({ valor, alElegir, modo, etiqueta, id, placeholder 
                 : <span className="pais-texto pais-vacio-boton">{placeholder}</span>}
         <span className="pais-flecha" aria-hidden="true" />
       </button>
-      {abierto && (
-        <div className="pais-panel">
+      {abierto && host && createPortal(
+        <div ref={panel} className="pais-panel" style={pos ? { top: pos.top, left: pos.left, width: pos.ancho } : { top: 0, left: 0, visibility: 'hidden' }}>
           <input ref={campo} type="search" className="pais-buscar" role="combobox" aria-label={`Buscar: ${etiqueta}`} aria-expanded="true" aria-controls={idLista}
                  aria-autocomplete="list" aria-activedescendant={planas[activo] ? idOpcion(planas[activo]!) : undefined} placeholder="Buscar país o código"
                  autoComplete="off" value={consulta} onChange={(e) => { setConsulta(e.target.value); setActivo(0); }} onKeyDown={teclas} />
@@ -112,7 +122,7 @@ export function SelectorPais({ valor, alElegir, modo, etiqueta, id, placeholder 
             {planas.length === 0 && <li role="presentation" className="pais-sin-resultados">No encontramos ese país.</li>}
           </ul>
         </div>
-      )}
+      , host)}
     </div>
   );
 }

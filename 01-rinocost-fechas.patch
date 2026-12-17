@@ -1,0 +1,1168 @@
+diff --git a/README.md b/README.md
+index 3a799c4..4b8e0a9 100644
+--- a/README.md
++++ b/README.md
+@@ -1073,7 +1073,9 @@ que puedan **bajarla completa**; el sistema debe poder retirar una biblioteca. N
+ - **Administración.** El listado de cuentas muestra «Correo sin verificar», profesión, país y celular, y el CSV suma esas columnas (más ciudad, empresa, edad y cómo supo). La fecha de nacimiento exacta no sale de la base: solo la edad.
+ - **Cuentas creadas por el registro antiguo** (`POST /auth/registro`) ya no se pueden crear salvo con `REGISTRO_SIN_VERIFICAR=1`; las pruebas que dependían de él lo activan.
+ - **Despliegue.** `pip install -r requirements.txt` (nuevas: `phonenumbers`, `dnspython`), `npm ci` y compilar (nueva: `libphonenumber-js`), migrar (`0025`) y completar el `.env` con el SMTP; luego `systemctl restart rinocost`. Mientras no haya SMTP, con `COOKIE_SECURE=1`, nadie puede registrarse (sí iniciar sesión).
+-- **Pruebas.** Backend: `tests/test_registro_verificacion.py` (64: flujo, códigos, límites, correo con SMTP simulado, dominios, DNS simulado, celulares por país, perfil, migración, panel); suite completa 1437 correctas (16 omitidas). Frontend: `paises`, `telefono`, `perfilForm` y `registro` (30 nuevas; 101 en total), `tsc` y `npm run build` correctos. Además una prueba de interacción con jsdom (22 casos: desplegable, teclado, código con autoverificación, vuelta al paso con error, compuerta del perfil) y otra contra el servidor real con SQLite (modo consola). **No se ha visto en un navegador real: falta que lo pruebes**, sobre todo el desplegable de países en el celular.
++- **Fechas en día/mes/año en toda la app** (`CampoFecha`, `CampoFechaHora`, `fechaCampo.ts`). El `<input type="date">` nativo muestra la fecha en el idioma del navegador (`mm/dd/aaaa` y meses en inglés en uno en inglés). Se reemplazaron los 8 campos de fecha y los 2 de fecha y hora (promociones del administrador) por un campo de texto con máscara `dd/mm/aaaa` (las barras se ponen solas; acepta `5/3/1990` y fechas pegadas como `1990-03-15`) y un calendario propio en español: semana desde el lunes, mes y año a elegir (para un cumpleaños se abre en la mayoría de edad), días fuera de rango deshabilitados, «Hoy» y «Borrar», teclado completo (flechas, Re Pág/Av Pág, Inicio/Fin, Esc, Alt+↓) y modo oscuro. La hora va en 24 horas. Hacia el servidor el valor sigue siendo `AAAA-MM-DD` (y `AAAA-MM-DDTHH:MM`), así que no cambia ningún dato ni API. Una prueba (`fechaCampo.test.ts`) falla si alguien vuelve a poner un campo de fecha, fecha y hora u hora nativo.
++- **Paneles flotantes** (`useFlotante`). El calendario y la lista de países se dibujan fuera de la tarjeta, con posición fija: dentro de la ventana modal (`<dialog>`) si el campo está en una, hacia arriba si abajo no cabe, reajustados al cambiar la ventana o hacer scroll. Compensan el `zoom` de la interfaz (`html{zoom:var(--escala)}`): lo que mide `getBoundingClientRect` y lo que se escribe en `left/top` difieren por ese factor. Antes la lista de países se recortaba porque `html` y `body` tienen `overflow` y, con el zoom del 85 %, la página queda más baja que la ventana. Ojo al diseñar: `styles.css` da estilo global a `table`, `th`, `td` (ancho mínimo de 640 px) y a la clase `.campo`; los componentes nuevos usan clases propias (`acceso-campo`, `fecha-*`, `pais-*`) y anulan lo global donde hace falta.
++- **Pruebas.** Backend: `tests/test_registro_verificacion.py` (64: flujo, códigos, límites, correo con SMTP simulado, dominios, DNS simulado, celulares por país, perfil, migración, panel); suite completa 1437 correctas (16 omitidas). Frontend: `paises`, `telefono`, `perfilForm`, `fechaCampo` y `registro` (56 nuevas; 132 en total), `tsc` y `npm run build` correctos. Además se recorrió el registro completo en Chromium sin ventana (versión 158) contra el servidor real con SQLite, con la escala de interfaz del 85 %: formulario en dos pasos, calendario, selector de países con banderas, tabla con scroll, ventana modal, modo oscuro, y celulares de 320, 360 y 390 px sin elementos fuera de la tarjeta (16 combinaciones). **Falta probarlo en Firefox, Safari y un celular físico.**
+ - **Pendiente.** Redactar los **términos de uso y la política de privacidad** (la casilla ya existe y guarda la versión, pero no hay páginas a las que enlazar); recuperar contraseña (reutiliza este envío); verificar el celular por SMS/WhatsApp si hiciera falta; «Continuar con Google»; botón del administrador para marcar un correo como verificado a mano (soporte); probar el envío real con el buzón de Hostinger y revisar SPF/DKIM/DMARC.
+ 
+ **5-dic-2026 (6) — IFC: vínculos con ítems, comparación con el B-1 y visor 3D**
+diff --git a/frontend/src/components/Bibliotecas.tsx b/frontend/src/components/Bibliotecas.tsx
+index 778c9c1..e8469c1 100644
+--- a/frontend/src/components/Bibliotecas.tsx
++++ b/frontend/src/components/Bibliotecas.tsx
+@@ -1,4 +1,5 @@
+ import { useRef, useState } from 'react';
++import { CampoFecha } from './CampoFecha';
+ import { useCinta } from '../cintaContexto';
+ import { URL_PLANTILLA, urlExportarBiblioteca } from '../api';
+ import { hoy } from '../fechas';
+@@ -79,7 +80,7 @@ export function Bibliotecas({ bibliotecas, onImportar, onBorrar, onMensaje, onCr
+             <span className="tenue">Trae una biblioteca completa de otra base o de otro programa. Se crea como una biblioteca nueva.</span>
+             <label className="tenue">
+               Fecha para precios sin cotización{' '}
+-              <input type="date" className="campo" value={fecha} onChange={(e) => setFecha(e.target.value)} />
++              <CampoFecha className="campo" etiqueta="Fecha para precios sin cotización" valor={fecha} alCambiar={setFecha} />
+             </label>
+             <div className="acciones">
+               <button type="button" className="boton primario" onClick={() => entrada.current?.click()}>Elegir archivo Excel…</button>
+diff --git a/frontend/src/components/CampoFecha.tsx b/frontend/src/components/CampoFecha.tsx
+new file mode 100644
+index 0000000..c67f647
+--- /dev/null
++++ b/frontend/src/components/CampoFecha.tsx
+@@ -0,0 +1,287 @@
++import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type ClipboardEvent, type FocusEvent, type KeyboardEvent } from 'react';
++import { createPortal } from 'react-dom';
++import { hoy } from '../fechas';
++import {
++  aISO, aTexto, aTextoLargo, DIAS_CORTOS, DIAS_LARGOS, desdeISO, deTexto, diaDeLaSemana, diasDelMes, enmascarar, enmascararHora, fueraDeRango, horaValida, limitar, MESES,
++  semanasDelMes, sumarDias, sumarMeses,
++} from '../fechaCampo';
++import { useFlotante } from './useFlotante';
++import './campoFecha.css';
++
++interface Props {
++  /** La fecha como «AAAA-MM-DD» (o '' si no hay). Es el mismo formato de `<input type="date">`; aquí se escribe y se ve como «dd/mm/aaaa». */
++  valor: string;
++  /** Se llama cada vez que lo escrito (o elegido) pasa a ser una fecha válida, o se vacía. Mientras la fecha está incompleta no se llama. */
++  alCambiar?: (iso: string) => void;
++  /** Se llama al elegir en el calendario o al salir del campo, solo si la fecha cambió (para guardar en el servidor). Nunca con una fecha incompleta. */
++  alConfirmar?: (iso: string) => void;
++  min?: string;
++  max?: string;
++  /** Mes que muestra el calendario si todavía no hay fecha (por defecto, el de hoy). Para un cumpleaños conviene abrir cerca de la edad típica. */
++  vistaInicial?: string;
++  mensajeMax?: string;
++  mensajeMin?: string;
++  /** Nombre del campo para lectores de pantalla. */
++  etiqueta: string;
++  id?: string;
++  className?: string;
++  deshabilitado?: boolean;
++  /** El campo ocupa todo el ancho de su contenedor (por ejemplo, una celda de tabla) en vez de su ancho mínimo. */
++  llena?: boolean;
++  /** Para celdas de una hoja: atributo `data-grupo` de la caja de texto (la navegación con Enter y flechas busca las celdas de la misma columna). */
++  grupo?: string;
++  /** Se llama primero con cada tecla de la caja de texto; si la maneja (preventDefault), el campo no hace nada más con ella. */
++  alTeclear?: (e: KeyboardEvent<HTMLInputElement>) => void;
++  /** Se llama al pegar en la caja de texto. Sin esto, pegar escribe el texto como siempre (y se le da forma de día/mes/año). */
++  alPegar?: (e: ClipboardEvent<HTMLInputElement>) => void;
++}
++
++const IconoCalendario = () => (
++  <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false">
++    <rect x="2.5" y="4" width="15" height="13.5" rx="2" fill="none" stroke="currentColor" strokeWidth="1.5" />
++    <path d="M2.5 8h15M6.5 2.5v3M13.5 2.5v3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
++  </svg>
++);
++
++/**
++ * Campo de fecha en día/mes/año, con calendario en español (semana desde el lunes, meses y año a elegir).
++ * Reemplaza a `<input type="date">`, que muestra la fecha en el idioma del navegador (mm/dd/aaaa en uno en inglés).
++ * Se puede escribir (las barras se ponen solas) o elegir en el calendario, que se maneja también con el teclado.
++ */
++export function CampoFecha({ valor, alCambiar, alConfirmar, min, max, vistaInicial, mensajeMax, mensajeMin, etiqueta, id, className, deshabilitado, llena, grupo, alTeclear, alPegar }: Props) {
++  const [texto, setTexto] = useState(aTexto(valor));
++  const [tocado, setTocado] = useState(false);
++  const [abierto, setAbierto] = useState(false);
++  const [visto, setVisto] = useState({ a: 2000, m: 1 });
++  const [foco, setFoco] = useState('');
++  const raiz = useRef<HTMLSpanElement>(null);
++  const entrada = useRef<HTMLInputElement>(null);
++  const panel = useRef<HTMLDivElement>(null);
++  const confirmada = useRef(valor);
++  const pedirFoco = useRef(false);   // solo se mueve el foco al día cuando se abre o se navega con teclas, no cuando se toca el mes o el año
++  const idBase = useId();
++  const pos = useFlotante(raiz, panel, abierto, 300);
++
++  // Si el valor cambia desde afuera (otra pantalla, un reinicio) se rehace el texto; lo que la persona está escribiendo a medias no se pisa.
++  useEffect(() => {
++    const actual = deTexto(texto) ?? '';
++    if (valor !== actual && !(valor === '' && texto !== '' && actual === '')) setTexto(aTexto(valor));
++    confirmada.current = valor;
++    // eslint-disable-next-line react-hooks/exhaustive-deps -- solo cuando cambia el valor que llega de afuera
++  }, [valor]);
++
++  const iso = texto === '' ? '' : deTexto(texto);   // null: incompleta o una fecha que no existe
++  const rango = iso ? fueraDeRango(iso, min, max) : null;
++  let mensaje = '';
++  if (iso === null && (tocado || texto.length >= 10)) mensaje = 'Escribe la fecha como día/mes/año, por ejemplo 15/03/1990.';
++  else if (rango === 'despues') mensaje = mensajeMax ?? `La fecha no puede ser posterior al ${aTexto(max)}.`;
++  else if (rango === 'antes') mensaje = mensajeMin ?? `La fecha no puede ser anterior al ${aTexto(min)}.`;
++
++  function confirmar(valorActual: string | null) {
++    if (valorActual === null) return;   // incompleta o inexistente: no se guarda
++    if (valorActual !== '' && fueraDeRango(valorActual, min, max)) return;
++    if (valorActual !== confirmada.current) {
++      confirmada.current = valorActual;
++      alConfirmar?.(valorActual);
++    }
++  }
++
++  function escribir(e: ChangeEvent<HTMLInputElement>) {
++    const t = enmascarar(e.target.value);
++    setTexto(t);
++    if (!alCambiar) return;
++    const nuevo = t === '' ? '' : deTexto(t) ?? '';
++    if (nuevo !== valor) alCambiar(nuevo);
++  }
++
++  function alSalir(e: FocusEvent) {
++    const sig = e.relatedTarget as Node | null;
++    if (sig && (raiz.current?.contains(sig) || panel.current?.contains(sig))) return;   // el foco sigue en el campo o en su calendario
++    setTocado(true);
++    setAbierto(false);
++    confirmar(texto === '' ? '' : deTexto(texto));
++  }
++
++  // Al salir del cuadro de texto (aunque el foco pase al botón del calendario, que es parte del mismo campo) se confirma lo escrito y se avisa si falta algo,
++  // igual que hacía el campo nativo. `confirmar` no repite una fecha que ya se confirmó.
++  function alSalirDelTexto() {
++    setTocado(true);
++    confirmar(texto === '' ? '' : deTexto(texto));
++  }
++
++  // ---- calendario ----
++  function abrir() {
++    if (deshabilitado) return;
++    const base = limitar(iso || vistaInicial || hoy(), min, max);
++    const d = desdeISO(base)!;
++    setVisto({ a: d.a, m: d.m });
++    setFoco(base);
++    pedirFoco.current = true;
++    setAbierto(true);
++  }
++
++  function cerrar(devolverFoco = true) {
++    setAbierto(false);
++    if (devolverFoco) entrada.current?.focus();
++  }
++
++  function elegir(dia: string) {
++    setTexto(aTexto(dia));
++    alCambiar?.(dia);
++    confirmar(dia);
++    cerrar();
++  }
++
++  function borrar() {
++    setTexto('');
++    alCambiar?.('');
++    confirmar('');
++    cerrar();
++  }
++
++  useEffect(() => {
++    if (!abierto) return;
++    const fuera = (e: PointerEvent) => {
++      const t = e.target as Node;
++      if (!raiz.current?.contains(t) && !panel.current?.contains(t)) setAbierto(false);
++    };
++    document.addEventListener('pointerdown', fuera);
++    return () => document.removeEventListener('pointerdown', fuera);
++  }, [abierto]);
++
++  useEffect(() => {
++    if (!abierto || !pos || !pedirFoco.current) return;
++    pedirFoco.current = false;
++    panel.current?.querySelector<HTMLButtonElement>(`button[data-fecha="${foco}"]`)?.focus({ preventScroll: true });
++  }, [abierto, pos, foco, visto]);
++
++  function irA(a: number, m: number) {
++    const dia = Math.min(desdeISO(foco)?.d ?? 1, diasDelMes(a, m));
++    const nuevo = limitar(aISO(a, m, dia), min, max);
++    const d = desdeISO(nuevo)!;
++    setVisto({ a: d.a, m: d.m });
++    setFoco(nuevo);
++  }
++
++  function teclasDelCalendario(e: KeyboardEvent<HTMLTableElement>) {
++    let n: string;
++    switch (e.key) {
++      case 'ArrowLeft': n = sumarDias(foco, -1); break;
++      case 'ArrowRight': n = sumarDias(foco, 1); break;
++      case 'ArrowUp': n = sumarDias(foco, -7); break;
++      case 'ArrowDown': n = sumarDias(foco, 7); break;
++      case 'Home': n = sumarDias(foco, -diaDeLaSemana(foco)); break;
++      case 'End': n = sumarDias(foco, 6 - diaDeLaSemana(foco)); break;
++      case 'PageUp': n = sumarMeses(foco, e.shiftKey ? -12 : -1); break;
++      case 'PageDown': n = sumarMeses(foco, e.shiftKey ? 12 : 1); break;
++      default: return;
++    }
++    e.preventDefault();
++    n = limitar(n, min, max);
++    const d = desdeISO(n)!;
++    pedirFoco.current = true;
++    setFoco(n);
++    setVisto({ a: d.a, m: d.m });
++  }
++
++  const semanas = useMemo(() => semanasDelMes(visto.a, visto.m), [visto]);
++  const hoyISO = hoy();
++  const anioHoy = Number(hoyISO.slice(0, 4));
++  const aMin = Math.min(min ? desdeISO(min)?.a ?? anioHoy - 100 : anioHoy - 100, visto.a);
++  const aMax = Math.max(max ? desdeISO(max)?.a ?? anioHoy + 20 : anioHoy + 20, visto.a);
++  const anios = Array.from({ length: aMax - aMin + 1 }, (_, i) => aMin + i);
++  if (max && max <= hoyISO) anios.reverse();   // fechas pasadas (cumpleaños, cotizaciones): lo más reciente arriba
++  const [mesAntA, mesAntM] = visto.m === 1 ? [visto.a - 1, 12] : [visto.a, visto.m - 1];
++  const [mesSigA, mesSigM] = visto.m === 12 ? [visto.a + 1, 1] : [visto.a, visto.m + 1];
++  const sinMesAnterior = !!min && aISO(mesAntA, mesAntM, diasDelMes(mesAntA, mesAntM)) < min;
++  const sinMesSiguiente = !!max && aISO(mesSigA, mesSigM, 1) > max;
++  const host = abierto ? entrada.current?.closest('dialog') ?? document.body : null;   // dentro de una ventana modal, el calendario tiene que vivir en ella
++
++  const calendario = (
++    <div ref={panel} className="fecha-panel" role="dialog" aria-label={`Elegir fecha: ${etiqueta}`} tabIndex={-1}
++         style={pos ? { top: pos.top, left: pos.left, width: pos.ancho } : { top: 0, left: 0, visibility: 'hidden' }}
++         onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cerrar(); } }}>
++      <div className="fecha-cab">
++        <button type="button" className="fecha-nav" aria-label="Mes anterior" disabled={sinMesAnterior} onClick={() => irA(mesAntA, mesAntM)}>‹</button>
++        <select className="fecha-select" aria-label="Mes" value={visto.m} onChange={(e) => irA(visto.a, Number(e.target.value))}>
++          {MESES.map((nombre, i) => <option key={nombre} value={i + 1}>{nombre[0]!.toUpperCase() + nombre.slice(1)}</option>)}
++        </select>
++        <select className="fecha-select" aria-label="Año" value={visto.a} onChange={(e) => irA(Number(e.target.value), visto.m)}>
++          {anios.map((a) => <option key={a} value={a}>{a}</option>)}
++        </select>
++        <button type="button" className="fecha-nav" aria-label="Mes siguiente" disabled={sinMesSiguiente} onClick={() => irA(mesSigA, mesSigM)}>›</button>
++      </div>
++      <table className="fecha-tabla" role="grid" aria-label={`${MESES[visto.m - 1]} de ${visto.a}`} onKeyDown={teclasDelCalendario}>
++        <thead>
++          <tr>{DIAS_CORTOS.map((c, i) => <th key={c} scope="col" abbr={DIAS_LARGOS[i]}>{c}</th>)}</tr>
++        </thead>
++        <tbody>
++          {semanas.map((semana, i) => (
++            <tr key={i}>
++              {semana.map((dia) => {
++                const x = desdeISO(dia)!;
++                const clases = ['fecha-dia', x.m !== visto.m ? 'fuera' : '', dia === hoyISO ? 'hoy' : '', dia === iso ? 'elegido' : ''].filter(Boolean).join(' ');
++                return (
++                  <td key={dia} role="gridcell" aria-selected={dia === iso}>
++                    <button type="button" data-fecha={dia} className={clases} tabIndex={dia === foco ? 0 : -1} disabled={fueraDeRango(dia, min, max) !== null}
++                            aria-label={aTextoLargo(dia)} aria-current={dia === hoyISO ? 'date' : undefined} onClick={() => elegir(dia)}>{x.d}</button>
++                  </td>
++                );
++              })}
++            </tr>
++          ))}
++        </tbody>
++      </table>
++      <div className="fecha-pie">
++        <button type="button" disabled={fueraDeRango(hoyISO, min, max) !== null} onClick={() => elegir(hoyISO)}>Hoy</button>
++        <button type="button" onClick={borrar}>Borrar</button>
++      </div>
++    </div>
++  );
++
++  return (
++    <span className={`fecha-campo${llena ? ' fecha-llena' : ''}`} ref={raiz} onBlur={alSalir}>
++      <span className="fecha-fila">
++        <input ref={entrada} id={id} type="text" inputMode="numeric" autoComplete="off" placeholder="dd/mm/aaaa" className={`fecha-entrada${className ? ` ${className}` : ''}`}
++               value={texto} disabled={deshabilitado} aria-label={etiqueta} aria-invalid={mensaje ? true : undefined} aria-describedby={mensaje ? `${idBase}-error` : undefined}
++               data-grupo={grupo} onChange={escribir} onBlur={alSalirDelTexto} onPaste={alPegar}
++               onKeyDown={(e) => { alTeclear?.(e); if (!e.defaultPrevented && e.key === 'ArrowDown' && e.altKey) { e.preventDefault(); abrir(); } }} />
++        <button type="button" className="fecha-boton" aria-label={`Abrir calendario: ${etiqueta}`} aria-haspopup="dialog" aria-expanded={abierto} disabled={deshabilitado}
++                onClick={() => (abierto ? cerrar() : abrir())}><IconoCalendario /></button>
++      </span>
++      {mensaje && <span id={`${idBase}-error`} className="fecha-error" role="alert">{mensaje}</span>}
++      {abierto && host && createPortal(calendario, host)}
++    </span>
++  );
++}
++
++/** Fecha y hora («AAAA-MM-DDTHH:MM», como `<input type="datetime-local">`) con la fecha en día/mes/año y la hora en 24 horas. */
++export function CampoFechaHora({ valor, alCambiar, etiqueta }: { valor: string; alCambiar: (v: string) => void; etiqueta: string }) {
++  const f = valor.slice(0, 10);
++  const horaDelValor = valor.slice(11, 16);
++  const [hora, setHora] = useState(horaDelValor);
++  const previo = useRef(valor);
++
++  useEffect(() => {
++    const antes = previo.current;
++    previo.current = valor;
++    if (valor === '') { if (antes !== '') setHora(''); return; }   // se borró la fecha o se reinició el formulario: la hora también
++    setHora((a) => (a !== '' && !horaValida(a) ? a : valor.slice(11, 16)));   // si está escribiendo la hora a medias, no se le pisa
++  }, [valor]);
++
++  const con = (fecha: string, h: string) => (fecha ? `${fecha}T${horaValida(h) ? h : '00:00'}` : '');
++
++  return (
++    <span className="fecha-hora-fila">
++      <CampoFecha valor={f} etiqueta={`${etiqueta}: fecha`} alCambiar={(iso) => alCambiar(con(iso, hora))} />
++      <input type="text" inputMode="numeric" autoComplete="off" placeholder="hh:mm" className="fecha-hora" aria-label={`${etiqueta}: hora (24 horas)`} value={hora}
++             onChange={(e) => {
++               const t = enmascararHora(e.target.value);
++               setHora(t);
++               if (f && (t === '' || horaValida(t))) alCambiar(con(f, t));
++             }}
++             onFocus={(e) => e.currentTarget.select()}   // la hora ya viene con «00:00»: lo que se escribe la reemplaza
++             onBlur={() => { if (hora !== '' && !horaValida(hora)) setHora(horaDelValor); }} />
++    </span>
++  );
++}
+diff --git a/frontend/src/components/CeldaExtra.tsx b/frontend/src/components/CeldaExtra.tsx
+index 9fbc872..13b1617 100644
+--- a/frontend/src/components/CeldaExtra.tsx
++++ b/frontend/src/components/CeldaExtra.tsx
+@@ -1,6 +1,7 @@
+ import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
+ import { esNumerica, esPegadoDeCeldas, formatearNumero, leerPegado, textoParaEditar } from '../columnas';
+ import type { ColumnaOut, ValorExtra } from '../types';
++import { CampoFecha as CampoDeFecha } from './CampoFecha';
+ 
+ interface Props {
+   columna: ColumnaOut;
+@@ -64,21 +65,16 @@ function CampoLista({ columna, valor, etiqueta, onGuardar }: Props) {
+ 
+ function CampoFecha({ columna, valor, etiqueta, onGuardar, onPegar }: Props) {
+   const actual = typeof valor === 'string' ? valor : '';
+-  const [fecha, setFecha] = useEspejo(actual);
++  const [reinicio, setReinicio] = useState(0);   // al rechazar la API, el campo vuelve a mostrar lo guardado
+   const grupo = `x:${columna.clave}`;
+-  // Se guarda al salir de la celda, no en cada cambio: al teclear el año, cada tecla da una fecha válida (0002, 0020, 0202…) y la
+-  // respuesta de la API pisaría lo que la persona todavía está escribiendo.
+-  function terminar() {
+-    if (fecha === actual) return;
+-    onGuardar(fecha || null).catch(() => setFecha(actual));
+-  }
++  // La fecha se escribe como día/mes/año (o se elige en el calendario) y se guarda al salir de la celda, no en cada cambio: al teclear el año, cada
++  // tecla daría una fecha válida (0002, 0020, 0202…) y la respuesta de la API pisaría lo que la persona todavía está escribiendo.
+   return (
+-    <input type="date" className="extra extra-fecha" data-grupo={grupo} value={fecha} aria-label={etiqueta}
+-           onChange={(e) => setFecha(e.target.value)}
+-           onBlur={terminar}
+-           // Un campo de fecha no acepta texto pegado: se lee aquí (por ejemplo «15/03/2026» desde Excel) y lo valida la API.
+-           onPaste={(e) => { e.preventDefault(); const m = leerPegado(e.clipboardData.getData('text')); if (m.length) onPegar(m); }}
+-           onKeyDown={(e) => { if (e.key === 'Enter') irA(e, grupo, 1); }} />
++    <CampoDeFecha key={reinicio} className="extra extra-fecha" llena grupo={grupo} etiqueta={etiqueta} valor={actual}
++                  alConfirmar={(v) => { onGuardar(v || null).catch(() => setReinicio((n) => n + 1)); }}
++                  // Se lee aquí el texto pegado (por ejemplo «15/03/2026» o varias celdas desde Excel) y lo valida la API.
++                  alPegar={(e) => { e.preventDefault(); const m = leerPegado(e.clipboardData.getData('text')); if (m.length) onPegar(m); }}
++                  alTeclear={(e) => { if (e.key === 'Enter') irA(e, grupo, 1); }} />
+   );
+ }
+ 
+diff --git a/frontend/src/components/CompletarPerfil.tsx b/frontend/src/components/CompletarPerfil.tsx
+index 6e04d2f..78115e6 100644
+--- a/frontend/src/components/CompletarPerfil.tsx
++++ b/frontend/src/components/CompletarPerfil.tsx
+@@ -3,6 +3,7 @@ import { api, mensajeDe, type OpcionesRegistro, type UsuarioActual } from '../ap
+ import { analizarTelefono } from '../telefono';
+ import { datosIniciales, fechaMaximaDeNacimiento, FECHA_MINIMA, pasoDelError, type Datos } from '../perfilForm';
+ import logoClaro from '../assets/logo-claro.png';
++import { CampoFecha } from './CampoFecha';
+ import { CampoTelefono } from './CampoTelefono';
+ import { SelectorPais } from './SelectorPais';
+ import './acceso.css';
+@@ -119,22 +120,25 @@ export function CompletarPerfil({ usuario, alTerminar, alSalir }: Props) {
+                   <input type="text" autoComplete="family-name" value={d.apellidos} maxLength={80} onChange={(e) => cambiar({ apellidos: e.target.value })} />
+                 </label>
+               </div>
+-              <label>Fecha de nacimiento
+-                <input type="date" autoComplete="bday" value={d.nacimiento} min={FECHA_MINIMA} max={maxNacimiento} onChange={(e) => cambiar({ nacimiento: e.target.value })} />
+-                <span className="acceso-ayuda">Debes ser mayor de {opciones.edad_minima} años.</span>
+-              </label>
++              <div className="acceso-campo">
++                <span className="acceso-campo-titulo">Fecha de nacimiento</span>
++                <CampoFecha etiqueta="Fecha de nacimiento" valor={d.nacimiento} alCambiar={(v) => cambiar({ nacimiento: v })} min={FECHA_MINIMA} max={maxNacimiento}
++                            vistaInicial={maxNacimiento} mensajeMax={`Tienes que ser mayor de ${opciones.edad_minima} años.`} />
++                <span className="acceso-ayuda">Escríbela como día/mes/año o elígela en el calendario. Debes ser mayor de {opciones.edad_minima} años.</span>
++              </div>
+               <div className="acceso-cuadricula">
+-                <div className="campo">
+-                  <span className="campo-titulo">País de residencia</span>
++                <div className="acceso-campo">
++                  <span className="acceso-campo-titulo">País de residencia</span>
+                   <SelectorPais modo="nombre" etiqueta="País de residencia" valor={d.pais}
+                                 alElegir={(c) => cambiar({ pais: c, ...(d.telefono.trim() ? {} : { telefonoPais: c }) })} />
+                 </div>
+-                <label>Ciudad <span className="acceso-opcional">(opcional)</span>
++                <label>
++                  <span className="acceso-campo-titulo">Ciudad <span className="acceso-opcional">(opcional)</span></span>
+                   <input type="text" autoComplete="address-level2" value={d.ciudad} maxLength={120} onChange={(e) => cambiar({ ciudad: e.target.value })} />
+                 </label>
+               </div>
+-              <div className="campo">
+-                <span className="campo-titulo">Celular</span>
++              <div className="acceso-campo">
++                <span className="acceso-campo-titulo">Celular</span>
+                 <CampoTelefono pais={d.telefonoPais} numero={d.telefono} alCambiar={(pais, telefono) => cambiar({ telefonoPais: pais, telefono })} />
+               </div>
+             </>
+@@ -151,7 +155,8 @@ export function CompletarPerfil({ usuario, alTerminar, alSalir }: Props) {
+                   <input type="text" value={d.profesionOtro} maxLength={80} onChange={(e) => cambiar({ profesionOtro: e.target.value })} />
+                 </label>
+               )}
+-              <label>Empresa o institución <span className="acceso-opcional">(opcional)</span>
++              <label>
++                <span className="acceso-campo-titulo">Empresa o institución <span className="acceso-opcional">(opcional)</span></span>
+                 <input type="text" autoComplete="organization" value={d.empresa} maxLength={120} onChange={(e) => cambiar({ empresa: e.target.value })} />
+               </label>
+               <label>¿Cómo supiste de RinoCost?
+@@ -161,15 +166,16 @@ export function CompletarPerfil({ usuario, alTerminar, alSalir }: Props) {
+                 </select>
+               </label>
+               {(esOtroMedio || d.comoSupo === 'recomendacion') && (
+-                <label>{esOtroMedio ? '¿Por qué medio?' : <>¿Quién te lo recomendó? <span className="acceso-opcional">(opcional)</span></>}
++                <label>
++                  <span className="acceso-campo-titulo">{esOtroMedio ? '¿Por qué medio?' : <>¿Quién te lo recomendó? <span className="acceso-opcional">(opcional)</span></>}</span>
+                   <input type="text" value={d.comoSupoDetalle} maxLength={120} onChange={(e) => cambiar({ comoSupoDetalle: e.target.value })} />
+                 </label>
+               )}
+-              <label className="casilla">
++              <label className="acceso-casilla">
+                 <input type="checkbox" checked={d.novedades} onChange={(e) => cambiar({ novedades: e.target.checked })} />
+                 <span>Quiero recibir novedades y consejos de RinoCost por correo.</span>
+               </label>
+-              <label className="casilla">
++              <label className="acceso-casilla">
+                 <input type="checkbox" checked={d.terminos} onChange={(e) => cambiar({ terminos: e.target.checked })} />
+                 <span>Acepto los términos de uso y la política de privacidad.</span>
+               </label>
+@@ -179,7 +185,7 @@ export function CompletarPerfil({ usuario, alTerminar, alSalir }: Props) {
+           {error && <p className="acceso-error" role="alert">{error}</p>}
+           <div className="perfil-botones">
+             {paso === 2 && <button type="button" className="boton" disabled={enviando} onClick={() => { setError(''); setPaso(1); }}>Atrás</button>}
+-            <button type="submit" className="boton primario" disabled={enviando}>{enviando ? 'Guardando…' : paso === 1 ? 'Siguiente' : 'Guardar y entrar'}</button>
++            <button type="submit" className="boton primario" disabled={enviando}>{enviando ? 'Guardando…' : paso === 1 ? 'Siguiente: tu trabajo' : 'Guardar y entrar'}</button>
+           </div>
+         </form>
+         <button type="button" className="acceso-cambio" onClick={alSalir}>Cerrar sesión</button>
+diff --git a/frontend/src/components/Cronograma.tsx b/frontend/src/components/Cronograma.tsx
+index d69194f..c9dd7e3 100644
+--- a/frontend/src/components/Cronograma.tsx
++++ b/frontend/src/components/Cronograma.tsx
+@@ -1,4 +1,5 @@
+ import { useCallback, useEffect, useState, type ReactNode } from 'react';
++import { CampoFecha } from './CampoFecha';
+ import { api, descargar, mensajeDe, nombreArchivo } from '../api';
+ import type { ActividadCronoOut, CronogramaIn, CronogramaOut, EscalaPdf, ForzadoOut, ObjetivoCrono, OrientacionPdf, PapelPdf, PlanPdfOut, ProyectoOut, RecomendacionTiempoOut, Secuencia, TipoCalendario, TipoPlazo } from '../types';
+ import type { SugerenciaCronograma } from '../tiposIa';
+@@ -510,7 +511,7 @@ function PanelCronograma({ proyecto, sugerencia, onSugerencia }: PropsCrono) {
+         )}
+         <label className="crono-campo">
+           <span>Inicio de obra <small>(opcional: sin fecha, el cronograma se cuenta en «Día 1, Día 2…»)</small></span>
+-          <input type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} />
++          <CampoFecha etiqueta="Inicio de obra" valor={inicio} alCambiar={setInicio} />
+         </label>
+         <div className="crono-campo">
+           <span>Horas de trabajo por día <small>(normal: 8; edítalo si hay horas extra o turnos)</small></span>
+@@ -800,7 +801,7 @@ function PanelCronograma({ proyecto, sugerencia, onSugerencia }: PropsCrono) {
+                                 <span className="tenue"> · {fd(m.inicio)} – {fd(m.fin)}</span>
+                                 {!sinFecha && <label className="crono-hito">
+                                   Hito (fecha límite)
+-                                  <input type="date" defaultValue={m.hito ?? ''} onBlur={(e) => cambiarHito(m.id, e.target.value)} />
++                                  <CampoFecha etiqueta={`Hito de ${m.nombre ?? 'la etapa'}`} valor={m.hito ?? ''} alConfirmar={(v) => cambiarHito(m.id, v)} />
+                                 </label>}
+                                 {m.atraso_dias > 0 && <span className="crono-chip mal">atraso: {m.atraso_dias} días{enCalendario ? '' : ' hábiles'}</span>}
+                                 {!sinFecha && m.hito && m.atraso_dias === 0 && <span className="crono-chip bien">cumple el hito</span>}
+diff --git a/frontend/src/components/EditorBiblioteca.tsx b/frontend/src/components/EditorBiblioteca.tsx
+index 367f30e..0967cde 100644
+--- a/frontend/src/components/EditorBiblioteca.tsx
++++ b/frontend/src/components/EditorBiblioteca.tsx
+@@ -1,4 +1,5 @@
+ import { AreaNombre } from './AreaNombre';
++import { CampoFecha } from './CampoFecha';
+ import { meses } from '../fechas';
+ import { Fragment, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+ import { api, mensajeDe, urlExportarBiblioteca, URL_PLANTILLA } from '../api';
+@@ -411,7 +412,7 @@ function EditorItem({ item, grupos, filas, recursos, unidadesDe, otras, modelo,
+       <div className="fila-campos">
+         <label>Nombre<Campo valor={item.nombre} largo etiqueta="Nombre del ítem" ancho="100%" onGuardar={(v) => v && void guardar({ nombre: v })} /></label>
+         <label>Unidad del ítem<Campo valor={item.unidad} etiqueta="Unidad del ítem" lista="u-item" ancho="9em" placeholder="m2, m3, Pza…" onGuardar={(v) => void guardar({ unidad: v })} /></label>
+-        <label>Fecha<input type="date" className="campo" key={item.id} defaultValue={item.fecha ?? ''} onBlur={(e) => e.target.value !== (item.fecha ?? '') && void guardar({ fecha: e.target.value || null })} /></label>
++        <label>Fecha<CampoFecha className="campo" etiqueta="Fecha" key={item.id} valor={item.fecha ?? ''} alConfirmar={(v) => void guardar({ fecha: v || null })} /></label>
+         <label>Código<Campo valor={item.codigo ?? ''} etiqueta="Código" ancho="8em" onGuardar={(v) => void guardar({ codigo: v })} /></label>
+         <label>Grupo
+           <select aria-label="Grupo del ítem" value={item.grupo_id ?? ''} onChange={(e) => void guardar({ grupo_id: e.target.value === '' ? null : Number(e.target.value) })}>
+@@ -606,7 +607,7 @@ function PestanaRecursos({ bid, tipo, recursos, unidades, otras, bibliotecas, nu
+               <td><Campo valor={r.grupo ?? ''} etiqueta={`Grupo de ${r.nombre}`} lista={`g-${tipo}`} ancho="9em" onGuardar={(v) => void ok(onCambiar(r.id, { grupo: v }))} /></td>
+               <td><Campo valor={r.unidad} etiqueta={`Unidad de ${r.nombre}`} lista={`u-${tipo}`} ancho="8em" onGuardar={(v) => v && void ok(onCambiar(r.id, { unidad: v }))} /></td>
+               <td className="num"><Campo num valor={r.precio_referencia ?? ''} etiqueta={`Precio de ${r.nombre}`} ancho="7em" onGuardar={(v) => void ok(onCambiar(r.id, { precio_referencia: v === '' ? null : v }))} /></td>
+-              <td><input type="date" className="campo" aria-label={`Fecha de cotización de ${r.nombre}`} key={r.fecha_cotizacion} defaultValue={r.fecha_cotizacion ?? ''} onBlur={(e) => e.target.value !== (r.fecha_cotizacion ?? '') && void ok(onCambiar(r.id, { fecha_cotizacion: e.target.value || null }))} /></td>
++              <td><CampoFecha className="campo" etiqueta={`Fecha de cotización de ${r.nombre}`} key={r.fecha_cotizacion} valor={r.fecha_cotizacion ?? ''} alConfirmar={(v) => void ok(onCambiar(r.id, { fecha_cotizacion: v || null }))} /></td>
+               <td className="col-usos"><SeUsaEn r={r} numeros={numeros} onIr={onIrAItem} abierto={desplegado === r.id} onAlternar={() => setDesplegado((d) => (d === r.id ? null : r.id))} /></td>
+               <td><button type="button" className="quitar" aria-label={`Borrar ${r.nombre}`} onClick={async () => {
+                 if (r.usos === 0 || await confirmar({ titulo: 'Borrar el recurso', mensaje: `«${r.nombre}» se usa en ${r.usos} línea(s). Si lo borras, esas líneas conservan su texto pero dejan de estar ligadas al recurso. ¿Borrar?`, peligro: true, aceptar: 'Borrar' })) void ok(onBorrar(r.id, r.usos > 0));
+diff --git a/frontend/src/components/FormularioPublicacion.tsx b/frontend/src/components/FormularioPublicacion.tsx
+index d2866a4..12a626d 100644
+--- a/frontend/src/components/FormularioPublicacion.tsx
++++ b/frontend/src/components/FormularioPublicacion.tsx
+@@ -1,4 +1,5 @@
+ import { useState } from 'react';
++import { CampoFecha } from './CampoFecha';
+ import type { TipoPublicacion, Visibilidad } from '../tiposComunidad';
+ import { SelectorCompartir } from './SelectorCompartir';
+ 
+@@ -64,7 +65,7 @@ export function FormularioPublicacion({ tipo, objetoId, inicial, textoBoton, ocu
+             <datalist id="monedas-com"><option value="BOB" /><option value="USD" /><option value="EUR" /></datalist>
+           </label>
+           <label className="campo-bloque">Precios al día
+-            <input className="campo" type="date" value={v.precios_fecha} max={hoyISO()} onChange={(e) => cambiar('precios_fecha', e.target.value)} />
++            <CampoFecha className="campo" etiqueta="Precios al día" valor={v.precios_fecha} max={hoyISO()} alCambiar={(x) => cambiar('precios_fecha', x)} />
+           </label>
+         </div>
+         <button type="button" className="enlace" onClick={() => cambiar('precios_fecha', hoyISO())}>Marcar como actualizados hoy</button>
+diff --git a/frontend/src/components/IntercambioBiblioteca.tsx b/frontend/src/components/IntercambioBiblioteca.tsx
+index 7882fa3..d7bf0d2 100644
+--- a/frontend/src/components/IntercambioBiblioteca.tsx
++++ b/frontend/src/components/IntercambioBiblioteca.tsx
+@@ -1,4 +1,5 @@
+ import { useEffect, useRef, useState } from 'react';
++import { CampoFecha } from './CampoFecha';
+ import { api, mensajeDe, urlExportarBiblioteca } from '../api';
+ import type { ApuOtraOut } from '../types';
+ import { hoy } from '../fechas';
+@@ -101,7 +102,7 @@ export function IntercambioBiblioteca({ bid, nombre, onCambio, onMensaje, onCerr
+             <span className="tenue">Suma los ítems de un Excel a esta biblioteca (sin crear otra). Sirve para traer lo que exportaste de otra base.</span>
+             <label className="tenue">
+               Fecha para precios sin cotización{' '}
+-              <input type="date" className="campo" value={fecha} onChange={(e) => setFecha(e.target.value)} />
++              <CampoFecha className="campo" etiqueta="Fecha para precios sin cotización" valor={fecha} alCambiar={setFecha} />
+             </label>
+             <button type="button" className="boton" disabled={ocupado} onClick={() => archivo.current?.click()}>Elegir archivo Excel…</button>
+             <input ref={archivo} type="file" accept=".xlsx,.xlsm" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void traerExcel(f); e.target.value = ''; }} />
+diff --git a/frontend/src/components/SelectorPais.tsx b/frontend/src/components/SelectorPais.tsx
+index 5b89b60..cddf13e 100644
+--- a/frontend/src/components/SelectorPais.tsx
++++ b/frontend/src/components/SelectorPais.tsx
+@@ -1,6 +1,8 @@
+ import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
++import { createPortal } from 'react-dom';
+ import type { CountryCode } from 'libphonenumber-js/max';
+ import { buscarPaises, GRUPOS, paisPorCodigo, urlBandera, type Pais } from '../paises';
++import { useFlotante } from './useFlotante';
+ import './selectorPais.css';
+ 
+ interface Props {
+@@ -28,27 +30,35 @@ export function SelectorPais({ valor, alElegir, modo, etiqueta, id, placeholder
+   const raiz = useRef<HTMLDivElement>(null);
+   const boton = useRef<HTMLButtonElement>(null);
+   const campo = useRef<HTMLInputElement>(null);
++  const panel = useRef<HTMLDivElement>(null);
+   const idLista = useId();
++  const pos = useFlotante(raiz, panel, abierto, 320);
+ 
+   const hayConsulta = consulta.trim() !== '';
+   const grupos = useMemo(() => (hayConsulta ? [{ titulo: '', paises: buscarPaises(consulta) }] : GRUPOS), [consulta, hayConsulta]);
+   const planas = useMemo(() => grupos.flatMap((g) => g.paises), [grupos]);
+   const actual = paisPorCodigo(valor);
+   const idOpcion = (p: Pais) => `${idLista}-${p.codigo}`;
++  const host = abierto ? raiz.current?.closest('dialog') ?? document.body : null;   // dentro de una ventana modal, la lista tiene que vivir en ella
+ 
+   // Al abrir: lista completa, resaltado el país elegido y el cursor en el buscador.
+   useEffect(() => {
+     if (!abierto) return;
+     setConsulta('');
+     setActivo(Math.max(0, GRUPOS.flatMap((g) => g.paises).findIndex((p) => p.codigo === valor)));
+-    campo.current?.focus();
+     // eslint-disable-next-line react-hooks/exhaustive-deps -- solo al abrir
+   }, [abierto]);
+ 
++  // El cursor va al buscador cuando el panel ya está colocado: mientras se mide está oculto y un elemento oculto no puede recibir el foco.
++  const colocado = pos !== null;
++  useEffect(() => {
++    if (abierto && colocado) campo.current?.focus({ preventScroll: true });
++  }, [abierto, colocado]);
++
+   // Cerrar al tocar fuera.
+   useEffect(() => {
+     if (!abierto) return;
+-    const fuera = (e: PointerEvent) => { if (raiz.current && !raiz.current.contains(e.target as Node)) setAbierto(false); };
++    const fuera = (e: PointerEvent) => { const t = e.target as Node; if (!raiz.current?.contains(t) && !panel.current?.contains(t)) setAbierto(false); };
+     document.addEventListener('pointerdown', fuera);
+     return () => document.removeEventListener('pointerdown', fuera);
+   }, [abierto]);
+@@ -89,8 +99,8 @@ export function SelectorPais({ valor, alElegir, modo, etiqueta, id, placeholder
+                 : <span className="pais-texto pais-vacio-boton">{placeholder}</span>}
+         <span className="pais-flecha" aria-hidden="true" />
+       </button>
+-      {abierto && (
+-        <div className="pais-panel">
++      {abierto && host && createPortal(
++        <div ref={panel} className="pais-panel" style={pos ? { top: pos.top, left: pos.left, width: pos.ancho } : { top: 0, left: 0, visibility: 'hidden' }}>
+           <input ref={campo} type="search" className="pais-buscar" role="combobox" aria-label={`Buscar: ${etiqueta}`} aria-expanded="true" aria-controls={idLista}
+                  aria-autocomplete="list" aria-activedescendant={planas[activo] ? idOpcion(planas[activo]!) : undefined} placeholder="Buscar país o código"
+                  autoComplete="off" value={consulta} onChange={(e) => { setConsulta(e.target.value); setActivo(0); }} onKeyDown={teclas} />
+@@ -112,7 +122,7 @@ export function SelectorPais({ valor, alElegir, modo, etiqueta, id, placeholder
+             {planas.length === 0 && <li role="presentation" className="pais-sin-resultados">No encontramos ese país.</li>}
+           </ul>
+         </div>
+-      )}
++      , host)}
+     </div>
+   );
+ }
+diff --git a/frontend/src/components/acceso.css b/frontend/src/components/acceso.css
+index 9d3a1df..2291a24 100644
+--- a/frontend/src/components/acceso.css
++++ b/frontend/src/components/acceso.css
+@@ -22,8 +22,8 @@
+ .acceso-cuadricula { display:grid; grid-template-columns:1fr 1fr; gap:12px; align-items:start; }
+ @media (max-width:359px) { .acceso-cuadricula { grid-template-columns:1fr; } }
+ .acceso-cuadricula > * { min-width:0; }
+-.campo { display:grid; gap:4px; }
+-.campo-titulo { font-size:.9rem; color:var(--tinta-2); }
++.acceso-campo { display:grid; gap:4px; }
++.acceso-campo-titulo { font-size:.9rem; color:var(--tinta-2); }
+ .acceso-opcional { font-size:.8rem; opacity:.85; }
+ .acceso-explica { margin:0; text-align:center; color:var(--tinta-2); font-size:.92rem; line-height:1.45; overflow-wrap:anywhere; }
+ .acceso-explica strong { color:var(--tinta); }
+@@ -42,7 +42,7 @@
+ .clave-ver:hover { border-color:var(--plano); }
+ .clave-ver:focus-visible { outline:2px solid var(--plano); outline-offset:1px; }
+ 
+-.acceso-tarjeta label.casilla { display:flex; align-items:flex-start; gap:10px; font-size:.9rem; color:var(--tinta); line-height:1.35; cursor:pointer; }
++.acceso-tarjeta label.acceso-casilla { display:flex; align-items:flex-start; gap:10px; font-size:.9rem; color:var(--tinta); line-height:1.35; cursor:pointer; }
+ .acceso-tarjeta input[type="checkbox"] { flex:none; width:18px; height:18px; margin:1px 0 0; padding:0; accent-color:var(--plano); }
+ 
+ .perfil-progreso { display:grid; gap:6px; font-size:.85rem; color:var(--tinta-2); }
+@@ -51,3 +51,9 @@
+ .perfil-botones { display:flex; gap:10px; }
+ .perfil-botones .boton { flex:1; }
+ @media (prefers-reduced-motion:no-preference) { .perfil-barra i { transition:width .25s; } }
++
++/* Todos los campos del formulario con la misma altura (el desplegable de países y los campos de texto salían con alturas distintas). */
++.acceso-tarjeta input:not([type="checkbox"]), .acceso-tarjeta select, .acceso-tarjeta .pais-boton { box-sizing:border-box; height:38px; }
++
++/* Los campos de una rejilla de dos columnas se encogen con su columna (un <input> trae un ancho propio de ~20 caracteres y, sin esto, se salía de la tarjeta en celulares). */
++.acceso-cuadricula input, .acceso-cuadricula select, .acceso-tarjeta .telefono-fila input { min-width:0; width:100%; box-sizing:border-box; }
+diff --git a/frontend/src/components/admin/Promociones.tsx b/frontend/src/components/admin/Promociones.tsx
+index 62e939c..f6daff5 100644
+--- a/frontend/src/components/admin/Promociones.tsx
++++ b/frontend/src/components/admin/Promociones.tsx
+@@ -1,4 +1,5 @@
+ import { useState } from 'react';
++import { CampoFechaHora } from '../CampoFecha';
+ import { api, mensajeDe } from '../../api';
+ import type { PlanAdmin, PromocionAdmin, PromocionNueva, UsuarioAdmin } from '../../tiposAdmin';
+ import { bs, fecha } from './formato';
+@@ -61,8 +62,8 @@ export function Promociones({ promos, planes, usuarios, onCambio }: { promos: Pr
+             {usuarios.map((u) => <option key={u.id} value={u.id}>{u.correo}</option>)}
+           </select>
+         </label>
+-        <label>Desde <span className="tenue">(vacío = ya)</span> <input type="datetime-local" value={f.inicio} onChange={(e) => campo('inicio', e.target.value)} /></label>
+-        <label>Hasta <span className="tenue">(vacío = sin fin)</span> <input type="datetime-local" value={f.fin} onChange={(e) => campo('fin', e.target.value)} /></label>
++        <label>Desde <span className="tenue">(vacío = ya)</span> <CampoFechaHora etiqueta="Desde" valor={f.inicio} alCambiar={(v) => campo('inicio', v)} /></label>
++        <label>Hasta <span className="tenue">(vacío = sin fin)</span> <CampoFechaHora etiqueta="Hasta" valor={f.fin} alCambiar={(v) => campo('fin', v)} /></label>
+         <div className="adm-pie-fila ancho">
+           <button type="submit" className="boton primario">Crear promoción</button>
+           <span className="tenue">La promoción para una persona gana sobre la general. Las horas son de Bolivia.</span>
+diff --git a/frontend/src/components/campoFecha.css b/frontend/src/components/campoFecha.css
+new file mode 100644
+index 0000000..0f52bb4
+--- /dev/null
++++ b/frontend/src/components/campoFecha.css
+@@ -0,0 +1,44 @@
++/* Campo de fecha (día/mes/año) con calendario en español. Usa las variables de color de la app: sigue el modo claro y el oscuro. */
++.fecha-campo { position:relative; display:inline-block; min-width:9.5em; max-width:100%; vertical-align:middle; }
++.fecha-campo.fecha-llena { display:block; width:100%; }
++.fecha-fila { position:relative; display:block; }
++.fecha-campo .fecha-fila input.fecha-entrada { width:100%; box-sizing:border-box; padding-right:2.4rem; font-variant-numeric:tabular-nums; }
++.fecha-boton { position:absolute; top:2px; right:2px; bottom:2px; width:2rem; display:grid; place-items:center; padding:0; color:var(--tinta-2); background:none; border:0; border-radius:4px; cursor:pointer; }
++.fecha-boton:hover:not(:disabled) { color:var(--plano); background:var(--plano-suave); }
++.fecha-boton:focus-visible { outline:2px solid var(--plano); outline-offset:0; }
++.fecha-boton:disabled { opacity:.5; cursor:not-allowed; }
++.fecha-error { display:block; margin-top:4px; font-size:.82rem; line-height:1.3; color:var(--error, #B3261E); white-space:normal; }
++.fecha-campo input[aria-invalid="true"] { border-color:var(--error, #B3261E); }
++
++/* El calendario se dibuja fuera del formulario (en <body> o en la ventana modal), así que no hereda nada de él. */
++.fecha-panel { position:fixed; z-index:2000; box-sizing:border-box; max-width:calc(100vw - 16px); padding:10px; color:var(--tinta); background:var(--superficie); border:1px solid var(--linea); border-radius:10px; box-shadow:0 10px 30px rgba(0,0,0,.22); font-size:.9rem; line-height:1.2; }
++.fecha-panel:focus { outline:none; }
++.fecha-cab { display:grid; grid-template-columns:auto 1fr auto auto; grid-template-areas:"ant mes anio sig"; gap:6px; align-items:center; margin-bottom:8px; }
++.fecha-cab > :nth-child(1) { grid-area:ant; } .fecha-cab > :nth-child(2) { grid-area:mes; } .fecha-cab > :nth-child(3) { grid-area:anio; } .fecha-cab > :nth-child(4) { grid-area:sig; }
++.fecha-nav { width:32px; height:32px; padding:0; font:inherit; font-size:1.3rem; line-height:1; color:var(--tinta); background:none; border:1px solid var(--linea); border-radius:6px; cursor:pointer; }
++.fecha-nav:hover:not(:disabled) { border-color:var(--plano); color:var(--plano); }
++.fecha-nav:disabled { opacity:.35; cursor:not-allowed; }
++.fecha-select { min-width:0; padding:5px 4px; font:inherit; color:var(--tinta); background:var(--superficie); border:1px solid var(--linea); border-radius:6px; }
++.fecha-nav:focus-visible, .fecha-select:focus-visible, .fecha-pie button:focus-visible { outline:2px solid var(--plano); outline-offset:1px; }
++
++/* La app tiene reglas globales para table, th y td (ancho mínimo de 640 px, relleno, bordes, fondo y resalte al pasar el mouse): aquí se anulan. */
++.fecha-panel .fecha-tabla { width:100%; min-width:0; border-collapse:collapse; table-layout:fixed; font-variant-numeric:tabular-nums; }
++.fecha-panel .fecha-tabla th, .fecha-panel .fecha-tabla td { position:static; padding:1px; border:0; background:none; text-align:center; vertical-align:middle; }
++.fecha-panel .fecha-tabla th { padding:4px 0; font-size:.74rem; font-weight:600; color:var(--tinta-2); }
++.fecha-panel .fecha-tabla tbody tr:hover td { background:none; }
++.fecha-dia { width:100%; height:34px; padding:0; font:inherit; color:var(--tinta); background:none; border:0; border-radius:50%; cursor:pointer; font-variant-numeric:tabular-nums; }
++.fecha-dia:hover:not(:disabled) { background:var(--plano-suave); }
++.fecha-dia.fuera { color:var(--tinta-2); opacity:.6; }
++.fecha-dia.hoy { box-shadow:inset 0 0 0 1px var(--plano); }
++.fecha-dia.elegido, .fecha-dia.elegido:hover:not(:disabled) { color:#fff; background:var(--btn-prim, var(--plano)); font-weight:600; opacity:1; }
++.fecha-dia:disabled { opacity:.3; cursor:not-allowed; }
++.fecha-dia:focus-visible { outline:2px solid var(--plano); outline-offset:1px; }
++
++.fecha-pie { display:flex; justify-content:space-between; margin-top:8px; padding-top:6px; border-top:1px solid var(--linea); }
++.fecha-pie button { padding:4px 8px; font:inherit; color:var(--plano); background:none; border:0; border-radius:4px; cursor:pointer; }
++.fecha-pie button:hover:not(:disabled) { background:var(--plano-suave); }
++.fecha-pie button:disabled { opacity:.4; cursor:not-allowed; }
++
++/* Fecha y hora juntas */
++.fecha-hora-fila { display:inline-flex; gap:6px; align-items:flex-start; flex-wrap:wrap; }
++.fecha-hora { width:5.5em; box-sizing:border-box; text-align:center; font-variant-numeric:tabular-nums; }
+diff --git a/frontend/src/components/registro.test.tsx b/frontend/src/components/registro.test.tsx
+index c8156d7..46e3dcb 100644
+--- a/frontend/src/components/registro.test.tsx
++++ b/frontend/src/components/registro.test.tsx
+@@ -1,6 +1,7 @@
+ import { renderToStaticMarkup } from 'react-dom/server';
+ import { describe, expect, it } from 'vitest';
+ import { Acceso } from './Acceso';
++import { CampoFecha, CampoFechaHora } from './CampoFecha';
+ import { CampoTelefono } from './CampoTelefono';
+ import { SelectorPais } from './SelectorPais';
+ 
+@@ -64,3 +65,42 @@ describe('pantalla de acceso', () => {
+     expect(html).toContain('type="password"');
+   });
+ });
++
++describe('campo de fecha (cerrado)', () => {
++  it('muestra la fecha como día/mes/año aunque el navegador esté en inglés', () => {
++    const html = renderToStaticMarkup(<CampoFecha etiqueta="Fecha de nacimiento" valor="1990-03-15" alCambiar={() => {}} />);
++    expect(html).toContain('value="15/03/1990"');
++    expect(html).toContain('placeholder="dd/mm/aaaa"');
++    expect(html).toContain('type="text"');
++    expect(html).not.toContain('type="date"');
++    expect(html).toContain('aria-label="Abrir calendario: Fecha de nacimiento"');
++    expect(html).toContain('aria-expanded="false"');
++    expect(html).not.toContain('role="dialog"');
++    expect(html).not.toContain('role="alert"');
++  });
++
++  it('vacío: solo la guía', () => {
++    const html = renderToStaticMarkup(<CampoFecha etiqueta="Fecha" valor="" alCambiar={() => {}} />);
++    expect(html).toContain('value=""');
++    expect(html).toContain('placeholder="dd/mm/aaaa"');
++  });
++
++  it('una fecha fuera del máximo avisa con el límite en día/mes/año', () => {
++    const html = renderToStaticMarkup(<CampoFecha etiqueta="Fecha" valor="2030-01-01" max="2026-12-31" alCambiar={() => {}} />);
++    expect(html).toContain('La fecha no puede ser posterior al 31/12/2026.');
++    expect(html).toContain('aria-invalid="true"');
++  });
++
++  it('el aviso puede ser el propio del campo (mayoría de edad)', () => {
++    const html = renderToStaticMarkup(<CampoFecha etiqueta="Fecha" valor="2015-01-01" max="2008-12-14" mensajeMax="Tienes que ser mayor de 18 años." alCambiar={() => {}} />);
++    expect(html).toContain('Tienes que ser mayor de 18 años.');
++  });
++
++  it('fecha y hora: la fecha en día/mes/año y la hora en 24 horas', () => {
++    const html = renderToStaticMarkup(<CampoFechaHora etiqueta="Desde" valor="2027-02-01T14:30" alCambiar={() => {}} />);
++    expect(html).toContain('value="01/02/2027"');
++    expect(html).toContain('value="14:30"');
++    expect(html).toContain('placeholder="hh:mm"');
++    expect(html).not.toContain('datetime-local');
++  });
++});
+diff --git a/frontend/src/components/selectorPais.css b/frontend/src/components/selectorPais.css
+index 36cbbb4..9c543cb 100644
+--- a/frontend/src/components/selectorPais.css
++++ b/frontend/src/components/selectorPais.css
+@@ -1,6 +1,6 @@
+ /* Selector de países con bandera. Usa las variables de color de la app, así que sigue el modo claro y el oscuro. */
+ .selector-pais { position:relative; }
+-.pais-boton { display:flex; align-items:center; gap:8px; width:100%; min-height:40px; padding:9px 10px; font:inherit; color:var(--tinta); background:var(--superficie); border:1px solid var(--linea); border-radius:6px; cursor:pointer; text-align:left; }
++.pais-boton { display:flex; align-items:center; gap:8px; width:100%; min-height:38px; padding:9px 10px; font:inherit; color:var(--tinta); background:var(--superficie); border:1px solid var(--linea); border-radius:6px; cursor:pointer; text-align:left; }
+ .pais-boton:hover:not(:disabled) { border-color:var(--plano); }
+ .pais-boton:focus-visible { outline:2px solid var(--plano); outline-offset:1px; }
+ .pais-boton:disabled { opacity:.6; cursor:not-allowed; }
+@@ -10,8 +10,10 @@
+ .pais-boton[aria-expanded="true"] .pais-flecha { transform:rotate(180deg); }
+ .pais-bandera { flex:none; width:24px; height:18px; border-radius:2px; object-fit:cover; box-shadow:0 0 0 1px var(--linea); background:var(--papel); }
+ 
+-.pais-panel { position:absolute; z-index:30; top:calc(100% + 4px); left:0; width:min(320px, calc(100vw - 32px)); display:grid; gap:6px; padding:8px; background:var(--superficie); border:1px solid var(--linea); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.18); }
+-.acceso-tarjeta .pais-buscar { width:100%; box-sizing:border-box; }
++/* La lista se dibuja fuera de la tarjeta (en <body> o en la ventana modal) con posición fija: ver useFlotante. */
++.pais-panel { position:fixed; z-index:2000; box-sizing:border-box; max-width:calc(100vw - 16px); color:var(--tinta); display:grid; gap:6px; padding:8px; background:var(--superficie); border:1px solid var(--linea); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.18); }
++.pais-panel .pais-buscar { width:100%; box-sizing:border-box; height:38px; padding:8px 10px; font:inherit; color:var(--tinta); background:var(--superficie); border:1px solid var(--linea); border-radius:6px; }
++.pais-panel .pais-buscar:focus-visible { outline:2px solid var(--plano); outline-offset:1px; }
+ .pais-lista { list-style:none; margin:0; padding:0; max-height:min(280px, 45vh); overflow-y:auto; overscroll-behavior:contain; }
+ .pais-grupo { position:sticky; top:0; padding:6px 8px 4px; font-size:.72rem; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--tinta-2); background:var(--superficie); }
+ .pais-opcion { display:flex; align-items:center; gap:10px; padding:7px 8px; border-radius:6px; cursor:pointer; color:var(--tinta); }
+diff --git a/frontend/src/components/useFlotante.ts b/frontend/src/components/useFlotante.ts
+new file mode 100644
+index 0000000..68ef57e
+--- /dev/null
++++ b/frontend/src/components/useFlotante.ts
+@@ -0,0 +1,42 @@
++import { useCallback, useLayoutEffect, useState, type RefObject } from 'react';
++
++export interface PosicionFlotante { top: number; left: number; ancho: number }
++
++/**
++ * Coloca un panel flotante (el calendario, la lista de países) junto a su campo. El panel se dibuja con `position: fixed` fuera del formulario
++ * (en <body> o en la ventana modal), así ninguna tarjeta, tabla ni zona con scroll lo recorta. Devuelve la posición en píxeles de la página
++ * (o null mientras se mide) para ponerla en `top`, `left` y `width`.
++ *
++ * Se abre debajo del campo y, si ahí no cabe, arriba. Se vuelve a colocar al cambiar el tamaño de la ventana o al hacer scroll.
++ *
++ * La app puede tener un `zoom` en toda la página (el tamaño de la interfaz): lo que mide getBoundingClientRect (píxeles de pantalla) y lo que se
++ * escribe en left/top/width (píxeles de la página) difieren por ese factor. Se mide en el propio panel, así sirve en cualquier navegador.
++ */
++export function useFlotante(ancla: RefObject<HTMLElement>, panel: RefObject<HTMLElement>, abierto: boolean, anchoDeseado: number): PosicionFlotante | null {
++  const [pos, setPos] = useState<PosicionFlotante | null>(null);
++
++  const colocar = useCallback(() => {
++    const r = ancla.current?.getBoundingClientRect();
++    const el = panel.current;
++    if (!r) return;
++    const zoom = el && el.offsetWidth > 0 ? el.getBoundingClientRect().width / el.offsetWidth : 1;
++    const ancho = Math.min(anchoDeseado * zoom, window.innerWidth - 16);   // en píxeles de pantalla
++    const alto = el?.getBoundingClientRect().height ?? 340 * zoom;
++    const left = Math.max(8, Math.min(r.left, window.innerWidth - ancho - 8));
++    let top = r.bottom + 4;
++    if (top + alto > window.innerHeight - 8 && r.top - alto - 4 >= 8) top = r.top - alto - 4;   // no cabe abajo: se abre hacia arriba
++    const nuevo = { top: top / zoom, left: left / zoom, ancho: ancho / zoom };
++    setPos((p) => (p && Math.abs(p.top - nuevo.top) < 0.5 && Math.abs(p.left - nuevo.left) < 0.5 && Math.abs(p.ancho - nuevo.ancho) < 0.5 ? p : nuevo));
++  }, [ancla, panel, anchoDeseado]);
++
++  useLayoutEffect(() => {
++    if (!abierto) { setPos(null); return; }
++    colocar();
++    const otra = requestAnimationFrame(colocar);   // con el ancho ya puesto, el alto puede cambiar un poco: se vuelve a medir
++    window.addEventListener('resize', colocar);
++    window.addEventListener('scroll', colocar, true);
++    return () => { cancelAnimationFrame(otra); window.removeEventListener('resize', colocar); window.removeEventListener('scroll', colocar, true); };
++  }, [abierto, colocar]);
++
++  return pos;
++}
+diff --git a/frontend/src/fechaCampo.test.ts b/frontend/src/fechaCampo.test.ts
+new file mode 100644
+index 0000000..34a3c43
+--- /dev/null
++++ b/frontend/src/fechaCampo.test.ts
+@@ -0,0 +1,180 @@
++import { readdirSync, readFileSync, statSync } from 'node:fs';
++import { join, resolve } from 'node:path';
++import { describe, expect, it } from 'vitest';
++import {
++  aISO, aTexto, aTextoLargo, desdeISO, deTexto, diaDeLaSemana, diasDelMes, enmascarar, enmascararHora, fueraDeRango, horaValida, limitar, semanasDelMes,
++  sumarDias, sumarMeses,
++} from './fechaCampo';
++
++describe('escribir la fecha como día/mes/año', () => {
++  it('pone las barras solas, sin dejar una colgando', () => {
++    expect(enmascarar('')).toBe('');
++    expect(enmascarar('1')).toBe('1');
++    expect(enmascarar('15')).toBe('15');
++    expect(enmascarar('150')).toBe('15/0');
++    expect(enmascarar('1503')).toBe('15/03');
++    expect(enmascarar('15031')).toBe('15/03/1');
++    expect(enmascarar('15031990')).toBe('15/03/1990');
++  });
++
++  it('no deja pasar de 4 cifras en el año ni letras', () => {
++    expect(enmascarar('150319901234')).toBe('15/03/1990');
++    expect(enmascarar('15a03b1990')).toBe('15/03/1990');
++    expect(enmascarar('abc')).toBe('');
++  });
++
++  it('acepta separadores y completa el cero («5/3/1990»)', () => {
++    expect(enmascarar('5/3/1990')).toBe('05/03/1990');
++    expect(enmascarar('5-3-1990')).toBe('05/03/1990');
++    expect(enmascarar('5.3.1990')).toBe('05/03/1990');
++    expect(enmascarar('5 3 1990')).toBe('05/03/1990');
++    expect(enmascarar('15/')).toBe('15/');
++    expect(enmascarar('/')).toBe('');
++    expect(enmascarar('//')).toBe('');
++  });
++
++  it('borrar de a una letra funciona: la barra se puede quitar', () => {
++    expect(enmascarar('15/03/199')).toBe('15/03/199');
++    expect(enmascarar('15/03/')).toBe('15/03/');
++    expect(enmascarar('15/03')).toBe('15/03');
++    expect(enmascarar('15/0')).toBe('15/0');
++    expect(enmascarar('15/')).toBe('15/');
++    expect(enmascarar('15')).toBe('15');
++  });
++
++  it('una fecha pegada en formato AAAA-MM-DD se convierte', () => {
++    expect(enmascarar('1990-03-15')).toBe('15/03/1990');
++    expect(enmascarar(' 2026-12-13 ')).toBe('13/12/2026');
++  });
++});
++
++describe('texto ↔ ISO', () => {
++  it('lee fechas que existen', () => {
++    expect(deTexto('15/03/1990')).toBe('1990-03-15');
++    expect(deTexto('5/3/1990')).toBe('1990-03-05');
++    expect(deTexto('29/02/2024')).toBe('2024-02-29');
++    expect(deTexto('31/12/2026')).toBe('2026-12-31');
++  });
++
++  it('rechaza lo incompleto y lo que no existe', () => {
++    for (const malo of ['', '15/03', '15/03/19', '29/02/2023', '31/04/2020', '00/01/2020', '15/13/2020', '32/01/2020', '15/03/0999', 'aa/bb/cccc'])
++      expect(deTexto(malo), malo).toBeNull();
++  });
++
++  it('muestra siempre día/mes/año', () => {
++    expect(aTexto('1990-03-15')).toBe('15/03/1990');
++    expect(aTexto('2026-01-05')).toBe('05/01/2026');
++    expect(aTexto('')).toBe('');
++    expect(aTexto(null)).toBe('');
++    expect(aTexto('1990-02-31')).toBe('');
++    expect(aTextoLargo('2026-12-13')).toBe('13 de diciembre de 2026');
++  });
++
++  it('ida y vuelta', () => {
++    for (const iso of ['1990-03-15', '2024-02-29', '2000-12-31', '1900-01-01']) expect(deTexto(aTexto(iso))).toBe(iso);
++  });
++});
++
++describe('cálculos de calendario', () => {
++  it('meses con 28, 29, 30 y 31 días', () => {
++    expect(diasDelMes(2023, 2)).toBe(28);
++    expect(diasDelMes(2024, 2)).toBe(29);
++    expect(diasDelMes(1900, 2)).toBe(28);   // 1900 no fue bisiesto
++    expect(diasDelMes(2000, 2)).toBe(29);
++    expect(diasDelMes(2026, 4)).toBe(30);
++    expect(diasDelMes(2026, 12)).toBe(31);
++  });
++
++  it('suma días cruzando mes y año', () => {
++    expect(sumarDias('2026-12-31', 1)).toBe('2027-01-01');
++    expect(sumarDias('2026-03-01', -1)).toBe('2026-02-28');
++    expect(sumarDias('2024-03-01', -1)).toBe('2024-02-29');
++    expect(sumarDias('2026-12-13', 7)).toBe('2026-12-20');
++    expect(sumarDias('2026-12-13', -365)).toBe('2025-12-13');
++  });
++
++  it('suma meses y conserva el último día si el mes es más corto', () => {
++    expect(sumarMeses('2026-01-31', 1)).toBe('2026-02-28');
++    expect(sumarMeses('2024-01-31', 1)).toBe('2024-02-29');
++    expect(sumarMeses('2026-12-15', 1)).toBe('2027-01-15');
++    expect(sumarMeses('2026-01-15', -1)).toBe('2025-12-15');
++    expect(sumarMeses('2026-03-15', 12)).toBe('2027-03-15');
++    expect(sumarMeses('2026-03-15', -15)).toBe('2024-12-15');
++  });
++
++  it('la semana empieza el lunes', () => {
++    expect(diaDeLaSemana('2026-12-14')).toBe(0);   // lunes
++    expect(diaDeLaSemana('2026-12-13')).toBe(6);   // domingo
++    expect(diaDeLaSemana('2026-12-01')).toBe(1);   // martes
++  });
++
++  it('el calendario de diciembre de 2026 tiene 6 semanas y empieza el lunes 30 de noviembre', () => {
++    const s = semanasDelMes(2026, 12);
++    expect(s).toHaveLength(6);
++    expect(s.every((f) => f.length === 7)).toBe(true);
++    expect(s[0]![0]).toBe('2026-11-30');
++    expect(s[0]![1]).toBe('2026-12-01');
++    expect(s[4]![3]).toBe('2026-12-31');
++    expect(s[5]![6]).toBe('2027-01-10');
++  });
++
++  it('un mes que empieza lunes no arrastra días del mes anterior', () => {
++    expect(semanasDelMes(2026, 6)[0]![0]).toBe('2026-06-01');   // 1.º de junio de 2026 fue lunes
++  });
++
++  it('desdeISO / aISO', () => {
++    expect(desdeISO('2026-12-13')).toEqual({ a: 2026, m: 12, d: 13 });
++    expect(desdeISO('2026-13-01')).toBeNull();
++    expect(desdeISO('26-12-13')).toBeNull();
++    expect(aISO(990, 1, 2)).toBe('0990-01-02');
++  });
++});
++
++describe('límites', () => {
++  it('detecta lo anterior al mínimo y lo posterior al máximo', () => {
++    expect(fueraDeRango('2000-01-01', '2001-01-01', '2010-01-01')).toBe('antes');
++    expect(fueraDeRango('2011-01-01', '2001-01-01', '2010-01-01')).toBe('despues');
++    expect(fueraDeRango('2005-01-01', '2001-01-01', '2010-01-01')).toBeNull();
++    expect(fueraDeRango('2010-01-01', '2001-01-01', '2010-01-01')).toBeNull();   // el límite mismo vale
++    expect(fueraDeRango('1800-01-01')).toBeNull();
++  });
++
++  it('acota', () => {
++    expect(limitar('2020-01-01', '2021-01-01', '2022-01-01')).toBe('2021-01-01');
++    expect(limitar('2030-01-01', '2021-01-01', '2022-01-01')).toBe('2022-01-01');
++    expect(limitar('2021-06-01', '2021-01-01', '2022-01-01')).toBe('2021-06-01');
++  });
++});
++
++describe('hora de 24 horas', () => {
++  it('pone los dos puntos solos', () => {
++    expect(enmascararHora('')).toBe('');
++    expect(enmascararHora('1')).toBe('1');
++    expect(enmascararHora('14')).toBe('14');
++    expect(enmascararHora('143')).toBe('14:3');
++    expect(enmascararHora('1430')).toBe('14:30');
++    expect(enmascararHora('14:30')).toBe('14:30');
++    expect(enmascararHora('143099')).toBe('14:30');
++  });
++
++  it('valida', () => {
++    for (const ok of ['00:00', '09:05', '23:59', '12:30']) expect(horaValida(ok)).toBe(true);
++    for (const mal of ['', '24:00', '12:60', '1:30', '12:5', '12-30', 'ab:cd']) expect(horaValida(mal), mal).toBe(false);
++  });
++});
++
++describe('ningún campo de fecha depende del idioma del navegador', () => {
++  /** Todos los .tsx de src (menos las pruebas). */
++  function archivos(dir: string): string[] {
++    return readdirSync(dir).flatMap((n) => {
++      const ruta = join(dir, n);
++      return statSync(ruta).isDirectory() ? archivos(ruta) : /\.tsx$/.test(n) && !/\.test\.tsx$/.test(n) ? [ruta] : [];
++    });
++  }
++
++  it('no queda ningún <input type="date">, "datetime-local" ni "time": se usa CampoFecha / CampoFechaHora (día/mes/año y 24 horas)', () => {
++    const sinComentarios = (t: string) => t.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
++    const malos = archivos(resolve(__dirname)).filter((f) => /type=["'](date|datetime-local|time|month|week)["']/.test(sinComentarios(readFileSync(f, 'utf8'))));
++    expect(malos.map((f) => f.replace(resolve(__dirname), 'src'))).toEqual([]);
++  });
++});
+diff --git a/frontend/src/fechaCampo.ts b/frontend/src/fechaCampo.ts
+new file mode 100644
+index 0000000..dfcb25c
+--- /dev/null
++++ b/frontend/src/fechaCampo.ts
+@@ -0,0 +1,123 @@
++/**
++ * Fechas del campo de fecha propio (`CampoFecha`). Las fechas viajan como «AAAA-MM-DD» (igual que `<input type="date">`) y se muestran y
++ * escriben como «dd/mm/aaaa». Todo se calcula con año, mes y día sueltos, sin zonas horarias: no hay días que se corran por el huso.
++ */
++
++export const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
++export const DIAS_CORTOS = ['Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sá', 'Do'];
++export const DIAS_LARGOS = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
++
++export interface Dia { a: number; m: number; d: number }
++
++const dos = (n: number) => String(n).padStart(2, '0');
++
++export const aISO = (a: number, m: number, d: number): string => `${String(a).padStart(4, '0')}-${dos(m)}-${dos(d)}`;
++
++export function diasDelMes(a: number, m: number): number {
++  return new Date(Date.UTC(a, m, 0)).getUTCDate();
++}
++
++function esReal(a: number, m: number, d: number): boolean {
++  return a >= 1000 && a <= 9999 && m >= 1 && m <= 12 && d >= 1 && d <= diasDelMes(a, m);
++}
++
++/** «AAAA-MM-DD» → año, mes y día; null si no es una fecha que exista (31 de abril, 29 de febrero de un año común…). */
++export function desdeISO(iso: string): Dia | null {
++  const r = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
++  if (!r) return null;
++  const [a, m, d] = [Number(r[1]), Number(r[2]), Number(r[3])];
++  return esReal(a, m, d) ? { a, m, d } : null;
++}
++
++export function sumarDias(iso: string, n: number): string {
++  const x = desdeISO(iso);
++  if (!x) return iso;
++  const f = new Date(Date.UTC(x.a, x.m - 1, x.d + n));
++  return aISO(f.getUTCFullYear(), f.getUTCMonth() + 1, f.getUTCDate());
++}
++
++/** Suma meses conservando el día; si el mes de llegada es más corto, cae en su último día (31 de enero + 1 mes = 28 o 29 de febrero). */
++export function sumarMeses(iso: string, n: number): string {
++  const x = desdeISO(iso);
++  if (!x) return iso;
++  const total = x.a * 12 + (x.m - 1) + n;
++  const a = Math.floor(total / 12);
++  const m = (total % 12) + 1;
++  return aISO(a, m, Math.min(x.d, diasDelMes(a, m)));
++}
++
++/** Día de la semana con el lunes como 0 y el domingo como 6 (así empieza la semana en el calendario). */
++export function diaDeLaSemana(iso: string): number {
++  const x = desdeISO(iso);
++  if (!x) return 0;
++  return (new Date(Date.UTC(x.a, x.m - 1, x.d)).getUTCDay() + 6) % 7;
++}
++
++/** Las 6 semanas (42 días) que dibuja el calendario de un mes: empiezan el lunes anterior o igual al día 1 y completan con los meses vecinos. */
++export function semanasDelMes(a: number, m: number): string[][] {
++  const primero = aISO(a, m, 1);
++  const inicio = sumarDias(primero, -diaDeLaSemana(primero));
++  return Array.from({ length: 6 }, (_, s) => Array.from({ length: 7 }, (_, d) => sumarDias(inicio, s * 7 + d)));
++}
++
++/** «AAAA-MM-DD» → «dd/mm/aaaa» (vacío si no es una fecha). */
++export function aTexto(iso: string | null | undefined): string {
++  const x = iso ? desdeISO(iso) : null;
++  return x ? `${dos(x.d)}/${dos(x.m)}/${String(x.a).padStart(4, '0')}` : '';
++}
++
++/** «dd/mm/aaaa» (también «d/m/aaaa» y con «-» o «.») → «AAAA-MM-DD»; null si está incompleta o la fecha no existe. */
++export function deTexto(texto: string): string | null {
++  const r = /^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})$/.exec(texto.trim());
++  if (!r) return null;
++  const [d, m, a] = [Number(r[1]), Number(r[2]), Number(r[3])];
++  return esReal(a, m, d) ? aISO(a, m, d) : null;
++}
++
++/**
++ * Da forma de «dd/mm/aaaa» a lo que se va escribiendo: pone las barras solas, acepta «/», «-», «.» o espacio como separador (y completa con un
++ * cero: «5/3» → «05/03»), ignora lo que no sea número y no deja pasar de 4 cifras en el año. Una fecha pegada como «1990-03-15» se convierte.
++ */
++export function enmascarar(entrada: string): string {
++  const iso = /^\s*(\d{4})-(\d{2})-(\d{2})\s*$/.exec(entrada);
++  if (iso) return `${iso[3]}/${iso[2]}/${iso[1]}`;
++  const partes = [''];
++  for (const c of entrada) {
++    const i = partes.length - 1;
++    if (c >= '0' && c <= '9') {
++      if (partes[i]!.length < (i === 2 ? 4 : 2)) partes[i] += c;
++      else if (i < 2) partes.push(c);   // la tercera cifra del día ya es del mes, y la del mes, del año
++    } else if ('/-. '.includes(c) && partes[i]!.length > 0 && i < 2) {
++      if (partes[i]!.length === 1) partes[i] = '0' + partes[i];
++      partes.push('');
++    }
++  }
++  return partes.join('/');
++}
++
++/** ¿Queda antes del mínimo o después del máximo? (null si está dentro o no hay límites) */
++export function fueraDeRango(iso: string, min?: string, max?: string): 'antes' | 'despues' | null {
++  if (min && iso < min) return 'antes';
++  if (max && iso > max) return 'despues';
++  return null;
++}
++
++export function limitar(iso: string, min?: string, max?: string): string {
++  if (min && iso < min) return min;
++  if (max && iso > max) return max;
++  return iso;
++}
++
++/** «13 de diciembre de 2026» (para lectores de pantalla). */
++export function aTextoLargo(iso: string): string {
++  const x = desdeISO(iso);
++  return x ? `${x.d} de ${MESES[x.m - 1]} de ${x.a}` : '';
++}
++
++/** Hora «HH:MM» de 24 horas mientras se escribe: pone los dos puntos solos. */
++export function enmascararHora(entrada: string): string {
++  const d = entrada.replace(/\D/g, '').slice(0, 4);
++  return d.length > 2 ? `${d.slice(0, 2)}:${d.slice(2)}` : d;
++}
++
++export const horaValida = (t: string): boolean => /^([01]\d|2[0-3]):[0-5]\d$/.test(t);

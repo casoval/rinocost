@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { esNumerica, esPegadoDeCeldas, formatearNumero, leerPegado, textoParaEditar } from '../columnas';
 import type { ColumnaOut, ValorExtra } from '../types';
+import { CampoFecha as CampoDeFecha } from './CampoFecha';
 
 interface Props {
   columna: ColumnaOut;
@@ -64,21 +65,16 @@ function CampoLista({ columna, valor, etiqueta, onGuardar }: Props) {
 
 function CampoFecha({ columna, valor, etiqueta, onGuardar, onPegar }: Props) {
   const actual = typeof valor === 'string' ? valor : '';
-  const [fecha, setFecha] = useEspejo(actual);
+  const [reinicio, setReinicio] = useState(0);   // al rechazar la API, el campo vuelve a mostrar lo guardado
   const grupo = `x:${columna.clave}`;
-  // Se guarda al salir de la celda, no en cada cambio: al teclear el año, cada tecla da una fecha válida (0002, 0020, 0202…) y la
-  // respuesta de la API pisaría lo que la persona todavía está escribiendo.
-  function terminar() {
-    if (fecha === actual) return;
-    onGuardar(fecha || null).catch(() => setFecha(actual));
-  }
+  // La fecha se escribe como día/mes/año (o se elige en el calendario) y se guarda al salir de la celda, no en cada cambio: al teclear el año, cada
+  // tecla daría una fecha válida (0002, 0020, 0202…) y la respuesta de la API pisaría lo que la persona todavía está escribiendo.
   return (
-    <input type="date" className="extra extra-fecha" data-grupo={grupo} value={fecha} aria-label={etiqueta}
-           onChange={(e) => setFecha(e.target.value)}
-           onBlur={terminar}
-           // Un campo de fecha no acepta texto pegado: se lee aquí (por ejemplo «15/03/2026» desde Excel) y lo valida la API.
-           onPaste={(e) => { e.preventDefault(); const m = leerPegado(e.clipboardData.getData('text')); if (m.length) onPegar(m); }}
-           onKeyDown={(e) => { if (e.key === 'Enter') irA(e, grupo, 1); }} />
+    <CampoDeFecha key={reinicio} className="extra extra-fecha" llena grupo={grupo} etiqueta={etiqueta} valor={actual}
+                  alConfirmar={(v) => { onGuardar(v || null).catch(() => setReinicio((n) => n + 1)); }}
+                  // Se lee aquí el texto pegado (por ejemplo «15/03/2026» o varias celdas desde Excel) y lo valida la API.
+                  alPegar={(e) => { e.preventDefault(); const m = leerPegado(e.clipboardData.getData('text')); if (m.length) onPegar(m); }}
+                  alTeclear={(e) => { if (e.key === 'Enter') irA(e, grupo, 1); }} />
   );
 }
 

@@ -3,6 +3,7 @@ import { api, mensajeDe, type OpcionesRegistro, type UsuarioActual } from '../ap
 import { analizarTelefono } from '../telefono';
 import { datosIniciales, fechaMaximaDeNacimiento, FECHA_MINIMA, pasoDelError, type Datos } from '../perfilForm';
 import logoClaro from '../assets/logo-claro.png';
+import { CampoFecha } from './CampoFecha';
 import { CampoTelefono } from './CampoTelefono';
 import { SelectorPais } from './SelectorPais';
 import './acceso.css';
@@ -119,22 +120,25 @@ export function CompletarPerfil({ usuario, alTerminar, alSalir }: Props) {
                   <input type="text" autoComplete="family-name" value={d.apellidos} maxLength={80} onChange={(e) => cambiar({ apellidos: e.target.value })} />
                 </label>
               </div>
-              <label>Fecha de nacimiento
-                <input type="date" autoComplete="bday" value={d.nacimiento} min={FECHA_MINIMA} max={maxNacimiento} onChange={(e) => cambiar({ nacimiento: e.target.value })} />
-                <span className="acceso-ayuda">Debes ser mayor de {opciones.edad_minima} años.</span>
-              </label>
+              <div className="acceso-campo">
+                <span className="acceso-campo-titulo">Fecha de nacimiento</span>
+                <CampoFecha etiqueta="Fecha de nacimiento" valor={d.nacimiento} alCambiar={(v) => cambiar({ nacimiento: v })} min={FECHA_MINIMA} max={maxNacimiento}
+                            vistaInicial={maxNacimiento} mensajeMax={`Tienes que ser mayor de ${opciones.edad_minima} años.`} />
+                <span className="acceso-ayuda">Escríbela como día/mes/año o elígela en el calendario. Debes ser mayor de {opciones.edad_minima} años.</span>
+              </div>
               <div className="acceso-cuadricula">
-                <div className="campo">
-                  <span className="campo-titulo">País de residencia</span>
+                <div className="acceso-campo">
+                  <span className="acceso-campo-titulo">País de residencia</span>
                   <SelectorPais modo="nombre" etiqueta="País de residencia" valor={d.pais}
                                 alElegir={(c) => cambiar({ pais: c, ...(d.telefono.trim() ? {} : { telefonoPais: c }) })} />
                 </div>
-                <label>Ciudad <span className="acceso-opcional">(opcional)</span>
+                <label>
+                  <span className="acceso-campo-titulo">Ciudad <span className="acceso-opcional">(opcional)</span></span>
                   <input type="text" autoComplete="address-level2" value={d.ciudad} maxLength={120} onChange={(e) => cambiar({ ciudad: e.target.value })} />
                 </label>
               </div>
-              <div className="campo">
-                <span className="campo-titulo">Celular</span>
+              <div className="acceso-campo">
+                <span className="acceso-campo-titulo">Celular</span>
                 <CampoTelefono pais={d.telefonoPais} numero={d.telefono} alCambiar={(pais, telefono) => cambiar({ telefonoPais: pais, telefono })} />
               </div>
             </>
@@ -151,7 +155,8 @@ export function CompletarPerfil({ usuario, alTerminar, alSalir }: Props) {
                   <input type="text" value={d.profesionOtro} maxLength={80} onChange={(e) => cambiar({ profesionOtro: e.target.value })} />
                 </label>
               )}
-              <label>Empresa o institución <span className="acceso-opcional">(opcional)</span>
+              <label>
+                <span className="acceso-campo-titulo">Empresa o institución <span className="acceso-opcional">(opcional)</span></span>
                 <input type="text" autoComplete="organization" value={d.empresa} maxLength={120} onChange={(e) => cambiar({ empresa: e.target.value })} />
               </label>
               <label>¿Cómo supiste de RinoCost?
@@ -161,15 +166,16 @@ export function CompletarPerfil({ usuario, alTerminar, alSalir }: Props) {
                 </select>
               </label>
               {(esOtroMedio || d.comoSupo === 'recomendacion') && (
-                <label>{esOtroMedio ? '¿Por qué medio?' : <>¿Quién te lo recomendó? <span className="acceso-opcional">(opcional)</span></>}
+                <label>
+                  <span className="acceso-campo-titulo">{esOtroMedio ? '¿Por qué medio?' : <>¿Quién te lo recomendó? <span className="acceso-opcional">(opcional)</span></>}</span>
                   <input type="text" value={d.comoSupoDetalle} maxLength={120} onChange={(e) => cambiar({ comoSupoDetalle: e.target.value })} />
                 </label>
               )}
-              <label className="casilla">
+              <label className="acceso-casilla">
                 <input type="checkbox" checked={d.novedades} onChange={(e) => cambiar({ novedades: e.target.checked })} />
                 <span>Quiero recibir novedades y consejos de RinoCost por correo.</span>
               </label>
-              <label className="casilla">
+              <label className="acceso-casilla">
                 <input type="checkbox" checked={d.terminos} onChange={(e) => cambiar({ terminos: e.target.checked })} />
                 <span>Acepto los términos de uso y la política de privacidad.</span>
               </label>
@@ -179,7 +185,7 @@ export function CompletarPerfil({ usuario, alTerminar, alSalir }: Props) {
           {error && <p className="acceso-error" role="alert">{error}</p>}
           <div className="perfil-botones">
             {paso === 2 && <button type="button" className="boton" disabled={enviando} onClick={() => { setError(''); setPaso(1); }}>Atrás</button>}
-            <button type="submit" className="boton primario" disabled={enviando}>{enviando ? 'Guardando…' : paso === 1 ? 'Siguiente' : 'Guardar y entrar'}</button>
+            <button type="submit" className="boton primario" disabled={enviando}>{enviando ? 'Guardando…' : paso === 1 ? 'Siguiente: tu trabajo' : 'Guardar y entrar'}</button>
           </div>
         </form>
         <button type="button" className="acceso-cambio" onClick={alSalir}>Cerrar sesión</button>
