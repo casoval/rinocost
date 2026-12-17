@@ -185,6 +185,26 @@ class MigracionesTest(unittest.TestCase):
             with self.assertRaises(NotImplementedError):
                 command.downgrade(cfg, "base")
 
+    def test_repara_columnas_de_una_base_anterior_a_alembic(self):
+        migrar(self.eng)
+        self._datos_de_ejemplo()
+        cfg = _config_alembic()
+        with self.eng.connect() as con:  # como las dejaba la app de antes: admiten vacíos y sin índice
+            con.exec_driver_sql("DROP INDEX ix_proyecto_es_plantilla")
+            for tabla, columna, tipo in [("proyecto", "es_plantilla", "BOOLEAN DEFAULT FALSE"), ("biblioteca", "prioridad", "INTEGER DEFAULT 100")]:
+                con.exec_driver_sql(f"ALTER TABLE {tabla} DROP COLUMN {columna}")
+                con.exec_driver_sql(f"ALTER TABLE {tabla} ADD COLUMN {columna} {tipo}")
+            con.exec_driver_sql("UPDATE proyecto SET es_plantilla = NULL")
+            con.exec_driver_sql("UPDATE alembic_version SET version_num = '0030'")
+            con.commit()
+
+        migrar(self.eng)
+
+        self.assertEqual(_diferencias(self.eng), [])
+        self.assertEqual(self._conteos(), {"proyecto": 1, "modulo": 1, "item": 1})
+        with self.eng.connect() as con:
+            self.assertEqual(con.execute(text("SELECT es_plantilla FROM proyecto")).scalar_one(), 0)
+
     def test_hay_una_sola_cabeza(self):
         """Dos migraciones creadas en paralelo dejan dos «cabezas» y alembic upgrade head falla."""
         self.assertEqual(len(ScriptDirectory.from_config(_config_alembic()).get_heads()), 1)
