@@ -260,7 +260,7 @@ export function VentanaColumna({ proyectoId, columnas, inicial, onGuardar, onCer
             <label>Cómo se muestra el resultado
               <select className="campo" value={formato} onChange={(e) => setFormato(e.target.value as 'numero' | 'moneda' | 'porcentaje')}>
                 <option value="numero">Número</option>
-                <option value="moneda">Monto (Bs)</option>
+                <option value="moneda">Monto (dinero)</option>
                 <option value="porcentaje">Porcentaje (12,5 se ve «12,50 %»)</option>
               </select>
               <span className="tenue nota">Solo cambia cómo se ve un resultado numérico; un texto o un Sí/No se muestran tal cual. Un porcentaje se calcula en puntos: 12,5 significa 12,5 %.</span>

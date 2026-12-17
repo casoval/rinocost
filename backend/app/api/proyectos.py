@@ -487,7 +487,7 @@ def borrar_columna(columna_id: int, db: Session = Depends(get_db)):
 @router.patch("/items/{item_id}/extras", response_model=ProyectoOut)
 def fijar_extras(item_id: int, datos: ExtrasIn, db: Session = Depends(get_db)):
     """Cambia los valores de las columnas propias de un ítem (también los del B-1: son columnas auxiliares)."""
-    item = _convertir_errores(lambda: columnas_srv.fijar_valores(db, item_id, datos.valores))
+    item = _convertir_errores(lambda: columnas_srv.fijar_valores(db, item_id, datos.valores, datos.moneda))
     return srv.a_proyecto_out(db.get(Proyecto, item.modulo.proyecto_id))
 
 
@@ -495,7 +495,7 @@ def fijar_extras(item_id: int, datos: ExtrasIn, db: Session = Depends(get_db)):
 def pegar_extras(proyecto_id: int, datos: PegarExtrasIn, db: Session = Depends(get_db)):
     """Pega muchas celdas de una vez (desde Excel). Todo o nada: si una no es válida no se guarda ninguna."""
     proyecto = _o_404(db, proyecto_id)
-    _convertir_errores(lambda: columnas_srv.pegar(db, proyecto, [(c.item_id, c.clave, c.valor) for c in datos.celdas]))
+    _convertir_errores(lambda: columnas_srv.pegar(db, proyecto, [(c.item_id, c.clave, c.valor) for c in datos.celdas], datos.moneda))
     return srv.a_proyecto_out(proyecto)
 
 

@@ -1,3 +1,4 @@
+import { vistaActual } from '../moneda';
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { esNumerica, esPegadoDeCeldas, formatearNumero, leerPegado, textoParaEditar } from '../columnas';
 import type { ColumnaOut, ValorExtra } from '../types';
@@ -9,6 +10,7 @@ interface Props {
   etiqueta: string; // para lectores de pantalla: «Proveedor del ítem 3»
   onGuardar: (nuevo: ValorExtra) => Promise<void>; // rechaza si la API no lo acepta (el error ya se muestra arriba)
   onPegar: (matriz: string[][]) => void; // pegado de varias celdas desde Excel, a partir de esta celda
+  soloLectura?: boolean; // vista de referencia en otra moneda
 }
 
 /** Enter y las flechas arriba/abajo se mueven por las celdas de la misma columna (como en Excel). */
@@ -78,18 +80,18 @@ function CampoFecha({ columna, valor, etiqueta, onGuardar, onPegar }: Props) {
   );
 }
 
-function CampoTexto({ columna, valor, etiqueta, onGuardar, onPegar }: Props) {
+function CampoTexto({ columna, valor, etiqueta, onGuardar, onPegar, soloLectura }: Props) {
   const numerica = esNumerica(columna.tipo);
   const largo = columna.tipo === 'texto_largo';
   const grupo = `x:${columna.clave}`;
   const [editando, setEditando] = useState(false);
   const [guardando, setGuardando] = useState(false);
-  const [texto, setTexto] = useState(textoParaEditar(valor));
+  const [texto, setTexto] = useState(textoParaEditar(valor, columna));
   const cancelado = useRef(false);
   const campo = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
 
   // Sin editar, el campo muestra lo que dice la API (los números, con su formato); al editar, lo que se escribe.
-  useEffect(() => { if (!editando && !guardando) setTexto(textoParaEditar(valor)); }, [valor, editando, guardando]);
+  useEffect(() => { if (!editando && !guardando) setTexto(textoParaEditar(valor, columna)); }, [valor, editando, guardando, vistaActual().principal.tc]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (editando) campo.current?.select(); }, [editando]);
   // Lo que se ve: mientras se edita (o se guarda), lo que la persona escribe; si no, el valor con su formato. El texto de una columna
   // de texto se muestra tal cual: solo los números llevan formato y coma decimal.
@@ -103,15 +105,16 @@ function CampoTexto({ columna, valor, etiqueta, onGuardar, onPegar }: Props) {
 
   function empezar() {
     cancelado.current = false;
-    setTexto(numerica ? textoParaEditar(valor) : typeof valor === 'string' ? valor : '');
+    setTexto(numerica ? textoParaEditar(valor, columna) : typeof valor === 'string' ? valor : '');
     setEditando(true);
   }
 
   async function terminar() {
     setEditando(false);
+    if (soloLectura) return;
     if (cancelado.current) { cancelado.current = false; return; }
     const limpio = texto.trim();
-    const anterior = numerica ? textoParaEditar(valor) : typeof valor === 'string' ? valor : '';
+    const anterior = numerica ? textoParaEditar(valor, columna) : typeof valor === 'string' ? valor : '';
     if (limpio === anterior.trim()) return;
     setGuardando(true);
     try {
@@ -156,6 +159,7 @@ function CampoTexto({ columna, valor, etiqueta, onGuardar, onPegar }: Props) {
     ref: campo,
     className: `extra${numerica ? ' num' : ''}`,
     'data-grupo': grupo,
+    readOnly: soloLectura,
     value: visible,
     placeholder: '—',
     'aria-label': etiqueta,

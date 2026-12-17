@@ -80,6 +80,33 @@ def info_moneda(codigo: str, tc: D, fuente: Optional[str] = None, fecha: Optiona
             "tc": _txt(tc), "fuente": fuente, "fecha": fecha}
 
 
+def _es_monto(col: dict) -> bool:
+    return col["tipo"] == "moneda" or (col["tipo"] == "formula" and col.get("config", {}).get("formato") == "moneda")
+
+
+def _convertir_columnas(p: dict, tc: D) -> None:
+    """Columnas propias de dinero: sus valores, resultados y los límites de sus reglas de color pasan a la otra moneda."""
+    def conv(v):  # solo textos numéricos: un error o un texto calculado se deja como está
+        return _txt(conversion.bob_a_moneda(v, tc, 4)) if isinstance(v, str) and v else v
+
+    montos = [c for c in p.get("columnas", []) if _es_monto(c)]
+    for c in montos:
+        for regla in c.get("config", {}).get("reglas", []):
+            if regla["op"] in ("igual", "mayor", "menor", "entre"):
+                for k in ("valor", "valor2"):
+                    if k in regla:
+                        try:
+                            regla[k] = conv(regla[k])
+                        except (ArithmeticError, ValueError):  # comparación con un texto
+                            pass
+    for mod in p["modulos"]:
+        for it in mod["items"]:
+            for c in montos:
+                campo = "calculados" if c["tipo"] == "formula" else "extras"
+                if (it.get(campo) or {}).get(c["clave"]) is not None:
+                    it[campo][c["clave"]] = conv(it[campo][c["clave"]])
+
+
 def convertir_proyecto(p: dict, codigo: str, tc, fuente: Optional[str] = None, fecha: Optional[str] = None) -> dict:
     """Copia del proyecto (dict de `ProyectoOut`) puesto en `codigo` al cambio `tc` (bolivianos por unidad). BOB: lo devuelve igual."""
     if codigo == catalogo.BASE:
@@ -103,6 +130,7 @@ def convertir_proyecto(p: dict, codigo: str, tc, fuente: Optional[str] = None, f
     rc = out.get("resumen_confianza")
     if rc and rc.get("montos"):  # monto de los ítems por color del semáforo: solo se muestra, se convierte tal cual
         rc["montos"] = {k: _txt(conversion.bob_a_moneda(v, tc, m.decimales), m.decimales) for k, v in rc["montos"].items()}
+    _convertir_columnas(out, tc)
     out["moneda_doc"] = info_moneda(codigo, tc, fuente, fecha)
     return out
 

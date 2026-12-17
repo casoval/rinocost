@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from ..db.models import ColumnaProyecto, Item, Proyecto
 from ..importers.b1_parser import parse_cantidad
+from . import monedas as monedas_srv
 from . import formulas as fm
 
 TIPOS = ("texto", "texto_largo", "numero", "moneda", "porcentaje", "fecha", "casilla", "lista", "formula")
@@ -396,7 +397,14 @@ def _proyecto_de(item: Item) -> Proyecto:
     return item.modulo.proyecto
 
 
-def fijar_valores(db: Session, item_id: int, valores: dict[str, Any]) -> Item:
+def _en_bolivianos(db: Session, proyecto: Proyecto, col: ColumnaProyecto, valor: Any, moneda: Optional[str]) -> Any:
+    """Un monto escrito en otra moneda se guarda en bolivianos, como todo. Las demás columnas no cambian."""
+    if col.tipo != "moneda" or valor is None:
+        return valor
+    return _a_texto_decimal(monedas_srv.convertir_entrada(db, proyecto, Decimal(valor), moneda)[0])
+
+
+def fijar_valores(db: Session, item_id: int, valores: dict[str, Any], moneda: Optional[str] = None) -> Item:
     """Cambia uno o varios valores de un ítem (de cualquier ítem, también los del B-1: son columnas auxiliares)."""
     item = db.get(Item, item_id)
     if item is None:
@@ -406,14 +414,15 @@ def fijar_valores(db: Session, item_id: int, valores: dict[str, Any]) -> Item:
     for clave, valor in valores.items():
         if clave not in por_clave:
             raise LookupError("Esa columna ya no existe: actualiza la pantalla.")
-        nuevos[clave] = normalizar_valor(por_clave[clave], valor)  # si algo no es válido, no se guarda nada
+        col = por_clave[clave]  # si algo no es válido, no se guarda nada
+        nuevos[clave] = _en_bolivianos(db, _proyecto_de(item), col, normalizar_valor(col, valor), moneda)
     for clave, v in nuevos.items():
         _poner(item, clave, v)
     db.commit()
     return item
 
 
-def pegar(db: Session, proyecto: Proyecto, celdas: list[tuple[int, str, Any]]) -> int:
+def pegar(db: Session, proyecto: Proyecto, celdas: list[tuple[int, str, Any]], moneda: Optional[str] = None) -> int:
     """Pega muchas celdas de una vez (desde Excel). Todo o nada: si una celda no es válida no se guarda ninguna y el mensaje dice cuál."""
     if not celdas:
         raise ValueError("No hay nada que pegar.")
@@ -428,7 +437,7 @@ def pegar(db: Session, proyecto: Proyecto, celdas: list[tuple[int, str, Any]]) -
         if it is None or col is None:
             raise LookupError("Alguna fila o columna ya no existe: actualiza la pantalla y vuelve a pegar.")
         try:
-            plan.append((it, clave, normalizar_valor(col, valor)))
+            plan.append((it, clave, _en_bolivianos(db, proyecto, col, normalizar_valor(col, valor), moneda)))
         except ValueError as e:
             errores.append(f"ítem {it.numero}: {str(e).removeprefix('En ')}")
     if errores:

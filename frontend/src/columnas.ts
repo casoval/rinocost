@@ -1,3 +1,4 @@
+import { textoEditable, vistaActual } from './moneda';
 import { esErrorCalculo, esTextoCalculado, type ColumnaOut, type TipoColumna, type TotalValor, type ValorCalculado, type ValorExtra } from './types';
 
 /** Tipos de columna propia, con la ayuda que se muestra al elegirlos. */
@@ -5,7 +6,7 @@ export const TIPOS_COLUMNA: { valor: TipoColumna; titulo: string; ayuda: string 
   { valor: 'texto', titulo: 'Texto corto', ayuda: 'Una línea: proveedor, marca, código…' },
   { valor: 'texto_largo', titulo: 'Texto largo', ayuda: 'Varias líneas: observaciones, notas…' },
   { valor: 'numero', titulo: 'Número', ayuda: 'Cantidades o cálculos auxiliares, con suma o promedio opcional.' },
-  { valor: 'moneda', titulo: 'Monto (Bs)', ayuda: 'Dinero con decimales; suma por módulo y total.' },
+  { valor: 'moneda', titulo: 'Monto (dinero)', ayuda: 'Dinero con decimales; suma por módulo y total.' },
   { valor: 'porcentaje', titulo: 'Porcentaje', ayuda: 'Avance, descuento… se escribe 15 para 15 %.' },
   { valor: 'fecha', titulo: 'Fecha', ayuda: 'Día/mes/año (por ejemplo, cuándo cotizaste).' },
   { valor: 'casilla', titulo: 'Casilla', ayuda: 'Sí o no: revisado, aprobado, comprado…' },
@@ -33,11 +34,14 @@ function formatoNumero(decimales: number) {
   return f;
 }
 
+export const esMonto = (c: ColumnaOut) => c.tipo === 'moneda' || (c.tipo === 'formula' && c.config.formato === 'moneda');
+
 /** «1250.5» → «1.250,50» (según los decimales de la columna). Porcentaje lleva « %». */
 export function formatearNumero(valor: string | null | undefined, c: ColumnaOut): string {
   if (valor == null || valor === '') return '';
-  const n = Number(valor);
-  if (!Number.isFinite(n)) return String(valor);
+  const crudo = Number(valor);
+  if (!Number.isFinite(crudo)) return String(valor);
+  const n = esMonto(c) ? crudo / vistaActual().principal.tc : crudo; // los montos llegan en bolivianos
   const t = formatoNumero(c.config.decimales ?? 2).format(n);
   return conSimboloPorcentaje(c) ? `${t} %` : t;
 }
@@ -59,7 +63,8 @@ export function formatearTotal(c: ColumnaOut, v: TotalValor | undefined): { text
 }
 
 /** Lo que se escribe al editar: el valor tal cual, con coma decimal. */
-export const textoParaEditar = (valor: ValorExtra | undefined): string => (typeof valor === 'string' ? valor.replace('.', ',') : '');
+export const textoParaEditar = (valor: ValorExtra | undefined, c?: ColumnaOut): string =>
+  typeof valor !== 'string' ? '' : c && esMonto(c) ? textoEditable(valor) : valor.replace('.', ',');
 
 /** «2026-03-15» → «15/03/2026». */
 export function formatearFecha(iso: string | null | undefined): string {

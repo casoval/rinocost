@@ -182,6 +182,7 @@ class ColumnaMoverIn(BaseModel):
 
 class ExtrasIn(BaseModel):
     valores: dict[str, Any]  # {clave de la columna: valor nuevo}; vacío o null borra el valor
+    moneda: Optional[str] = None  # moneda en la que se escribieron los montos (vacío = bolivianos)
 
 
 class CeldaExtraIn(BaseModel):
@@ -192,6 +193,7 @@ class CeldaExtraIn(BaseModel):
 
 class PegarExtrasIn(BaseModel):
     celdas: list[CeldaExtraIn]
+    moneda: Optional[str] = None  # igual que en ExtrasIn
 
 
 class NumeracionIn(BaseModel):

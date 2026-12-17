@@ -473,13 +473,13 @@ export const api = {
   aplicarConjunto: (id: number, proyectoId: number) =>
     pedir<{ proyecto: ProyectoOut; agregadas: string[]; avisos: string[] }>(`/conjuntos-columnas/${id}/aplicar`, J('POST', { proyecto_id: proyectoId })),
   borrarColumna: (columnaId: number) => pedir<ProyectoOut>(`/proyectos/columnas/${columnaId}`, J('DELETE')),
-  fijarExtra: (itemId: number, clave: string, valor: ValorExtra) =>
-    pedir<ProyectoOut>(`/proyectos/items/${itemId}/extras`, J('PATCH', { valores: { [clave]: valor } })),
+  fijarExtra: (itemId: number, clave: string, valor: ValorExtra, moneda?: string) =>
+    pedir<ProyectoOut>(`/proyectos/items/${itemId}/extras`, J('PATCH', { valores: { [clave]: valor }, moneda })),
   ayudaFormulas: () => pedir<FormulaAyuda>('/proyectos/formulas/ayuda'),
   probarFormula: (proyectoId: number, d: { formula: string; columna_id?: number; titulo?: string }) =>
     pedir<FormulaPrueba>(`/proyectos/${proyectoId}/columnas/probar`, J('POST', d)),
-  pegarExtras: (proyectoId: number, celdas: { item_id: number; clave: string; valor: string }[]) =>
-    pedir<ProyectoOut>(`/proyectos/${proyectoId}/extras/pegar`, J('POST', { celdas })),
+  pegarExtras: (proyectoId: number, celdas: { item_id: number; clave: string; valor: string }[], moneda?: string) =>
+    pedir<ProyectoOut>(`/proyectos/${proyectoId}/extras/pegar`, J('POST', { celdas, moneda })),
   buscarApusBiblioteca: (texto: string, bibliotecaIds: number[]) => {
     const q = new URLSearchParams({ q: texto });
     bibliotecaIds.forEach((id) => q.append('biblioteca_ids', String(id)));

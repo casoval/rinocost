@@ -1,4 +1,6 @@
 /** Filtrar y ordenar por columnas propias. Solo cambia lo que se VE: ni el orden guardado ni los totales. */
+import { esMonto } from './columnas';
+import { vistaActual } from './moneda';
 import { textoDe, type ValorCelda } from './reglas';
 import type { ColumnaOut, ItemOut } from './types';
 
@@ -39,8 +41,10 @@ export function pasa(it: ItemOut, c: ColumnaOut, f: Filtro | undefined): boolean
   if (c.tipo === 'fecha') return (!f.min || texto >= f.min) && (!f.max || texto <= f.max); // AAAA-MM-DD
   const n = typeof v === 'string' ? Number(v) : NaN;
   if (Number.isNaN(n)) return false;
-  const min = aNumero(f.min);
-  const max = aNumero(f.max);
+  // En una columna de dinero los límites se escriben en la moneda que se ve; los valores están en bolivianos.
+  const tc = esMonto(c) ? vistaActual().principal.tc : 1;
+  const min = aNumero(f.min) * tc;
+  const max = aNumero(f.max) * tc;
   return (Number.isNaN(min) || n >= min) && (Number.isNaN(max) || n <= max);
 }
 

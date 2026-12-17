@@ -3,7 +3,7 @@ import { useCinta, type GrupoCinta, type IconoCinta } from '../cintaContexto';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { type CambioItem, type CambioLineas, api, mensajeDe } from '../api';
 import type { BibliotecaOut, ColumnaOut, ModoRecursos, ProyectoDatos, ProyectoOut, ModeloCostos, RecursoProyectoOut, ValorExtra } from '../types';
-import { fijarVistaProyecto, importe, ladoDe, monedaDeEntrada, monto as bs, restaurarVistaUsuario, simbolo, vistaDeProyecto } from '../moneda';
+import { fijarVistaProyecto, importe, ladoDe, monedaDeEntrada, monto as bs, restaurarVistaUsuario, simbolo, vistaActual, vistaDeProyecto } from '../moneda';
 import { cambioDe, useMonedas } from '../monedaContexto';
 import { MonedaProyecto } from './MonedaProyecto';
 import type { SugerenciaCronograma } from '../tiposIa';
@@ -12,7 +12,7 @@ import { CeldaCalculada } from './CeldaCalculada';
 import { CeldaTotal } from './CeldaTotal';
 import { CeldaExtra } from './CeldaExtra';
 import { EncabezadoColumna, MenuColumnas, VentanaColumna, type DatosColumna } from './ColumnasPropias';
-import { esCalculada, visibles } from '../columnas';
+import { esCalculada, esMonto, visibles } from '../columnas';
 import { colorDe } from '../reglas';
 import { filtroActivo, ordenar, pasa, type Filtros, type Orden } from '../vista';
 import { VentanaConjuntos } from './ConjuntosColumnas';
@@ -159,7 +159,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
       if (columnaOrden && ordenVista) ordenar(m.items, columnaOrden, ordenVista.dir).forEach((it, i) => rango.set(it.id, i));
     }
     return { ocultos, rango };
-  }, [firmaVista]); // a propósito solo la firma
+  }, [firmaVista, vistaActual().principal.tc]); // a propósito solo la firma
   const enOrden = <T extends { id: number }>(items: T[]) => (rango.size ? [...items].sort((a, b) => (rango.get(a.id) ?? 0) - (rango.get(b.id) ?? 0)) : items);
   const vistaActiva = columnasFiltradas.length > 0 || rango.size > 0;
 
@@ -389,7 +389,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   async function fijarExtra(itemId: number, clave: string, valor: ValorExtra) {
     try {
       setError('');
-      onActualizar(await enCola(() => api.fijarExtra(itemId, clave, valor)));
+      onActualizar(await enCola(() => api.fijarExtra(itemId, clave, valor, monedaDeEntrada())));
     } catch (e) {
       setError(mensajeDe(e));
       throw e;
@@ -398,6 +398,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
 
   /** Pegado desde Excel: la matriz se reparte hacia abajo y a la derecha desde la celda donde se pegó, por las filas y columnas que se ven. */
   function pegarDesde(itemId: number, clave: string, matriz: string[][]) {
+    if (referencia) { setError('Estás viendo otra moneda solo como referencia: vuelve a la del proyecto para pegar.'); return; }
     const fila0 = filasVisibles.indexOf(itemId);
     const col0 = cols.findIndex((c) => c.clave === clave);
     if (fila0 < 0 || col0 < 0) return;
@@ -411,7 +412,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
     }));
     if (celdas.length === 0) { setError('Lo pegado queda fuera de la tabla: no hay filas ni columnas propias donde ponerlo.'); return; }
     void ejecutar(async () => {
-      onActualizar(await enCola(() => api.pegarExtras(proyecto.id, celdas)));
+      onActualizar(await enCola(() => api.pegarExtras(proyecto.id, celdas, monedaDeEntrada())));
       setInfo(`Se pegaron ${celdas.length} ${celdas.length === 1 ? 'celda' : 'celdas'}.${fuera ? ` ${fuera} quedaron fuera de la tabla (no hay más filas o columnas) y no se pegaron.` : ''}`);
     });
   }
@@ -830,7 +831,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                                   {esCalculada(c)
                                     ? <CeldaCalculada columna={c} valor={it.calculados?.[c.clave]} etiqueta={`${c.titulo} del ítem ${it.etiqueta}`} />
                                     : <CeldaExtra columna={c} valor={it.extras?.[c.clave]} etiqueta={`${c.titulo} del ítem ${it.etiqueta}`}
-                                                  onGuardar={(v) => fijarExtra(it.id, c.clave, v)} onPegar={(m) => pegarDesde(it.id, c.clave, m)} />}
+                                                  onGuardar={(v) => fijarExtra(it.id, c.clave, v)} onPegar={(m) => pegarDesde(it.id, c.clave, m)} soloLectura={!!referencia && esMonto(c)} />}
                                 </td>
                               ))}
                             </tr>

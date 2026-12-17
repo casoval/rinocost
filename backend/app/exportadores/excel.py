@@ -228,14 +228,17 @@ def _hoja_propia(wb: Workbook, p: dict) -> None:
               + [c["titulo"] for c in cols] + [f"{v} (por unidad, auxiliar)" for v in aux])
     ws.row_dimensions[5].height = 32
     # ¿qué columnas fórmula se escribirán como valores? Se sabe al traducir la primera fila
-    como_valores: set[str] = set()
+    # En otra moneda las fórmulas salen como valores: sus números fijos están en bolivianos y en la hoja darían otro resultado.
+    otra_moneda = bool(p.get("moneda_doc"))
+    como_valores: set[str] = {c["clave"] for c in cols if otra_moneda and c["tipo"] == "formula"}
     for c in cols:
-        if c["tipo"] == "formula" and plan and traducir(c, plan[0][2], (plan[0][2], plan[0][3])) is None:
+        if c["tipo"] == "formula" and not otra_moneda and plan and traducir(c, plan[0][2], (plan[0][2], plan[0][3])) is None:
             como_valores.add(c["clave"])
     for i, c in enumerate(cols, start=fijas + 1):
         if c["clave"] in como_valores:
-            ws.cell(5, i).comment = Comment("Esta columna se exportó como valores: su fórmula usa algo que Excel no puede calcular "
-                                            "(por ejemplo una fecha). Para recalcularla, cámbiala en la aplicación.", "RinoCost")
+            motivo = ("se exportó en otra moneda y las fórmulas trabajan en bolivianos" if otra_moneda
+                      else "su fórmula usa algo que Excel no puede calcular (por ejemplo una fecha)")
+            ws.cell(5, i).comment = Comment(f"Esta columna se exportó como valores: {motivo}. Para recalcularla, cámbiala en la aplicación.", "RinoCost")
 
     def con_total(c: dict) -> Optional[int]:
         modo = c["config"].get("total", "ninguno") if c["tipo"] in ("numero", "moneda", "porcentaje", "formula") else "ninguno"
