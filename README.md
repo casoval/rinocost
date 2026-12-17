@@ -1421,4 +1421,4 @@ En «Columnas ▾», sobre la tabla, se agregan columnas auxiliares (texto, núm
 * Con columnas fórmula, `?parcial=true` devuelve el proyecto completo, porque un cambio puede mover otras filas.
 * **Filtros y orden:** en el menú «⋯» de cada columna propia. Solo cambian lo que se ve (dentro de cada módulo); no se guardan y los totales incluyen todo.
 * **Colores:** hasta 5 reglas por columna (ventana «Editar columna»); también salen en el Excel como formato condicional.
-* **Conjuntos:** «Columnas ▾ → Conjuntos guardados» guarda las definiciones (sin valores) para usarlas en otros proyectos. Son de cada persona (migración 0029).
+* **Conjuntos:** «Columnas ▾ → Conjuntos guardados» guarda las definiciones (sin valores) para usarlas en otros proyectos. Son de cada persona (migración 0030).

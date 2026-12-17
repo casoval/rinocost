@@ -1,20 +1,28 @@
 """conjuntos de columnas
 
-Revisión: 0029
-Anterior: 0028
+Revisión: 0030
+Anterior: 0029
 Creada:   2026-12-17 00:32:03.983045
+
+Nació con el número 0029, el mismo que la de índices. Una base que la aplicó con ese número figura como «0029» sin tener
+esos índices, así que aquí se crean si faltan.
 """
 from alembic import context, op
 import sqlalchemy as sa
 
 
-revision = '0029'
-down_revision = '0028'
+revision = '0030'
+down_revision = '0029'
 branch_labels = None
 depends_on = None
 
 
+_INDICES_0029 = (("apu", "origen_apu_id"), ("equivalencia", "apu_id"), ("requisito_recurso", "recurso_id"), ("grupo_apu", "padre_id"))
+
+
 def upgrade() -> None:
+    for tabla, columna in _INDICES_0029:
+        op.create_index(f"ix_{tabla}_{columna}", tabla, [columna], if_not_exists=True)
     if not context.is_offline_mode() and 'conjunto_columnas' in sa.inspect(op.get_bind()).get_table_names():
         return
     op.create_table('conjunto_columnas',
