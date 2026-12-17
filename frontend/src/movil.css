@@ -5,6 +5,9 @@
    ventanas a pantalla completa y un botón del asistente que ya no tapa el contenido. En escritorio no cambia nada.
    ===================================================================================== */
 
+/* El atributo «hidden» perdía contra el «display:grid» del visor 3D: sin modelos se veía una caja vacía */
+.bim-visor-cuerpo[hidden] { display:none; }
+
 /* El fondo que oscurece la página al abrir el menú (solo se pinta en el teléfono) */
 .menu-fondo { display:none; }
 
@@ -108,6 +111,43 @@
   html .adm-kpis { grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; }
   html .adm-kpi { flex-direction:column; align-items:flex-start; gap:6px; padding:12px; }
   html .adm-kpi strong { font-size:1.35rem; }
+
+  /* Las rejillas de una sola columna «auto» crecen con su contenido: se les fija una columna que puede encogerse */
+  .adm, .adm-usuarios, .adm-panel { grid-template-columns:minmax(0,1fr); min-width:0; max-width:100%; }
+  /* Usuarios: filtros en una fila deslizable y cada cuenta como tarjeta */
+  .adm-chips { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; margin-inline:-10px; padding-inline:10px; }
+  .adm-chips::-webkit-scrollbar { display:none; }
+  .adm-chips button { flex:none; white-space:nowrap; min-height:34px; }
+  html .adm-filtros { gap:8px; }
+  html .adm-filtros label { flex:1 1 100%; min-width:0; }
+  html .adm-filtros input, html .adm-filtros select { width:100%; max-width:none; }
+  .adm-usuarios .adm-tabla-caja { border:0; background:transparent; overflow:visible; }
+  .adm-usuarios .adm-tabla, .adm-usuarios .adm-tabla tbody, .adm-usuarios .adm-tabla tr, .adm-usuarios .adm-tabla td { display:block; width:100%; min-width:0; max-width:100%; }
+  .adm-usuarios .adm-tabla thead { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
+  .adm-usuarios .adm-tabla tr:not(.adm-fila-extra) { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:6px 10px; margin:0 0 10px; padding:12px; border:1px solid var(--linea); border-radius:12px; background:var(--superficie); }
+  .adm-usuarios .adm-tabla td { padding:0; border:0; min-width:0; overflow-wrap:anywhere; font-size:.9rem; }
+  .adm-usuarios .adm-tabla td:nth-child(1) { grid-column:1 / -1; }
+  .adm-usuarios .adm-tabla td:nth-child(2) { grid-column:1 / 3; }
+  .adm-usuarios .adm-tabla td:nth-child(3) { grid-column:3; }
+  .adm-usuarios .adm-tabla td:nth-child(4) { grid-column:1 / 3; }
+  .adm-usuarios .adm-tabla td:nth-child(5) { grid-column:3; }
+  .adm-usuarios .adm-tabla td:nth-child(6) { grid-column:1 / -1; }
+  .adm-usuarios .adm-tabla td:nth-child(2)::before, .adm-usuarios .adm-tabla td:nth-child(3)::before,
+  .adm-usuarios .adm-tabla td:nth-child(4)::before, .adm-usuarios .adm-tabla td:nth-child(5)::before {
+    display:block; margin-bottom:1px; font-size:.66rem; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--tinta-2); }
+  .adm-usuarios .adm-tabla td:nth-child(2)::before { content:"Plan"; }
+  .adm-usuarios .adm-tabla td:nth-child(3)::before { content:"Vence"; }
+  .adm-usuarios .adm-tabla td:nth-child(4)::before { content:"Uso"; }
+  .adm-usuarios .adm-tabla td:nth-child(5)::before { content:"Último acceso"; }
+  .adm-usuarios .adm-uso-fila { display:flex; flex-wrap:wrap; gap:2px 10px; }
+  .adm-usuarios .adm-tabla td.adm-acciones { display:flex; gap:6px; padding-top:8px; border-top:1px dashed var(--linea); }
+  .adm-usuarios .adm-tabla td.adm-acciones .boton { flex:1 1 0; }
+  .adm-usuarios .adm-tabla tr.adm-fila-extra { padding:0; margin:-4px 0 10px; }
+
+  /* ---- Visor 3D: el modelo primero y más bajo; filtros y selección debajo ---- */
+  .bim-visor-lienzo-caja { order:-1; }
+  .bim-visor-lienzo, .bim-visor-vacio { height:52vh; min-height:300px; }
+  .bim-visor-cuerpo { gap:8px; }
 
   /* ---- Pestañas del proyecto ---- */
   html .pestana { padding:10px 13px; font-size:.95rem; }

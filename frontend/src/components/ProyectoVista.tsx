@@ -87,6 +87,8 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   const [sugerenciaCrono, setSugerenciaCrono] = useState<SugerenciaParaProbar | null>(null);  // una sugerencia de la IA para cargar en el cronograma
   const [cronogramaVisto, setCronogramaVisto] = useState(false);  // true desde que se abre la pestaña por primera vez
   useEffect(() => { if (pestana === 'cronograma') setCronogramaVisto(true); }, [pestana]);
+  // En el teléfono la fila de pestañas se desliza de lado: la elegida se trae a la vista
+  useEffect(() => { document.querySelector('.pestanas-proyecto .pestana.activa')?.scrollIntoView?.({ inline: 'center', block: 'nearest' }); }, [pestana]);
   const probarSugerencia = (s: SugerenciaCronograma) => { setSugerenciaCrono((previa) => ({ n: (previa?.n ?? 0) + 1, s })); setCronogramaVisto(true); setPestana('cronograma'); };
   const [busqueda, setBusqueda] = useState('');
   const { cerrados, setCerrados, limiteDe, mostrarMas } = useTandas(proyecto);  // proyectos grandes: módulos cerrados y filas por tandas
