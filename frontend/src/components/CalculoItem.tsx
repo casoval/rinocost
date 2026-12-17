@@ -1,9 +1,10 @@
-import { monto, simbolo } from '../moneda';
+import { simbolo } from '../moneda';
+import { Monto } from './Monto';
 import { useEffect, useState } from 'react';
 import { api, mensajeDe } from '../api';
 import type { CalculoItemOut } from '../types';
 
-const bs = (t: string | null) => monto(t); // en la moneda que ve la persona
+const bs = (t: string | null) => <Monto v={t} />; // en la moneda que ve la persona
 const pct = (t: string | null) => (t == null ? '' : `${Number(t).toLocaleString('es-BO', { maximumFractionDigits: 2 })} %`);
 
 /** Cómo se llega del costo directo del ítem a su precio con el modelo de cálculo elegido, paso por paso. */

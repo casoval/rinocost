@@ -6,7 +6,8 @@
  *
  * Qué moneda se ve:
  *  - Fuera de un proyecto (bibliotecas, comunidad…): la que eligió la persona.
- *  - Dentro de un proyecto: la del proyecto, con el cambio que quedó congelado en él.
+ *  - Dentro de un proyecto en otra moneda: la del proyecto, con el cambio que quedó congelado en él.
+ *  - Dentro de un proyecto en bolivianos: la que eligió la persona.
  * Las pantallas llaman a `monto()`/`importe()` al dibujarse; `useVistaMoneda()` las vuelve a dibujar cuando la vista cambia.
  */
 import { useSyncExternalStore } from 'react';
@@ -93,13 +94,13 @@ export function vistaDePreferencia(pref: PreferenciaMoneda, defs: MonedaDef[], c
   return { principal, secundaria: secundaria && secundaria.codigo !== principal.codigo ? secundaria : null };
 }
 
-/** La vista de un proyecto: su moneda con su cambio congelado. Si la persona pidió ver las dos monedas, la segunda es el boliviano
- *  (o, en un proyecto en bolivianos, su moneda secundaria). */
+/** La vista de un proyecto. Si al proyecto se le puso otra moneda, manda la suya, con su cambio congelado (y, si la persona pidió ver dos,
+ *  la segunda es el boliviano). Si está en bolivianos (lo normal), se ve como la persona eligió en «Monedas», con su cambio de hoy. */
 export function vistaDeProyecto(moneda: string, tcValor: string | null, defs: MonedaDef[], usuario: Vista): Vista {
-  const principal = moneda === 'BOB' ? LADO_BOB : ladoDe(defs.find((d) => d.codigo === moneda), tcValor) ?? LADO_BOB;
-  if (!usuario.secundaria) return { principal, secundaria: null };
-  const secundaria = principal.codigo === 'BOB' ? usuario.secundaria : LADO_BOB;
-  return { principal, secundaria };
+  if (moneda === 'BOB') return usuario;
+  const propia = ladoDe(defs.find((d) => d.codigo === moneda), tcValor);
+  if (!propia) return { principal: LADO_BOB, secundaria: null }; // sin cambio guardado no se inventa uno
+  return { principal: propia, secundaria: usuario.secundaria ? LADO_BOB : null };
 }
 
 // ---------------------------------------------------------------------------------------------- formato
@@ -133,13 +134,14 @@ export function montoSecundario(v: string | number | null | undefined): string |
   return Number.isFinite(n) ? `${s.simbolo} ${numero(n / s.tc, s.decimales)}` : null;
 }
 
-/** Un monto de bolivianos en la moneda de OTRO proyecto (la lista de proyectos: cada uno en la suya), con símbolo. Sin cambio conocido: bolivianos. */
+/** Un monto de la lista de proyectos, con símbolo: cada proyecto con la misma regla que al abrirlo (`vistaDeProyecto`). */
 export function importeEn(v: string | number | null | undefined, codigo: string | undefined, tcTexto: string | null | undefined, defs: MonedaDef[], vacio = '—'): string {
   if (v == null || v === '') return vacio;
   const n = aNumero(v);
   if (!Number.isFinite(n)) return vacio;
-  const lado = !codigo || codigo === 'BOB' ? null : ladoDe(defs.find((d) => d.codigo === codigo), tcTexto);
-  return lado ? `${lado.simbolo} ${numero(n / lado.tc, lado.decimales)}` : `Bs ${numero(n, 2)}`;
+  const { principal: p, secundaria: s } = vistaDeProyecto(codigo || 'BOB', tcTexto ?? null, defs, vistaUsuario);
+  const base = `${p.simbolo} ${numero(n / p.tc, p.decimales)}`;
+  return s ? `${base} · ${s.simbolo} ${numero(n / s.tc, s.decimales)}` : base;
 }
 
 export const simbolo = () => vista.principal.simbolo;

@@ -1,4 +1,5 @@
-import { aBolivianos, monto, simbolo, textoEditable } from '../moneda';
+import { aBolivianos, simbolo, textoEditable } from '../moneda';
+import { Monto } from './Monto';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { CampoFecha } from './CampoFecha';
 import { api, descargar, mensajeDe, nombreArchivo } from '../api';
@@ -62,7 +63,7 @@ type Cambios = Partial<{
   objetivo: ObjetivoCrono; secuencia: Secuencia; frentes: number; rendimiento: number; plazo: string;
 }>;
 
-const bs = (t: string) => monto(t); // montos en la moneda del proyecto
+const bs = (t: string) => <Monto v={t} />; // montos en la moneda del proyecto
 
 /** Lo calculado y las opciones de cada proyecto se guardan en memoria mientras la app esté abierta: al ir a Configuración, Bibliotecas u
  *  otra pantalla y volver, el cronograma sigue ahí (se pierde solo al recargar la página). */

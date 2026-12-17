@@ -20,3 +20,7 @@
 .mon-proyecto input[type="text"] { width: 120px; text-align: right; }
 .mon-chip-proyecto { margin-left: 8px; }
 .num-dual { display: block; font-size: .78rem; opacity: .75; }
+
+/* Segunda moneda debajo de un monto o de un campo de precio */
+.monto-sec { display: block; font-size: 0.78em; font-weight: 400; opacity: 0.7; white-space: nowrap; }
+.con-sec { display: inline-flex; flex-direction: column; align-items: flex-end; }

@@ -3,7 +3,8 @@ import { useCinta, type GrupoCinta, type IconoCinta } from '../cintaContexto';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { type CambioItem, type CambioLineas, api, mensajeDe } from '../api';
 import type { BibliotecaOut, ColumnaOut, ModoRecursos, ProyectoDatos, ProyectoOut, ModeloCostos, RecursoProyectoOut, ValorExtra } from '../types';
-import { fijarVistaProyecto, importe, ladoDe, monedaDeEntrada, monto as bs, restaurarVistaUsuario, simbolo, vistaActual, vistaDeProyecto } from '../moneda';
+import { fijarVistaProyecto, importe, ladoDe, monedaDeEntrada, restaurarVistaUsuario, simbolo, vistaActual, vistaDeProyecto } from '../moneda';
+import { Monto, SegundaMoneda } from './Monto';
 import { cambioDe, useMonedas } from '../monedaContexto';
 import { MonedaProyecto } from './MonedaProyecto';
 import type { SugerenciaCronograma } from '../tiposIa';
@@ -43,6 +44,8 @@ import { useBarraInferior } from '../barraInferior';
 import { confirmar } from '../avisos';
 
 const TITULO_GRUPO = { material: 'Materiales', mano_obra: 'Mano de obra', equipo: 'Equipo' } as const;
+/** El número de una celda propia (llega como texto); un error o un Sí/No no tienen monto. */
+const textoDe = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 const formatoNum = new Intl.NumberFormat('es-BO', { maximumFractionDigits: 4 });
 
 type Pestana = 'presupuesto' | 'apu' | 'precios' | 'calculo' | 'cronograma' | 'bim' | 'avisos';
@@ -78,7 +81,7 @@ interface Props {
 function origenPrecioRecurso(r: RecursoProyectoOut): string {
   if (r.estado === 'sin_precio') return 'Sin precio: escríbelo aquí y se aplica a todos los ítems que usan este recurso.';
   if (r.estado === 'varios') {
-    const lineas = r.usado_en.map((u) => `Ítem ${u.item_numero}: ${u.precio == null ? 'sin precio' : bs(u.precio)}`);
+    const lineas = r.usado_en.map((u) => `Ítem ${u.item_numero}: ${u.precio == null ? 'sin precio' : importe(u.precio)}`);
     return `Precios distintos o incompletos entre ítems (usa «Unificar precios…» o escribe uno aquí).\n${lineas.join('\n')}`;
   }
   const u = r.usado_en[0];
@@ -820,18 +823,19 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                               <td className="num" data-et="Cantidad">{campoItem(it, 'cantidad')}</td>
                               <td className="num" data-et="Precio unit.">
                                 {it.modo_precio === 'apu' ? (
-                                  <span title={it.precio_unitario == null ? 'El APU tiene líneas pendientes' : 'Calculado con el APU'}>{bs(it.precio_unitario)}</span>
+                                  <span title={it.precio_unitario == null ? 'El APU tiene líneas pendientes' : 'Calculado con el APU'}><Monto v={it.precio_unitario} /></span>
                                 ) : (
                                   <CeldaPrecio valor={it.precio_unitario} convertir soloLectura={!!referencia} onGuardar={(v) => fijarPrecio(it.id, v)} />
                                 )}
                               </td>
-                              <td className="num" data-et={`Total (${simbolo()})`}>{bs(it.total)}</td>
+                              <td className="num" data-et={`Total (${simbolo()})`}><Monto v={it.total} /></td>
                               {cols.map((c) => (
                                 <td key={c.id} data-et={c.titulo} className={`celda-extra${esCalculada(c) ? ' celda-calculada' : ''} ${colorDe(c, esCalculada(c) ? it.calculados?.[c.clave] : it.extras?.[c.clave]) ? `color-${colorDe(c, esCalculada(c) ? it.calculados?.[c.clave] : it.extras?.[c.clave])}` : ''}`}>
                                   {esCalculada(c)
                                     ? <CeldaCalculada columna={c} valor={it.calculados?.[c.clave]} etiqueta={`${c.titulo} del ítem ${it.etiqueta}`} />
                                     : <CeldaExtra columna={c} valor={it.extras?.[c.clave]} etiqueta={`${c.titulo} del ítem ${it.etiqueta}`}
                                                   onGuardar={(v) => fijarExtra(it.id, c.clave, v)} onPegar={(m) => pegarDesde(it.id, c.clave, m)} soloLectura={!!referencia && esMonto(c)} />}
+                                  {esMonto(c) && <SegundaMoneda v={textoDe(esCalculada(c) ? it.calculados?.[c.clave] : it.extras?.[c.clave])} />}
                                 </td>
                               ))}
                             </tr>
@@ -1030,14 +1034,14 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                                           <tr key={u.linea_id} className={u.importe == null ? 'pendiente' : ''}>
                                             <td><b>{u.item_numero}</b> {u.item_descripcion}</td>
                                             <td className="num" title={u.origen_cantidad ? `Cantidad — ${u.origen_cantidad}` : undefined}>{u.cantidad == null ? '—' : `${formatoNum.format(Number(u.cantidad))} ${u.unidad}`}</td>
-                                            <td className="num" title={u.origen_precio ? `Precio — ${u.origen_precio}` : undefined}>{bs(u.precio)}</td>
-                                            <td className="num" title="Cantidad × precio de esta línea, sin indirectos.">{bs(u.importe)}</td>
+                                            <td className="num" title={u.origen_precio ? `Precio — ${u.origen_precio}` : undefined}><Monto v={u.precio} /></td>
+                                            <td className="num" title="Cantidad × precio de esta línea, sin indirectos."><Monto v={u.importe} /></td>
                                             <td><ChipSemaforo valor={u.confianza} /></td>
                                           </tr>
                                         ))}
                                       </tbody>
                                       {r.importe_total != null && (
-                                        <tfoot><tr><td colSpan={3} className="num">Total del recurso en el proyecto</td><td className="num">{bs(r.importe_total)}</td><td /></tr></tfoot>
+                                        <tfoot><tr><td colSpan={3} className="num">Total del recurso en el proyecto</td><td className="num"><Monto v={r.importe_total} /></td><td /></tr></tfoot>
                                       )}
                                     </table>
                                   </td>

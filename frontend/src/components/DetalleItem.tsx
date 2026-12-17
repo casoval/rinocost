@@ -1,6 +1,7 @@
 import { meses } from '../fechas';
 import { useEffect, useRef, useState } from 'react';
-import { importe, monedaDeEntrada, monto as bs, simbolo } from '../moneda';
+import { importe, monedaDeEntrada, simbolo } from '../moneda';
+import { Monto } from './Monto';
 import { api, mensajeDe, type CambioLineas } from '../api';
 import type { HojaB2Out, ItemOut, LineaApuOut, ModoRecursos, ProyectoOut } from '../types';
 import { BuscadorApu } from './BuscadorApu';
@@ -252,7 +253,7 @@ export function DetalleItem({ item, modo, bibliotecaIds, onActualizar, onCambioL
                               </small>
                             )}
                           </td>
-                          <td className="num" title="Cantidad × precio de esta línea, sin indirectos.">{bs(costo.get(l.id) ?? null)}</td>
+                          <td className="num" title="Cantidad × precio de esta línea, sin indirectos."><Monto v={costo.get(l.id) ?? null} /></td>
                           <td>
                             <select
                               className="mini"

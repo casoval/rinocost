@@ -7,7 +7,8 @@ import type { ApuBibDetalleOut, ApuResumenOut, BibliotecaOut, GrupoOut, ItemUsoO
 import { CalculoItem } from './CalculoItem';
 import { BuscadorBiblioteca } from './BuscadorBiblioteca';
 import { IntercambioBiblioteca } from './IntercambioBiblioteca';
-import { importe, monedaDeEntrada, monto as bs, nombreMoneda, textoEditable } from '../moneda';
+import { importe, monedaDeEntrada, nombreMoneda, textoEditable } from '../moneda';
+import { Monto, SegundaMoneda } from './Monto';
 import './bibliotecas.css';
 import { Ventana } from './Ventana';
 import { confirmar, pedirTexto } from '../avisos';
@@ -438,8 +439,8 @@ function EditorItem({ item, grupos, filas, recursos, unidadesDe, otras, modelo, 
                     <tr key={l.id}>
                       <td className="n">{i + 1}</td><td>{l.descripcion}</td><td>{l.unidad}</td>
                       <td className="num"><Campo num valor={l.cantidad ?? ''} etiqueta={`Cantidad de ${l.descripcion}`} ancho="6.5em" onGuardar={(v) => void linea(() => api.edCambiarLinea(l.id, { cantidad: v === '' ? null : v }))} /></td>
-                      <td className="num"><Campo num valor={enMoneda(l.precio_unitario)} etiqueta={`Precio de ${l.descripcion}`} ancho="6.5em" onGuardar={(v) => void linea(() => api.edCambiarLinea(l.id, { precio_unitario: v === '' ? null : v, moneda: v === '' ? undefined : monedaDeEntrada() }))} /></td>
-                      <td className="num">{bs(l.importe)}</td>
+                      <td className="num"><Campo num valor={enMoneda(l.precio_unitario)} etiqueta={`Precio de ${l.descripcion}`} ancho="6.5em" onGuardar={(v) => void linea(() => api.edCambiarLinea(l.id, { precio_unitario: v === '' ? null : v, moneda: v === '' ? undefined : monedaDeEntrada() }))} /><SegundaMoneda v={l.precio_unitario} /></td>
+                      <td className="num"><Monto v={l.importe} /></td>
                       <td><select aria-label={`Origen del rendimiento de ${l.descripcion}`} value={l.origen_rendimiento} onChange={(e) => void linea(() => api.edCambiarLinea(l.id, { origen_rendimiento: e.target.value }))}>
                         {[...new Set([l.origen_rendimiento, ...ORIGENES])].map((o) => <option key={o} value={o}>{o}</option>)}</select></td>
                       <td><button type="button" className="quitar" aria-label={`Quitar ${l.descripcion}`} onClick={() => void linea(() => api.edBorrarLinea(l.id), false, true)}>×</button></td>
@@ -627,7 +628,7 @@ function PestanaRecursos({ bid, tipo, recursos, unidades, otras, bibliotecas, nu
               <td><Campo valor={r.nombre} largo etiqueta={`Nombre de ${r.nombre}`} ancho="100%" onGuardar={(v) => v && void ok(onCambiar(r.id, { nombre: v }))} /></td>
               <td><Campo valor={r.grupo ?? ''} etiqueta={`Grupo de ${r.nombre}`} lista={`g-${tipo}`} ancho="9em" onGuardar={(v) => void ok(onCambiar(r.id, { grupo: v }))} /></td>
               <td><Campo valor={r.unidad} etiqueta={`Unidad de ${r.nombre}`} lista={`u-${tipo}`} ancho="8em" onGuardar={(v) => v && void ok(onCambiar(r.id, { unidad: v }))} /></td>
-              <td className="num"><Campo num valor={enMoneda(r.precio_referencia)} etiqueta={`Precio de ${r.nombre}`} ancho="7em" onGuardar={(v) => void ok(onCambiar(r.id, { precio_referencia: v === '' ? null : v, moneda: v === '' ? undefined : monedaDeEntrada() }))} /></td>
+              <td className="num"><Campo num valor={enMoneda(r.precio_referencia)} etiqueta={`Precio de ${r.nombre}`} ancho="7em" onGuardar={(v) => void ok(onCambiar(r.id, { precio_referencia: v === '' ? null : v, moneda: v === '' ? undefined : monedaDeEntrada() }))} /><SegundaMoneda v={r.precio_referencia} /></td>
               <td><CampoFecha className="campo" etiqueta={`Fecha de cotización de ${r.nombre}`} key={r.fecha_cotizacion} valor={r.fecha_cotizacion ?? ''} alConfirmar={(v) => void ok(onCambiar(r.id, { fecha_cotizacion: v || null }))} /></td>
               <td className="col-usos"><SeUsaEn r={r} numeros={numeros} onIr={onIrAItem} abierto={desplegado === r.id} onAlternar={() => setDesplegado((d) => (d === r.id ? null : r.id))} /></td>
               <td><button type="button" className="quitar" aria-label={`Borrar ${r.nombre}`} onClick={async () => {

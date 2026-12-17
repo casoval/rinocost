@@ -1,4 +1,5 @@
 import { importe, monedaDeEntrada, monto, simbolo, textoEditable } from '../moneda';
+import { Monto } from './Monto';
 import './ajuste.css';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, mensajeDe } from '../api';
@@ -8,7 +9,7 @@ import { confirmar, pedirTexto } from '../avisos';
 
 const fmt = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); // porcentajes y cantidades
 /** Los montos llegan en bolivianos y se ven en la moneda del proyecto (`monto`); lo que se escribe se manda con su moneda. */
-const bs = (v: string | number | null | undefined) => monto(v); // envoltura: así no recibe el índice de .map() como segundo argumento
+const bs = (v: string | number | null | undefined) => <Monto v={v} />; // envoltura: así no recibe el índice de .map() como segundo argumento
 const conSigno = (v: string) => `${Number(v) > 0 ? '+' : ''}${monto(v)}`; // montos
 const conSignoPct = (v: string) => `${Number(v) > 0 ? '+' : ''}${fmt.format(Number(v))}`; // porcentajes
 const claseDif = (v: string) => (Number(v) < 0 ? 'baja' : Number(v) > 0 ? 'sube' : '');
@@ -678,7 +679,7 @@ function TablaRecursos({ filas, soloCambian }: { filas: RecursoCambioAjuste[]; s
           <tbody key={t}>
             <tr className="grupo-tipo">
               <td colSpan={4}>{NOMBRE_TIPO[t]} <span className="tenue">({del.length})</span></td>
-              <td className="num">{monto(suma('importe_antes'))}</td><td className="num">{monto(suma('importe_despues'))}</td>
+              <td className="num"><Monto v={suma('importe_antes')} /></td><td className="num"><Monto v={suma('importe_despues')} /></td>
               <td className={`num ${claseDif(String(dif))}`}>{conSigno(String(dif))}</td>
             </tr>
             {del.map((r) => (

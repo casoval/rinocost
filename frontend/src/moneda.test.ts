@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  fijarVistaProyecto, fijarVistaUsuario, importe, LADO_BOB, ladoDe, monedaDeEntrada, monto, montoSecundario, restaurarVistaUsuario, textoEditable,
+  fijarVistaProyecto, fijarVistaUsuario, importe, importeEn, LADO_BOB, ladoDe, monedaDeEntrada, monto, montoSecundario, restaurarVistaUsuario, textoEditable,
   vistaActual, vistaDePreferencia, vistaDeProyecto, type MonedaDef,
 } from './moneda';
 
@@ -68,7 +68,23 @@ describe('vista de la persona y del proyecto', () => {
     const persona = vistaDePreferencia(pref, DEFS, { USD: '13' });
     const v = vistaDeProyecto('USD', '11.91', DEFS, persona);
     expect(v.principal.tc).toBe(11.91);
-    expect(vistaDeProyecto('BOB', null, DEFS, persona).principal.codigo).toBe('BOB');
+  });
+  it('proyecto en bolivianos: se ve como eligió la persona', () => {
+    const soloUsd = { principal: usd('12'), secundaria: null };
+    expect(vistaDeProyecto('BOB', null, DEFS, soloUsd)).toEqual(soloUsd);
+    const ambas = { principal: usd('12'), secundaria: LADO_BOB };
+    expect(vistaDeProyecto('BOB', null, DEFS, ambas)).toEqual(ambas);
+  });
+  it('nunca repite la misma moneda como segunda', () => {
+    const v = vistaDeProyecto('USD', '11.91', DEFS, { principal: usd('12'), secundaria: LADO_BOB });
+    expect([v.principal.codigo, v.secundaria?.codigo]).toEqual(['USD', 'BOB']);
+  });
+  it('la lista de proyectos sigue la misma regla', () => {
+    fijarVistaUsuario({ principal: usd('12'), secundaria: LADO_BOB });
+    expect(importeEn('120', 'BOB', null, DEFS)).toBe('US$ 10,00 · Bs 120,00');
+    expect(importeEn('119.1', 'USD', '11.91', DEFS)).toBe('US$ 10,00 · Bs 119,10');
+    fijarVistaUsuario({ principal: LADO_BOB, secundaria: null });
+    expect(importeEn('120', 'BOB', null, DEFS)).toBe('Bs 120,00');
   });
   it('proyecto en moneda sin cambio guardado: bolivianos', () => {
     expect(vistaDeProyecto('USD', null, DEFS, { principal: LADO_BOB, secundaria: null }).principal.codigo).toBe('BOB');

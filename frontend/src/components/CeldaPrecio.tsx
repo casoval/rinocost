@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { BotonRestablecer } from './BotonRestablecer';
 import { nombreMoneda, textoEditable, vistaActual } from '../moneda';
+import { SegundaMoneda } from './Monto';
 
 interface Props {
   valor: string | null; // "10.50" tal como lo devuelve la API
@@ -74,12 +75,14 @@ export function CeldaPrecio({ valor, onGuardar, etiqueta, grupo = 'precio', anch
       onFocus={(e) => e.currentTarget.select()}
     />
   );
-  if ((valorBase == null && !tituloRestablecer) || !onRestablecer) return campo;
-  return (
+  // La segunda moneda va debajo del campo. Depende de la vista y no del valor, para que el campo no se vuelva a crear al guardar.
+  const conSegunda = (c: ReactNode) => (convertir && vistaActual().secundaria ? <span className="con-sec">{c}<SegundaMoneda v={valor} /></span> : c);
+  if ((valorBase == null && !tituloRestablecer) || !onRestablecer) return <>{conSegunda(campo)}</>;
+  return conSegunda(
     <span className="celda-restablecible">
       {campo}
       <BotonRestablecer titulo={tituloRestablecer ?? `Volver al valor por defecto: ${mostrar(valorBase ?? null)}`}
                         onClick={() => { onRestablecer().catch(() => undefined); }} />
-    </span>
-  );
+    </span>,
+  ) as JSX.Element;
 }

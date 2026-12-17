@@ -57,7 +57,7 @@ export function PanelMonedas() {
     setError(''); setAviso('');
     try {
       await guardarPreferencia({ moneda: principal, secundaria: secundaria || null, ver_ambas: ambas && !!secundaria });
-      setAviso('Listo. Así verás los montos de tus bibliotecas y de la comunidad. Cada proyecto guarda su propia moneda.');
+      setAviso('Listo. Así verás los montos en toda la app. Los proyectos a los que pusiste otra moneda siguen en la suya, con su cambio congelado.');
     } catch (e) { setError(mensajeDe(e)); }
   }
 

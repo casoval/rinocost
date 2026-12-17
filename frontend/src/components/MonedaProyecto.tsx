@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, mensajeDe } from '../api';
 import { cambioDe, useMonedas } from '../monedaContexto';
+import { LADO_BOB } from '../moneda';
 import type { ProyectoOut } from '../types';
 import './monedas.css';
 
@@ -18,7 +19,7 @@ interface Props {
 /** Moneda del proyecto: se elige una vez y su cambio queda congelado (no se mueve solo). Se puede actualizar a la cotización de hoy,
  *  escribir otro cambio, o ver el proyecto en otra moneda solo como referencia sin guardar nada. Todo sigue guardado en bolivianos. */
 export function MonedaProyecto({ proyecto, referencia, onReferencia, onActualizar }: Props) {
-  const { defs, pref, cotizaciones } = useMonedas();
+  const { defs, pref, cotizaciones, vistaUsuario } = useMonedas();
   const actual = proyecto.moneda ?? 'BOB';
   const defActual = defs.find((d) => d.codigo === actual);
   const [abierto, setAbierto] = useState(false);
@@ -33,6 +34,8 @@ export function MonedaProyecto({ proyecto, referencia, onReferencia, onActualiza
   const miCambio = moneda === 'BOB' ? null : cambioDe(moneda, pref, cotizaciones);
   const licitacion = !!proyecto.cuce || proyecto.modalidad === 'virtual' || !!proyecto.archivo_b1;
   const actualizando = moneda === actual && actual !== 'BOB';
+  // Un proyecto en bolivianos se ve como la persona eligió en «Monedas»: se dice aquí, con el cambio que se está usando.
+  const ajenas = actual === 'BOB' && !referencia ? [vistaUsuario.principal, vistaUsuario.secundaria].filter((l) => l != null && l.codigo !== LADO_BOB.codigo) : [];
 
   function abrir() {
     setMoneda(actual); setModo('mio'); setOtro(''); setMantener('bs'); setError(''); setAviso(''); setAbierto(true);
@@ -58,6 +61,9 @@ export function MonedaProyecto({ proyecto, referencia, onReferencia, onActualiza
         {actual !== 'BOB' && proyecto.tc_valor && (
           <span className="tenue" title={`Cambio congelado en el proyecto. Fuente: ${proyecto.tc_fuente ?? '—'}`}> · 1 {defActual?.simbolo ?? actual} = Bs {num(proyecto.tc_valor)} ({proyecto.tc_fuente}, {fecha(proyecto.tc_fecha)})</span>
         )}
+        {ajenas.map((l) => l && (
+          <span key={l.codigo} className="tenue" title="Según lo que elegiste en «Monedas». No queda congelado: para congelarlo, pon esa moneda al proyecto."> · lo ves {vistaUsuario.secundaria ? 'también ' : ''}en {l.codigo}: 1 {l.simbolo} = Bs {num(String(l.tc))} (tu cambio de hoy)</span>
+        ))}
         {referencia && <span className="chip mon-chip-proyecto" title="Solo para mirar: no se guarda">vista de referencia en {referencia}</span>}
         {' '}<button type="button" className="enlace" onClick={() => (abierto ? setAbierto(false) : abrir())}>{abierto ? 'Cerrar' : 'Cambiar moneda o cambio'}</button>
       </div>

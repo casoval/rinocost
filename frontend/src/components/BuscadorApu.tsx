@@ -3,7 +3,8 @@ import { api, mensajeDe } from '../api';
 import type { AgregarOut, ApuBusquedaOut, ItemOut, ModoRecursos, ProyectoOut } from '../types';
 import { useBusqueda } from './useBusqueda';
 import { confirmar } from '../avisos';
-import { importe, monto as bs, simbolo } from '../moneda';
+import { importe, simbolo } from '../moneda';
+import { Monto } from './Monto';
 
 const num = (v: string | null) => (v == null ? '—' : new Intl.NumberFormat('es-BO', { maximumFractionDigits: 4 }).format(Number(v)));
 const TIPO = { material: 'Material', mano_obra: 'Mano de obra', equipo: 'Equipo' } as const;
@@ -115,7 +116,7 @@ export function BuscadorApu({ item, modo, bibliotecaIds, ocupado, version, onAct
                             {l.ya_en_item && l.nota && <div className="tenue res-nota">{l.nota}</div>}</td>
                           <td>{l.unidad}</td>
                           <td className="num">{num(l.cantidad)}</td>
-                          <td className="num">{bs(l.precio_unitario)}</td>
+                          <td className="num"><Monto v={l.precio_unitario} /></td>
                         </tr>
                       ))}
                     </tbody>
