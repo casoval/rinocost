@@ -20,6 +20,8 @@ const PESTANAS: { id: Pestana; texto: string }[] = [
 /** Panel de la cuenta administradora: personas, planes, promociones, suscripciones y registro de cambios. El servidor exige el rol en cada ruta. */
 export function Administracion() {
   const [pestana, setPestana] = useState<Pestana>('resumen');
+  // En el teléfono la fila de pestañas se desliza de lado: la elegida se trae a la vista
+  useEffect(() => { document.querySelector('.adm-pestanas button.activa')?.scrollIntoView?.({ inline: 'center', block: 'nearest' }); }, [pestana]);
   const [planes, setPlanes] = useState<PlanAdmin[]>([]);
   const [duraciones, setDuraciones] = useState<DuracionAdmin[]>([]);
   const [config, setConfig] = useState<ConfiguracionAdmin | null>(null);

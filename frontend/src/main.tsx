@@ -9,6 +9,7 @@ import './styles.css';
 import './estilos-tematicos.css';
 import './animaciones.css';
 import './responsive.css';
+import './movil.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

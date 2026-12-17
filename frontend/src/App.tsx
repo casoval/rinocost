@@ -293,6 +293,7 @@ export default function App() {
   return (
     <ProveedorPublicaciones>
     <div className="app">
+      {menuAbierto && <div className="menu-fondo" onClick={() => setMenuAbierto(false)} aria-hidden="true" />}
       <MenuLateral
         vista={vista} onCambiar={cambiarVista} abierto={menuAbierto} onAlternar={() => setMenuAbierto((a) => !a)}
         total={lista.length} enEdicion={actual ? { nombre: actual.nombre, plantilla: !!actual.es_plantilla } : null} onInicio={irAInicio}
