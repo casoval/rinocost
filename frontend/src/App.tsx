@@ -1,23 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { type CambioItem, type CambioLineas, api, mensajeDe } from './api';
 import { aplicarCambioItem } from './cambioItem';
 import { mostrarInformeDeImportacion } from './informeImportacion';
 import { importeEn, useVistaMoneda } from './moneda';
 import { useMonedas } from './monedaContexto';
-import { PanelMonedas } from './components/PanelMonedas';
 import { Bibliotecas } from './components/Bibliotecas';
-import { EditorBiblioteca } from './components/EditorBiblioteca';
-import { Configuracion } from './components/Configuracion';
-import { DisenoFormularios } from './components/DisenoFormularios';
 import { MenuLateral, type Vista } from './components/MenuLateral';
-import { Modelos } from './components/Modelos';
 import { NuevoProyecto } from './components/NuevoProyecto';
-import { ProyectoVista } from './components/ProyectoVista';
 import { gruposCintaArchivo } from './archivo';
-import { Administracion } from './components/Administracion';
-import { MiPlan } from './components/MiPlan';
-import { Asistente } from './components/Asistente';
-import { VentanaAsistente } from './components/VentanaAsistente';
 import { ComunidadShell } from './components/ComunidadShell';
 import { BotonPublicar } from './components/BotonPublicar';
 import { ProveedorPublicaciones } from './publicaciones';
@@ -28,6 +18,18 @@ import { Plantillas } from './components/Plantillas';
 import { useCinta, type GrupoCinta } from './cintaContexto';
 import BarraArchivo from './components/BarraArchivo';
 import { avisar, cerrarAvisoDe, confirmar, pedirTexto } from './avisos';
+
+// Pantallas que no se necesitan al entrar: cada una se descarga la primera vez que se abre (el archivo principal pesa mucho menos).
+const EditorBiblioteca = lazy(() => import('./components/EditorBiblioteca').then((m) => ({ default: m.EditorBiblioteca })));
+const Configuracion = lazy(() => import('./components/Configuracion').then((m) => ({ default: m.Configuracion })));
+const DisenoFormularios = lazy(() => import('./components/DisenoFormularios').then((m) => ({ default: m.DisenoFormularios })));
+const Modelos = lazy(() => import('./components/Modelos').then((m) => ({ default: m.Modelos })));
+const ProyectoVista = lazy(() => import('./components/ProyectoVista').then((m) => ({ default: m.ProyectoVista })));
+const Administracion = lazy(() => import('./components/Administracion').then((m) => ({ default: m.Administracion })));
+const MiPlan = lazy(() => import('./components/MiPlan').then((m) => ({ default: m.MiPlan })));
+const Asistente = lazy(() => import('./components/Asistente').then((m) => ({ default: m.Asistente })));
+const VentanaAsistente = lazy(() => import('./components/VentanaAsistente').then((m) => ({ default: m.VentanaAsistente })));
+const PanelMonedas = lazy(() => import('./components/PanelMonedas').then((m) => ({ default: m.PanelMonedas })));
 
 
 export default function App() {
@@ -303,6 +305,7 @@ export default function App() {
       />
 
       <main className="principal">
+        <Suspense fallback={<p className="tenue" role="status" style={{ padding: '1rem' }}>Cargando…</p>}>
         <BarraArchivo proyecto={hayProyectoAbierto ? actual : null}
           onAbierto={(id) => { void abrir(id).then(recargar); }} onMensaje={(texto, error) => setMensaje({ texto, error })} />
         {vista === 'bibliotecas' && !bibAbierta && (
@@ -369,6 +372,7 @@ export default function App() {
           ) : (
             <Inicio onMensaje={(texto, error = false) => setMensaje({ texto, error })} proyectos={lista} onAbrir={(id) => void abrir(id)} onNuevo={() => cambiarVista('nuevo')} onDuplicar={(id) => void duplicar(id)} />
           ))}
+        </Suspense>
       </main>
     </div>
     </ProveedorPublicaciones>

@@ -11,7 +11,25 @@ from sqlalchemy.orm import sessionmaker
 DATABASE_URL = os.environ.get("DATABASE_URL", "sqlite:///./presupuestos.db")
 _es_sqlite = DATABASE_URL.startswith("sqlite")
 
-engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False} if _es_sqlite else {})
+def _entero(nombre: str, defecto: int) -> int:
+    try:
+        return max(1, int(os.environ.get(nombre, defecto)))
+    except ValueError:
+        return defecto
+
+
+if _es_sqlite:
+    engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+else:
+    # FastAPI ejecuta las rutas síncronas en hasta 40 hilos a la vez; con el pool por defecto (5 + 10) el hilo 16 esperaba 30 s y fallaba.
+    # Cada conexión de PostgreSQL cuesta memoria: no subir estos números sin revisar `max_connections` (suma de todos los procesos).
+    engine = create_engine(
+        DATABASE_URL,
+        pool_size=_entero("DB_POOL_SIZE", 10), max_overflow=_entero("DB_POOL_EXTRA", 10),
+        pool_timeout=_entero("DB_POOL_ESPERA", 15),  # segundos esperando una conexión libre antes de fallar
+        pool_pre_ping=True,   # descarta conexiones cortadas (reinicio de PostgreSQL, red) en vez de dar un error al usuario
+        pool_recycle=1800,
+    )
 
 if _es_sqlite:
 

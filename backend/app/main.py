@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi.middleware.gzip import GZipMiddleware
+from .lentas import RegistroLentas
 from fastapi import Depends, FastAPI, File, Request, UploadFile
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
@@ -40,6 +41,7 @@ async def ciclo_de_vida(_app: FastAPI):
 app = FastAPI(title="Presupuestos de Construcción", version="0.3.0", lifespan=ciclo_de_vida)
 # Las listas grandes (miles de recursos) pasan de megas a unos cientos de KB. No afecta a text/event-stream.
 app.add_middleware(GZipMiddleware, minimum_size=2000, compresslevel=5)
+app.add_middleware(RegistroLentas)  # el más externo: mide también la compresión (ver lentas.py)
 app.include_router(auth.router)  # la única parte pública (registro, inicio de sesión)
 
 

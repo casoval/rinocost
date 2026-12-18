@@ -259,6 +259,11 @@ def codigo_de_modulo(ejemplo: str, n: int, guardado: str) -> str:
 
 
 def a_proyecto_out(p: Proyecto) -> ProyectoOut:
+    with origen_mod.memoria():  # cada texto de origen se calcula una sola vez (ver origen.py)
+        return _a_proyecto_out(p)
+
+
+def _a_proyecto_out(p: Proyecto) -> ProyectoOut:
     precargar_arbol(p)
     modulos, total, n_items, con_precio = [], Decimal("0"), 0, 0
     usos = columnas_srv.usos(p)
