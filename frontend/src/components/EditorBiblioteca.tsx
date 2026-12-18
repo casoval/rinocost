@@ -53,9 +53,11 @@ function Campo({ valor, onGuardar, etiqueta, num, ancho, lista, placeholder, lar
   );
 }
 
-interface Props { biblioteca: BibliotecaOut; bibliotecas: BibliotecaOut[]; modelos: ModeloCostos[]; onVolver: () => void; onCambio: () => void }
+interface Props { biblioteca: BibliotecaOut; bibliotecas: BibliotecaOut[]; modelos: ModeloCostos[]; onVolver: () => void; onCambio: () => void;
+  /** false mientras se está en otra vista: el editor sigue montado (con sus ítems ya cargados) pero oculto. */
+  activo?: boolean }
 
-export function EditorBiblioteca({ biblioteca, bibliotecas, modelos, onVolver, onCambio }: Props) {
+export function EditorBiblioteca({ biblioteca, bibliotecas, modelos, onVolver, onCambio, activo = true }: Props) {
   const bid = biblioteca.id;
   const otras = bibliotecas.filter((b) => b.id !== bid);
   const opcionesModelo = modelos.filter((m) => m.clave && m.clave !== 'predefinido:costo_directo');
@@ -117,6 +119,18 @@ export function EditorBiblioteca({ biblioteca, bibliotecas, modelos, onVolver, o
   const recargar = async () => { await Promise.all([cargarGrupos(), cargarRecursos(), cargarUnidades(), cargarItems()]); };
   useEffect(() => { void cargarGrupos(); void cargarRecursos(); void cargarUnidades(); }, [bid]);
   useEffect(() => { cargarItems().catch(fallo); }, [cargarItems]);
+
+  // Al volver desde otra vista no se vuelve a cargar todo: se recupera el scroll y, solo si pasó un rato fuera
+  // (por si se cambió algo desde un proyecto), se refresca en silencio (cargarItems ya reemplaza sin parpadeo).
+  const fuera = useRef<{ desde: number; scroll: number } | null>(null);
+  useEffect(() => {
+    if (!activo) { fuera.current = { desde: Date.now(), scroll: window.scrollY }; return; }
+    const f = fuera.current;
+    if (!f) return;
+    fuera.current = null;
+    requestAnimationFrame(() => window.scrollTo(0, f.scroll));
+    if (Date.now() - f.desde > 120_000) cargarItems().catch(fallo);
+  }, [activo]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Vuelve a pedir SOLO esos ítems y los pone en su sitio en la lista (o al final, si son nuevos). */
   async function refrescarItems(filtro: { ids?: number[]; recurso_id?: number }) {

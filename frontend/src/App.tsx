@@ -326,9 +326,13 @@ export default function App() {
             onOrden={(ids) => { api.ordenarBibliotecas(ids).then(() => recargar()).catch((e) => setMensaje({ texto: mensajeDe(e), error: true })); }}
             onCrear={(nombre) => { api.edCrearBiblioteca(nombre).then(async (b) => { await recargar(); setBibAbierta(b); }).catch((e) => setMensaje({ texto: mensajeDe(e), error: true })); }} />
         )}
-        {vista === 'bibliotecas' && bibAbierta && (
-          <EditorBiblioteca key={bibAbierta.id} biblioteca={bibAbierta} bibliotecas={bibliotecas} modelos={modelos} onVolver={() => setBibAbierta(null)}
-            onCambio={() => void api.bibliotecas().then(setBibliotecas).catch((e) => setMensaje({ texto: mensajeDe(e), error: true }))} />
+        {/* La biblioteca abierta se queda montada (oculta) al cambiar de vista: así, al volver no se recargan sus ítems. */}
+        {bibAbierta && (
+          <div hidden={vista !== 'bibliotecas'}>
+            <EditorBiblioteca key={bibAbierta.id} biblioteca={bibAbierta} bibliotecas={bibliotecas} modelos={modelos} onVolver={() => setBibAbierta(null)}
+              activo={vista === 'bibliotecas'}
+              onCambio={() => void api.bibliotecas().then(setBibliotecas).catch((e) => setMensaje({ texto: mensajeDe(e), error: true }))} />
+          </div>
         )}
         {vista === 'modelos' && <Modelos modelos={modelos} onCambio={() => void recargarModelos()} />}
         {vista === 'diseno' && <DisenoFormularios proyectos={lista} onIrAConfiguracion={() => cambiarVista('configuracion')} />}
