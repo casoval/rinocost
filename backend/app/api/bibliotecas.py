@@ -53,15 +53,13 @@ def importar_excel(archivo: UploadFile = File(...), nombre: Optional[str] = Form
     t1 = time.perf_counter()
     aplicar_fecha(resultado, fecha or date.today())
     titulo = (nombre or "").strip() or Path(archivo.filename or "Biblioteca").stem
-    biblioteca = srv.crear_desde_excel(db, titulo, resultado)
-    t2 = time.perf_counter()
-    excel_biblioteca.completar(db, biblioteca, resultado)
-    t3 = time.perf_counter()
+    biblioteca = srv.crear_desde_excel(db, titulo, resultado)  # ya deja código, grupo y fechas (antes lo hacía `completar`)
+    t2 = t3 = time.perf_counter()
     _, avisos = intercambio.agregar_recursos(db, biblioteca, resultado)
     t4 = time.perf_counter()
     resultado.alertas.extend(AlertaFila("advertencia", "recurso_con_otro_precio", m) for m in avisos)
-    _log.info("importar-excel %s: %d ítems, %d recursos | leer %.1fs, crear %.1fs, completar %.1fs, recursos %.1fs, total %.1fs",
-              archivo.filename, len(resultado.apus), len(resultado.recursos), t1 - t0, t2 - t1, t3 - t2, t4 - t3, t4 - t0)
+    _log.info("importar-excel %s: %d ítems, %d recursos | leer %.1fs, crear %.1fs, recursos %.1fs, total %.1fs",
+              archivo.filename, len(resultado.apus), len(resultado.recursos), t1 - t0, t2 - t1, t4 - t3, t4 - t0)
     return ImportacionBibliotecaOut(
         biblioteca=srv.a_biblioteca_out(biblioteca),
         alertas=[AlertaFilaOut(nivel=a.nivel, codigo=a.codigo, mensaje=a.mensaje, fila=a.fila) for a in resultado.alertas],

@@ -43,39 +43,72 @@ def siguiente_prioridad(db: Session) -> int:
 def crear_desde_excel(db: Session, nombre: str, resultado: ResultadoBiblioteca) -> Biblioteca:
     """Crea la biblioteca con sus APU y un catálogo de recursos sin duplicados (por tipo y nombre normalizado).
     El precio de referencia de cada recurso es el que más se repite en sus líneas (así se ve en las pestañas de
-    Materiales, Mano de obra y Equipo)."""
+    Materiales, Mano de obra y Equipo). Ya deja puestos el código, el grupo y las fechas de lo que trae el Excel.
+
+    Se inserta en bloque (3 sentencias para recursos, ítems y líneas) en lugar de crear un objeto del ORM por cada línea: con
+    24 000 líneas, el ORM era la mayor parte del tiempo."""
+    from sqlalchemy import insert
+
+    from .excel_biblioteca import _grupo
+
     bib = Biblioteca(nombre=nombre, prioridad=siguiente_prioridad(db))
-    catalogo: dict[tuple[str, str, str], Recurso] = {}
+    db.add(bib)
+    db.flush()  # da el id y el dueño de la biblioteca
+
+    # 1) Catálogo de recursos (en memoria): el primer código, grupo y fecha que aparezcan en sus líneas se quedan.
+    catalogo: dict[tuple[str, str, str], dict] = {}
     precios_vistos: dict[tuple[str, str, str], list] = {}
+    claves_linea: list[list[tuple[tuple[str, str, str], str]]] = []  # por ítem: (clave del recurso, unidad de esa línea)
     for a in resultado.apus:
-        apu = Apu(
-            codigo=a.codigo, nombre=a.nombre, nombre_normalizado=_nombre_normalizado(a.nombre),
-            unidad=a.unidad, unidad_normalizada=a.unidad_normalizada,
-        )
+        claves = []
         for l in a.lineas:
             unidad_l = l.unidad or unidad_por_defecto(l.tipo)  # mano de obra y equipo sin unidad: horas
             clave = (l.tipo, clave_nombre(l.recurso), normalizar_unidad(unidad_l))  # mismo nombre en otra unidad = otro recurso
-            recurso = catalogo.get(clave)
-            if recurso is None:
-                recurso = Recurso(tipo=l.tipo, nombre=l.recurso, nombre_normalizado=_nombre_normalizado(l.recurso) or l.recurso.lower(), unidad=unidad_l)
-                catalogo[clave] = recurso
-                bib.recursos.append(recurso)
+            r = catalogo.get(clave)
+            if r is None:
+                r = catalogo[clave] = dict(biblioteca_id=bib.id, tipo=l.tipo, nombre=l.recurso,
+                                           nombre_normalizado=_nombre_normalizado(l.recurso) or l.recurso.lower(), unidad=unidad_l,
+                                           precio_referencia=None, codigo=None, grupo=None, fecha_cotizacion=None)
             precios_vistos.setdefault(clave, []).append(l.precio_unitario)
-            apu.lineas.append(ApuLinea(
-                tipo=l.tipo, descripcion=l.recurso, unidad=unidad_l, cantidad=l.cantidad,
-                precio_unitario=l.precio_unitario, origen_dato="biblioteca", origen_rendimiento=l.origen_rendimiento,
-                estado="completo" if l.cantidad is not None and l.precio_unitario is not None else "pendiente",
-                recurso=recurso,
-            ))
-        bib.apus.append(apu)
-    for clave, recurso in catalogo.items():
-        recurso.precio_referencia = precio_mas_usado(precios_vistos.get(clave, []))
+            r["codigo"] = r["codigo"] or l.codigo
+            r["grupo"] = r["grupo"] or l.grupo
+            r["fecha_cotizacion"] = r["fecha_cotizacion"] or l.fecha
+            claves.append((clave, unidad_l))
+        claves_linea.append(claves)
+    for clave, r in catalogo.items():
+        r["precio_referencia"] = precio_mas_usado(precios_vistos.get(clave, []))
+    claves_recursos = list(catalogo)
+    ids_recursos = db.scalars(insert(Recurso).returning(Recurso.id, sort_by_parameter_order=True),
+                              [catalogo[c] for c in claves_recursos]).all() if catalogo else []
+    id_recurso = dict(zip(claves_recursos, ids_recursos))
+
+    # 2) Ítems (con su grupo, que son pocos y se crean aparte).
+    grupos_cache: dict[str, Optional[int]] = {}
+    filas_apu = []
+    for a in resultado.apus:
+        filas_apu.append(dict(
+            biblioteca_id=bib.id, codigo=a.codigo, nombre=a.nombre, nombre_normalizado=_nombre_normalizado(a.nombre),
+            unidad=a.unidad, unidad_normalizada=a.unidad_normalizada, fecha=a.fecha,
+            grupo_id=_grupo(db, bib.id, a.grupo, grupos_cache) if a.grupo else None))
+    ids_apu = db.scalars(insert(Apu).returning(Apu.id, sort_by_parameter_order=True), filas_apu).all() if filas_apu else []
+
+    # 3) Líneas de análisis.
+    filas_linea = []
+    for a, apu_id, claves in zip(resultado.apus, ids_apu, claves_linea):
+        for l, (clave, unidad_l) in zip(a.lineas, claves):
+            filas_linea.append(dict(
+                apu_id=apu_id, recurso_id=id_recurso[clave], tipo=l.tipo, descripcion=l.recurso, unidad=unidad_l,
+                cantidad=l.cantidad, precio_unitario=l.precio_unitario, origen_dato="biblioteca",
+                origen_rendimiento=l.origen_rendimiento, fecha_precio=l.fecha,
+                estado="completo" if l.cantidad is not None and l.precio_unitario is not None else "pendiente"))
+    if filas_linea:
+        db.execute(insert(ApuLinea), filas_linea)
+
     # las unidades nuevas quedan disponibles al elegir; cada una se revisa una sola vez (no una consulta por línea)
     vistas = dict.fromkeys(par for a in resultado.apus
                            for par in [("item", a.unidad)] + [(l.tipo, l.unidad or unidad_por_defecto(l.tipo)) for l in a.lineas])
     for tipo, unidad in vistas:
         unidades.registrar(db, tipo, unidad)
-    db.add(bib)
     db.commit()
     db.refresh(bib)
     return bib

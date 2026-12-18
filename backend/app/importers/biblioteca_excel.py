@@ -293,23 +293,62 @@ def aplicar_fecha(res: ResultadoBiblioteca, por_defecto: date) -> None:
         a.fecha = a.fecha or por_defecto
 
 
-def leer_biblioteca_excel(fuente: Union[str, Path, BinaryIO, bytes]) -> ResultadoBiblioteca:
+def _filas_calamine(fuente) -> tuple[list[str], Any]:
+    """Lector en Rust (python-calamine): unas 10 veces más rápido que openpyxl con archivos grandes."""
+    from python_calamine import CalamineWorkbook
+
+    libro = CalamineWorkbook.from_path(str(fuente)) if isinstance(fuente, (str, Path)) else CalamineWorkbook.from_filelike(fuente)
+
+    def filas(nombre: str) -> list[list[Any]]:
+        # calamine da "" en las celdas vacías y 14.0 en los enteros; openpyxl, None y 14. Se unifica para que el resto del lector
+        # (y lo que se guarda: «14», no «14.0») no note la diferencia.
+        def valor(v: Any) -> Any:
+            if v == "":
+                return None
+            if isinstance(v, float) and v.is_integer():
+                return int(v)
+            return v
+
+        return [[valor(v) for v in fila] for fila in libro.get_sheet_by_name(nombre).to_python(skip_empty_area=False)]
+
+    return list(libro.sheet_names), filas
+
+
+def _filas_openpyxl(fuente) -> tuple[list[str], Any]:
     from openpyxl import load_workbook  # import perezoso
 
+    libro = load_workbook(fuente, data_only=True, read_only=True)
+
+    def filas(nombre: str) -> list[list[Any]]:
+        return [list(r) for r in libro[nombre].iter_rows(values_only=True)]
+
+    return list(libro.sheetnames), filas
+
+
+def _abrir_filas(fuente) -> tuple[list[str], Any]:
+    """(nombres de hojas, función que da las filas de una hoja). Prueba calamine y, si no está o no puede con el archivo, openpyxl."""
+    try:
+        return _filas_calamine(fuente)
+    except Exception:
+        if hasattr(fuente, "seek"):
+            fuente.seek(0)
+        return _filas_openpyxl(fuente)
+
+
+def leer_biblioteca_excel(fuente: Union[str, Path, BinaryIO, bytes]) -> ResultadoBiblioteca:
     res = ResultadoBiblioteca()
     if isinstance(fuente, (bytes, bytearray)):
         fuente = io.BytesIO(fuente)
     try:
-        libro = load_workbook(fuente, data_only=True, read_only=True)
+        nombres, leer = _abrir_filas(fuente)
     except Exception as exc:
         res.alertas.append(AlertaFila("error", "archivo_ilegible", f"No se pudo abrir el Excel (.xlsx): {exc}"))
         return res
-    hoja = libro["Biblioteca"] if "Biblioteca" in libro.sheetnames else libro[libro.sheetnames[0]]
-    res.hoja = hoja.title
-    filas = [(i, list(r)) for i, r in enumerate(hoja.iter_rows(values_only=True), start=1)]
-    extra = next((n for n in libro.sheetnames if _clave(n) == "recursos"), None)
-    filas_extra = [(i, list(r)) for i, r in enumerate(libro[extra].iter_rows(values_only=True), start=1)] if extra else []
-    libro.close()    
+    nombre_hoja = "Biblioteca" if "Biblioteca" in nombres else nombres[0]
+    res.hoja = nombre_hoja
+    filas = list(enumerate(leer(nombre_hoja), start=1))
+    extra = next((n for n in nombres if _clave(n) == "recursos"), None)
+    filas_extra = list(enumerate(leer(extra), start=1)) if extra else []
     _leer_recursos(res, filas_extra)
     cab = _detectar_cabecera(filas)
     if cab is None and res.recursos:

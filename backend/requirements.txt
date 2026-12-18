@@ -4,8 +4,10 @@ python-multipart>=0.0.9
 # Fotos de perfil de la comunidad (se reducen y recortan al subirlas):
 pillow>=10.0
 pdfplumber>=0.11
-sqlalchemy>=2.0
+sqlalchemy>=2.0.10  # insert(...).returning(sort_by_parameter_order=True), usado en la importación de bibliotecas
 openpyxl>=3.1
+# Lector de Excel en Rust: ~2x más rápido que openpyxl al importar bibliotecas (si no está, se usa openpyxl):
+python-calamine>=0.3
 reportlab>=4.0
 # Pruebas de la API (TestClient de FastAPI):
 httpx>=0.27
