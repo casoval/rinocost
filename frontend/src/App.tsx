@@ -12,6 +12,7 @@ import { ComunidadShell } from './components/ComunidadShell';
 import { BotonPublicar } from './components/BotonPublicar';
 import { ProveedorPublicaciones } from './publicaciones';
 import { enlaces, esRutaComunidad, leerRuta, tomarDestino, useRuta } from './ruta';
+import { alFallarCarga } from './recargaTrasDespliegue';
 import { useSesion } from './sesion';
 import type { BibliotecaOut, ModeloCostos, PlantillaOut, ProyectoNuevo, ProyectoOut, ProyectoResumen } from './types';
 import { Plantillas } from './components/Plantillas';
@@ -20,16 +21,16 @@ import BarraArchivo from './components/BarraArchivo';
 import { avisar, cerrarAvisoDe, confirmar, pedirTexto } from './avisos';
 
 // Pantallas que no se necesitan al entrar: cada una se descarga la primera vez que se abre (el archivo principal pesa mucho menos).
-const EditorBiblioteca = lazy(() => import('./components/EditorBiblioteca').then((m) => ({ default: m.EditorBiblioteca })));
-const Configuracion = lazy(() => import('./components/Configuracion').then((m) => ({ default: m.Configuracion })));
-const DisenoFormularios = lazy(() => import('./components/DisenoFormularios').then((m) => ({ default: m.DisenoFormularios })));
-const Modelos = lazy(() => import('./components/Modelos').then((m) => ({ default: m.Modelos })));
-const ProyectoVista = lazy(() => import('./components/ProyectoVista').then((m) => ({ default: m.ProyectoVista })));
-const Administracion = lazy(() => import('./components/Administracion').then((m) => ({ default: m.Administracion })));
-const MiPlan = lazy(() => import('./components/MiPlan').then((m) => ({ default: m.MiPlan })));
-const Asistente = lazy(() => import('./components/Asistente').then((m) => ({ default: m.Asistente })));
-const VentanaAsistente = lazy(() => import('./components/VentanaAsistente').then((m) => ({ default: m.VentanaAsistente })));
-const PanelMonedas = lazy(() => import('./components/PanelMonedas').then((m) => ({ default: m.PanelMonedas })));
+const EditorBiblioteca = lazy(() => import('./components/EditorBiblioteca').then((m) => ({ default: m.EditorBiblioteca })).catch(alFallarCarga));
+const Configuracion = lazy(() => import('./components/Configuracion').then((m) => ({ default: m.Configuracion })).catch(alFallarCarga));
+const DisenoFormularios = lazy(() => import('./components/DisenoFormularios').then((m) => ({ default: m.DisenoFormularios })).catch(alFallarCarga));
+const Modelos = lazy(() => import('./components/Modelos').then((m) => ({ default: m.Modelos })).catch(alFallarCarga));
+const ProyectoVista = lazy(() => import('./components/ProyectoVista').then((m) => ({ default: m.ProyectoVista })).catch(alFallarCarga));
+const Administracion = lazy(() => import('./components/Administracion').then((m) => ({ default: m.Administracion })).catch(alFallarCarga));
+const MiPlan = lazy(() => import('./components/MiPlan').then((m) => ({ default: m.MiPlan })).catch(alFallarCarga));
+const Asistente = lazy(() => import('./components/Asistente').then((m) => ({ default: m.Asistente })).catch(alFallarCarga));
+const VentanaAsistente = lazy(() => import('./components/VentanaAsistente').then((m) => ({ default: m.VentanaAsistente })).catch(alFallarCarga));
+const PanelMonedas = lazy(() => import('./components/PanelMonedas').then((m) => ({ default: m.PanelMonedas })).catch(alFallarCarga));
 
 
 export default function App() {

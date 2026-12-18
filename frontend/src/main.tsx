@@ -6,12 +6,15 @@ import { CapaAvisos } from './components/CapaAvisos';
 import { IndicadorActividad } from './components/IndicadorActividad';
 import { ProveedorSesion } from './sesion';
 import { ProveedorMoneda } from './monedaContexto';
+import { instalarRecargaTrasDespliegue } from './recargaTrasDespliegue';
 import './styles.css';
 import './estilos-tematicos.css';
 import './animaciones.css';
 import './responsive.css';
 import './movil.css';
 import './menuArriba.css';
+
+instalarRecargaTrasDespliegue();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
