@@ -167,7 +167,11 @@ export interface ReglaColor { op: OpRegla; color: ColorRegla; valor?: string; va
 export interface ConjuntoColumnas { id: number; nombre: string; creado_en: string; columnas: string[] }
 
 /** Costos de un ítem según su APU, en bolivianos (texto decimal con 2 decimales). */
-export interface CostosItem { materiales: string; mano_obra: string; equipo: string; directo: string }
+export interface CostosItem {
+  materiales: string; mano_obra: string; equipo: string; directo: string;
+  /** Secciones del modelo de costos del proyecto. Faltan si el precio se escribió a mano o si el modelo no las tiene («solo costo directo» no lleva impuestos). */
+  gastos_generales?: string; utilidad?: string; impuestos?: string;
+}
 
 /** Una columna de la tabla en la vista del proyecto: su id (de las integradas, o «x:<clave>» de una propia) y si se ve. El orden de la lista es el de la tabla. */
 export interface VistaColumna { id: string; visible: boolean }

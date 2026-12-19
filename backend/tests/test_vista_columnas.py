@@ -21,8 +21,8 @@ if HAY:
     from tests.test_columnas import Base_
 
 FIJAS = ["n", "descripcion", "unidad", "cantidad", "precio", "total"]
-UNIDAD = ["materiales", "mano_obra", "equipo", "costo_directo"]
-PARCIAL = ["parcial_materiales", "parcial_mano_obra", "parcial_equipo", "parcial_directo"]
+UNIDAD = ["materiales", "mano_obra", "equipo", "costo_directo", "gastos_generales", "utilidad", "impuestos"]
+PARCIAL = ["parcial_materiales", "parcial_mano_obra", "parcial_equipo", "parcial_directo", "parcial_gastos_generales", "parcial_utilidad", "parcial_impuestos"]
 
 
 def propia(clave, orden, **config):
@@ -56,8 +56,8 @@ class Normalizar(unittest.TestCase):
         self.assertTrue({e["id"]: e["visible"] for e in v}["descripcion"])
 
     def test_una_integrada_nueva_entra_tras_las_integradas_y_antes_de_las_propias(self):
-        # una vista guardada antes de que existieran los costos parciales
-        vieja = [{"id": i, "visible": True} for i in FIJAS + UNIDAD] + [{"id": "x:c1"}]
+        # una vista guardada antes de que existieran los costos parciales ni los indirectos
+        vieja = [{"id": i, "visible": True} for i in FIJAS + UNIDAD[:4]] + [{"id": "x:c1"}]
         v = vista.normalizar(vieja, [propia("c1", 1)])
         ids = [e["id"] for e in v]
         self.assertEqual(ids[-1], "x:c1")
@@ -232,12 +232,16 @@ class ColumnasDeCostos(unittest.TestCase):
         app.dependency_overrides.clear()
 
     def test_costos_por_unidad(self):
-        self.assertEqual(self.items["Muro"]["costos_unitarios"], {"materiales": "44.00", "mano_obra": "15.00", "equipo": "3.00", "directo": "62.00"})
-        self.assertEqual(self.items["Piso"]["costos_unitarios"], {"materiales": "15.00", "mano_obra": "11.25", "equipo": "0.00", "directo": "26.25"})
+        self.assertEqual(self.items["Muro"]["costos_unitarios"], {"materiales": "44.00", "mano_obra": "15.00", "equipo": "3.00", "directo": "62.00",
+                                                                  "gastos_generales": "7.51", "utilidad": "8.26", "impuestos": "2.81"})
+        self.assertEqual(self.items["Piso"]["costos_unitarios"], {"materiales": "15.00", "mano_obra": "11.25", "equipo": "0.00", "directo": "26.25",
+                                                                  "gastos_generales": "3.60", "utilidad": "3.96", "impuestos": "1.35"})
 
     def test_costos_parciales_son_por_unidad_por_cantidad(self):
-        self.assertEqual(self.items["Muro"]["costos_parciales"], {"materiales": "4400.00", "mano_obra": "1500.00", "equipo": "300.00", "directo": "6200.00"})
-        self.assertEqual(self.items["Piso"]["costos_parciales"], {"materiales": "750.00", "mano_obra": "562.50", "equipo": "0.00", "directo": "1312.50"})
+        self.assertEqual(self.items["Muro"]["costos_parciales"], {"materiales": "4400.00", "mano_obra": "1500.00", "equipo": "300.00", "directo": "6200.00",
+                                                                  "gastos_generales": "750.60", "utilidad": "825.66", "impuestos": "280.64"})
+        self.assertEqual(self.items["Piso"]["costos_parciales"], {"materiales": "750.00", "mano_obra": "562.50", "equipo": "0.00", "directo": "1312.50",
+                                                                  "gastos_generales": "180.22", "utilidad": "198.25", "impuestos": "67.38"})
 
     def test_el_directo_parcial_es_la_suma_de_las_tres_partes_redondeadas(self):
         for it in self.items.values():
@@ -252,13 +256,136 @@ class ColumnasDeCostos(unittest.TestCase):
 
     def test_totales_por_modulo_y_del_proyecto(self):
         m1, m2 = self.p["modulos"]
-        self.assertEqual(m1["totales_costos"], {"materiales": "5150.00", "mano_obra": "2062.50", "equipo": "300.00", "directo": "7512.50"})
-        self.assertEqual(m2["totales_costos"], {"materiales": "1500.00", "mano_obra": "880.00", "equipo": "0.00", "directo": "2380.00"})  # «Global» no suma
-        self.assertEqual(self.p["totales_costos"], {"materiales": "6650.00", "mano_obra": "2942.50", "equipo": "300.00", "directo": "9892.50"})
+        self.assertEqual(m1["totales_costos"], {"materiales": "5150.00", "mano_obra": "2062.50", "equipo": "300.00", "directo": "7512.50",
+                                                "gastos_generales": "930.82", "utilidad": "1023.91", "impuestos": "348.02"})
+        self.assertEqual(m2["totales_costos"], {"materiales": "1500.00", "mano_obra": "880.00", "equipo": "0.00", "directo": "2380.00",
+                                                "gastos_generales": "314.62", "utilidad": "346.08", "impuestos": "117.63"})  # «Global» no suma
+        self.assertEqual(self.p["totales_costos"], {"materiales": "6650.00", "mano_obra": "2942.50", "equipo": "300.00", "directo": "9892.50",
+                                                    "gastos_generales": "1245.44", "utilidad": "1369.99", "impuestos": "465.65"})
+
+    def test_el_costo_directo_no_incluye_los_indirectos(self):
+        for it in self.items.values():
+            if it["costos_unitarios"]:
+                u = it["costos_unitarios"]
+                from decimal import Decimal
+                self.assertEqual(Decimal(u["materiales"]) + Decimal(u["mano_obra"]) + Decimal(u["equipo"]), Decimal(u["directo"]))
+
+    def poner_precio(self, nombre, valor):
+        r = self.c.patch(f"/proyectos/items/{self.items[nombre]['id']}/precio", json={"precio_unitario": valor})
+        self.assertEqual(r.status_code, 200, r.text)
+        p = self.c.get(f"/proyectos/{self.pid}").json()
+        return next(i for m in p["modulos"] for i in m["items"] if i["descripcion"] == nombre)
+
+    def test_con_precio_escrito_a_mano_no_hay_indirectos_pero_si_los_directos_del_apu(self):
+        # El modelo de costos no se aplicó a ese precio: gastos generales, utilidad e impuestos no explicarían el precio, así que no se muestran.
+        muro = self.poner_precio("Muro", "100")
+        self.assertEqual(muro["modo_precio"], "directo")
+        self.assertEqual(set(muro["costos_unitarios"]), {"materiales", "mano_obra", "equipo", "directo"})
+        self.assertEqual(set(muro["costos_parciales"]), {"materiales", "mano_obra", "equipo", "directo"})
+
+    def test_un_modelo_sin_esas_secciones_no_inventa_ceros(self):
+        from decimal import Decimal
+        from app.costos import obtener_predefinido
+        from app.costos.modelo import calcular
+        from app.services.proyectos import _costos_de_item
+        solo_directo = calcular(obtener_predefinido("costo_directo"), Decimal(10), Decimal(5), Decimal(1))
+        unit, parc = _costos_de_item(Decimal(2), solo_directo)
+        self.assertEqual(set(unit), {"materiales", "mano_obra", "equipo", "directo"})
+        self.assertEqual(parc["directo"], "32.00")
+        privado = calcular(obtener_predefinido("privado_simple"), Decimal(10), Decimal(5), Decimal(1))
+        unit, _ = _costos_de_item(Decimal(2), privado)
+        self.assertIn("gastos_generales", unit)
+        self.assertIn("utilidad", unit)
+        self.assertNotIn("impuestos", unit)  # ese modelo no tiene impuestos: la clave no existe (no es «cero»)
+
+    def test_sin_cantidad_hay_unitarios_pero_no_parciales(self):
+        from decimal import Decimal
+        from app.costos import obtener_predefinido
+        from app.costos.modelo import calcular
+        from app.services.proyectos import _costos_de_item
+        unit, parc = _costos_de_item(None, calcular(obtener_predefinido("bolivia_b2"), Decimal(10), Decimal(5), Decimal(1)))
+        self.assertIn("utilidad", unit)
+        self.assertIsNone(parc)
 
     def test_un_proyecto_sin_apu_no_tiene_totales_de_costos(self):
         vacio = self.c.post("/proyectos", json={"nombre": "Vacío"}).json()
         self.assertEqual(vacio["totales_costos"], {})
+
+
+@unittest.skipUnless(HAY, "Faltan dependencias.")
+class VariablesIndirectas(ColumnasDeCostos):
+    """[Gastos generales], [Utilidad] e [Impuestos] en fórmulas, y que las columnas propias que ya se llamaban así no cambien de significado."""
+
+    def formula(self, titulo, texto):
+        r = self.c.post(f"/proyectos/{self.pid}/columnas", json={"titulo": titulo, "tipo": "formula", "config": {"formula": texto}})
+        self.assertEqual(r.status_code, 201, r.text)
+        return r.json()["columnas"][-1]["clave"]
+
+    def calc(self, clave):
+        p = self.c.get(f"/proyectos/{self.pid}").json()
+        return {i["descripcion"]: i["calculados"][clave] for m in p["modulos"] for i in m["items"]}
+
+    def dos(self, v):
+        from decimal import Decimal, ROUND_HALF_UP
+        return str(Decimal(v).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+    def test_las_tres_variables_dan_lo_mismo_que_las_columnas(self):
+        for titulo, clave in (("Gastos generales", "gastos_generales"), ("Utilidad", "utilidad"), ("Impuestos", "impuestos")):
+            col = self.formula(f"F {titulo}", f"[{titulo}]")
+            r = self.calc(col)
+            for nombre in ("Muro", "Piso", "Pintura"):
+                self.assertEqual(self.dos(r[nombre]), self.items[nombre]["costos_unitarios"][clave], (titulo, nombre))
+
+    def test_un_item_sin_apu_las_deja_vacias(self):
+        col = self.formula("F util", "[Utilidad]")
+        self.assertIsNone(self.calc(col)["Global"])
+
+    def test_con_precio_a_mano_quedan_vacias(self):
+        self.c.patch(f"/proyectos/items/{self.items['Muro']['id']}/precio", json={"precio_unitario": "100"})
+        col = self.formula("F gg", "[Gastos generales]")
+        r = self.calc(col)
+        self.assertIsNone(r["Muro"])
+        self.assertIsNotNone(r["Piso"])
+
+    def test_el_precio_es_la_suma_de_las_secciones_del_modelo(self):
+        # Los directos son jornales y recursos; la sección «Mano de obra» de la hoja B-2 además lleva cargas sociales e IVA, por eso aquí no se suma sola.
+        # Lo que sí debe cumplirse: el precio unitario de la fila no es menor que costo directo + gastos generales + utilidad + impuestos.
+        from decimal import Decimal
+        for n in ("Muro", "Piso", "Pintura"):
+            u = self.items[n]["costos_unitarios"]
+            suma = sum(Decimal(u[k]) for k in ("directo", "gastos_generales", "utilidad", "impuestos"))
+            self.assertLessEqual(suma, Decimal(self.items[n]["precio_unitario"]), n)
+
+    def test_las_variables_nuevas_son_nombres_reservados_para_columnas_nuevas(self):
+        for nombre in ("Utilidad", "gastos generales", "IMPUESTOS"):
+            r = self.c.post(f"/proyectos/{self.pid}/columnas", json={"titulo": nombre, "tipo": "texto"})
+            self.assertEqual(r.status_code, 422, nombre)
+
+    def test_aparecen_en_la_ayuda_de_formulas(self):
+        nombres = [v["nombre"] for v in self.c.get("/proyectos/formulas/ayuda").json()["variables"]]
+        for n in ("Gastos generales", "Utilidad", "Impuestos"):
+            self.assertIn(n, nombres)
+
+    def renombrar_en_base(self, clave, titulo):
+        from app.db.models import ColumnaProyecto
+        with self.S() as db:
+            c = db.query(ColumnaProyecto).filter_by(clave=clave).one()
+            c.titulo = titulo
+            db.commit()
+
+    def test_una_columna_propia_que_ya_se_llamaba_utilidad_conserva_su_significado(self):
+        # Simula un proyecto de antes: la columna ya existía con ese nombre (hoy la API no deja crearla).
+        base = self.formula("Margen", "7")
+        self.renombrar_en_base(base, "Utilidad")
+        doble = self.formula("Doble", "[Utilidad]*2")
+        self.assertEqual(set(self.calc(doble).values()), {"14"})  # la columna del usuario, no la variable del sistema (8,26 en el Muro)
+        # y se puede seguir editando sin cambiarle el nombre
+        col = next(c for c in self.c.get(f"/proyectos/{self.pid}").json()["columnas"] if c["clave"] == base)
+        r = self.c.patch(f"/proyectos/columnas/{col['id']}", json={"titulo": "Utilidad", "config": {"formula": "8", "decimales": 1}})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(set(self.calc(doble).values()), {"16"})
+        # pero renombrarla a otro reservado sigue prohibido
+        self.assertEqual(self.c.patch(f"/proyectos/columnas/{col['id']}", json={"titulo": "Impuestos"}).status_code, 422)
 
 
 if __name__ == "__main__":

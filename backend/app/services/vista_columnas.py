@@ -23,10 +23,12 @@ from ..db.models import ColumnaProyecto, Proyecto
 PREFIJO_PROPIA = "x:"
 
 FIJAS = ("n", "descripcion", "unidad", "cantidad", "precio", "total")
-# Costos por UNIDAD del ítem (lo que cuesta una unidad según su APU, antes de gastos generales, utilidad e impuestos).
-COSTOS_UNIDAD = ("materiales", "mano_obra", "equipo", "costo_directo")
+# Costos por UNIDAD del ítem. Materiales, mano de obra, equipo y costo directo son los DIRECTOS del APU (sin cargas sociales ni impuestos de mano de obra:
+# esos viven dentro de la sección «Mano de obra» de la hoja B-2). Gastos generales, utilidad e impuestos salen de las secciones del modelo de costos del proyecto.
+COSTOS_UNIDAD = ("materiales", "mano_obra", "equipo", "costo_directo", "gastos_generales", "utilidad", "impuestos")
 # Costos PARCIALES: lo anterior × la cantidad del ítem. Estos sí se suman por módulo y en todo el proyecto.
-COSTOS_PARCIALES = ("parcial_materiales", "parcial_mano_obra", "parcial_equipo", "parcial_directo")
+COSTOS_PARCIALES = ("parcial_materiales", "parcial_mano_obra", "parcial_equipo", "parcial_directo",
+                    "parcial_gastos_generales", "parcial_utilidad", "parcial_impuestos")
 INTEGRADAS = FIJAS + COSTOS_UNIDAD + COSTOS_PARCIALES
 
 # La descripción es el «asa» de la fila (ahí están ver detalle, editar, quitar…): sin ella no habría cómo operar un ítem.
@@ -36,7 +38,9 @@ VISIBLES_POR_DEFECTO = frozenset(FIJAS)
 # Clave de cada columna de costos en `ItemOut.costos_unitarios` / `costos_parciales` (y en los totales por módulo y proyecto).
 CLAVE_DE_COSTO = {
     "materiales": "materiales", "mano_obra": "mano_obra", "equipo": "equipo", "costo_directo": "directo",
+    "gastos_generales": "gastos_generales", "utilidad": "utilidad", "impuestos": "impuestos",
     "parcial_materiales": "materiales", "parcial_mano_obra": "mano_obra", "parcial_equipo": "equipo", "parcial_directo": "directo",
+    "parcial_gastos_generales": "gastos_generales", "parcial_utilidad": "utilidad", "parcial_impuestos": "impuestos",
 }
 
 MAX_ENTRADAS = 100

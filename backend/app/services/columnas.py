@@ -40,8 +40,18 @@ ANIO_MIN, ANIO_MAX = 1900, 2200
 # Nombres de las columnas fijas del presupuesto: no se pueden repetir (más adelante las fórmulas se escribirán con el nombre de la columna).
 # Valores de cada fila que una fórmula puede citar sin ser una columna propia. Costo directo, Materiales, Mano de obra y Equipo son POR UNIDAD
 # del ítem (lo que cuesta una unidad, antes de gastos generales, utilidad e impuestos) y salen del APU: vacíos si el ítem no tiene APU completo.
-VARIABLES = ("Cantidad", "Precio unitario", "Total", "Costo directo", "Materiales", "Mano de obra", "Equipo", "Unidad", "Descripción")
+VARIABLES = ("Cantidad", "Precio unitario", "Total", "Costo directo", "Materiales", "Mano de obra", "Equipo", "Gastos generales", "Utilidad", "Impuestos",
+             "Unidad", "Descripción")
 SISTEMA = {v.casefold() for v in VARIABLES}
+NUMERICAS = 10  # las primeras VARIABLES son numéricas; Unidad y Descripción son texto
+# Variables que se añadieron DESPUÉS de que la gente ya podía crear columnas: si un proyecto ya tiene una columna propia con ese nombre
+# («Utilidad» es muy probable), esa columna conserva su significado en las fórmulas, y no se la deja sin poder editar.
+NUEVAS = {"gastos generales", "utilidad", "impuestos"}
+
+
+def _es_variable(k: str, por_titulo: dict) -> bool:
+    """¿`k` (ya en minúsculas) es una variable del sistema y no una columna propia que se llama igual?"""
+    return k in SISTEMA and not (k in NUEVAS and k in por_titulo)
 ALIAS = {"descripcion": "descripción"}
 RESERVADOS = {"n°", "n", "ítem", "item", "total (bs)", "descripcion"} | SISTEMA
 ANCHO_DEFECTO = {"texto": 160, "texto_largo": 260, "numero": 110, "moneda": 120, "porcentaje": 100, "fecha": 130, "casilla": 90, "lista": 150, "formula": 130}
@@ -174,7 +184,9 @@ def _titulo_valido(proyecto: Proyecto, texto: Optional[str], ignorar_id: Optiona
         raise ValueError("El nombre de la columna admite hasta 80 caracteres.")
     if "[" in t or "]" in t:
         raise ValueError("El nombre de la columna no puede llevar corchetes.")
-    if t.casefold() in RESERVADOS:
+    # Una columna que ya se llamaba como una variable nueva puede seguir editándose (sin cambiarle el nombre).
+    es_la_misma = t.casefold() in NUEVAS and any(c.id == ignorar_id and c.titulo.casefold() == t.casefold() for c in proyecto.columnas)
+    if t.casefold() in RESERVADOS and not es_la_misma:
         raise ValueError(f"«{t}» ya es una columna del presupuesto: elige otro nombre.")
     if any(c.titulo.casefold() == t.casefold() and c.id != ignorar_id for c in proyecto.columnas):
         raise ValueError(f"Ya tienes una columna llamada «{t}».")
@@ -543,12 +555,12 @@ def _validar_formula(proyecto: Proyecto, clave: str, titulo: str, texto: str, co
     por_titulo = {_k(c.titulo): c for c in otras}
     for nombre, _ in fm.referencias(nodo):
         k = _k(nombre)
-        if k in SISTEMA:
+        if _es_variable(k, por_titulo):
             continue
         if k == _k(titulo):
             raise ValueError(f"La fórmula de «{titulo}» se cita a sí misma. Una columna no puede usar su propio resultado.")
         if k not in por_titulo:
-            disponibles = ", ".join(f"[{v}]" for v in VARIABLES[:7]) + "".join(f", [{c.titulo}]" for c in otras)
+            disponibles = ", ".join(f"[{v}]" for v in VARIABLES[:NUMERICAS]) + "".join(f", [{c.titulo}]" for c in otras)
             raise ValueError(f"La columna «{nombre}» no existe. Puedes usar: {disponibles}.")
     # ciclo: ¿alguna columna que esta fórmula cita termina citando de vuelta a esta?
     esta = ColumnaProyecto(clave=clave, titulo=titulo, tipo="formula", config={"formula": texto})
@@ -607,7 +619,7 @@ class _Contexto:
 
     def valor(self, nombre: str, it: Item) -> Any:
         k = _k(nombre)
-        if k in SISTEMA:
+        if _es_variable(k, self.por_titulo):
             return self.variables[it.id].get(k)
         col = self.por_titulo.get(k)
         if col is None:
@@ -671,7 +683,7 @@ def calcular(proyecto: Proyecto, columnas: list[ColumnaProyecto], variables: Cal
         deps[c.clave] = set()
         for nombre, _ in fm.referencias(arboles[c.clave]):
             k = _k(nombre)
-            if k in SISTEMA:
+            if _es_variable(k, por_titulo):
                 usadas.add(k)
             elif k in por_titulo and por_titulo[k].tipo == "formula":
                 deps[c.clave].add(por_titulo[k].clave)
@@ -744,8 +756,11 @@ _AYUDA_VARIABLES = {
     "Total": "Cantidad × precio unitario.",
     "Costo directo": "Costo directo por unidad: materiales + mano de obra + equipo del APU. Vacío si el ítem no tiene APU completo.",
     "Materiales": "Costo de materiales por unidad, según el APU.",
-    "Mano de obra": "Costo de mano de obra por unidad, según el APU.",
+    "Mano de obra": "Costo de mano de obra por unidad, según el APU: los jornales, sin cargas sociales ni impuestos de mano de obra.",
     "Equipo": "Costo de equipo y herramientas por unidad, según el APU.",
+    "Gastos generales": "Gastos generales por unidad, según el modelo de costos del proyecto. Vacío si el precio se escribió a mano o el modelo no tiene esa sección.",
+    "Utilidad": "Utilidad por unidad, según el modelo de costos del proyecto. Vacío si el precio se escribió a mano o el modelo no tiene esa sección.",
+    "Impuestos": "Impuestos (IT) por unidad, según el modelo de costos del proyecto. Vacío si el precio se escribió a mano o el modelo no tiene esa sección.",
     "Unidad": "Unidad del ítem (texto).",
     "Descripción": "Descripción del ítem (texto).",
 }

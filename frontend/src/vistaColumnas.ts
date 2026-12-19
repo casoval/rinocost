@@ -18,11 +18,23 @@ export interface Integrada {
   costo?: { clave: keyof CostosItem; parcial: boolean };
 }
 
-const AYUDA_UNIDAD = 'Por unidad del ítem, según su APU. No incluye gastos generales, utilidad ni impuestos. Vacío si el ítem no tiene un APU completo.';
-const AYUDA_PARCIAL = 'Costo por unidad × cantidad del ítem. Se suma por módulo y en todo el proyecto, solo con los ítems que tienen un APU completo.';
+const VACIO_DIRECTO = 'Vacío si el ítem no tiene un APU completo.';
+const VACIO_INDIRECTO = 'Vacío si el precio se escribió a mano, el APU no está completo o el modelo de costos del proyecto no tiene esa sección.';
+const AYUDAS: Record<keyof CostosItem, string> = {
+  materiales: `Materiales por unidad, según el APU. ${VACIO_DIRECTO}`,
+  mano_obra: `Jornales del APU por unidad, SIN cargas sociales ni impuestos de mano de obra (la hoja B-2 los suma dentro de «Mano de obra»). ${VACIO_DIRECTO}`,
+  equipo: `Equipo del APU por unidad, SIN el porcentaje de herramientas que la hoja B-2 suma después. ${VACIO_DIRECTO}`,
+  directo: `Materiales + mano de obra + equipo del APU, por unidad. ${VACIO_DIRECTO}`,
+  gastos_generales: `Gastos generales por unidad, según el modelo de costos del proyecto. ${VACIO_INDIRECTO}`,
+  utilidad: `Utilidad por unidad, según el modelo de costos del proyecto. ${VACIO_INDIRECTO}`,
+  impuestos: `Impuestos por unidad, según el modelo de costos del proyecto. ${VACIO_INDIRECTO}`,
+};
+const NOTA_PARCIAL = ' Aquí multiplicado por la cantidad del ítem; se suma por módulo y en todo el proyecto, solo con los ítems que tienen dato.';
+/** Las claves que vienen del modelo de costos del proyecto (no del APU directamente). */
+export const INDIRECTOS: (keyof CostosItem)[] = ['gastos_generales', 'utilidad', 'impuestos'];
 
 const costo = (id: string, titulo: string, clave: keyof CostosItem, parcial: boolean): Integrada => ({
-  id, titulo, ayuda: parcial ? AYUDA_PARCIAL : AYUDA_UNIDAD, numerica: true, grupo: parcial ? 'costo_parcial' : 'costo_unitario', ocultable: true, costo: { clave, parcial },
+  id, titulo, ayuda: AYUDAS[clave] + (parcial ? NOTA_PARCIAL : ''), numerica: true, grupo: parcial ? 'costo_parcial' : 'costo_unitario', ocultable: true, costo: { clave, parcial },
 });
 
 /** Las columnas que trae la aplicación, en el orden en que se ofrecen (el mismo del servidor). */
@@ -37,10 +49,16 @@ export const CATALOGO: Integrada[] = [
   costo('mano_obra', 'Mano de obra', 'mano_obra', false),
   costo('equipo', 'Equipo', 'equipo', false),
   costo('costo_directo', 'Costo directo', 'directo', false),
+  costo('gastos_generales', 'Gastos generales', 'gastos_generales', false),
+  costo('utilidad', 'Utilidad', 'utilidad', false),
+  costo('impuestos', 'Impuestos', 'impuestos', false),
   costo('parcial_materiales', 'Materiales (parcial)', 'materiales', true),
   costo('parcial_mano_obra', 'Mano de obra (parcial)', 'mano_obra', true),
   costo('parcial_equipo', 'Equipo (parcial)', 'equipo', true),
   costo('parcial_directo', 'Costo directo (parcial)', 'directo', true),
+  costo('parcial_gastos_generales', 'Gastos generales (parcial)', 'gastos_generales', true),
+  costo('parcial_utilidad', 'Utilidad (parcial)', 'utilidad', true),
+  costo('parcial_impuestos', 'Impuestos (parcial)', 'impuestos', true),
 ];
 export const INTEGRADAS = new Map(CATALOGO.map((c) => [c.id, c]));
 export const FIJAS = ['n', 'descripcion', 'unidad', 'cantidad', 'precio', 'total'];

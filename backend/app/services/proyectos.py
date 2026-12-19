@@ -46,7 +46,7 @@ def _txt(valor) -> Optional[str]:
 
 
 _SIN_CALCULAR = object()
-CLAVES_COSTO = ("materiales", "mano_obra", "equipo", "directo")
+INDIRECTOS = ("gastos_generales", "utilidad", "impuestos")  # secciones del modelo de costos; no todos los modelos las tienen
 
 
 def _resultado_apu(apu):
@@ -61,20 +61,27 @@ def _resultado_apu(apu):
     )
 
 
-def _costos_de_item(cantidad, res) -> tuple[Optional[dict], Optional[dict]]:
+def _costos_de_item(cantidad, res, modo_precio: str = "apu") -> tuple[Optional[dict], Optional[dict]]:
     """(unitarios, parciales) para las columnas de costos de la tabla. Salen del mismo cálculo que la hoja B-2 (mismos redondeos de línea).
-    El costo directo parcial es la SUMA de los tres parciales ya redondeados: lo que se ve en la fila cuadra al centavo."""
+    Directos (materiales, mano de obra, equipo y su suma): los jornales y recursos del APU. El costo directo parcial es la SUMA de los tres parciales
+    ya redondeados: lo que se ve en la fila cuadra al centavo.
+    Gastos generales, utilidad e impuestos: la sección del mismo nombre del modelo de costos del proyecto, y SOLO si el precio del ítem viene del APU:
+    con un precio escrito a mano el modelo no se aplicó y esos números no explicarían el precio. Si el modelo no tiene la sección (p. ej. «solo costo
+    directo»), la clave no existe: así se distingue «no aplica» de «cero»."""
     if res is None:
         return None, None
     d = res.directos
-    unit = {"materiales": d["material"], "mano_obra": d["mano_obra"], "equipo": d["equipo"]}
-    unit["directo"] = sum(unit.values(), Decimal(0))
+    directos = {"materiales": d["material"], "mano_obra": d["mano_obra"], "equipo": d["equipo"]}
+    unit = dict(directos)
+    unit["directo"] = sum(directos.values(), Decimal(0))
+    if modo_precio == "apu":
+        unit.update({k: res.secciones[k] for k in INDIRECTOS if k in res.secciones})
     unitarios = {k: _dos(v) for k, v in unit.items()}
     if cantidad is None:
         return unitarios, None
     q = Decimal(cantidad)
-    parc = {k: _redondear(q * unit[k]) for k in ("materiales", "mano_obra", "equipo")}
-    parc["directo"] = sum(parc.values(), Decimal(0))
+    parc = {k: _redondear(q * v) for k, v in unit.items() if k != "directo"}
+    parc["directo"] = sum((parc[k] for k in directos), Decimal(0))
     return unitarios, {k: _dos(v) for k, v in parc.items()}
 
 
@@ -199,6 +206,11 @@ def variables_item(it: Item, usadas: set[str]) -> dict:
         v["unidad"] = it.unidad
     if "descripción" in usadas:
         v["descripción"] = it.descripcion
+    if usadas & {"gastos generales", "utilidad", "impuestos"}:
+        # Secciones del modelo de costos del proyecto. Vacío si el precio no viene del APU (precio escrito a mano) o el modelo no tiene la sección.
+        res = _resultado_apu(it.apu) if it.modo_precio == "apu" else None
+        for nombre, clave in (("gastos generales", "gastos_generales"), ("utilidad", "utilidad"), ("impuestos", "impuestos")):
+            v[nombre] = None if res is None or clave not in res.secciones else res.secciones[clave]
     if usadas & {"costo directo", "materiales", "mano de obra", "equipo"}:
         d = None
         if it.apu is not None:
@@ -216,7 +228,7 @@ def a_item_out(it: Item) -> ItemOut:
     """Un ítem listo para la API. Se usa también solo (hoja B-2 y PDF de un ítem) para no armar el proyecto entero."""
     t = total_item(it)
     res = _resultado_apu(it.apu)
-    unitarios, parciales = _costos_de_item(it.cantidad, res)
+    unitarios, parciales = _costos_de_item(it.cantidad, res, it.modo_precio)
     return ItemOut(
         id=it.id, numero=it.numero, codigo=it.codigo, original=it.original, codigo_interno=it.codigo_interno, descripcion=it.descripcion, unidad=it.unidad,
         unidad_normalizada=it.unidad_normalizada,

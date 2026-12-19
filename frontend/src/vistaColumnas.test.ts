@@ -1,7 +1,8 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ColumnaOut, VistaColumna } from './types';
 import {
-  alternarVisible, columnasEnOrden, FIJAS, hayColumnasExtra, intercambiar, llevaTotal, moverVisible, mostrarTodas, pegadas, repartoDelRotulo, soloVisibles, vistaCompleta,
+  alternarVisible, CATALOGO, columnasEnOrden, FIJAS, hayColumnasExtra, intercambiar, llevaTotal, moverVisible, mostrarTodas, pegadas, repartoDelRotulo, soloVisibles, vistaCompleta,
 } from './vistaColumnas';
 
 const col = (clave: string, orden: number, config: ColumnaOut['config'] = {}): ColumnaOut =>
@@ -15,7 +16,7 @@ describe('vistaCompleta', () => {
     expect(ids(r).slice(0, 6)).toEqual(FIJAS);
     expect(r.filter((e) => e.visible).map((e) => e.id)).toEqual([...FIJAS, 'x:a', 'x:b']);
     expect(ids(r).slice(-2)).toEqual(['x:a', 'x:b']);
-    expect(r).toHaveLength(14 + 2);
+    expect(r).toHaveLength(20 + 2);
   });
 
   it('descarta ids desconocidos y repetidos, y agrega lo que falta', () => {
@@ -140,5 +141,26 @@ describe('rótulo del módulo y totales', () => {
   });
   it('los costos por unidad no llevan total (no tendría sentido sumarlos)', () => {
     expect(visibles(alternarVisible(vistaCompleta(undefined, []), 'materiales', true)).some(llevaTotal)).toBe(false);
+  });
+});
+
+describe('el catálogo coincide con el del servidor', () => {
+  // Los ids de las columnas integradas viven en dos lugares (services/vista_columnas.py y aquí). Si se agrega una en uno solo, el otro la ignora sin avisar.
+  const ruta = new URL('../../backend/app/services/vista_columnas.py', import.meta.url);
+  const hay = existsSync(ruta);
+  const lista = (py: string, nombre: string) => {
+    const m = py.match(new RegExp(`^${nombre}\\s*=\\s*\\(([^)]*)\\)`, 'm'));
+    return m ? [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]) : [];
+  };
+  it.skipIf(!hay)('mismos ids y en el mismo orden', () => {
+    const py = readFileSync(ruta, 'utf-8');
+    const servidor = [...lista(py, 'FIJAS'), ...lista(py, 'COSTOS_UNIDAD'), ...lista(py, 'COSTOS_PARCIALES')];
+    expect(servidor.length).toBeGreaterThan(10);
+    expect(CATALOGO.map((c) => c.id)).toEqual(servidor);
+  });
+  it.skipIf(!hay)('la descripción es la única que no se puede ocultar, en los dos lados', () => {
+    const py = readFileSync(ruta, 'utf-8');
+    expect(py).toMatch(/SIEMPRE_VISIBLES = frozenset\(\{"descripcion"\}\)/);
+    expect(CATALOGO.filter((c) => !c.ocultable).map((c) => c.id)).toEqual(['descripcion']);
   });
 });

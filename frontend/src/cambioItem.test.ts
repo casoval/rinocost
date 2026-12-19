@@ -54,4 +54,13 @@ describe('aplicarCambioItem con costos del APU', () => {
     expect(r.modulos[1].totales_costos).toEqual({});
     expect((r as never as { totales_costos: Record<string, string> }).totales_costos.directo).toBe('30.30');
   });
+
+  it('suma también los indirectos (gastos generales, utilidad, impuestos) y los omite si el ítem no los tiene', () => {
+    const ind = (id: number, gg: string | null) => ({ ...item(id, '1.00', 'verde'), costos_parciales: { materiales: '1.00', mano_obra: '0.00', equipo: '0.00', directo: '1.00', ...(gg == null ? {} : { gastos_generales: gg, utilidad: '0.10' }) } });
+    const p = { ...proyecto, modulos: [{ id: 1, total: '0.20', items_con_precio: 2, items: [ind(1, '0.30'), ind(2, '0.20')], totales_costos: {} }] };
+    const r = aplicarCambioItem(p as never, { parcial: true, item: { ...ind(1, '0.35'), etiqueta: null } as never, antes_semaforo: 'verde', antes_total: '0.10' }) as unknown as typeof p;
+    expect(r.modulos[0].totales_costos).toMatchObject({ gastos_generales: '0.55', utilidad: '0.20', materiales: '2.00' });
+    const sin = aplicarCambioItem(p as never, { parcial: true, item: { ...ind(1, null), etiqueta: null } as never, antes_semaforo: 'verde', antes_total: '0.10' }) as unknown as typeof p;
+    expect(sin.modulos[0].totales_costos).toMatchObject({ gastos_generales: '0.20', utilidad: '0.10' }); // solo suma el ítem que sí lo tiene
+  });
 });
