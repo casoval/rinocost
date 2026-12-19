@@ -150,8 +150,20 @@ export function pegadas(visibles: ColTabla[]): { izquierda: Map<string, number>;
 /** Las columnas que llevan total en la fila del módulo y al pie: las propias numéricas que lo piden y las de costos parciales. */
 export const llevaTotal = (c: ColTabla): boolean => (c.propia ? !!c.col.config.total && c.col.config.total !== 'ninguno' : c.def.grupo === 'costo_parcial');
 
-/** El rótulo del módulo (y «Totales» del pie) se extiende hasta la primera columna con total, y ocupa al menos una. */
-export function anchoDelRotulo(visibles: ColTabla[]): number {
-  const k = visibles.findIndex(llevaTotal);
-  return Math.max(1, k < 0 ? visibles.length : k);
+export interface RepartoRotulo {
+  antes: ColTabla[]; // celdas sueltas a la izquierda del rótulo (solo si una columna con total quedó antes de la Descripción)
+  span: number; // cuántas columnas ocupa el rótulo
+  despues: ColTabla[]; // celdas sueltas a la derecha: aquí van los totales
+}
+
+/** Cómo se reparten las celdas de la fila del módulo y del pie. Normalmente el rótulo empieza en la primera columna y llega hasta la primera con total.
+ *  Si la persona puso una columna con total ANTES de la Descripción, el rótulo empieza en la Descripción y esa columna conserva su propia celda
+ *  (si no, su total quedaría tapado por el rótulo y no se vería en ningún lado). */
+export function repartoDelRotulo(visibles: ColTabla[]): RepartoRotulo {
+  const desc = Math.max(0, visibles.findIndex((c) => c.id === 'descripcion'));
+  const primero = visibles.findIndex(llevaTotal);
+  const inicio = primero >= 0 && primero < desc ? desc : 0;
+  const siguiente = visibles.findIndex((c, i) => i > inicio && llevaTotal(c));
+  const fin = siguiente < 0 ? visibles.length : siguiente;
+  return { antes: visibles.slice(0, inicio), span: Math.max(1, fin - inicio), despues: visibles.slice(fin) };
 }

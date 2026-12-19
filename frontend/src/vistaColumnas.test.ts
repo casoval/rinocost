@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ColumnaOut, VistaColumna } from './types';
 import {
-  alternarVisible, anchoDelRotulo, columnasEnOrden, FIJAS, hayColumnasExtra, intercambiar, llevaTotal, moverVisible, mostrarTodas, pegadas, soloVisibles, vistaCompleta,
+  alternarVisible, columnasEnOrden, FIJAS, hayColumnasExtra, intercambiar, llevaTotal, moverVisible, mostrarTodas, pegadas, repartoDelRotulo, soloVisibles, vistaCompleta,
 } from './vistaColumnas';
 
 const col = (clave: string, orden: number, config: ColumnaOut['config'] = {}): ColumnaOut =>
@@ -109,21 +109,34 @@ describe('pegadas (columnas inmovilizadas)', () => {
 
 describe('rótulo del módulo y totales', () => {
   const visibles = (vista: VistaColumna[], cols: ColumnaOut[] = []) => soloVisibles(columnasEnOrden(vista, cols));
+  const forma = (r: ReturnType<typeof repartoDelRotulo>) => [r.antes.length, r.span, r.despues.length];
+
   it('sin columnas con total, el rótulo ocupa toda la fila', () => {
-    const t = visibles(vistaCompleta(undefined, []));
-    expect(anchoDelRotulo(t)).toBe(6);
+    expect(forma(repartoDelRotulo(visibles(vistaCompleta(undefined, []))))).toEqual([0, 6, 0]);
   });
-  it('llega hasta la primera columna con total', () => {
+  it('llega hasta la primera columna con total y las demás quedan a la derecha', () => {
+    const cols = [col('a', 1, { total: 'suma' }), col('b', 2)];
+    const r = repartoDelRotulo(visibles(vistaCompleta(undefined, cols), cols));
+    expect(forma(r)).toEqual([0, 6, 2]);
+    const parcial = repartoDelRotulo(visibles(alternarVisible(vistaCompleta(undefined, []), 'parcial_materiales', true)));
+    expect(forma(parcial)).toEqual([0, 6, 1]);
+  });
+  it('con una columna con total ANTES de la descripción, esa conserva su celda y el rótulo empieza en la descripción', () => {
+    const t = visibles(v(['parcial_directo'], ['descripcion'], ['unidad']));
+    const r = repartoDelRotulo(t);
+    expect(r.antes.map((c) => c.id)).toEqual(['parcial_directo']);
+    expect(r.span).toBe(t.length - 1); // desde la descripción hasta el final: no hay más columnas con total
+    expect(r.despues).toHaveLength(0);
+    expect(r.antes.length + r.span + r.despues.length).toBe(t.length); // ninguna columna queda sin celda
+  });
+  it('las celdas siempre suman las columnas que se ven', () => {
     const cols = [col('a', 1, { total: 'suma' })];
-    const t = visibles(vistaCompleta(undefined, cols), cols);
-    expect(llevaTotal(t[6])).toBe(true);
-    expect(anchoDelRotulo(t)).toBe(6);
-    const parcial = visibles(alternarVisible(vistaCompleta(undefined, []), 'parcial_materiales', true));
-    expect(parcial.findIndex(llevaTotal)).toBe(6);
-  });
-  it('si la primera columna lleva total, el rótulo ocupa al menos una celda', () => {
-    const t = visibles(v(['parcial_directo'], ['descripcion']));
-    expect(anchoDelRotulo(t)).toBe(1);
+    for (const orden of [['n', 'descripcion', 'x:a'], ['x:a', 'descripcion'], ['descripcion', 'x:a', 'total'], ['total', 'x:a', 'n', 'descripcion']]) {
+      const t = visibles(v(...orden.map((i): [string] => [i])), cols);
+      const r = repartoDelRotulo(t);
+      expect(r.antes.length + r.span + r.despues.length).toBe(t.length);
+      expect(r.span).toBeGreaterThanOrEqual(1);
+    }
   });
   it('los costos por unidad no llevan total (no tendría sentido sumarlos)', () => {
     expect(visibles(alternarVisible(vistaCompleta(undefined, []), 'materiales', true)).some(llevaTotal)).toBe(false);

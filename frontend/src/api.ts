@@ -465,8 +465,6 @@ export const api = {
     pedir<ProyectoOut>(`/proyectos/${proyectoId}/columnas`, J('POST', d)),
   editarColumna: (columnaId: number, d: { titulo?: string; tipo?: TipoColumna; config?: ConfigColumna }) =>
     pedir<ProyectoOut>(`/proyectos/columnas/${columnaId}`, J('PATCH', d)),
-  moverColumna: (columnaId: number, direccion: 'izquierda' | 'derecha') =>
-    pedir<ProyectoOut>(`/proyectos/columnas/${columnaId}/mover`, J('POST', { direccion })),
   /** Orden y visibilidad de las columnas de la tabla (de este proyecto). `[]` = la vista de siempre en las integradas. Responde corto. */
   guardarVista: (proyectoId: number, columnas: { id: string; visible?: boolean }[]) =>
     pedir<{ vista_columnas: VistaColumna[]; columnas: ColumnaOut[] }>(`/proyectos/${proyectoId}/vista-columnas`, J('PUT', { columnas })),

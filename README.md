@@ -1019,6 +1019,12 @@ que puedan **bajarla completa**; el sistema debe poder retirar una biblioteca. N
 ---
 
 ## 17. Registro de cambios
+**19-dic-2026 — Vista de columnas por proyecto y columnas de costos del APU**
+- Todas las columnas de la tabla (también las seis de siempre) se pueden mostrar, ocultar y reordenar, por proyecto. Nuevas columnas de costos por unidad y parciales (Materiales, Mano de obra, Equipo, Costo directo), con totales por módulo y proyecto. Detalle en «Columnas propias del presupuesto → Vista de columnas».
+- **Migración `0035`** (`proyecto.vista_columnas`, idempotente). Endpoint nuevo `PUT /proyectos/{id}/vista-columnas`. `POST /proyectos/columnas/{id}/mover` sigue existiendo y acompaña a la vista guardada.
+- **Frontend:** el CSS de la tabla pasó de `nth-child` a clases; `api.moverColumna` se quitó (la pantalla usa la vista).
+- **Probado:** 30 pruebas nuevas en el servidor (vista, costos y totales con cifras calculadas a mano, aislamiento entre personas) y 23 en la pantalla; suites completas en verde. **Por probar en pantalla:** la tabla en navegador y en teléfono.
+
 **13-dic-2026 — Monedas: cotizaciones de bancos centrales, vista en otra moneda, cambio congelado por proyecto y exportación en esa moneda**
 - **Regla de oro:** todo se sigue guardando y calculando en **bolivianos**. La moneda solo decide cómo se ve y cómo se interpreta lo que se escribe. Cambio siempre = «bolivianos por 1 unidad».
 - **Datos (migración `0033`):** `tipo_cambio` (cotización compartida: moneda, fecha del dato, fuente, `oficial`|`cruzado`, detalle), `preferencia_moneda` (por persona: principal, secundaria, ver ambas,
@@ -1462,3 +1468,13 @@ En «Columnas ▾», sobre la tabla, se agregan columnas auxiliares (texto, núm
 * **Filtros y orden:** en el menú «⋯» de cada columna propia. Solo cambian lo que se ve (dentro de cada módulo); no se guardan y los totales incluyen todo.
 * **Colores:** hasta 5 reglas por columna (ventana «Editar columna»); también salen en el Excel como formato condicional.
 * **Conjuntos:** «Columnas ▾ → Conjuntos guardados» guarda las definiciones (sin valores) para usarlas en otros proyectos. Son de cada persona (migración 0030).
+
+### Vista de columnas (por proyecto) y columnas de costos del APU
+
+«Columnas (x/y) ▾» lista **todas** las columnas de la tabla, en el orden en que se ven: las del presupuesto (N°, Descripción, Unidad, Cantidad, Precio unitario, Total), las de costos y las propias. Cada una tiene casilla (ver/ocultar) y flechas ▲▼ (ordenar); «Mostrar todas» y «Restablecer» (las seis de siempre; no toca las propias). Cada encabezado también tiene un menú «⋯» (mover, ocultar). **Descripción siempre se ve:** ahí están las acciones de cada ítem.
+
+* **Datos (migración 0035):** `proyecto.vista_columnas` = `[{id, visible}]` en el orden de la tabla; `None` = la de siempre. Ids: `n`, `descripcion`, `unidad`, `cantidad`, `precio`, `total`, `materiales`, `mano_obra`, `equipo`, `costo_directo`, `parcial_*` y `x:<clave>` (propias). De las propias solo se guarda el lugar: si se ven sigue en `config.visible`, y `orden` se mantiene al día con su orden relativo (una sola fuente de verdad). Se copia al duplicar y en el `.rino`.
+* **Servicio:** `services/vista_columnas.py`. `normalizar` deja la lista siempre completa y sin ids sobrantes (una propia borrada, una integrada nueva de otra versión). `PUT /proyectos/{id}/vista-columnas` responde corto (`vista_columnas` + `columnas`): no rearma el proyecto. Lista vacía = restablecer.
+* **Columnas de costos** (ocultas al inicio): Materiales, Mano de obra, Equipo y Costo directo **por unidad**, y las mismas **parciales** (× cantidad). Salen del mismo cálculo que la hoja B-2 (`res.directos`, con sus redondeos de línea) y **no incluyen gastos generales, utilidad ni impuestos**. Vacías si el ítem no tiene un APU completo: nunca se inventa un número. Los parciales se redondean a 2 decimales por ítem; el directo parcial es la suma de los tres ya redondeados (cuadra al centavo). Solo los parciales se suman (por módulo y en el pie), y cuentan únicamente los ítems con APU completo. `ItemOut.costos_unitarios/costos_parciales`, `ModuloOut/ProyectoOut.totales_costos`; `aplicarCambioItem` los rehace en centavos al recibir una respuesta corta.
+* **Pantalla:** `vistaColumnas.ts` (catálogo y operaciones puras, con pruebas). N° y Descripción se inmovilizan al desplazar de lado **solo si abren la tabla**; si la persona pone otra columna antes, no se inmoviliza nada. Si una columna con total queda antes de la Descripción, conserva su propia celda en la fila del módulo (`repartoDelRotulo`). El CSS usa clases (`col-n`, `col-desc`, `pega`), ya no la posición (`nth-child`), también en la vista de teléfono.
+* **Aún no:** el Excel y los PDF no usan esta vista; las columnas integradas no se ordenan ni se filtran; no hay arrastrar encabezados ni ancho ajustable en las fijas.

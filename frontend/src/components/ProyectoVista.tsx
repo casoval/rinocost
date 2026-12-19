@@ -13,7 +13,7 @@ import { CeldaCalculada } from './CeldaCalculada';
 import { CeldaCosto, CeldaTotal, CeldaTotalCosto } from './CeldaTotal';
 import { CeldaExtra } from './CeldaExtra';
 import { EncabezadoColumna, EncabezadoIntegrada, MenuColumnas, VentanaColumna, type DatosColumna } from './ColumnasPropias';
-import { alternarVisible, anchoDelRotulo, columnasEnOrden, hayColumnasExtra, intercambiar, moverVisible, mostrarTodas, pegadas, soloVisibles, vistaCompleta, type ColTabla } from '../vistaColumnas';
+import { alternarVisible, columnasEnOrden, hayColumnasExtra, intercambiar, moverVisible, mostrarTodas, pegadas, repartoDelRotulo, soloVisibles, vistaCompleta, type ColTabla } from '../vistaColumnas';
 import { esCalculada, esMonto, visibles } from '../columnas';
 import { colorDe } from '../reglas';
 import { filtroActivo, ordenar, pasa, type Filtros, type Orden } from '../vista';
@@ -367,8 +367,14 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   const nCols = vis.length; // columnas que se ven: sirve para las filas que ocupan todo el ancho
   const conExtras = hayColumnasExtra(vis); // más ancha que la pantalla: se desplaza de lado y N° y Descripción se inmovilizan
   const { izquierda: izqPega, ultima: ultimaPega } = pegadas(vis);
-  const anchoRotulo = anchoDelRotulo(vis); // el rótulo del módulo llega hasta la primera columna con total
+  const reparto = repartoDelRotulo(vis); // cómo se reparten las celdas de la fila del módulo y del pie (el rótulo llega hasta la primera columna con total)
   const totalesCostos = proyecto.totales_costos ?? {};
+  const totalDeModulo = (c: ColTabla, m: ProyectoOut['modulos'][number]) => c.propia
+    ? <CeldaTotal key={c.id} c={c.col} valor={m.totales_extras?.[c.col.clave]} clase="total-extra" ayuda={c.col.config.total === 'promedio' ? 'Promedio del módulo' : c.col.config.total === 'suma' ? 'Suma del módulo' : undefined} />
+    : <CeldaTotalCosto key={c.id} c={c} valores={m.totales_costos} ayuda="Suma del módulo, solo con los ítems que tienen un APU completo" />;
+  const totalDelProyecto = (c: ColTabla) => c.propia
+    ? <CeldaTotal key={c.id} c={c.col} valor={totalesExtras[c.col.clave]} clase="num" />
+    : <CeldaTotalCosto key={c.id} c={c} valores={totalesCostos} ayuda="Suma de todo el proyecto, solo con los ítems que tienen un APU completo" pie />;
   const pegaDe = (id: string, base = '') => [base, id === 'n' ? 'col-n' : '', id === 'descripcion' ? 'col-desc' : '', izqPega.has(id) ? 'pega' : '', ultimaPega === id ? 'pega-fin' : ''].filter(Boolean).join(' ') || undefined;
   const estiloPega = (id: string) => (izqPega.has(id) ? { left: izqPega.get(id) } : undefined);
   const totalesExtras = proyecto.totales_extras ?? {};
@@ -387,7 +393,8 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   // Orden y visibilidad de TODAS las columnas: una sola llamada, respuesta corta (no se rearma el proyecto). `[]` = la vista de siempre.
   const guardarVista = (lista: VistaColumna[]) => ejecutar(async () => {
     const r = await api.guardarVista(proyecto.id, lista);
-    onActualizar({ ...proyecto, vista_columnas: r.vista_columnas, columnas: r.columnas });
+    const ahora = proyectoActual.current; // el de ahora, no el del clic: un precio editado mientras tanto ya está en `ahora`
+    if (ahora.id === proyecto.id) onActualizar({ ...ahora, vista_columnas: r.vista_columnas, columnas: r.columnas });
   });
   const alternarColumna = (id: string, visible: boolean) => guardarVista(alternarVisible(listaVista, id, visible));
   const moverColumna = (id: string, direccion: 'izquierda' | 'derecha') => guardarVista(moverVisible(listaVista, id, direccion));
@@ -399,6 +406,8 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   // Cada respuesta de la API trae el proyecto completo: si dos ediciones viajan a la vez y la más vieja responde al final, la pantalla
   // mostraría un estado desactualizado (aunque el servidor guardó todo). Por eso las ediciones de columnas propias van una detrás de otra.
   const cola = useRef<Promise<unknown>>(Promise.resolve());
+  const proyectoActual = useRef(proyecto); // siempre el último: una respuesta que llega tarde no debe pisar lo que se editó mientras tanto
+  proyectoActual.current = proyecto;
   function enCola<T>(tarea: () => Promise<T>): Promise<T> {
     const r = cola.current.then(tarea, tarea);
     cola.current = r.catch(() => undefined);
@@ -715,17 +724,18 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                   return (
                     <Fragment key={m.id}>
                       <tr className="modulo" id={`modulo-${m.id}`}>
-                        <td colSpan={anchoRotulo}>
+                        {reparto.antes.map((c) => totalDeModulo(c, m))}
+                        <td colSpan={reparto.span}>
                           <div className="modulo-linea">
                             {enPestanas ? (
                               <div className="modulo-toggle fijo">
                                 <span>{sinModulos ? '' : m.codigo || '—'}</span>
-                                
+
                               </div>
                             ) : (
                               <button type="button" className="modulo-toggle" aria-expanded={!cerrado} onClick={() => alternar(cerrados, setCerrados, m.id)}>
                                 <span>{cerrado ? '▸' : '▾'} {sinModulos ? '' : m.codigo || '—'}</span>
-                                
+
                               </button>
                             )}
                             {sinModulos ? <span>Ítems</span> : (
@@ -760,9 +770,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                             </div>
                           </div>
                         </td>
-                        {vis.slice(anchoRotulo).map((c) => c.propia
-                          ? <CeldaTotal key={c.id} c={c.col} valor={m.totales_extras?.[c.col.clave]} clase="total-extra" ayuda={c.col.config.total === 'promedio' ? 'Promedio del módulo' : c.col.config.total === 'suma' ? 'Suma del módulo' : undefined} />
-                          : <CeldaTotalCosto key={c.id} c={c} valores={m.totales_costos} ayuda="Suma del módulo, solo con los ítems que tienen un APU completo" />)}
+                        {reparto.despues.map((c) => totalDeModulo(c, m))}
                       </tr>
                       {formItem && 'moduloId' in formItem && formItem.moduloId === m.id && (
                         <tr className="formulario-fila">
@@ -790,7 +798,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                                                   onGuardar={(v) => fijarExtra(it.id, col.clave, v)} onPegar={(m) => pegarDesde(it.id, col.clave, m)} soloLectura={!!referencia && esMonto(col)} />}
                                   {esMonto(col) && <SegundaMoneda v={textoDe(esCalculada(col) ? it.calculados?.[col.clave] : it.extras?.[col.clave])} />}
                                 </td>
-                              
+
                             );
                           }
                           switch (c.id) {
@@ -924,10 +932,9 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
               {vis.some((c) => (c.propia ? c.col.clave in totalesExtras : c.def.grupo === 'costo_parcial' && Object.keys(totalesCostos).length > 0)) && (
                 <tfoot>
                   <tr className="pie-extras">
-                    <td colSpan={anchoRotulo} className="num">{vis.some((c) => c.propia) ? 'Totales de las columnas' : 'Totales'}</td>
-                    {vis.slice(anchoRotulo).map((c) => c.propia
-                      ? <CeldaTotal key={c.id} c={c.col} valor={totalesExtras[c.col.clave]} clase="num" />
-                      : <CeldaTotalCosto key={c.id} c={c} valores={totalesCostos} ayuda="Suma de todo el proyecto, solo con los ítems que tienen un APU completo" pie />)}
+                    {reparto.antes.map(totalDelProyecto)}
+                    <td colSpan={reparto.span} className="num">{vis.some((c) => c.propia) ? 'Totales de las columnas' : 'Totales'}</td>
+                    {reparto.despues.map(totalDelProyecto)}
                   </tr>
                 </tfoot>
               )}
