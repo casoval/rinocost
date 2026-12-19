@@ -1,9 +1,19 @@
 import type { CambioItem, CambioLineas } from './api';
-import type { ProyectoOut } from './types';
+import type { CostosItem, ProyectoOut } from './types';
 
 // Los importes se suman en centavos enteros: así dan exactamente lo mismo que el cálculo del servidor.
 const centavos = (v: string | null | undefined) => (v == null ? 0 : Math.round(Number(v) * 100));
 const texto = (c: number) => (c / 100).toFixed(2);
+
+const CLAVES_COSTO = ['materiales', 'mano_obra', 'equipo', 'directo'] as const;
+/** Suma costos (en centavos) de varios ítems o módulos; una clave sin ningún valor no aparece (igual que en el servidor). */
+function sumarCostos(lista: (Partial<CostosItem> | null | undefined)[]): Partial<CostosItem> {
+  const suma: Partial<Record<keyof CostosItem, number>> = {};
+  for (const c of lista) for (const k of CLAVES_COSTO) if (c?.[k] != null) suma[k] = (suma[k] ?? 0) + centavos(c[k]);
+  const salida: Partial<CostosItem> = {};
+  for (const k of CLAVES_COSTO) if (suma[k] !== undefined) salida[k] = texto(suma[k]!);
+  return salida;
+}
 
 /** Pone en el proyecto lo recién editado y rehace los totales que dependen de ello, sin volver a pedirlo todo. */
 export function aplicarCambioItem(p: ProyectoOut, c: CambioItem | CambioLineas | ProyectoOut): ProyectoOut {
@@ -26,7 +36,7 @@ export function aplicarCambioItem(p: ProyectoOut, c: CambioItem | CambioLineas |
     const n = items.filter((i) => i.precio_unitario != null).length;
     total += suma;
     conPrecio += n;
-    return tiene ? { ...m, items, total: texto(suma), items_con_precio: n } : m;
+    return tiene ? { ...m, items, total: texto(suma), items_con_precio: n, totales_costos: sumarCostos(items.map((i) => i.costos_parciales)) } : m;
   });
 
   let resumen = p.resumen_confianza;
@@ -62,5 +72,5 @@ export function aplicarCambioItem(p: ProyectoOut, c: CambioItem | CambioLineas |
     }
   }
 
-  return { ...p, modulos, recursos, total: texto(total), items_con_precio: conPrecio, resumen_confianza: resumen };
+  return { ...p, modulos, recursos, total: texto(total), items_con_precio: conPrecio, resumen_confianza: resumen, totales_costos: sumarCostos(modulos.map((m) => m.totales_costos)) };
 }

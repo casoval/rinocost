@@ -26,6 +26,7 @@ from ..db.models import ColumnaProyecto, Item, Proyecto
 from ..importers.b1_parser import parse_cantidad
 from . import monedas as monedas_srv
 from . import formulas as fm
+from . import vista_columnas as vista_srv
 
 TIPOS = ("texto", "texto_largo", "numero", "moneda", "porcentaje", "fecha", "casilla", "lista", "formula")
 NUMERICOS = ("numero", "moneda", "porcentaje")
@@ -369,6 +370,7 @@ def mover(db: Session, columna_id: int, direccion: str) -> int:
     i = columnas.index(col)
     j = i - 1 if direccion == "izquierda" else i + 1
     if 0 <= j < len(columnas):
+        vista_srv.intercambiar_propias(proyecto, col.clave, columnas[j].clave)  # la vista guardada acompaña el cambio
         columnas[i], columnas[j] = columnas[j], columnas[i]
     for n, c in enumerate(columnas, start=1):
         c.orden = n

@@ -126,6 +126,10 @@ class ItemOut(BaseModel):
     origen: str = "b1"  # b1 | manual | biblioteca: de dónde viene el ítem (solo los que no son del B-1 se pueden editar)
     extras: dict[str, Any] = {}  # valores de las columnas propias del proyecto: {clave de la columna: valor}
     calculados: dict[str, Any] = {}  # resultado de las columnas fórmula: texto decimal, texto, true/false, null o {error, mensaje}
+    # Costos del APU para las columnas de costos de la tabla. Claves: materiales, mano_obra, equipo, directo. None si el ítem no tiene un APU completo
+    # (nunca se inventa un número). Los unitarios son por unidad del ítem; los parciales son unitario × cantidad, redondeados a 2 decimales.
+    costos_unitarios: Optional[dict[str, str]] = None
+    costos_parciales: Optional[dict[str, str]] = None
 
 
 class ColumnaOut(BaseModel):
@@ -180,6 +184,27 @@ class ColumnaMoverIn(BaseModel):
     direccion: Literal["izquierda", "derecha"]
 
 
+class VistaColumnaIn(BaseModel):
+    id: str = Field(max_length=40)  # n, descripcion, materiales, parcial_directo… o «x:<clave>» de una columna propia
+    visible: Optional[bool] = None  # sin valor: se queda como estaba
+
+
+class VistaColumnasIn(BaseModel):
+    """El orden de TODAS las columnas (o las que se quieran acomodar). Lista vacía = la vista de siempre en las integradas."""
+    columnas: list[VistaColumnaIn] = Field(default_factory=list, max_length=100)
+
+
+class VistaColumnaOut(BaseModel):
+    id: str
+    visible: bool
+
+
+class VistaColumnasOut(BaseModel):
+    """Respuesta corta al acomodar columnas: no hace falta rearmar todo el proyecto (miles de ítems) para cambiar cómo se ve la tabla."""
+    vista_columnas: list[VistaColumnaOut]
+    columnas: list[ColumnaOut]  # las propias: su visibilidad y su orden también cambian
+
+
 class ExtrasIn(BaseModel):
     valores: dict[str, Any]  # {clave de la columna: valor nuevo}; vacío o null borra el valor
     moneda: Optional[str] = None  # moneda en la que se escribieron los montos (vacío = bolivianos)
@@ -213,6 +238,7 @@ class ModuloOut(BaseModel):
     items_con_precio: int
     editable: bool = False  # True si ningún ítem viene del B-1: se puede renombrar y borrar
     totales_extras: dict[str, Any] = {}  # total (suma o promedio) de cada columna propia numérica que lo pide
+    totales_costos: dict[str, str] = {}  # suma de los costos parciales de sus ítems (materiales, mano_obra, equipo, directo)
 
 
 class AlertaOut(BaseModel):
@@ -256,6 +282,8 @@ class ProyectoOut(BaseModel):
     cuce: Optional[str] = None
     columnas: list[ColumnaOut] = []
     totales_extras: dict[str, Any] = {}  # totales de todo el proyecto, por columna propia
+    totales_costos: dict[str, str] = {}  # suma de los costos parciales de todo el proyecto
+    vista_columnas: list[VistaColumnaOut] = []  # todas las columnas de la tabla, en orden, con si se ven o no
     # Moneda del proyecto y su cambio congelado. Todos los montos de este objeto siguen en BOLIVIANOS: la pantalla los convierte con `tc_valor`.
     moneda: str = "BOB"
     tc_valor: Optional[str] = None

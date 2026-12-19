@@ -1,0 +1,129 @@
+"""Vista de columnas de la tabla del presupuesto: cuáles se ven y en qué orden. Es POR PROYECTO.
+
+La tabla tiene tres clases de columnas, todas en una sola lista ordenada:
+  * las del presupuesto de siempre (N°, Descripción, Unidad, Cantidad, Precio unitario, Total),
+  * las de costos que salen del APU (por unidad y parciales = × cantidad), ocultas hasta que la persona las pida,
+  * las columnas propias (ver `columnas.py`), con id «x:<clave>».
+
+Dónde vive cada dato (una sola fuente de verdad):
+  * `Proyecto.vista_columnas`: la lista [{id, visible}] con el ORDEN de todas y la visibilidad de las integradas. De las propias solo guarda
+    su lugar: si se ven o no sigue en `config.visible` de cada columna (así lo leen también los filtros, los totales y los conjuntos).
+  * `ColumnaProyecto.orden`: se mantiene al día con el orden relativo de las propias, para quien las lea sin pasar por la vista (Excel).
+La lista guardada puede quedar vieja (una columna propia borrada, una integrada nueva en otra versión): `normalizar` la deja siempre completa
+y sin ids sobrantes, así la pantalla nunca tiene que adivinar.
+"""
+from __future__ import annotations
+
+from typing import Any, Iterable, Optional
+
+from sqlalchemy.orm import Session
+
+from ..db.models import ColumnaProyecto, Proyecto
+
+PREFIJO_PROPIA = "x:"
+
+FIJAS = ("n", "descripcion", "unidad", "cantidad", "precio", "total")
+# Costos por UNIDAD del ítem (lo que cuesta una unidad según su APU, antes de gastos generales, utilidad e impuestos).
+COSTOS_UNIDAD = ("materiales", "mano_obra", "equipo", "costo_directo")
+# Costos PARCIALES: lo anterior × la cantidad del ítem. Estos sí se suman por módulo y en todo el proyecto.
+COSTOS_PARCIALES = ("parcial_materiales", "parcial_mano_obra", "parcial_equipo", "parcial_directo")
+INTEGRADAS = FIJAS + COSTOS_UNIDAD + COSTOS_PARCIALES
+
+# La descripción es el «asa» de la fila (ahí están ver detalle, editar, quitar…): sin ella no habría cómo operar un ítem.
+SIEMPRE_VISIBLES = frozenset({"descripcion"})
+VISIBLES_POR_DEFECTO = frozenset(FIJAS)
+
+# Clave de cada columna de costos en `ItemOut.costos_unitarios` / `costos_parciales` (y en los totales por módulo y proyecto).
+CLAVE_DE_COSTO = {
+    "materiales": "materiales", "mano_obra": "mano_obra", "equipo": "equipo", "costo_directo": "directo",
+    "parcial_materiales": "materiales", "parcial_mano_obra": "mano_obra", "parcial_equipo": "equipo", "parcial_directo": "directo",
+}
+
+MAX_ENTRADAS = 100
+
+
+def id_de_propia(c: ColumnaProyecto) -> str:
+    return PREFIJO_PROPIA + c.clave
+
+
+def _se_ve(c: ColumnaProyecto) -> bool:
+    return (c.config or {}).get("visible") is not False
+
+
+def _entrada_integrada(i: str, visible: Optional[bool] = None) -> dict[str, Any]:
+    if i in SIEMPRE_VISIBLES:
+        return {"id": i, "visible": True}
+    return {"id": i, "visible": (i in VISIBLES_POR_DEFECTO) if visible is None else bool(visible)}
+
+
+def normalizar(guardada: Optional[Iterable[Any]], columnas: Iterable[ColumnaProyecto], *, pedida: bool = False) -> list[dict[str, Any]]:
+    """La lista completa y válida: todas las integradas y todas las propias, una vez cada una, sin ids que ya no existen.
+
+    Respeta el orden de `guardada` y pone lo que falta así: las integradas que faltan, tras las integradas que ya estaban (un proyecto
+    sin vista guardada queda con las seis de siempre y luego las de costos ocultas); las propias que faltan, al final y en su orden.
+    La visibilidad de una propia sale de su `config`; con `pedida=True` (al guardar) sale de lo que se pidió."""
+    propias = sorted(columnas, key=lambda c: (c.orden, c.id))
+    por_id = {id_de_propia(c): c for c in propias}
+    salida: list[dict[str, Any]] = []
+    vistos: set[str] = set()
+    for e in guardada or []:
+        i = e.get("id") if isinstance(e, dict) else None
+        if not isinstance(i, str) or i in vistos:
+            continue
+        if i in INTEGRADAS:
+            salida.append(_entrada_integrada(i, e.get("visible")))
+        elif i in por_id:
+            visible = bool(e.get("visible", True)) if pedida and "visible" in e else _se_ve(por_id[i])
+            salida.append({"id": i, "visible": visible})
+        else:
+            continue  # una columna propia que ya no existe, o un id desconocido
+        vistos.add(i)
+    faltan = [i for i in INTEGRADAS if i not in vistos]
+    if faltan:
+        lugar = max((k + 1 for k, e in enumerate(salida) if not e["id"].startswith(PREFIJO_PROPIA)), default=0)
+        salida[lugar:lugar] = [_entrada_integrada(i) for i in faltan]
+        vistos.update(faltan)
+    for c in propias:
+        if id_de_propia(c) not in vistos:
+            salida.append({"id": id_de_propia(c), "visible": _se_ve(c)})
+    return salida
+
+
+def vista_de(p: Proyecto) -> list[dict[str, Any]]:
+    """La vista del proyecto lista para mostrar."""
+    return normalizar(p.vista_columnas, p.columnas)
+
+
+def guardar(db: Session, p: Proyecto, entradas: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Guarda el orden y la visibilidad pedidos. Lo que no se nombra queda como estaba (con lista vacía: la vista de siempre en las integradas,
+    y las propias conservan lo suyo). Ids desconocidos se ignoran: la pantalla pudo quedar vieja tras borrar una columna en otra ventana."""
+    pedidas = list(entradas)[:MAX_ENTRADAS]
+    vista = normalizar(pedidas, p.columnas, pedida=True)
+    por_id = {id_de_propia(c): c for c in p.columnas}
+    orden = 0
+    for e in vista:
+        c = por_id.get(e["id"])
+        if c is None:
+            continue
+        orden += 1
+        if c.orden != orden:
+            c.orden = orden
+        if _se_ve(c) != e["visible"]:
+            c.config = {**(c.config or {}), "visible": e["visible"]}  # un dict NUEVO: así SQLAlchemy nota el cambio
+    # De las propias solo se guarda el lugar: si se ven o no lo dice su config.
+    p.vista_columnas = [{"id": e["id"]} if e["id"] in por_id else {"id": e["id"], "visible": e["visible"]} for e in vista]
+    db.commit()
+    return vista_de(p)
+
+
+def intercambiar_propias(p: Proyecto, clave_a: str, clave_b: str) -> None:
+    """Cuando se mueve una columna propia con el servicio antiguo (`columnas.mover`), la vista guardada acompaña el cambio.
+    Sin vista guardada no hay nada que hacer: el orden sale de `orden`."""
+    if not p.vista_columnas:
+        return
+    lista = [dict(e) for e in p.vista_columnas if isinstance(e, dict)]
+    pos = {e.get("id"): k for k, e in enumerate(lista)}
+    a, b = PREFIJO_PROPIA + clave_a, PREFIJO_PROPIA + clave_b
+    if a in pos and b in pos:
+        lista[pos[a]], lista[pos[b]] = lista[pos[b]], lista[pos[a]]
+        p.vista_columnas = lista

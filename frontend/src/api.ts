@@ -3,7 +3,7 @@ import type { ConjuntoColumnas, RupeVerificacion } from './types';
 import type { ActualizacionCotizaciones, CambioEfectivo, CotizacionMoneda, EstadoMonedaProyecto, MonedaDef, PreferenciaMoneda } from './moneda';
 import type {
   AgregarOut, ApuBusquedaOut, CompletarOut, ConfirmacionOut, PreguntasOut, RespuestaOut, BibliotecaOut, CandidatoOut, RecursoBusquedaOut, Confianza, CronogramaIn, CronogramaOut, CronogramaPdfIn, ImportacionBibliotecaOut, ModoRecursos, ProyectoOut, ProyectoResumen, ProyectoNuevo, ProyectoDatos, ApuLibreOut,
-  ModeloCostos, ConfigColumna, FormulaAyuda, FormulaPrueba, TipoColumna, ValorExtra, AjusteIn, AjusteOut, AjusteAplicadoOut, PlanPdfOut, OpcionesPapel, PlantillaOut, ProbarModeloOut, ApuOtraOut, ItemUsoOut, ResultadoBusqueda, TipoBusqueda, ResultadoCopiaOut, CalculoItemOut, VincularAutoOut, UnidadOut, EquivalenciaRecursoOut, GrupoOut, ApuResumenOut, RecursoBibOut, ApuBibDetalleOut, LineaNueva, TipoRecurso, HojaB2Out,
+  ModeloCostos, ColumnaOut, VistaColumna, ConfigColumna, FormulaAyuda, FormulaPrueba, TipoColumna, ValorExtra, AjusteIn, AjusteOut, AjusteAplicadoOut, PlanPdfOut, OpcionesPapel, PlantillaOut, ProbarModeloOut, ApuOtraOut, ItemUsoOut, ResultadoBusqueda, TipoBusqueda, ResultadoCopiaOut, CalculoItemOut, VincularAutoOut, UnidadOut, EquivalenciaRecursoOut, GrupoOut, ApuResumenOut, RecursoBibOut, ApuBibDetalleOut, LineaNueva, TipoRecurso, HojaB2Out,
   ReferenciaAceroOut, PlanillaAceroOut, CuantiaAceroOut, VerificacionAceroOut,
   ResultadoCalculoOut, OpcionesCalculoOut, DatosPliegoOut, RangoBibliotecaOut, ResistenciaOut, OpcionesExtraOut,
   EmpresaIn, EmpresaOut, DisenoDef, DisenoOut, DisenosOut, VistaPreviaIn,
@@ -467,6 +467,9 @@ export const api = {
     pedir<ProyectoOut>(`/proyectos/columnas/${columnaId}`, J('PATCH', d)),
   moverColumna: (columnaId: number, direccion: 'izquierda' | 'derecha') =>
     pedir<ProyectoOut>(`/proyectos/columnas/${columnaId}/mover`, J('POST', { direccion })),
+  /** Orden y visibilidad de las columnas de la tabla (de este proyecto). `[]` = la vista de siempre en las integradas. Responde corto. */
+  guardarVista: (proyectoId: number, columnas: { id: string; visible?: boolean }[]) =>
+    pedir<{ vista_columnas: VistaColumna[]; columnas: ColumnaOut[] }>(`/proyectos/${proyectoId}/vista-columnas`, J('PUT', { columnas })),
   conjuntos: () => pedir<ConjuntoColumnas[]>('/conjuntos-columnas'),
   guardarConjunto: (nombre: string, proyectoId: number) => pedir<ConjuntoColumnas>('/conjuntos-columnas', J('POST', { nombre, proyecto_id: proyectoId })),
   borrarConjunto: (id: number) => pedir<void>(`/conjuntos-columnas/${id}`, J('DELETE')),

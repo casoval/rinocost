@@ -195,8 +195,8 @@
   html .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila):not(:has(.fila-vacia)) {
     grid-template-columns:1.7rem minmax(0,.75fr) minmax(0,1fr) minmax(0,1.1fr) minmax(0,1.35fr); gap:8px 6px; padding:11px 10px 10px;
   }
-  html .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila) > td:nth-child(1) { font-size:.8rem; font-weight:700; padding-top:1px; }
-  html .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila) > td:nth-child(2) { font-size:.98rem; line-height:1.3; }
+  html .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila) > td.col-n { font-size:.8rem; font-weight:700; padding-top:1px; }
+  html .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila) > td.col-desc { font-size:.98rem; line-height:1.3; }
   html .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila) > td[data-et] { padding-top:7px; font-size:.95rem; }
   html .tabla-presupuesto td[data-et]::before { font-size:.66rem; letter-spacing:.04em; margin-bottom:2px; }
   html .tabla-presupuesto td[data-et="Total (Bs)"] { font-weight:700; color:var(--tinta); }

@@ -3,23 +3,26 @@
 @media screen and (min-width:801px) {
 /* La descripción no se aplasta cuando hay columnas propias: la tabla se desplaza hacia el lado dentro de su caja */
 table.con-extras { width:max-content; min-width:100%; }
-table.con-extras > thead > tr > th:nth-child(2) { min-width:300px; }
+table.con-extras > thead > tr > th.col-desc { min-width:300px; }
 
-/* N° y Descripción quedan fijos a la izquierda: al desplazarte hacia las columnas propias sigues viendo de qué ítem es cada fila
-   (como «inmovilizar paneles» en Excel). Las filas de módulo, de detalle y de formulario se desplazan normalmente. */
-table.con-extras > thead > tr > th:nth-child(-n+2),
-table.con-extras > tbody > tr:not(.modulo):not(.detalle):not(.formulario-fila) > td:nth-child(-n+2):not(.fila-vacia) { position:sticky; z-index:2; }
-table.con-extras > thead > tr > th:nth-child(-n+2) { z-index:3; }
-table.con-extras > tbody > tr:not(.modulo):not(.detalle):not(.formulario-fila) > td:nth-child(-n+2):not(.fila-vacia) { background:var(--superficie); }
-table.con-extras > tbody > tr:not(.modulo):not(.detalle):not(.formulario-fila):hover > td:nth-child(-n+2):not(.fila-vacia) { background:color-mix(in srgb, var(--plano-suave) 45%, var(--superficie)); }
-table.con-extras > thead > tr > th:nth-child(1),
-table.con-extras > tbody > tr:not(.modulo):not(.detalle):not(.formulario-fila) > td:nth-child(1):not(.fila-vacia) { left:0; width:64px; min-width:64px; max-width:64px; overflow-wrap:anywhere; }
-table.con-extras > thead > tr > th:nth-child(2),
-table.con-extras > tbody > tr:not(.modulo):not(.detalle):not(.formulario-fila) > td:nth-child(2):not(.fila-vacia) { left:64px; box-shadow:2px 0 0 var(--linea); }
+/* N° y Descripción quedan fijos a la izquierda cuando abren la tabla: al desplazarte hacia las otras columnas sigues viendo de qué ítem es cada fila
+   (como «inmovilizar paneles» en Excel). Cuáles se inmovilizan y a cuántos píxeles lo decide la vista (vistaColumnas.ts → pegadas): clase .pega y `left`.
+   Las filas de módulo, de detalle y de formulario se desplazan normalmente. */
+table.con-extras th.pega, table.con-extras td.pega { position:sticky; z-index:2; }
+table.con-extras th.pega { z-index:3; }
+table.con-extras td.pega { background:var(--superficie); }
+table.con-extras > tbody > tr:hover > td.pega { background:color-mix(in srgb, var(--plano-suave) 45%, var(--superficie)); }
+table.con-extras th.col-n, table.con-extras td.col-n { width:64px; min-width:64px; max-width:64px; overflow-wrap:anywhere; }
+table.con-extras .pega-fin { box-shadow:2px 0 0 var(--linea); }
 }
 
 .barra-columnas { display:flex; justify-content:flex-end; align-items:center; gap:12px; margin:0 0 6px; }
 
+/* Encabezado de las columnas integradas (N°, Precio, Mano de obra…): el título y el menú ⋯ */
+.col-cab { display:flex; align-items:center; justify-content:space-between; gap:4px; }
+th.num .col-cab { flex-direction:row-reverse; }
+th.col-costo { min-width:110px; }
+td.celda-costo { white-space:nowrap; vertical-align:top; }
 th.col-extra { white-space:nowrap; }
 .col-extra-cab { display:flex; align-items:center; justify-content:space-between; gap:4px; }
 th.col-extra.num .col-extra-cab { flex-direction:row-reverse; }
@@ -55,6 +58,17 @@ tfoot tr.pie-extras td.num { font-variant-numeric:tabular-nums; }
 .menu-opcion.peligro { color:var(--error); }
 .menu-opcion.menu-nueva { margin-top:3px; border-top:1px solid var(--linea); border-radius:0 0 5px 5px; font-weight:600; color:var(--plano); }
 
+/* Menú «Columnas»: casilla para ver u ocultar y flechas para ordenar, en el orden real de la tabla */
+.menu-herramientas { display:flex; gap:6px; padding:2px 8px 4px; }
+.menu-columna { display:flex; align-items:center; gap:2px; }
+.menu-columna .menu-opcion { flex:1; min-width:0; }
+.menu-columna .menu-opcion span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.menu-flechas { display:flex; flex:none; }
+.menu-flechas button { all:unset; box-sizing:border-box; cursor:pointer; padding:5px 8px; border-radius:4px; font-size:.7rem; line-height:1; color:var(--tinta-2); }
+.menu-flechas button:hover:not(:disabled), .menu-flechas button:focus-visible { background:var(--plano-suave); color:var(--plano); }
+.menu-flechas button:focus-visible { outline:2px solid var(--plano); outline-offset:-2px; }
+.menu-flechas button:disabled { opacity:.3; cursor:default; }
+
 /* Ventana de crear o editar una columna */
 .form-columna { display:grid; gap:12px; max-width:520px; }
 .form-columna label { display:grid; gap:3px; font-size:.9rem; color:var(--tinta-2); }
@@ -64,10 +78,9 @@ tfoot tr.pie-extras td.num { font-variant-numeric:tabular-nums; }
 
 /* En el teléfono no se inmovilizan: N° y Descripción ocuparían casi toda la pantalla y no se verían las columnas propias */
 @media (max-width:800px) {
-  table.con-extras > thead > tr > th:nth-child(-n+2),
-  table.con-extras > tbody > tr:not(.modulo):not(.detalle):not(.formulario-fila) > td:nth-child(-n+2):not(.fila-vacia),
+  table.con-extras th.pega, table.con-extras td.pega,
   table.con-extras > tbody > tr.modulo > td.modulo-fijo { position:static; box-shadow:none; }
-  table.con-extras > thead > tr > th:nth-child(2) { min-width:220px; }
+  table.con-extras > thead > tr > th.col-desc { min-width:220px; }
   .menu-flotante { max-width:calc(100vw - 16px); }
 }
 
@@ -127,7 +140,8 @@ tfoot td.total-error, tr.modulo td.total-extra.total-error { color:var(--error);
 
 /* En teléfono cada ítem es una tarjeta (ver responsive.css): tus columnas van debajo, cada una con su rótulo. */
 @media (max-width:800px) {
-  .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila) > td.celda-extra[data-et] { grid-column:1 / -1 !important; grid-row:auto !important; }
+  .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila) > td.celda-extra[data-et],
+  .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila) > td.celda-costo[data-et] { grid-column:1 / -1 !important; grid-row:auto !important; }
   .tabla-presupuesto tr.modulo td.total-extra { text-align:left; }
   .tabla-presupuesto tr.modulo td.total-extra:empty, .tabla-presupuesto tfoot td:empty { display:none; }
   .tabla-presupuesto tfoot, .tabla-presupuesto tfoot tr.pie-extras { display:block !important; }

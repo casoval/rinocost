@@ -98,8 +98,9 @@ img, svg, video, canvas { max-width:100%; }
   .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila):not(:has(.fila-vacia)) {
     display:grid; grid-template-columns:2.4rem repeat(4, minmax(0,1fr)); gap:4px 8px; padding:10px 10px 8px; border-bottom:1px solid var(--linea); background:var(--superficie); }
   .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila) > td { padding:0; text-align:left; }
-  .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila) > td:nth-child(1) { grid-column:1; grid-row:1; }
-  .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila) > td:nth-child(2) { grid-column:2 / -1; grid-row:1; }
+  .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila) > td.col-n { grid-column:1; grid-row:1; }
+  .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila) > td.col-desc { grid-column:2 / -1; grid-row:1; }
+  .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila) > td.col-desc:first-child { grid-column:1 / -1; } /* sin N° a la vista, la descripción ocupa todo el ancho */
   .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila) > td[data-et] { grid-row:2; padding-top:6px; border-top:1px dashed var(--linea); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
   .tabla-presupuesto td[data-et]::before { content:attr(data-et); display:block; font-size:.72rem; font-weight:500; color:var(--tinta-2); text-transform:uppercase; letter-spacing:.03em; margin-bottom:1px; }
   .tabla-presupuesto td[data-et="Unidad"] { grid-column:2; }

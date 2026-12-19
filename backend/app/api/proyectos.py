@@ -13,7 +13,7 @@ from ..schemas import (
     ApuLibreOut, ItemMoverIn, MoverIn, ProyectoDuplicarIn, ItemEditIn, ItemNuevoIn, ItemsDeBibliotecaIn, ModuloEditIn, ModuloIn, ProyectoDatosIn, ProyectoNuevoIn,
     ColumnaEditIn, ColumnaMoverIn, ColumnaNuevaIn, ExtrasIn, FormulaAyudaOut, FormulaProbarIn, FormulaProbarOut, PegarExtrasIn,
     AjusteAplicadoOut, AjusteIn, AjusteOut, PlanPdfOut, AgregarDesdeApuIn, AgregarOut, CompletarOut, OmitirIn, PreguntasOut, RespuestaIn, RespuestaOut, AgregarRecursoIn, ApuBusquedaOut, CandidatoOut, RecursoBusquedaOut, CronogramaIn, CronogramaOut, CronogramaPdfIn, ExportarIn, LineaEditIn, LineaNuevaIn, LineaRestablecerIn, PrecioIn, PrecioRecursoIn, ProyectoOut, CodigoSicoesIn, NumeracionIn, LlevarABibliotecaIn, ProyectoResumen, VincularAutoIn,
-    VincularAutoOut, VincularIn,
+    VincularAutoOut, VincularIn, VistaColumnaOut, VistaColumnasIn, VistaColumnasOut,
 )
 from ..exportadores.excel import exportar_xlsx
 from ..exportadores.moneda_doc import convertir_item_solo, convertir_proyecto
@@ -24,6 +24,7 @@ from ..exportadores.pdf_cronograma import exportar_cronograma_pdf, extra_superio
 from ..services import ajuste as ajuste_srv
 from ..services import configuracion as config_srv
 from ..services import columnas as columnas_srv
+from ..services import vista_columnas as vista_srv
 from ..services import costos as costos_srv
 from ..services import apu as apu_srv
 from ..services import busqueda as busqueda_srv
@@ -475,6 +476,15 @@ def editar_columna(columna_id: int, datos: ColumnaEditIn, db: Session = Depends(
 def mover_columna(columna_id: int, datos: ColumnaMoverIn, db: Session = Depends(get_db)):
     proyecto_id = _convertir_errores(lambda: columnas_srv.mover(db, columna_id, datos.direccion))
     return srv.a_proyecto_out(db.get(Proyecto, proyecto_id))
+
+
+@router.put("/{proyecto_id}/vista-columnas", response_model=VistaColumnasOut)
+def guardar_vista_columnas(proyecto_id: int, datos: VistaColumnasIn, db: Session = Depends(get_db)):
+    """Qué columnas de la tabla se ven y en qué orden (integradas y propias, todas en una lista). Es de este proyecto.
+    Lista vacía: vuelve la vista de siempre en las integradas. Responde corto: solo la vista y las columnas propias."""
+    proyecto = _o_404(db, proyecto_id)
+    vista = vista_srv.guardar(db, proyecto, [e.model_dump(exclude_unset=True) for e in datos.columnas])
+    return VistaColumnasOut(vista_columnas=[VistaColumnaOut(**e) for e in vista], columnas=srv.columnas_out(proyecto))
 
 
 @router.delete("/columnas/{columna_id}", response_model=ProyectoOut)

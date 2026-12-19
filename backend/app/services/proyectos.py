@@ -16,11 +16,12 @@ from ..importers.b1_parser import ResultadoB1, normalizar_unidad, parse_cantidad
 from ..importers.spec_parser import ResultadoEspecificaciones, cruzar_con_b1
 from ..schemas import (CambioItemOut, NumeracionIn, 
     AlertaOut, ApuProyectoOut, ColumnaOut, DatoTecnicoOut, DesgloseOut, ItemOut, LineaApuOut, ModuloOut, ProyectoOut, ProyectoResumen,
-    RequisitoOut, ResumenConfianzaOut,
+    RequisitoOut, ResumenConfianzaOut, VistaColumnaOut,
 )
 from .apu import recursos_del_proyecto
 from .bibliotecas import costo_apu
 from . import columnas as columnas_srv
+from . import vista_columnas as vista_srv
 from . import formulas as fm
 from . import costos as costos_srv
 from . import monedas as monedas_srv
@@ -44,19 +45,48 @@ def _txt(valor) -> Optional[str]:
     return None if valor is None else format(Decimal(valor).normalize(), "f")
 
 
-def _apu_out(apu) -> Optional[ApuProyectoOut]:
+_SIN_CALCULAR = object()
+CLAVES_COSTO = ("materiales", "mano_obra", "equipo", "directo")
+
+
+def _resultado_apu(apu):
+    """El cálculo del APU con el modelo de costos del proyecto (None si no hay APU o está incompleto). Se hace UNA vez por ítem."""
+    if apu is None:
+        return None
+    return costos_srv.calcular_apu(
+        costos_srv.modelo_del_proyecto(apu.proyecto),
+        [LineaApuNueva(l.tipo, l.descripcion, l.unidad, None if l.cantidad is None else Decimal(l.cantidad),
+                       None if l.precio_unitario is None else Decimal(l.precio_unitario), l.origen_dato,
+                       l.origen_rendimiento, l.requerido_por_pliego, l.estado) for l in apu.lineas],
+    )
+
+
+def _costos_de_item(cantidad, res) -> tuple[Optional[dict], Optional[dict]]:
+    """(unitarios, parciales) para las columnas de costos de la tabla. Salen del mismo cálculo que la hoja B-2 (mismos redondeos de línea).
+    El costo directo parcial es la SUMA de los tres parciales ya redondeados: lo que se ve en la fila cuadra al centavo."""
+    if res is None:
+        return None, None
+    d = res.directos
+    unit = {"materiales": d["material"], "mano_obra": d["mano_obra"], "equipo": d["equipo"]}
+    unit["directo"] = sum(unit.values(), Decimal(0))
+    unitarios = {k: _dos(v) for k, v in unit.items()}
+    if cantidad is None:
+        return unitarios, None
+    q = Decimal(cantidad)
+    parc = {k: _redondear(q * unit[k]) for k in ("materiales", "mano_obra", "equipo")}
+    parc["directo"] = sum(parc.values(), Decimal(0))
+    return unitarios, {k: _dos(v) for k, v in parc.items()}
+
+
+def _apu_out(apu, res=_SIN_CALCULAR) -> Optional[ApuProyectoOut]:
     if apu is None:
         return None
     origen_apu = origen_mod.nombre_apu_origen(apu)
     origen_bib = origen_mod.biblioteca_del_apu(apu)
     pendientes = sum(1 for l in apu.lineas if l.cantidad is None or l.precio_unitario is None)
     costo = costo_apu(apu)
-    res = costos_srv.calcular_apu(
-        costos_srv.modelo_del_proyecto(apu.proyecto),
-        [LineaApuNueva(l.tipo, l.descripcion, l.unidad, None if l.cantidad is None else Decimal(l.cantidad),
-                       None if l.precio_unitario is None else Decimal(l.precio_unitario), l.origen_dato,
-                       l.origen_rendimiento, l.requerido_por_pliego, l.estado) for l in apu.lineas],
-    )
+    if res is _SIN_CALCULAR:
+        res = _resultado_apu(apu)
     desglose = None if res is None else [
         DesgloseOut(codigo=l.codigo, etiqueta=l.etiqueta, porcentaje=None if l.porcentaje is None else _txt(l.porcentaje),
                     valor=_dos(l.valor)) for l in res.lineas]
@@ -185,6 +215,8 @@ def variables_item(it: Item, usadas: set[str]) -> dict:
 def a_item_out(it: Item) -> ItemOut:
     """Un ítem listo para la API. Se usa también solo (hoja B-2 y PDF de un ítem) para no armar el proyecto entero."""
     t = total_item(it)
+    res = _resultado_apu(it.apu)
+    unitarios, parciales = _costos_de_item(it.cantidad, res)
     return ItemOut(
         id=it.id, numero=it.numero, codigo=it.codigo, original=it.original, codigo_interno=it.codigo_interno, descripcion=it.descripcion, unidad=it.unidad,
         unidad_normalizada=it.unidad_normalizada,
@@ -203,9 +235,9 @@ def a_item_out(it: Item) -> ItemOut:
             DatoTecnicoOut(tipo=d.tipo, valor=d.valor, fragmento=d.fragmento, pagina=d.pagina)
             for d in it.datos_tecnicos
         ],
-        apu=_apu_out(it.apu), vinculo_confianza=it.vinculo_confianza,
+        apu=_apu_out(it.apu, res), vinculo_confianza=it.vinculo_confianza,
         vinculo_confirmado=it.vinculo_confirmado, semaforo=semaforo_item(it), origen=it.origen or "b1",
-        extras=dict(it.extras or {}),
+        extras=dict(it.extras or {}), costos_unitarios=unitarios, costos_parciales=parciales,
     )
 
 
@@ -258,6 +290,24 @@ def codigo_de_modulo(ejemplo: str, n: int, guardado: str) -> str:
     return f"{m[1]}{n:0{ancho}d}"
 
 
+def _sumar_costos(acumulado: dict, parciales: Optional[dict]) -> None:
+    for k, v in (parciales or {}).items():
+        acumulado[k] = acumulado.get(k, Decimal(0)) + Decimal(v)
+
+
+def _totales_costos(acumulado: dict) -> dict[str, str]:
+    return {k: _dos(v) for k, v in acumulado.items()}  # {} si ningún ítem tiene APU completo y cantidad
+
+
+def _a_columnas_out(columnas, usos) -> list[ColumnaOut]:
+    return [ColumnaOut(id=c.id, clave=c.clave, titulo=c.titulo, tipo=c.tipo, orden=c.orden, config=c.config, en_uso=usos[c.clave]) for c in columnas]
+
+
+def columnas_out(p: Proyecto) -> list[ColumnaOut]:
+    """Las columnas propias del proyecto, en su orden (para respuestas cortas que no arman el proyecto entero)."""
+    return _a_columnas_out(sorted(p.columnas, key=lambda c: (c.orden, c.id)), columnas_srv.usos(p))
+
+
 def a_proyecto_out(p: Proyecto) -> ProyectoOut:
     with origen_mod.memoria():  # cada texto de origen se calcula una sola vez (ver origen.py)
         return _a_proyecto_out(p)
@@ -270,8 +320,10 @@ def _a_proyecto_out(p: Proyecto) -> ProyectoOut:
     columnas = sorted(p.columnas, key=lambda c: (c.orden, c.id))  # ordenadas aquí: la lista en memoria puede traer el orden anterior a un cambio
     calc = columnas_srv.calcular(p, columnas, variables_item)  # resultados de las columnas fórmula ({} si no hay)
     conf = NumeracionIn(**(p.numeracion or {}))
+    costos_proyecto: dict = {}
     for n_mod, m in enumerate(p.modulos, start=1):
         items, total_m, con_m = [], Decimal("0"), 0
+        costos_m: dict = {}
         for n_it, it in enumerate(m.items, start=1):
             t = total_item(it)
             if t is not None:
@@ -281,13 +333,16 @@ def _a_proyecto_out(p: Proyecto) -> ProyectoOut:
             salida = a_item_out(it)
             salida.etiqueta = f"{n_mod}.{n_it}" if conf.items == "por_modulo" else str(it.numero)
             salida.calculados = {clave: fm.a_json(v) for clave, v in calc.get(it.id, {}).items()}
+            _sumar_costos(costos_m, salida.costos_parciales)
             items.append(salida)
         modulos.append(
             ModuloOut(nombre_original=m.nombre_original, id=m.id, codigo=codigo_de_modulo(conf.modulo, n_mod, m.codigo), nombre=m.nombre, orden=m.orden, items=items,
                       total=_dos(total_m) or "0.00", items_con_precio=con_m,
                       editable=not any(it.bloqueado for it in m.items),
-                      totales_extras=columnas_srv.totales(list(m.items), columnas, calc))
+                      totales_extras=columnas_srv.totales(list(m.items), columnas, calc), totales_costos=_totales_costos(costos_m))
         )
+        for k, v in costos_m.items():
+            costos_proyecto[k] = costos_proyecto.get(k, Decimal(0)) + v
         total += total_m
         n_items += len(items)
         con_precio += con_m
@@ -304,9 +359,10 @@ def _a_proyecto_out(p: Proyecto) -> ProyectoOut:
         recursos=recursos_del_proyecto(p), resumen_confianza=resumen_confianza(p), es_plantilla=bool(p.es_plantilla),
         precio_referencial=_dos(None if p.precio_referencial is None else Decimal(p.precio_referencial)),
         modalidad=p.modalidad or "fisica", cuce=p.cuce,
-        columnas=[ColumnaOut(id=c.id, clave=c.clave, titulo=c.titulo, tipo=c.tipo, orden=c.orden, config=c.config, en_uso=usos[c.clave])
-                  for c in columnas],
+        columnas=_a_columnas_out(columnas, usos),
         totales_extras=columnas_srv.totales([it for m in p.modulos for it in m.items], columnas, calc),
+        totales_costos=_totales_costos(costos_proyecto),
+        vista_columnas=[VistaColumnaOut(**e) for e in vista_srv.vista_de(p)],
         **_campos_moneda(p),
     )
 

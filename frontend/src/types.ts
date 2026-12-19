@@ -132,6 +132,9 @@ export interface ItemOut {
   origen: 'b1' | 'manual' | 'biblioteca'; // solo los que no son del B-1 se pueden editar
   extras?: Record<string, ValorExtra>; // valores de las columnas propias del proyecto, por clave de columna
   calculados?: Record<string, ValorCalculado>; // resultado de las columnas fórmula, por clave de columna
+  /** Costos del APU para las columnas de costos de la tabla; null si el ítem no tiene un APU completo (nunca se inventa un número). */
+  costos_unitarios?: CostosItem | null; // por unidad del ítem
+  costos_parciales?: CostosItem | null; // por unidad × cantidad (null también si falta la cantidad)
 }
 
 /** Valor de una celda de columna propia: texto (también número y fecha ISO, tal como los guarda la API), true (casilla marcada) o ausente. */
@@ -162,6 +165,12 @@ export type ColorRegla = 'rojo' | 'naranja' | 'amarillo' | 'verde' | 'azul' | 'g
 export type OpRegla = 'mayor' | 'menor' | 'igual' | 'entre' | 'contiene' | 'vacio' | 'no_vacio';
 export interface ReglaColor { op: OpRegla; color: ColorRegla; valor?: string; valor2?: string }
 export interface ConjuntoColumnas { id: number; nombre: string; creado_en: string; columnas: string[] }
+
+/** Costos de un ítem según su APU, en bolivianos (texto decimal con 2 decimales). */
+export interface CostosItem { materiales: string; mano_obra: string; equipo: string; directo: string }
+
+/** Una columna de la tabla en la vista del proyecto: su id (de las integradas, o «x:<clave>» de una propia) y si se ve. El orden de la lista es el de la tabla. */
+export interface VistaColumna { id: string; visible: boolean }
 
 /** Columna propia del presupuesto: auxiliar, no entra en ningún precio ni total. */
 export interface ColumnaOut {
@@ -199,6 +208,7 @@ export interface ModuloOut {
   items_con_precio: number;
   editable: boolean; // ningún ítem viene del B-1: se puede renombrar y borrar
   totales_extras?: Record<string, TotalValor>; // suma o promedio por columna propia numérica o fórmula que lo pide
+  totales_costos?: Partial<CostosItem>; // suma de los costos parciales de sus ítems (los que tienen APU completo)
 }
 
 export interface AlertaOut {
@@ -237,6 +247,8 @@ export interface ProyectoOut {
   cuce?: string | null;
   columnas?: ColumnaOut[];
   totales_extras?: Record<string, TotalValor>;
+  totales_costos?: Partial<CostosItem>;
+  vista_columnas?: VistaColumna[]; // todas las columnas de la tabla, en orden, con si se ven
   // Moneda del proyecto: los montos que entrega la API siguen en bolivianos y la pantalla los convierte con `tc_valor` (congelado).
   moneda?: string;
   tc_valor?: string | null;

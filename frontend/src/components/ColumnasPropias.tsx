@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { esCalculada, esNumerica, TIPOS_COLUMNA, tipoCompatible } from '../columnas';
 import type { ColumnaOut, ConfigColumna, ReglaColor, TipoColumna, TotalColumna } from '../types';
@@ -8,6 +8,7 @@ import { FiltroColumna } from './FiltroColumna';
 import { operadoresDe } from '../reglas';
 import { filtroActivo, type Filtro, type Orden } from '../vista';
 import { Ventana } from './Ventana';
+import type { ColTabla, Integrada } from '../vistaColumnas';
 import './columnas.css';
 
 export const ANCHO_DEFECTO: Record<TipoColumna, number> = {
@@ -69,36 +70,56 @@ function MenuFlotante({ ancla, onCerrar, alinear = 'izquierda', children }: {
 // ---- Menú «Columnas» de la barra del presupuesto -------------------------------------------------------------------------------------
 
 interface MenuColumnasProps {
-  columnas: ColumnaOut[];
+  todas: ColTabla[]; // todas las columnas (también las ocultas) en el orden de la tabla
   ocupado: boolean;
   onNueva: () => void;
   onConjuntos: () => void;
-  onVisible: (c: ColumnaOut, visible: boolean) => void;
+  onAlternar: (id: string, visible: boolean) => void;
+  onIntercambiar: (id: string, direccion: 'arriba' | 'abajo') => void;
+  onMostrarTodas: () => void;
+  onRestablecer: () => void;
 }
 
-/** Botón «Columnas»: muestra u oculta cada columna propia y crea una nueva. */
-export function MenuColumnas({ columnas, ocupado, onNueva, onConjuntos, onVisible }: MenuColumnasProps) {
+const tituloDe = (c: ColTabla) => (c.propia ? c.col.titulo : c.def.titulo);
+
+/** Botón «Columnas»: elige cuáles se ven y en qué orden (las del presupuesto, las de costos y las tuyas), y crea una nueva. Vale para este proyecto. */
+export function MenuColumnas({ todas, ocupado, onNueva, onConjuntos, onAlternar, onIntercambiar, onMostrarTodas, onRestablecer }: MenuColumnasProps) {
   const [abierto, setAbierto] = useState(false);
   const boton = useRef<HTMLButtonElement>(null);
   const cerrar = useCallback(() => setAbierto(false), []);
-  const mostradas = columnas.filter((c) => c.config.visible !== false).length;
+  const mostradas = todas.filter((c) => c.visible).length;
   return (
     <>
       <button ref={boton} type="button" className="boton" aria-haspopup="menu" aria-expanded={abierto}
-              title="Agrega tus propias columnas al presupuesto: observaciones, proveedor, cálculos auxiliares…"
+              title="Elige qué columnas ver y en qué orden: mano de obra, materiales, costos parciales, las tuyas…"
               onClick={() => setAbierto((a) => !a)}>
-        Columnas{columnas.length > 0 ? ` (${mostradas}/${columnas.length})` : ''} ▾
+        Columnas ({mostradas}/{todas.length}) ▾
       </button>
       {abierto && (
         <MenuFlotante ancla={boton} onCerrar={cerrar}>
-          <p className="menu-nota">Tus columnas son auxiliares: no cambian ningún precio ni total, y no salen en el Formulario B-1.</p>
-          {columnas.length === 0 && <p className="menu-nota tenue">Todavía no tienes ninguna.</p>}
-          {columnas.map((c) => (
-            <label key={c.id} className="menu-opcion" role="menuitemcheckbox" aria-checked={c.config.visible !== false}>
-              <input type="checkbox" checked={c.config.visible !== false} disabled={ocupado} onChange={(e) => onVisible(c, e.target.checked)} />
-              <span>{c.titulo}</span>
-            </label>
-          ))}
+          <p className="menu-nota">Marca las que quieres ver y usa ▲ ▼ para ordenarlas. Vale para este proyecto. Tus columnas son auxiliares: no cambian ningún precio ni total, y no salen en el Formulario B-1.</p>
+          <div className="menu-herramientas">
+            <button type="button" role="menuitem" className="boton chico" disabled={ocupado} onClick={onMostrarTodas}>Mostrar todas</button>
+            <button type="button" role="menuitem" className="boton chico" disabled={ocupado} title="Las seis de siempre, sin las de costos. Tus columnas no se tocan."
+                    onClick={onRestablecer}>Restablecer</button>
+          </div>
+          <hr />
+          {todas.map((c, i) => {
+            const titulo = tituloDe(c);
+            const fija = !c.propia && !c.def.ocultable;
+            return (
+              <div key={c.id} className="menu-columna">
+                <label className="menu-opcion" role="menuitemcheckbox" aria-checked={c.visible} title={c.propia ? 'Columna tuya' : c.def.ayuda}>
+                  <input type="checkbox" checked={c.visible} disabled={ocupado || fija} onChange={(e) => onAlternar(c.id, e.target.checked)} />
+                  <span>{titulo}</span>
+                </label>
+                <span className="menu-flechas">
+                  <button type="button" role="menuitem" aria-label={`Subir ${titulo}`} title="Subir un lugar" disabled={ocupado || i === 0} onClick={() => onIntercambiar(c.id, 'arriba')}>▲</button>
+                  <button type="button" role="menuitem" aria-label={`Bajar ${titulo}`} title="Bajar un lugar" disabled={ocupado || i === todas.length - 1} onClick={() => onIntercambiar(c.id, 'abajo')}>▼</button>
+                </span>
+              </div>
+            );
+          })}
           <button type="button" role="menuitem" className="menu-opcion menu-nueva" disabled={ocupado} onClick={() => { cerrar(); onNueva(); }}>＋ Nueva columna…</button>
           <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado} onClick={() => { cerrar(); onConjuntos(); }}>Conjuntos guardados…</button>
         </MenuFlotante>
@@ -152,6 +173,45 @@ export function EncabezadoColumna({ columna, primera, ultima, ocupado, onEditar,
           <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado} onClick={accion(onOcultar)}>Ocultar columna</button>
           <hr />
           <button type="button" role="menuitem" className="menu-opcion peligro" disabled={ocupado} onClick={accion(onBorrar)}>Borrar columna…</button>
+        </MenuFlotante>
+      )}
+    </th>
+  );
+}
+
+// ---- Encabezado de una columna integrada (N°, Unidad, Precio, Mano de obra…) ---------------------------------------------------------
+
+interface EncabezadoIntegradaProps {
+  def: Integrada;
+  titulo: string; // el rótulo tal como se muestra (el Total lleva el símbolo de la moneda)
+  primera: boolean;
+  ultima: boolean;
+  ocupado: boolean;
+  onMover: (direccion: 'izquierda' | 'derecha') => void;
+  onOcultar: () => void;
+  className?: string;
+  style?: CSSProperties;
+}
+
+/** Encabezado de una columna que trae la aplicación: lleva un menú para moverla u ocultarla (no se edita ni se borra). */
+export function EncabezadoIntegrada({ def, titulo, primera, ultima, ocupado, onMover, onOcultar, className, style }: EncabezadoIntegradaProps) {
+  const [abierto, setAbierto] = useState(false);
+  const boton = useRef<HTMLButtonElement>(null);
+  const cerrar = useCallback(() => setAbierto(false), []);
+  const accion = (f: () => void) => () => { cerrar(); f(); };
+  return (
+    <th className={`${def.numerica ? 'num ' : ''}${def.grupo !== 'presupuesto' ? 'col-costo ' : ''}${className ?? ''}`.trim()} style={style} title={def.ayuda}>
+      <div className="col-cab">
+        <span className="col-extra-titulo">{titulo}</span>
+        <button ref={boton} type="button" className="col-menu-boton" aria-haspopup="menu" aria-expanded={abierto}
+                aria-label={`Opciones de la columna ${def.titulo}`} onClick={() => setAbierto((a) => !a)}>⋯</button>
+      </div>
+      {abierto && (
+        <MenuFlotante ancla={boton} onCerrar={cerrar} alinear="derecha">
+          <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado || primera} onClick={accion(() => onMover('izquierda'))}>← Mover a la izquierda</button>
+          <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado || ultima} onClick={accion(() => onMover('derecha'))}>Mover a la derecha →</button>
+          <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado || !def.ocultable} onClick={accion(onOcultar)}>Ocultar columna</button>
+          {!def.ocultable && <p className="menu-nota tenue">Esta columna siempre se ve: ahí están las acciones de cada ítem.</p>}
         </MenuFlotante>
       )}
     </th>
