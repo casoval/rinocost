@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { api } from '../api';
+import { api, type UsuarioActual } from '../api';
 import { enlaces } from '../ruta';
 import type { PublicacionTarjeta, ResumenComunidad } from '../tiposComunidad';
+import { Acceso } from './Acceso';
 import { TarjetaPublicacion } from './TarjetaPublicacion';
 import './portada.css';
 
@@ -25,7 +26,7 @@ const PASOS = [
 ];
 
 /** Página principal de RinoCost: qué ofrece, en corto, y una muestra de lo que comparte la comunidad. */
-export function Portada() {
+export function Portada({ onEntra, aviso, alRecuperar }: { onEntra?: (u: UsuarioActual) => void; aviso?: string; alRecuperar?: (correo: string) => void } = {}) {
   const [resumen, setResumen] = useState<ResumenComunidad | null>(null);
   const [destacadas, setDestacadas] = useState<PublicacionTarjeta[] | null>(null);
   useEffect(() => {
@@ -36,7 +37,8 @@ export function Portada() {
   return (
     <>
       <section className="pt-hero" aria-labelledby="t-hero">
-        <div className="pt-contenedor">
+        <div className="pt-contenedor pt-hero-rejilla">
+          <div className="pt-hero-texto">
           <p className="pt-etiqueta">Presupuestos de obra · hecho para Bolivia</p>
           <h1 id="t-hero">Presupuesta, planifica y ahorra tiempo en cada obra.</h1>
           <p className="pt-sub">RinoCost convierte la convocatoria en un presupuesto claro, con precios que puedes explicar y una comunidad que comparte lo que ya funcionó.</p>
@@ -44,6 +46,8 @@ export function Portada() {
             <a className="boton primario pt-grande" href={enlaces.registro}>Crear cuenta gratis</a>
             <a className="boton pt-grande" href={enlaces.comunidad}>Ver la comunidad</a>
           </div>
+          </div>
+          {onEntra && <Acceso incrustado onEntra={onEntra} aviso={aviso} alRecuperar={alRecuperar} />}
         </div>
       </section>
 

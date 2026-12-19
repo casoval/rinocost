@@ -1,10 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, mensajeDe, type UsuarioActual } from '../api';
 import logoClaro from '../assets/logo-claro.png';
+import { enlaces } from '../ruta';
 import { RecuperarClave } from './RecuperarClave';
 import './acceso.css';
 
-interface Props { onEntra: (u: UsuarioActual) => void; aviso?: string; modoInicial?: 'entrar' | 'crear' }
+interface Props {
+  onEntra: (u: UsuarioActual) => void; aviso?: string; modoInicial?: 'entrar' | 'crear';
+  /** Dentro de la portada: solo la tarjeta de «Iniciar sesión» (sin fondo ni logo). Crear cuenta lleva a su página y recuperar la contraseña la abre `alRecuperar`. */
+  incrustado?: boolean; alRecuperar?: (correo: string) => void;
+}
 
 const LARGO_CODIGO = 6;
 const soloDigitos = (t: string) => t.replace(/\D/g, '').slice(0, LARGO_CODIGO);
@@ -14,7 +19,7 @@ const soloDigitos = (t: string) => t.replace(/\D/g, '').slice(0, LARGO_CODIGO);
  * Crear una cuenta lleva dos pasos: (1) nombres, correo y contraseña, y (2) el código de 6 dígitos que llega a ese correo. La cuenta recién
  * existe al escribir el código bien; después la app pide el resto de los datos personales (`CompletarPerfil`).
  */
-export function Acceso({ onEntra, aviso, modoInicial = 'entrar' }: Props) {
+export function Acceso({ onEntra, aviso, modoInicial = 'entrar', incrustado = false, alRecuperar }: Props) {
   const [modo, setModo] = useState<'entrar' | 'crear' | 'recuperar'>(modoInicial);
   const [paso, setPaso] = useState<'cuenta' | 'codigo'>('cuenta');
   const [correo, setCorreo] = useState('');
@@ -109,11 +114,12 @@ export function Acceso({ onEntra, aviso, modoInicial = 'entrar' }: Props) {
   if (modo === 'recuperar') return <RecuperarClave correoInicial={correo} onEntra={onEntra} alVolver={() => { setModo('entrar'); setError(''); setInfo(''); }} />;
   const enCodigo = modo === 'crear' && paso === 'codigo';
 
-  return (
-    <div className="acceso-fondo">
-      <main className="acceso-tarjeta">
-        <img className="acceso-logo" src={logoClaro} alt="RinoCost: presupuesta, planifica, ahorra" width={260} />
-        <h1>{modo === 'entrar' ? 'Iniciar sesión' : enCodigo ? 'Revisa tu correo' : 'Crear cuenta'}</h1>
+  const titulo = modo === 'entrar' ? 'Iniciar sesión' : enCodigo ? 'Revisa tu correo' : 'Crear cuenta';
+  const Raiz = incrustado ? 'section' : 'main';
+  const tarjeta = (
+      <Raiz className={incrustado ? 'acceso-tarjeta acceso-incrustado' : 'acceso-tarjeta'} id={incrustado ? 'acceso-rapido' : undefined} aria-label={incrustado ? 'Iniciar sesión' : undefined}>
+        {!incrustado && <img className="acceso-logo" src={logoClaro} alt="RinoCost: presupuesta, planifica, ahorra" width={260} />}
+        {incrustado ? <h2>{titulo}</h2> : <h1>{titulo}</h1>}
         {aviso && !error && !enCodigo && <p className="acceso-aviso" role="status">{aviso}</p>}
 
         {enCodigo ? (
@@ -164,16 +170,18 @@ export function Acceso({ onEntra, aviso, modoInicial = 'entrar' }: Props) {
               {enviando ? 'Un momento…' : modo === 'entrar' ? 'Entrar' : 'Continuar'}
             </button>
             {modo === 'crear' && <button type="button" className="acceso-cambio" onClick={yaTengoUnCodigo}>Ya tengo un código</button>}
-            {modo === 'entrar' && <button type="button" className="acceso-cambio" onClick={() => { setModo('recuperar'); setError(''); }}>¿Olvidaste tu contraseña?</button>}
+            {modo === 'entrar' && <button type="button" className="acceso-cambio" onClick={() => { setError(''); if (alRecuperar) alRecuperar(correo); else setModo('recuperar'); }}>¿Olvidaste tu contraseña?</button>}
           </form>
         )}
 
-        {!enCodigo && (
-          <button type="button" className="acceso-cambio" onClick={cambiarModo}>
-            {modo === 'entrar' ? '¿No tienes cuenta? Créala' : '¿Ya tienes cuenta? Inicia sesión'}
-          </button>
-        )}
-      </main>
-    </div>
+        {!enCodigo && (incrustado
+          ? <a className="acceso-cambio" href={enlaces.registro}>¿No tienes cuenta? Créala</a>
+          : (
+            <button type="button" className="acceso-cambio" onClick={cambiarModo}>
+              {modo === 'entrar' ? '¿No tienes cuenta? Créala' : '¿Ya tienes cuenta? Inicia sesión'}
+            </button>
+          ))}
+      </Raiz>
   );
+  return incrustado ? tarjeta : <div className="acceso-fondo">{tarjeta}</div>;
 }

@@ -30,6 +30,13 @@
 .pt-cta { display:flex; gap:12px; flex-wrap:wrap; }
 .pt-grande { padding:11px 22px; font-size:1.05rem; text-decoration:none; display:inline-block; }
 
+/* Portada con el acceso al lado: texto a la izquierda, tarjeta de «Iniciar sesión» a la derecha (debajo del texto en pantallas angostas). */
+.pt-hero-rejilla { display:grid; gap:32px; align-items:center; grid-template-columns:minmax(0,1fr) 380px; }
+.pt-hero-rejilla:not(:has(.acceso-incrustado)) { grid-template-columns:minmax(0,1fr); }
+.pt-hero-rejilla .acceso-incrustado { justify-self:end; box-shadow:0 6px 24px rgba(0,0,0,.08); }
+.acceso-incrustado h2 { margin:0; font-size:1.25rem; text-align:center; }
+@media (max-width:900px) { .pt-hero-rejilla { grid-template-columns:minmax(0,1fr); } .pt-hero-rejilla .acceso-incrustado { justify-self:stretch; max-width:none; } }
+
 .pt-seccion { padding:44px 0; }
 .pt-seccion.alterna { background:var(--superficie); border-block:1px solid var(--linea); }
 .pt-seccion h2 { margin:0 0 20px; font-size:1.55rem; }

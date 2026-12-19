@@ -46,6 +46,19 @@ describe('campo de celular', () => {
   });
 });
 
+describe('acceso incrustado en la portada', () => {
+  it('muestra solo la tarjeta de iniciar sesión, sin fondo de página completa ni logo', () => {
+    const html = renderToStaticMarkup(<Acceso incrustado onEntra={() => {}} />);
+    expect(html).toContain('id="acceso-rapido"');
+    expect(html).toContain('Iniciar sesión');
+    expect(html).toContain('Contraseña');
+    expect(html).toContain('href="#/registro"');
+    expect(html).not.toContain('acceso-fondo');
+    expect(html).not.toContain('acceso-logo');
+    expect(html).not.toContain('<h1');
+  });
+});
+
 describe('pantalla de acceso', () => {
   it('iniciar sesión pide solo correo y contraseña', () => {
     const html = renderToStaticMarkup(<Acceso onEntra={() => {}} />);
