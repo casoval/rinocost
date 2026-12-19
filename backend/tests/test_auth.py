@@ -142,6 +142,31 @@ class TestRegistroYLogin(_Base):
 
 
 class TestSesiones(_Base):
+    def test_sesion_unica_el_segundo_dispositivo_cierra_el_primero(self):
+        self.registrar()
+        segundo = TestClient(app)
+        self.assertEqual(segundo.post("/auth/login", json={"correo": "ana@ejemplo.bo", "clave": CLAVE}).status_code, 200)
+        self.assertEqual(segundo.get("/auth/yo").status_code, 200)
+        self.assertEqual(self.c.get("/auth/yo").status_code, 401)  # el primer dispositivo quedó fuera
+
+    def test_sesion_unica_no_toca_a_otras_personas(self):
+        self.registrar()
+        otra = TestClient(app)
+        self.registrar("beto@ejemplo.bo", "Beto", cliente=otra)
+        self.assertEqual(self.c.get("/auth/yo").status_code, 200)
+        self.assertEqual(otra.get("/auth/yo").status_code, 200)
+
+    def test_sesion_unica_se_puede_apagar(self):
+        os.environ["SESION_UNICA"] = "0"
+        try:
+            self.registrar()
+            segundo = TestClient(app)
+            self.assertEqual(segundo.post("/auth/login", json={"correo": "ana@ejemplo.bo", "clave": CLAVE}).status_code, 200)
+            self.assertEqual(self.c.get("/auth/yo").status_code, 200)
+            self.assertEqual(segundo.get("/auth/yo").status_code, 200)
+        finally:
+            del os.environ["SESION_UNICA"]
+
     def test_logout_revoca_el_token(self):
         self.registrar()
         token = self.c.cookies.get("rc_sesion")
@@ -173,6 +198,8 @@ class TestSesiones(_Base):
             self.assertEqual(len(s.token_hash), 64)
 
     def test_cambiar_clave_cierra_las_otras_sesiones(self):
+        os.environ["SESION_UNICA"] = "0"  # esta prueba necesita dos sesiones abiertas a la vez
+        self.addCleanup(os.environ.pop, "SESION_UNICA", None)
         self.registrar()
         otro = TestClient(app)
         otro.post("/auth/login", json={"correo": "ana@ejemplo.bo", "clave": CLAVE})

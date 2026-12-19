@@ -553,7 +553,7 @@ servidor por SSH como `root`. **Pega un bloque a la vez y espera a que termine**
 
 **Archivo `.env` del servidor** (`/opt/rinocost/app/backend/.env`, **no está en git**; no pegar su contenido en chats ni tickets):
 `DATABASE_URL=postgresql+psycopg://rinocost:…@localhost:5432/rinocost` · `AUTO_CREATE_DB=0` · `COOKIE_SECURE=1`. Opcionales:
-`REGISTRO_ABIERTO=0` (cierra el registro público; por defecto está abierto), `SESION_DIAS`, `IFC_MAX_MB`, `IFC_MAX_ELEMENTOS`,
+`REGISTRO_ABIERTO=0` (cierra el registro público; por defecto está abierto), `SESION_DIAS`, `SESION_UNICA=0` (por defecto cada cuenta tiene una sola sesión a la vez), `IFC_MAX_MB`, `IFC_MAX_ELEMENTOS`,
 `IFC_IMPORTACIONES_SIMULTANEAS`. **Para que se pueda registrar gente hace falta el correo:** `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` y
 `CORREO_REMITENTE` (todas explicadas en `backend/.env.example`); sin ellas, con `COOKIE_SECURE=1` el registro responde «falta configurar el envío de correos».
 Tras cambiar el `.env`: `systemctl restart rinocost`.

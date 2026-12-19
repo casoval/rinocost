@@ -15,6 +15,11 @@ def dias_de_sesion() -> int:
         return 30
 
 
+def sesion_unica() -> bool:
+    """Una sola sesión por persona: al iniciar sesión en un dispositivo se cierran las demás. SESION_UNICA=0 permite varios dispositivos a la vez."""
+    return os.environ.get("SESION_UNICA", "1") != "0"
+
+
 def cookie_segura() -> bool:
     """En producción (HTTPS) poner COOKIE_SECURE=1: la cookie no viaja por HTTP."""
     return os.environ.get("COOKIE_SECURE", "0") == "1"

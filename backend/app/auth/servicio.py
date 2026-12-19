@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from ..db import alcance
 from ..db.models import Sesion, Usuario
-from . import claves
+from . import ajustes, claves
 
 ROLES = ("usuario", "admin")
 MAX_INTENTOS = 5
@@ -131,7 +131,9 @@ def _hash_token(token: str) -> str:
 
 
 def abrir_sesion(db: Session, usuario: Usuario, dias: int, ip: str | None = None, agente: str | None = None) -> str:
-    """Crea una sesión y devuelve el token (única vez que existe en claro)."""
+    """Crea una sesión y devuelve el token (única vez que existe en claro). Con sesión única, cierra las demás de esa persona."""
+    if ajustes.sesion_unica():
+        db.execute(update(Sesion).where(Sesion.usuario_id == usuario.id, Sesion.revocada.is_(False)).values(revocada=True))
     token = secrets.token_urlsafe(32)
     db.add(Sesion(usuario_id=usuario.id, token_hash=_hash_token(token), expira_en=_ahora() + timedelta(days=dias),
                   ip=(ip or None) and ip[:45], agente=(agente or None) and agente[:255]))

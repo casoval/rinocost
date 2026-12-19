@@ -35,7 +35,7 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    const vencida = () => { setUsuario(null); setAviso('Tu sesión terminó. Inicia sesión de nuevo.'); };
+    const vencida = () => { setUsuario(null); setAviso('Tu sesión terminó (también ocurre si entraste desde otro dispositivo: solo se permite uno a la vez). Inicia sesión de nuevo.'); };
     window.addEventListener(EVENTO_SESION_VENCIDA, vencida);
     return () => window.removeEventListener(EVENTO_SESION_VENCIDA, vencida);
   }, []);
