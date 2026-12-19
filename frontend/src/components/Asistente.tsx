@@ -41,7 +41,7 @@ export function Asistente({ proyectos, compacto = false, proyectoActual = null, 
         {error && <p className="mensaje error" role="alert">{error} <button type="button" className="enlace" onClick={() => void cargar()}>Reintentar</button></p>}
         {saldo && consent && (consent.aceptado ? (
           <>
-            <small className="tenue">Saldo: {creditos(saldo.saldo)} créditos</small>
+            <small className="ia-saldo-mini">Saldo: <strong>{creditos(saldo.saldo)}</strong> créditos</small>
             <Chat compacto proyectoActual={proyectoActual} onCambio={onCambio} saldo={saldo} consentimiento={consent} proyectos={proyectos} onSaldo={alSaldo} onVerCreditos={() => {}} />
           </>
         ) : <Privacidad consentimiento={consent} proyectos={proyectos} inicial onGuardado={(c) => setConsent(c)} />)}

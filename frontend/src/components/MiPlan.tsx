@@ -148,7 +148,7 @@ export function MiPlan() {
               const o = opcion(p, dur);
               const gratis = p.precio_mensual === 0;
               return (
-                <article key={p.id} className={['mp-plan', p.es_actual && !esAdmin && 'actual', recomendado?.id === p.id && 'recomendado'].filter(Boolean).join(' ')} aria-label={`Plan ${p.nombre}`}>
+                <article key={p.id} className={['mp-plan', gratis && 'gratis', p.es_actual && !esAdmin && 'actual', recomendado?.id === p.id && 'recomendado'].filter(Boolean).join(' ')} aria-label={`Plan ${p.nombre}`}>
                   {p.es_actual && !esAdmin && <span className="mp-cinta">Tu plan</span>}
                   {!p.es_actual && recomendado?.id === p.id && <span className="mp-cinta rec">Recomendado para ti</span>}
                   <h4>{p.nombre}</h4>
@@ -165,12 +165,12 @@ export function MiPlan() {
                     ) : <><strong>{bs(p.precio_mensual)}</strong><small> / mes</small></>}
                   </div>
                   <ul className="mp-lista">
-                    <li><Marca />Proyectos: <strong>{limite(p.max_proyectos)}</strong></li>
-                    <li><Marca />Plantillas: <strong>{limite(p.max_plantillas)}</strong></li>
-                    <li><Marca />Bibliotecas: <strong>{limite(p.max_bibliotecas)}</strong></li>
-                    {p.max_usuarios !== null && p.max_usuarios > 1 && <li><Marca />Usuarios internos: <strong>{p.max_usuarios}</strong></li>}
-                    <li><Marca ok={!p.funciones.marca_agua} />{p.funciones.marca_agua ? 'Exporta con marca de agua' : 'Exporta sin marca de agua'}</li>
-                    <li><Marca ok={!!p.funciones.logo_propio} />Logo de tu empresa</li>
+                    <li><Marca /><span>Proyectos</span><strong>{limite(p.max_proyectos)}</strong></li>
+                    <li><Marca /><span>Plantillas</span><strong>{limite(p.max_plantillas)}</strong></li>
+                    <li><Marca /><span>Bibliotecas</span><strong>{limite(p.max_bibliotecas)}</strong></li>
+                    {p.max_usuarios !== null && p.max_usuarios > 1 && <li><Marca /><span>Usuarios internos</span><strong>{p.max_usuarios}</strong></li>}
+                    <li className={p.funciones.marca_agua ? 'apagada' : undefined}><Marca ok={!p.funciones.marca_agua} /><span>{p.funciones.marca_agua ? 'Exporta con marca de agua' : 'Exporta sin marca de agua'}</span></li>
+                    <li className={p.funciones.logo_propio ? undefined : 'apagada'}><Marca ok={!!p.funciones.logo_propio} /><span>Logo de tu empresa</span></li>
                   </ul>
                   {gratis ? <button type="button" className="boton" disabled>{p.es_actual && !esAdmin ? 'Plan actual' : 'Incluido'}</button>
                     : <button type="button" className={p.es_actual ? 'boton' : 'boton primario'} onClick={() => setElegido(p)}>{p.es_actual ? 'Renovar' : 'Elegir este plan'}</button>}

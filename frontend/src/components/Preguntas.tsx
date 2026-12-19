@@ -194,7 +194,7 @@ export function Preguntas({ proyectoId, bibliotecaIds, modo, ocupado, version, o
                       <ul className="opciones">
                         {q.opciones.map((o, i) => (
                           <li key={o.id}>
-                            <button type="button" className={o.recomendada ? 'opcion recomendada' : 'opcion'} disabled={ocupado || trabajando}
+                            <button type="button" className={o.recomendada ? 'pregunta-opcion recomendada' : 'pregunta-opcion'} disabled={ocupado || trabajando}
                                     onClick={() => void enviar(q, { opcion: o.id })}>
                               <span className="opcion-num" aria-hidden="true">{i + 1}</span>
                               <span className="opcion-texto">

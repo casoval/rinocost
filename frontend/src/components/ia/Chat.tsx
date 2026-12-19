@@ -10,6 +10,7 @@ import { confirmar } from '../../avisos';
 import { BotonVoz } from './BotonVoz';
 import { PropuestaTarjeta } from './PropuestaTarjeta';
 import { PanelLlamada } from './Llamada';
+import { IconoAsistente, IconoEnviar } from './IconoAsistente';
 
 interface Mensaje { rol: 'user' | 'model'; texto: string; usadas?: string[]; costo?: number; nivel?: string }
 interface Props {
@@ -156,18 +157,20 @@ export function Chat({ saldo, consentimiento, proyectos, onSaldo, onVerCreditos,
         <div className="ia-mensajes" role="log" aria-live="polite" aria-label="Mensajes">
           {mensajes.length === 0 && (
             <div className="ia-bienvenida">
+              <span className="ia-avatar grande" aria-hidden="true"><IconoAsistente tam={30} /></span>
               <h3>¿En qué te ayudo?</h3>
               <p className="tenue">Puedo explicarte un presupuesto, buscar ítems sin precio, revisar un APU o ayudarte a entender los semáforos.
                 {sinLectura ? ' Con tu acceso actual no leo tus proyectos: solo lo que me escribas.' : ' Elige abajo el proyecto sobre el que quieres conversar.'}</p>
               <ul className="ia-ejemplos">
                 {['¿Cómo va este presupuesto? ¿Qué le falta?', '¿Qué ítems no tienen precio todavía?', 'Revisa el APU del ítem 3 y dime qué datos son menos confiables.'].map((e) => (
-                  <li key={e}><button type="button" className="boton chico" onClick={() => setTexto(e)}>{e}</button></li>
+                  <li key={e}><button type="button" className="ia-sugerencia" onClick={() => setTexto(e)}>{e}</button></li>
                 ))}
               </ul>
             </div>
           )}
           {mensajes.map((m, i) => (
             <article key={i} className={m.rol === 'user' ? 'ia-msg yo' : 'ia-msg ia'}>
+              {m.rol === 'model' && <span className="ia-avatar chico" aria-hidden="true"><IconoAsistente tam={15} /></span>}
               <span className="ia-msg-quien">{m.rol === 'user' ? 'Tú' : 'Asistente'}</span>
               <div className="ia-msg-texto">{m.rol === 'user' ? <p>{m.texto}</p> : <TextoAsistente texto={m.texto} />}</div>
               {m.rol === 'model' && typeof window !== 'undefined' && 'speechSynthesis' in window && (
@@ -180,7 +183,7 @@ export function Chat({ saldo, consentimiento, proyectos, onSaldo, onVerCreditos,
               )}
             </article>
           ))}
-          {enviando && <div className="ia-msg ia pensando" role="status"><span className="ia-msg-quien">Asistente</span><div className="ia-puntos" aria-label="Pensando"><i /><i /><i /></div></div>}
+          {enviando && <div className="ia-msg ia pensando" role="status"><span className="ia-avatar chico" aria-hidden="true"><IconoAsistente tam={15} /></span><span className="ia-msg-quien">Asistente</span><div className="ia-puntos" aria-label="Pensando"><i /><i /><i /></div></div>}
           {propuestas.map((p) => (
             <PropuestaTarjeta key={p.id} propuesta={p} ocupado={resolviendo} onAplicar={(x) => void resolver(api.iaAplicarPropuesta, x, true)}
                               onRechazar={(x) => void resolver(api.iaRechazarPropuesta, x, false)} onDeshacer={(x) => void resolver(api.iaDeshacerPropuesta, x, true)} />
@@ -208,7 +211,7 @@ export function Chat({ saldo, consentimiento, proyectos, onSaldo, onVerCreditos,
             <textarea value={texto} rows={2} maxLength={4000} placeholder={bloqueado ? 'El asistente no está disponible' : 'Escribe tu pregunta… (Enter envía, Shift+Enter hace un salto de línea)'}
                       aria-label="Tu mensaje" disabled={bloqueado || enviando} onChange={(e) => setTexto(e.target.value)}
                       onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void enviar(); } }} />
-            <button type="button" className="boton primario" disabled={bloqueado || enviando || !texto.trim()} onClick={() => void enviar()}>{enviando ? 'Pensando…' : 'Enviar'}</button>
+            <button type="button" className="boton primario ia-enviar" disabled={bloqueado || enviando || !texto.trim()} onClick={() => void enviar()}><IconoEnviar /><span>{enviando ? 'Pensando…' : 'Enviar'}</span></button>
           </div>
         </div>
       </section>

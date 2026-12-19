@@ -249,12 +249,12 @@
   .ventana-cuerpo { padding:8px 12px 18px; }
   .ventana-pie { position:sticky; bottom:0; padding:9px 12px calc(9px + env(safe-area-inset-bottom, 0px)); }
 
-  /* ---- Botón del asistente: un círculo pequeño que ya no tapa el texto ---- */
+  /* ---- Botón del asistente: un círculo pequeño (solo el destello) que ya no tapa el texto ---- */
   html .principal .ia-burbuja {
-    right:12px; bottom:calc(var(--barra-inf-h, 0px) + 12px + env(safe-area-inset-bottom, 0px)); width:42px; height:42px; min-height:42px; padding:0;
-    display:grid; place-items:center; font-size:0; opacity:.9;
+    right:12px; bottom:calc(var(--barra-inf-h, 0px) + 12px + env(safe-area-inset-bottom, 0px)); width:46px; height:46px; min-height:46px; padding:0;
+    display:grid; place-items:center; font-size:0;
   }
-  .ia-burbuja::before { content:"✨"; font-size:21px; line-height:1; }
+  .ia-burbuja span { display:none; }
 
   /* ---- Barra inferior del proyecto: un poco más alta para el dedo ---- */
   .barra-inf { font-size:.88rem; }

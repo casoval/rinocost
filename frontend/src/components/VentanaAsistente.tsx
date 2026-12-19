@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { ProyectoResumen } from '../types';
 import { Asistente } from './Asistente';
+import { IconoAsistente, IconoCerrar } from './ia/IconoAsistente';
 import './ia.css';
 
 interface Props {
@@ -20,14 +21,20 @@ export function VentanaAsistente({ proyectos, proyectoActual, onCambio }: Props)
         <div className="ia-ventana" role="dialog" aria-labelledby="t-ventana-ia" hidden={!abierta}
              onKeyDown={(e) => { if (e.key === 'Escape') setAbierta(false); }}>
           <header>
-            <h2 id="t-ventana-ia">Asistente</h2>
-            <button type="button" className="boton chico" onClick={() => setAbierta(false)} aria-label="Cerrar el asistente">✕</button>
+            <span className="ia-avatar" aria-hidden="true"><IconoAsistente tam={20} /></span>
+            <div className="ia-ventana-tit">
+              <h2 id="t-ventana-ia">Asistente</h2>
+              <small>Presupuestos, APU y cronogramas</small>
+            </div>
+            <button type="button" className="ia-cerrar" onClick={() => setAbierta(false)} aria-label="Cerrar el asistente"><IconoCerrar /></button>
           </header>
           <Asistente compacto proyectos={proyectos} proyectoActual={proyectoActual} onCambio={onCambio} />
         </div>
       )}
       {!abierta && (
-        <button type="button" className="ia-burbuja" onClick={() => { setUsada(true); setAbierta(true); }}>✨ Asistente</button>
+        <button type="button" className="ia-burbuja" onClick={() => { setUsada(true); setAbierta(true); }} aria-label="Abrir el asistente de IA">
+          <IconoAsistente tam={22} /><span>Asistente</span>
+        </button>
       )}
     </>
   );
