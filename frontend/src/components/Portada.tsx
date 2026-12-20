@@ -3,6 +3,7 @@ import { api, type UsuarioActual } from '../api';
 import { enlaces } from '../ruta';
 import type { PublicacionTarjeta, ResumenComunidad } from '../tiposComunidad';
 import { Acceso } from './Acceso';
+import { LogoEmbiste } from './LogoEmbiste';
 import { TarjetaPublicacion } from './TarjetaPublicacion';
 import './portada.css';
 
@@ -39,6 +40,7 @@ export function Portada({ onEntra, aviso, alRecuperar }: { onEntra?: (u: Usuario
       <section className="pt-hero" aria-labelledby="t-hero">
         <div className="pt-contenedor pt-hero-rejilla">
           <div className="pt-hero-texto">
+          <LogoEmbiste />
           <p className="pt-etiqueta">Presupuestos de obra · hecho para Bolivia</p>
           <h1 id="t-hero">Presupuesta, planifica y ahorra tiempo en cada obra.</h1>
           <p className="pt-sub">RinoCost convierte la convocatoria en un presupuesto claro, con precios que puedes explicar y una comunidad que comparte lo que ya funcionó.</p>

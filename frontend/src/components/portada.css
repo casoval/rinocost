@@ -23,7 +23,7 @@
 .sitio-publico main > .pt-contenedor { padding-top:20px; }
 .sp-pie { border-top:1px solid var(--linea); padding:18px 0; color:var(--tinta-2); font-size:.9rem; background:var(--superficie); }
 
-.pt-hero { padding:64px 0 48px; background:linear-gradient(180deg, var(--plano-suave), var(--papel)); }
+.pt-hero { overflow-x:clip; padding:64px 0 48px; background:linear-gradient(180deg, var(--plano-suave), var(--papel)); }
 .pt-etiqueta { margin:0 0 10px; color:var(--plano); font-weight:700; font-size:.9rem; letter-spacing:.04em; text-transform:uppercase; }
 .pt-hero h1 { margin:0 0 14px; font-size:clamp(1.9rem, 4.5vw, 3rem); line-height:1.1; max-width:20ch; }
 .pt-sub { margin:0 0 24px; font-size:1.15rem; color:var(--tinta-2); max-width:56ch; }
