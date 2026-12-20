@@ -1,0 +1,19 @@
+/* Logo de la portada con entrada animada. La caja reserva el espacio (sin saltos de diseño);
+   el lienzo es más grande que la caja (margen para chispas y onda de choque) y no recibe clics. */
+.le-caja { position:relative; width:min(440px, 100%); aspect-ratio:2064 / 512; margin:0 0 18px; }
+.le-est { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; transition:opacity .2s; }
+.le-est-oscuro { display:none; }
+:root[data-tema="oscuro"] .le-est-claro { display:none; }
+:root[data-tema="oscuro"] .le-est-oscuro { display:block; }
+.le-canvas { position:absolute; left:-8.236%; top:-25.39%; width:116.47%; height:150.78%; pointer-events:none; visibility:hidden; }
+
+.le-caja[data-estado="esperando"] .le-est,
+.le-caja[data-estado="animando"] .le-est,
+.le-caja[data-estado="fin"] .le-est { opacity:0; }
+.le-caja[data-estado="animando"] .le-canvas,
+.le-caja[data-estado="fin"] .le-canvas { visibility:visible; }
+/* Si pasan a la vista oscura después de animar, se vuelve al logo claro-sobre-oscuro normal */
+:root[data-tema="oscuro"] .le-caja .le-canvas { visibility:hidden; }
+:root[data-tema="oscuro"] .le-caja[data-estado="fin"] .le-est { opacity:1; }
+
+@media (prefers-reduced-motion:reduce) { .le-est { transition:none; } }
