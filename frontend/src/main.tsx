@@ -7,14 +7,17 @@ import { IndicadorActividad } from './components/IndicadorActividad';
 import { ProveedorSesion } from './sesion';
 import { ProveedorMoneda } from './monedaContexto';
 import { instalarRecargaTrasDespliegue } from './recargaTrasDespliegue';
+import { instalarTablasMovil } from './tablaMovil';
 import './styles.css';
 import './estilos-tematicos.css';
 import './animaciones.css';
 import './responsive.css';
 import './movil.css';
 import './menuArriba.css';
+import './movil-completo.css';
 
 instalarRecargaTrasDespliegue();
+instalarTablasMovil();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

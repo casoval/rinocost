@@ -118,6 +118,14 @@ const PESTANAS: (PestanaCinta & { id: Vista })[] = [
   { id: 'configuracion', texto: 'Configuración', icono: 'engranaje' },
 ];
 
+/** Atajos de la barra superior en el teléfono. */
+const ATAJOS_MOVIL: { id: Vista; titulo: string; icono: Dibujo }[] = [
+  { id: 'proyectos', titulo: 'Proyectos', icono: 'carpeta' },
+  { id: 'nuevo', titulo: 'Nuevo proyecto', icono: 'mas' },
+  { id: 'bibliotecas', titulo: 'Bibliotecas', icono: 'libro' },
+  { id: 'asistente', titulo: 'Asistente', icono: 'chispa' },
+];
+
 /** ¿Cumple la consulta de pantalla? (se actualiza si cambia el tamaño de la ventana) */
 function useMedia(consulta: string): boolean {
   const [ok, setOk] = useState(() => window.matchMedia(consulta).matches);
@@ -243,9 +251,19 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEd
 
   return (
     <>
-      <button type="button" className="boton hamburguesa" aria-expanded={abierto} aria-controls="menu-lateral" onClick={onAlternar}>
-        {abierto ? 'Cerrar menú' : 'Menú'}
+      <button type="button" className="boton hamburguesa" aria-expanded={abierto} aria-controls="menu-lateral" aria-label={abierto ? 'Cerrar menú' : 'Abrir menú'} onClick={onAlternar}>
+        <span className="hb-texto">{abierto ? 'Cerrar menú' : 'Menú'}</span>
       </button>
+      {/* Teléfono: atajos siempre a la vista en la barra superior (el CSS los oculta en pantallas grandes) */}
+      <nav className="movil-atajos" aria-label="Atajos">
+        {ATAJOS_MOVIL.map((a) => (
+          <button key={a.id} type="button" title={a.titulo} aria-label={a.titulo}
+                  className={(a.id === 'proyectos' ? enListado : vista === a.id) ? 'atajo activo' : 'atajo'}
+                  onClick={() => (a.id === 'proyectos' ? inicio() : cambiar(a.id))}>
+            <Icono forma={a.icono} />
+          </button>
+        ))}
+      </nav>
       {modo === 'auto' && (
         <button type="button" className="lat-zona" aria-label="Mostrar el menú" title="Mostrar el menú"
                 onMouseEnter={mostrar} onMouseLeave={ocultar} onClick={() => { pendiente(); setVisible(true); }} />

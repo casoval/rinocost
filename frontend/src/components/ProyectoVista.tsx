@@ -870,15 +870,15 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                               );
                             case 'unidad':
                               return (
-                              <td key={c.id} data-et="Unidad" title={it.unidad !== it.unidad_normalizada ? `Se compara como: ${it.unidad_normalizada}` : undefined}>{campoItem(it, 'unidad')}</td>
+                              <td key={c.id} data-et="Unidad" data-col="unidad" title={it.unidad !== it.unidad_normalizada ? `Se compara como: ${it.unidad_normalizada}` : undefined}>{campoItem(it, 'unidad')}</td>
                               );
                             case 'cantidad':
                               return (
-                              <td key={c.id} className="num" data-et="Cantidad">{campoItem(it, 'cantidad')}</td>
+                              <td key={c.id} className="num" data-et="Cantidad" data-col="cantidad">{campoItem(it, 'cantidad')}</td>
                               );
                             case 'precio':
                               return (
-                              <td key={c.id} className="num" data-et="Precio unit.">
+                              <td key={c.id} className="num" data-et={`Precio unit. (${simbolo()})`} data-col="precio">
                                 {it.modo_precio === 'apu' ? (
                                   <span title={it.precio_unitario == null ? 'El APU tiene líneas pendientes' : 'Calculado con el APU'}><Monto v={it.precio_unitario} /></span>
                                 ) : (
@@ -888,7 +888,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                               );
                             case 'total':
                               return (
-                              <td key={c.id} className="num" data-et={`Total (${simbolo()})`}><Monto v={it.total} /></td>
+                              <td key={c.id} className="num" data-et={`Total (${simbolo()})`} data-col="total"><Monto v={it.total} /></td>
                               );
                             default:
                               return <CeldaCosto key={c.id} def={c.def} item={it} />;

@@ -1,0 +1,96 @@
+/* =====================================================================================
+   Teléfono (≤ 800 px): todo se ve completo, el menú es compacto y la barra superior trae atajos.
+   Se carga al final de todo (ver main.tsx). En pantallas grandes no cambia nada.
+   ===================================================================================== */
+
+.movil-atajos { display:none; }
+
+@media (max-width:800px) {
+  /* ---------- Barra superior: ☰ · atajos · Archivo ---------- */
+  html .hamburguesa { padding:0 0 0 14px; width:48px; gap:0; }
+  .hamburguesa .hb-texto { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+  .hamburguesa[aria-expanded="true"] { width:auto; padding-right:16px; }
+  .hamburguesa[aria-expanded="true"] .hb-texto { position:static; width:auto; height:auto; clip:auto; margin-left:10px; }
+
+  .movil-atajos {
+    display:flex; align-items:center; gap:2px; position:fixed; top:0; left:48px; right:96px; z-index:32; height:var(--barra-movil-h, 48px);
+    overflow-x:auto; scrollbar-width:none;
+  }
+  .movil-atajos::-webkit-scrollbar { display:none; }
+  .movil-atajos .atajo {
+    flex:none; width:40px; height:36px; min-height:0; padding:0; display:grid; place-items:center; border:0; border-radius:8px;
+    background:transparent; color:var(--lat-tinta); cursor:pointer;
+  }
+  .movil-atajos .atajo .lat-icono { width:20px; height:20px; }
+  .movil-atajos .atajo.activo { background:var(--lat-activo); color:var(--lat-acento); }
+  .movil-atajos .atajo:focus-visible { outline:2px solid var(--lat-acento); outline-offset:-2px; }
+  :root:has(.lateral.abierto) .movil-atajos { display:none; }
+  html .barra-archivo .menu-archivo-btn { padding:0 9px; }
+
+  /* ---------- Menú lateral compacto ---------- */
+  html .lateral.abierto { width:min(272px, 80vw); padding:calc(var(--barra-movil-h) + 6px) 8px 10px; gap:4px; }
+  .lateral .marca { padding:0 4px 6px; }
+  .lateral .marca h1 { max-width:128px; }
+  .lateral .lat-nuevo { min-height:38px; padding:6px 10px; font-size:.95rem; }
+  .lateral .lat-seccion { padding:4px 0; }
+  .lateral .lat-cab h2 { font-size:.72rem; margin:2px 6px; letter-spacing:.06em; text-transform:uppercase; }
+  .lateral .opcion { min-height:40px; padding:4px 10px; gap:10px; }
+  .lateral .opcion strong { font-size:.95rem; }
+  .lateral .opcion .tenue { display:none; }                      /* las descripciones largas ocupaban media pantalla */
+  .lateral .proyecto.sub { margin:2px 0 2px 14px; padding:4px 9px; }
+  .lateral .proyecto.sub .tenue { display:none; }
+  .lateral .lat-ajustes, .lateral .lat-portal { min-height:38px; padding:5px 10px; font-size:.92rem; }
+  .lateral .lat-portal small { display:none; }
+  .lateral .cuenta-boton { padding:4px 8px; }
+
+  /* Botón del asistente: más pequeño y discreto */
+  html .principal .ia-burbuja { width:40px; height:40px; min-height:40px; right:10px; opacity:.88; }
+
+  /* ---------- Tablas de datos = tarjetas (se ven completas, sin deslizar) ---------- */
+  table { min-width:0; }
+  .tabla-caja, .tabla-desliza { overflow-x:visible; }
+  table[data-tarjetas], table[data-tarjetas] tbody, table[data-tarjetas] tr, table[data-tarjetas] td { display:block; width:100%; max-width:100%; min-width:0; box-sizing:border-box; }
+  table[data-tarjetas] { overflow:visible; table-layout:auto; }
+  table[data-tarjetas] thead { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
+  table[data-tarjetas] tr { margin:0 0 8px; padding:6px 10px; border:1px solid var(--linea); border-radius:10px; background:var(--superficie); }
+  table[data-tarjetas] tbody tr:hover td { background:transparent; }
+  table[data-tarjetas] td { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:2px 12px; padding:5px 0; border:0; border-bottom:1px dashed var(--linea); text-align:right; overflow-wrap:anywhere; }
+  table[data-tarjetas] td:last-child { border-bottom:0; }
+  table[data-tarjetas] td[data-tm]::before { content:attr(data-tm); flex:0 0 36%; max-width:42%; text-align:left; font-size:.7rem; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--tinta-2); }
+  table[data-tarjetas] td > * { max-width:100%; }
+  table[data-tarjetas] td input:not([type="checkbox"]):not([type="radio"]), table[data-tarjetas] td select { flex:1 1 90px; min-width:0; }
+  table[data-tarjetas] tr[data-tm-libre] { padding:6px 10px; }
+
+  /* Lista de proyectos: ya no mide 640 px, así que no se corta el nombre ni el chip «en blanco» */
+  .tabla-lista { min-width:0; }
+  .tabla-lista td:nth-child(1) { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; }
+  .tabla-lista td:nth-child(1) .enlace { white-space:normal; text-align:left; overflow-wrap:anywhere; }
+  .tabla-lista tr { max-width:100%; box-sizing:border-box; }
+
+  /* Modelos de cálculo: la tabla de conceptos cabe en el ancho */
+  .principal table.formulas, .principal table.formulas.simple { display:table; width:100%; min-width:0; table-layout:fixed; overflow:visible; }
+  .formulas td, .formulas th { overflow-wrap:anywhere; word-break:break-word; }
+
+  /* Mi plan: el selector Mensual / Anual se parte en líneas si hace falta */
+  .mp-segmentos { display:flex; flex-wrap:wrap; max-width:100%; border-radius:16px; }
+  .mp-segmentos button { flex:1 1 auto; min-width:0; white-space:normal; }
+
+  /* Diseño de formularios: barra de vista y marco del ejemplo dentro del ancho */
+  .dis-vista-barra, .dis-vista-barra label, .dis-vista-barra select { max-width:100%; min-width:0; box-sizing:border-box; }
+  .dis-marco { max-width:100%; box-sizing:border-box; overflow-x:auto; }
+}
+
+@media (max-width:380px) {
+  .movil-atajos { right:90px; }
+  .movil-atajos .atajo { width:36px; }
+  html .barra-archivo .menu-archivo-btn { font-size:.86rem; padding:0 7px; }
+}
+
+@media (max-width:800px) {
+  /* el importe ya trae su símbolo de moneda («Bs 0,00»): no se antepone otro */
+  .tabla-lista td:nth-child(5)::before { content:none; }
+}
+
+@media (max-width:800px) {
+  html .hamburguesa[aria-expanded="true"], html .hamburguesa[aria-expanded="true"] .hb-texto { color:var(--lat-tinta); }
+}

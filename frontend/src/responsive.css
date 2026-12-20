@@ -103,10 +103,10 @@ img, svg, video, canvas { max-width:100%; }
   .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila) > td.col-desc:first-child { grid-column:1 / -1; } /* sin N° a la vista, la descripción ocupa todo el ancho */
   .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila) > td[data-et] { grid-row:2; padding-top:6px; border-top:1px dashed var(--linea); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
   .tabla-presupuesto td[data-et]::before { content:attr(data-et); display:block; font-size:.72rem; font-weight:500; color:var(--tinta-2); text-transform:uppercase; letter-spacing:.03em; margin-bottom:1px; }
-  .tabla-presupuesto td[data-et="Unidad"] { grid-column:2; }
-  .tabla-presupuesto td[data-et="Cantidad"] { grid-column:3; }
-  .tabla-presupuesto td[data-et="Precio unit."] { grid-column:4; }
-  .tabla-presupuesto td[data-et="Total (Bs)"] { grid-column:5; font-weight:600; }
+  .tabla-presupuesto td[data-col="unidad"] { grid-column:2; }
+  .tabla-presupuesto td[data-col="cantidad"] { grid-column:3; }
+  .tabla-presupuesto td[data-col="precio"] { grid-column:4; }
+  .tabla-presupuesto td[data-col="total"] { grid-column:5; font-weight:600; }
   .tabla-presupuesto .fila-desc, .tabla-presupuesto .fila-desc-texto { min-width:0; }
   .tabla-presupuesto .fila-acciones { display:flex; flex-wrap:wrap; gap:4px 14px; align-items:center; }
   .tabla-presupuesto .fila-extra { display:inline-flex; flex-wrap:wrap; gap:6px 10px; align-items:center; }
