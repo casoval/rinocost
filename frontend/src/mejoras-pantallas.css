@@ -1,0 +1,166 @@
+/* =====================================================================================
+   Mejoras para pantallas pequeñas y medianas (revisión de diciembre de 2026).
+   Se carga la ÚLTIMA (ver main.tsx). Cada bloque dice qué problema corrige:
+     1. Altura real en el móvil (barra del navegador) · 2. Pie del menú siempre visible
+     3. Botón ☰ ilegible tras tocarlo · 4. Cajón del menú (animación, bloqueo del fondo)
+     5. Tarjetas del presupuesto (cifras que se pisaban) · 6. Tablas hechas tarjeta (texto largo)
+     7. Resumen de confianza · 8. Botón del asistente en tablet · 9. Hoja de apariencia
+     10. Detalles de diseño (tarjetas, sombras, pestañas)
+   ===================================================================================== */
+
+/* ---------- 1. Altura real: «100vh» en el móvil incluye la barra del navegador y tapaba el pie del menú ---------- */
+@supports (height:100dvh) {
+  .app { min-height:calc(100dvh / var(--escala)); }
+  .lateral { height:calc(100dvh / var(--escala)); }
+  .lat-panel { max-height:calc(100dvh / var(--escala) - 24px); }
+  @media (min-width:801px) {
+    :root[data-menu-pos="izquierda"][data-menu-modo="auto"] .lat-zona { height:calc(100dvh / var(--escala)); }
+  }
+}
+
+/* ---------- 2. Menú lateral: «Comunidad», «Apariencia» y la cuenta siempre a la vista.
+        Lo que se desplaza es la lista de secciones, no todo el menú ---------- */
+@media (max-width:800px) {
+  .lateral.abierto { overflow:hidden; overscroll-behavior:contain; padding-bottom:calc(10px + env(safe-area-inset-bottom, 0px)); }
+  .lateral.abierto > * { flex:none; }
+  .lateral.abierto > .lat-nav { flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; align-content:start; scrollbar-width:thin; }
+  .lateral.abierto > .lat-portal { margin-top:0; }
+}
+@media (min-width:801px) {
+  :root[data-menu-pos="izquierda"] .lateral:not(.cinta) { overflow:hidden; }
+  :root[data-menu-pos="izquierda"] .lateral:not(.cinta) > * { flex:none; }
+  :root[data-menu-pos="izquierda"] .lateral:not(.cinta) > .lat-nav {
+    flex:1 1 auto; min-height:0; overflow-x:hidden; overflow-y:auto; align-content:start; overscroll-behavior:contain;
+    scrollbar-width:thin; scrollbar-color:transparent transparent;
+  }
+  :root[data-menu-pos="izquierda"] .lateral:not(.cinta):hover > .lat-nav { scrollbar-color:color-mix(in srgb, var(--lat-tinta) 32%, transparent) transparent; }
+  :root[data-menu-pos="izquierda"] .lateral:not(.cinta) > .lat-portal { margin-top:0; }
+}
+/* Pantalla baja (portátil chico, teléfono de lado): el menú se compacta en lugar de esconder la cuenta */
+@media (min-width:801px) and (max-height:820px) {
+  :root[data-menu-pos="izquierda"] .lateral:not(.cinta) { gap:8px; padding-top:10px; padding-bottom:10px; }
+  :root[data-menu-pos="izquierda"] .lateral .marca { padding-bottom:8px; }
+  :root[data-menu-pos="izquierda"] .lateral :is(.opcion, .proyecto) .tenue,
+  :root[data-menu-pos="izquierda"] .lateral :is(.lat-nota, .lat-portal small) { display:none; }
+  :root[data-menu-pos="izquierda"] .lateral .lat-seccion { padding:8px 0; }
+}
+/* Tableta angosta con el menú a la izquierda: más lugar para el contenido */
+@media (min-width:801px) and (max-width:960px) {
+  :root { --lat-ancho:204px; }
+  :root[data-menu-pos="izquierda"] .lateral :is(.opcion, .proyecto) .tenue,
+  :root[data-menu-pos="izquierda"] .lateral :is(.lat-nota, .lat-portal small) { display:none; }
+}
+@media (max-width:800px) and (max-height:560px) {
+  html .lateral.abierto { gap:2px; padding-top:calc(var(--barra-movil-h) + 4px); }
+  .lateral.abierto .marca { display:none; }
+  .lateral.abierto .lat-nuevo { min-height:34px; }
+  .lateral.abierto .opcion { min-height:36px; }
+  .lateral.abierto :is(.lat-ajustes, .lat-portal) { min-height:34px; padding-block:3px; }
+  .lateral.abierto .cuenta-boton { padding-block:2px; }
+}
+
+/* ---------- 3. El «hover» se queda pegado al tocar y pintaba el ☰ y «Archivo» de azul sobre azul ---------- */
+@media (max-width:800px) {
+  html .hamburguesa:is(:hover, :active, :focus) { color:var(--lat-tinta); border-color:transparent; background:transparent; }
+  html .barra-archivo .menu-archivo-btn:is(:hover, :active) { color:var(--lat-tinta); border-color:var(--lat-linea); }
+  html .movil-atajos .atajo:hover:not(.activo) { background:transparent; }
+}
+
+/* ---------- 4. Cajón del menú en el teléfono: entra deslizando, no deja desplazar la página de atrás ---------- */
+@media (max-width:800px) {
+  .lateral.abierto { border-radius:0 18px 18px 0; box-shadow:10px 0 36px -8px rgba(0,0,0,.6); animation:cajon-entra .2s ease-out; }
+  @keyframes cajon-entra { from { transform:translateX(-28px); opacity:0; } }
+  .menu-fondo { -webkit-backdrop-filter:blur(2px); backdrop-filter:blur(2px); }
+  :root:has(.lateral.abierto) { overflow:hidden; }
+  .lateral .opcion.activa { border-radius:10px; }
+  .lateral .opcion { border-radius:10px; }
+}
+@media (prefers-reduced-motion:reduce) { .lateral.abierto { animation:none; } }
+
+/* ---------- 5. Tarjetas del presupuesto en teléfono: las cifras ya no se pisan ---------- */
+@media (max-width:800px) {
+  /* los rótulos largos («Precio unit. (Bs)») se parten en vez de montarse sobre la columna vecina */
+  html .tabla-presupuesto td[data-et]::before { white-space:normal; line-height:1.15; overflow-wrap:normal; }
+  html .tabla-presupuesto td[data-et] { min-width:0; }
+  html .tabla-presupuesto input.precio { max-width:100%; }
+}
+@media (max-width:480px) {
+  /* Cifras en dos filas de dos: [Unidad][Cantidad] / [Precio][Total] */
+  html .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila):not(:has(.fila-vacia)) { grid-template-columns:1.7rem minmax(0,1fr) minmax(0,1fr); }
+  html .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila) > td.col-desc { grid-column:2 / -1; grid-row:1; }
+  html .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila) > td[data-col="unidad"]   { grid-column:2; grid-row:2; }
+  html .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila) > td[data-col="cantidad"] { grid-column:3; grid-row:2; }
+  html .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila) > td[data-col="precio"]   { grid-column:2; grid-row:3; }
+  html .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila) > td[data-col="total"]    { grid-column:3; grid-row:3; align-self:end; font-size:1.02rem; }
+  /* columnas propias de la persona: una debajo de otra, a todo el ancho de la tarjeta */
+  html .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila) > td[data-et]:not([data-col]) { grid-column:2 / -1; grid-row:auto; }
+}
+
+/* ---------- 6. Tablas hechas tarjeta: textos largos a la izquierda y con su rótulo encima (antes iban a la derecha) ---------- */
+@media (max-width:800px) {
+  table[data-tarjetas] td:is([data-tm="Concepto"], [data-tm="Descripción"], [data-tm="Detalle"], [data-tm="Nombre"], [data-tm="Recurso"], [data-tm="Ítem"],
+      [data-tm="Ítem del proyecto"], [data-tm="Qué cambia"], [data-tm="Qué hacer"], [data-tm="Supuesto"], [data-tm="Se calcula sobre"], [data-tm="Actividad"], [data-tm="Elemento"]) {
+    flex-direction:column; align-items:flex-start; justify-content:flex-start; text-align:left; gap:2px;
+  }
+  table[data-tarjetas] td:is([data-tm="Concepto"], [data-tm="Descripción"], [data-tm="Detalle"], [data-tm="Nombre"], [data-tm="Recurso"], [data-tm="Ítem"]) { font-weight:600; }
+  table[data-tarjetas] td:is([data-tm="Concepto"], [data-tm="Descripción"], [data-tm="Detalle"], [data-tm="Nombre"], [data-tm="Recurso"], [data-tm="Ítem"])::before { flex:none; max-width:none; }
+  table[data-tarjetas] td > .tenue, table[data-tarjetas] td > small { text-align:inherit; }
+  /* controles dentro de una tarjeta: casillas y campos con tamaño cómodo */
+  table[data-tarjetas] td input[type="checkbox"] { width:20px; height:20px; }
+}
+
+/* ---------- 7. Resumen de confianza: sin tarjeta huérfana en una fila aparte ---------- */
+@media (max-width:800px) {
+  html .semaforo-resumen { grid-template-columns:repeat(auto-fit, minmax(96px, 1fr)); }
+  html .semaforo-resumen .tarjeta-sem > span:last-child { display:block; font-size:.7rem; opacity:.85; }
+}
+
+/* ---------- 8. Botón del asistente: en tabletas pasa a círculo para no tapar botones del presupuesto ---------- */
+@media (min-width:601px) and (max-width:1100px) {
+  html .principal .ia-burbuja, .ia-burbuja { width:48px; height:48px; min-height:48px; padding:0; justify-content:center; opacity:.92; }
+  .ia-burbuja span { display:none; }
+}
+
+/* ---------- 9. Hoja de «Apariencia y menú»: la casilla y su ayuda en dos líneas ---------- */
+.lat-panel .lat-check { align-items:flex-start; }
+.lat-panel .lat-check > span { display:grid; gap:1px; min-width:0; }
+.lat-panel .lat-check > span > small { display:block; }
+@media (max-width:800px) {
+  .lat-panel { left:10px; right:10px; bottom:calc(10px + env(safe-area-inset-bottom, 0px)); border-radius:16px; padding:14px; }
+  .lat-panel .lat-tema-op { min-height:38px; font-size:.86rem; }
+}
+
+/* ---------- 10. Detalles de diseño en el teléfono ---------- */
+@media (max-width:800px) {
+  /* barra superior con un degradado suave y mejor separación */
+  .principal::before { background:linear-gradient(180deg, color-mix(in srgb, var(--lat-fondo) 94%, #fff 6%), var(--lat-fondo)); }
+  /* lista de proyectos y bloques: tarjetas separadas, con respiro y sombra suave */
+  html .principal .tabla-caja:has(.tabla-lista) { border:0; background:transparent; overflow:visible; }
+  .tabla-lista tr { margin:0 0 10px; border:1px solid var(--linea); border-radius:14px; box-shadow:0 1px 2px rgba(16,24,40,.05), 0 6px 16px -10px rgba(16,24,40,.25); }
+  .tabla-lista tr:last-child { border-bottom:1px solid var(--linea); }
+  html .panel, html .panel-vinculo, html .panel-recursos, html .tarjeta, html ul.lista-tarjetas > li { border-radius:12px; }
+  /* pestañas del proyecto: indicador más grueso y borde inferior continuo */
+  html .pestana.activa { border-bottom-width:3px; }
+  html .pestanas { box-shadow:inset 0 -1px 0 var(--linea); border-bottom:0; }
+  /* títulos de página con más aire */
+  html .principal h2 { letter-spacing:-.015em; }
+  /* menús desplegables (Archivo, Más acciones) como hoja al pie: esquinas y sombra más marcadas */
+  .menu-archivo, .menu-mas-lista { border-radius:16px; box-shadow:0 -8px 40px -8px rgba(0,0,0,.45); }
+  /* el botón «Menú abierto» no deja que se escriba debajo: la zona táctil del pie respeta la barra del sistema */
+  html .principal { padding-bottom:calc(30px + env(safe-area-inset-bottom, 0px)); }
+}
+@media (max-width:360px) {
+  html .principal { padding-left:8px; padding-right:8px; }
+  html .cabecera .acciones { grid-template-columns:1fr; }
+}
+
+/* ---------- 11. Tablas hechas tarjeta que seguían midiendo 520–720 px (pestaña «Precios», fórmulas de modelos…):
+        su «min-width» fijo ganaba por especificidad a la regla que las vuelve tarjetas ---------- */
+@media (max-width:800px) {
+  html .grupo-recursos > .tabla-caja > .tabla-apu,
+  html table.formulas[data-tarjetas], html table.formulas.simple[data-tarjetas],
+  html table.tabla-calculo[data-tarjetas], html table.tabla-apu[data-tarjetas] { min-width:0; width:100%; table-layout:auto; }
+  html .grupo-recursos > .tabla-caja { overflow-x:visible; }
+  /* «Incluir» a la izquierda de la tarjeta, lejos del botón flotante del asistente */
+  table[data-tarjetas] td[data-tm="Incluir"] { justify-content:flex-start; gap:12px; }
+}

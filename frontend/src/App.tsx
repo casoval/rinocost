@@ -81,6 +81,13 @@ export default function App() {
     if (destino) window.location.hash = destino;
   }, []);
   useEffect(() => { if (esRutaComunidad(ruta)) setMenuAbierto(false); }, [ruta]);
+  // Con el cajón del menú abierto (teléfono), «Esc» lo cierra
+  useEffect(() => {
+    if (!menuAbierto) return;
+    const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenuAbierto(false); };
+    document.addEventListener('keydown', tecla);
+    return () => document.removeEventListener('keydown', tecla);
+  }, [menuAbierto]);
 
   function cambiarVista(v: Vista) {
     setMenuAbierto(false);

@@ -15,6 +15,7 @@ import './responsive.css';
 import './movil.css';
 import './menuArriba.css';
 import './movil-completo.css';
+import './mejoras-pantallas.css';
 
 instalarRecargaTrasDespliegue();
 instalarTablasMovil();
