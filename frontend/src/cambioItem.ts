@@ -5,7 +5,7 @@ import type { CostosItem, ProyectoOut } from './types';
 const centavos = (v: string | null | undefined) => (v == null ? 0 : Math.round(Number(v) * 100));
 const texto = (c: number) => (c / 100).toFixed(2);
 
-const CLAVES_COSTO = ['materiales', 'mano_obra', 'equipo', 'directo', 'gastos_generales', 'utilidad', 'impuestos'] as const;
+const CLAVES_COSTO = ['materiales', 'mano_obra', 'equipo', 'directo', 'b2_materiales', 'b2_mano_obra', 'b2_equipo', 'gastos_generales', 'utilidad', 'impuestos'] as const;
 /** Suma costos (en centavos) de varios ítems o módulos; una clave sin ningún valor no aparece (igual que en el servidor). */
 function sumarCostos(lista: (Partial<CostosItem> | null | undefined)[]): Partial<CostosItem> {
   const suma: Partial<Record<keyof CostosItem, number>> = {};

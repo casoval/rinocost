@@ -59,7 +59,7 @@ tfoot tr.pie-extras td.num { font-variant-numeric:tabular-nums; }
 .menu-opcion.menu-nueva { margin-top:3px; border-top:1px solid var(--linea); border-radius:0 0 5px 5px; font-weight:600; color:var(--plano); }
 
 /* Menú «Columnas»: casilla para ver u ocultar y flechas para ordenar, en el orden real de la tabla */
-.menu-herramientas { display:flex; gap:6px; padding:2px 8px 4px; }
+.menu-herramientas { display:flex; flex-wrap:wrap; gap:6px; padding:2px 8px 4px; }
 .menu-columna { display:flex; align-items:center; gap:2px; }
 .menu-columna .menu-opcion { flex:1; min-width:0; }
 .menu-columna .menu-opcion span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

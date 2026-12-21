@@ -22,6 +22,7 @@ from .apu import recursos_del_proyecto
 from .bibliotecas import costo_apu
 from . import columnas as columnas_srv
 from . import vista_columnas as vista_srv
+from ..costos import costos_item
 from . import formulas as fm
 from . import costos as costos_srv
 from . import monedas as monedas_srv
@@ -46,8 +47,6 @@ def _txt(valor) -> Optional[str]:
 
 
 _SIN_CALCULAR = object()
-INDIRECTOS = ("gastos_generales", "utilidad", "impuestos")  # secciones del modelo de costos; no todos los modelos las tienen
-
 
 def _resultado_apu(apu):
     """El cálculo del APU con el modelo de costos del proyecto (None si no hay APU o está incompleto). Se hace UNA vez por ítem."""
@@ -62,27 +61,9 @@ def _resultado_apu(apu):
 
 
 def _costos_de_item(cantidad, res, modo_precio: str = "apu") -> tuple[Optional[dict], Optional[dict]]:
-    """(unitarios, parciales) para las columnas de costos de la tabla. Salen del mismo cálculo que la hoja B-2 (mismos redondeos de línea).
-    Directos (materiales, mano de obra, equipo y su suma): los jornales y recursos del APU. El costo directo parcial es la SUMA de los tres parciales
-    ya redondeados: lo que se ve en la fila cuadra al centavo.
-    Gastos generales, utilidad e impuestos: la sección del mismo nombre del modelo de costos del proyecto, y SOLO si el precio del ítem viene del APU:
-    con un precio escrito a mano el modelo no se aplicó y esos números no explicarían el precio. Si el modelo no tiene la sección (p. ej. «solo costo
-    directo»), la clave no existe: así se distingue «no aplica» de «cero»."""
-    if res is None:
-        return None, None
-    d = res.directos
-    directos = {"materiales": d["material"], "mano_obra": d["mano_obra"], "equipo": d["equipo"]}
-    unit = dict(directos)
-    unit["directo"] = sum(directos.values(), Decimal(0))
-    if modo_precio == "apu":
-        unit.update({k: res.secciones[k] for k in INDIRECTOS if k in res.secciones})
-    unitarios = {k: _dos(v) for k, v in unit.items()}
-    if cantidad is None:
-        return unitarios, None
-    q = Decimal(cantidad)
-    parc = {k: _redondear(q * v) for k, v in unit.items() if k != "directo"}
-    parc["directo"] = sum((parc[k] for k in directos), Decimal(0))
-    return unitarios, {k: _dos(v) for k, v in parc.items()}
+    """(unitarios, parciales) de las columnas de costos de la tabla, a 2 decimales. Ver `costos/costos_item.py` (se comparte con Excel y la conversión
+    de moneda de los documentos)."""
+    return costos_item.costos_de_item(cantidad, res, modo_precio, 2)
 
 
 def _apu_out(apu, res=_SIN_CALCULAR) -> Optional[ApuProyectoOut]:
@@ -302,11 +283,6 @@ def codigo_de_modulo(ejemplo: str, n: int, guardado: str) -> str:
     return f"{m[1]}{n:0{ancho}d}"
 
 
-def _sumar_costos(acumulado: dict, parciales: Optional[dict]) -> None:
-    for k, v in (parciales or {}).items():
-        acumulado[k] = acumulado.get(k, Decimal(0)) + Decimal(v)
-
-
 def _totales_costos(acumulado: dict) -> dict[str, str]:
     return {k: _dos(v) for k, v in acumulado.items()}  # {} si ningún ítem tiene APU completo y cantidad
 
@@ -345,7 +321,7 @@ def _a_proyecto_out(p: Proyecto) -> ProyectoOut:
             salida = a_item_out(it)
             salida.etiqueta = f"{n_mod}.{n_it}" if conf.items == "por_modulo" else str(it.numero)
             salida.calculados = {clave: fm.a_json(v) for clave, v in calc.get(it.id, {}).items()}
-            _sumar_costos(costos_m, salida.costos_parciales)
+            costos_item.sumar(costos_m, salida.costos_parciales)
             items.append(salida)
         modulos.append(
             ModuloOut(nombre_original=m.nombre_original, id=m.id, codigo=codigo_de_modulo(conf.modulo, n_mod, m.codigo), nombre=m.nombre, orden=m.orden, items=items,

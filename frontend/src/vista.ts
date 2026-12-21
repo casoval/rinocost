@@ -1,6 +1,7 @@
-/** Filtrar y ordenar por columnas propias. Solo cambia lo que se VE: ni el orden guardado ni los totales. */
+/** Filtrar y ordenar por columnas propias o integradas (estas como «columnas virtuales», ver vistaColumnas.ts). Solo cambia lo que se VE: ni el orden guardado ni los totales. */
 import { esMonto } from './columnas';
 import { vistaActual } from './moneda';
+import { PREFIJO_VIRTUAL, valorIntegrada } from './vistaColumnas';
 import { textoDe, type ValorCelda } from './reglas';
 import type { ColumnaOut, ItemOut } from './types';
 
@@ -12,7 +13,8 @@ export type Filtro =
 export interface Orden { clave: string; dir: 'asc' | 'desc' }
 export type Filtros = Record<string, Filtro>;
 
-export const valorDe = (it: ItemOut, c: ColumnaOut): ValorCelda => (c.tipo === 'formula' ? it.calculados?.[c.clave] : it.extras?.[c.clave]);
+export const valorDe = (it: ItemOut, c: ColumnaOut): ValorCelda =>
+  c.clave.startsWith(PREFIJO_VIRTUAL) ? valorIntegrada(it, c.clave.slice(1)) : c.tipo === 'formula' ? it.calculados?.[c.clave] : it.extras?.[c.clave];
 
 export function tipoDeFiltro(c: ColumnaOut): Filtro['tipo'] {
   if (c.tipo === 'lista' || c.tipo === 'casilla') return 'valores';

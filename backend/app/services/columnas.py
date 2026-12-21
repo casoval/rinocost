@@ -725,7 +725,7 @@ def probar(proyecto: Proyecto, formula: str, columna_id: Optional[int], titulo: 
 
 
 def variables_para_excel(proyecto: Proyecto, variables: Callable[[Item, set[str]], dict[str, Any]]) -> dict[int, dict[str, Any]]:
-    """{id de ítem: {costo directo/materiales/mano de obra/equipo: texto decimal}} de lo que usan las fórmulas: el Excel los lleva en
+    """{id de ítem: {costo directo/materiales/mano de obra/equipo/gastos generales/utilidad/impuestos: texto decimal}} de lo que usan las fórmulas: el Excel los lleva en
     columnas auxiliares ocultas (esos valores salen del APU y no existen como columna en la hoja). Vacío si ninguna fórmula los usa."""
     pedidas: set[str] = set()
     for c in proyecto.columnas:
@@ -735,7 +735,9 @@ def variables_para_excel(proyecto: Proyecto, variables: Callable[[Item, set[str]
             pedidas |= {_k(n) for n, _ in fm.referencias(fm.leer_formula(c.config.get("formula", "")))}
         except fm.ErrorFormula:
             continue
-    pedidas &= {"costo directo", "materiales", "mano de obra", "equipo"}
+    # Solo las variables del sistema: una columna propia que ya se llamaba «Utilidad» no es del APU (ver `_es_variable`)
+    por_titulo = {_k(c.titulo): c for c in proyecto.columnas}
+    pedidas = {k for k in pedidas if _es_variable(k, por_titulo)} & {"costo directo", "materiales", "mano de obra", "equipo", "gastos generales", "utilidad", "impuestos"}
     if not pedidas:
         return {}
     return {it.id: {k: fm.a_json(v) for k, v in variables(it, pedidas).items() if k in pedidas} for it in _items(proyecto)}

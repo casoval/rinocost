@@ -25,10 +25,10 @@ PREFIJO_PROPIA = "x:"
 FIJAS = ("n", "descripcion", "unidad", "cantidad", "precio", "total")
 # Costos por UNIDAD del ítem. Materiales, mano de obra, equipo y costo directo son los DIRECTOS del APU (sin cargas sociales ni impuestos de mano de obra:
 # esos viven dentro de la sección «Mano de obra» de la hoja B-2). Gastos generales, utilidad e impuestos salen de las secciones del modelo de costos del proyecto.
-COSTOS_UNIDAD = ("materiales", "mano_obra", "equipo", "costo_directo", "gastos_generales", "utilidad", "impuestos")
+COSTOS_UNIDAD = ("materiales", "mano_obra", "equipo", "costo_directo", "b2_materiales", "b2_mano_obra", "b2_equipo", "gastos_generales", "utilidad", "impuestos")
 # Costos PARCIALES: lo anterior × la cantidad del ítem. Estos sí se suman por módulo y en todo el proyecto.
-COSTOS_PARCIALES = ("parcial_materiales", "parcial_mano_obra", "parcial_equipo", "parcial_directo",
-                    "parcial_gastos_generales", "parcial_utilidad", "parcial_impuestos")
+COSTOS_PARCIALES = ("parcial_materiales", "parcial_mano_obra", "parcial_equipo", "parcial_directo", "parcial_b2_materiales", "parcial_b2_mano_obra",
+                    "parcial_b2_equipo", "parcial_gastos_generales", "parcial_utilidad", "parcial_impuestos")
 INTEGRADAS = FIJAS + COSTOS_UNIDAD + COSTOS_PARCIALES
 
 # La descripción es el «asa» de la fila (ahí están ver detalle, editar, quitar…): sin ella no habría cómo operar un ítem.
@@ -38,9 +38,23 @@ VISIBLES_POR_DEFECTO = frozenset(FIJAS)
 # Clave de cada columna de costos en `ItemOut.costos_unitarios` / `costos_parciales` (y en los totales por módulo y proyecto).
 CLAVE_DE_COSTO = {
     "materiales": "materiales", "mano_obra": "mano_obra", "equipo": "equipo", "costo_directo": "directo",
+    "b2_materiales": "b2_materiales", "b2_mano_obra": "b2_mano_obra", "b2_equipo": "b2_equipo",
     "gastos_generales": "gastos_generales", "utilidad": "utilidad", "impuestos": "impuestos",
     "parcial_materiales": "materiales", "parcial_mano_obra": "mano_obra", "parcial_equipo": "equipo", "parcial_directo": "directo",
+    "parcial_b2_materiales": "b2_materiales", "parcial_b2_mano_obra": "b2_mano_obra", "parcial_b2_equipo": "b2_equipo",
     "parcial_gastos_generales": "gastos_generales", "parcial_utilidad": "utilidad", "parcial_impuestos": "impuestos",
+}
+
+# Rótulos de las columnas de costos: los mismos en la tabla y en el encabezado de «Mi presupuesto» de Excel (la pantalla los repite en vistaColumnas.ts
+# y una prueba compara ambas listas). Las «directas» son los jornales y recursos del APU; las «(B-2)» son las secciones como las imprime esa hoja.
+TITULOS_COSTOS = {
+    "materiales": "Materiales (directos)", "mano_obra": "Mano de obra (directa)", "equipo": "Equipo (directo)", "costo_directo": "Costo directo",
+    "b2_materiales": "Total materiales (B-2)", "b2_mano_obra": "Total mano de obra (B-2)", "b2_equipo": "Total equipo (B-2)",
+    "gastos_generales": "Gastos generales", "utilidad": "Utilidad", "impuestos": "Impuestos",
+    "parcial_materiales": "Materiales directos (parcial)", "parcial_mano_obra": "Mano de obra directa (parcial)", "parcial_equipo": "Equipo directo (parcial)",
+    "parcial_directo": "Costo directo (parcial)", "parcial_b2_materiales": "Total materiales B-2 (parcial)",
+    "parcial_b2_mano_obra": "Total mano de obra B-2 (parcial)", "parcial_b2_equipo": "Total equipo B-2 (parcial)",
+    "parcial_gastos_generales": "Gastos generales (parcial)", "parcial_utilidad": "Utilidad (parcial)", "parcial_impuestos": "Impuestos (parcial)",
 }
 
 MAX_ENTRADAS = 100

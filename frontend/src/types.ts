@@ -171,6 +171,8 @@ export interface CostosItem {
   materiales: string; mano_obra: string; equipo: string; directo: string;
   /** Secciones del modelo de costos del proyecto. Faltan si el precio se escribió a mano o si el modelo no las tiene («solo costo directo» no lleva impuestos). */
   gastos_generales?: string; utilidad?: string; impuestos?: string;
+  /** Totales de las secciones de la hoja B-2 tal como se imprimen (la de mano de obra con cargas sociales e IVA; la de equipo con herramientas). Mismas condiciones. */
+  b2_materiales?: string; b2_mano_obra?: string; b2_equipo?: string;
 }
 
 /** Una columna de la tabla en la vista del proyecto: su id (de las integradas, o «x:<clave>» de una propia) y si se ve. El orden de la lista es el de la tabla. */

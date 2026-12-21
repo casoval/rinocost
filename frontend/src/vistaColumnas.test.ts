@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ColumnaOut, VistaColumna } from './types';
 import {
-  alternarVisible, CATALOGO, columnasEnOrden, FIJAS, hayColumnasExtra, intercambiar, llevaTotal, moverVisible, mostrarTodas, pegadas, repartoDelRotulo, soloVisibles, vistaCompleta,
+  alternarVisible, CATALOGO, COMPOSICION_B2, COMPOSICION_B2_PARCIAL, columnasEnOrden, FIJAS, hayColumnasExtra, intercambiar, llevaTotal, moverVisible, mostrarIds, mostrarTodas, pegadas, repartoDelRotulo, soloVisibles, vistaCompleta,
 } from './vistaColumnas';
 
 const col = (clave: string, orden: number, config: ColumnaOut['config'] = {}): ColumnaOut =>
@@ -16,7 +16,7 @@ describe('vistaCompleta', () => {
     expect(ids(r).slice(0, 6)).toEqual(FIJAS);
     expect(r.filter((e) => e.visible).map((e) => e.id)).toEqual([...FIJAS, 'x:a', 'x:b']);
     expect(ids(r).slice(-2)).toEqual(['x:a', 'x:b']);
-    expect(r).toHaveLength(20 + 2);
+    expect(r).toHaveLength(26 + 2);
   });
 
   it('descarta ids desconocidos y repetidos, y agrega lo que falta', () => {
@@ -162,5 +162,37 @@ describe('el catálogo coincide con el del servidor', () => {
     const py = readFileSync(ruta, 'utf-8');
     expect(py).toMatch(/SIEMPRE_VISIBLES = frozenset\(\{"descripcion"\}\)/);
     expect(CATALOGO.filter((c) => !c.ocultable).map((c) => c.id)).toEqual(['descripcion']);
+  });
+});
+
+describe('atajos de grupo', () => {
+  it('mostrarIds muestra solo esas y no cambia el orden', () => {
+    const base = vistaCompleta(undefined, []);
+    const r = mostrarIds(base, COMPOSICION_B2);
+    expect(ids(r)).toEqual(ids(base));
+    expect(r.filter((e) => e.visible).map((e) => e.id)).toEqual([...FIJAS.filter((i) => base.find((e) => e.id === i)?.visible), ...COMPOSICION_B2].sort((a, b) => ids(base).indexOf(a) - ids(base).indexOf(b)));
+  });
+  it('la composición de la hoja B-2 son seis columnas que existen, por unidad y parciales', () => {
+    expect(COMPOSICION_B2).toHaveLength(6);
+    expect(COMPOSICION_B2_PARCIAL).toHaveLength(6);
+    for (const i of [...COMPOSICION_B2, ...COMPOSICION_B2_PARCIAL]) expect(CATALOGO.map((c) => c.id), i).toContain(i);
+    expect(COMPOSICION_B2.every((i) => !CATALOGO.find((c) => c.id === i)!.costo!.parcial)).toBe(true);
+    expect(COMPOSICION_B2_PARCIAL.every((i) => CATALOGO.find((c) => c.id === i)!.costo!.parcial)).toBe(true);
+  });
+  it('solo las parciales llevan total (sumar costos por unidad no tendría sentido)', () => {
+    const t = soloVisibles(columnasEnOrden(mostrarIds(vistaCompleta(undefined, []), [...COMPOSICION_B2, ...COMPOSICION_B2_PARCIAL]), []));
+    expect(t.filter(llevaTotal).map((c) => c.id)).toEqual(COMPOSICION_B2_PARCIAL);
+  });
+});
+
+describe('los títulos de costos coinciden con los del servidor (también salen en el encabezado del Excel)', () => {
+  const ruta = new URL('../../backend/app/services/vista_columnas.py', import.meta.url);
+  it.skipIf(!existsSync(ruta))('mismos rótulos', () => {
+    const py = readFileSync(ruta, 'utf-8');
+    const bloque = py.match(/TITULOS_COSTOS = \{([^}]*)\}/)?.[1] ?? '';
+    const servidor = Object.fromEntries([...bloque.matchAll(/"([^"]+)":\s*"([^"]+)"/g)].map((m) => [m[1], m[2]]));
+    expect(Object.keys(servidor).length).toBeGreaterThan(10);
+    const pantalla = Object.fromEntries(CATALOGO.filter((c) => c.costo).map((c) => [c.id, c.titulo]));
+    expect(pantalla).toEqual(servidor);
   });
 });

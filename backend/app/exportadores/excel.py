@@ -25,7 +25,9 @@ from openpyxl.utils import get_column_letter
 
 from ..importers.b1_parser import normalizar_unidad
 from ..matching import preparar
+from ..services.columnas import NUEVAS, SISTEMA
 from ..services.formulas import ErrorFormula, SinTraduccion, a_excel, leer_formula, referencias
+from ..services.vista_columnas import CLAVE_DE_COSTO, COSTOS_PARCIALES, FIJAS, INTEGRADAS, PREFIJO_PROPIA, TITULOS_COSTOS
 from .letras import numero_a_letras
 from .diseno import FUENTES, DisenoDef, contexto_texto, hex_sin_almohadilla, predefinido, rellenar
 from .papel import CODIGO_EXCEL, validar_excel
@@ -116,16 +118,47 @@ def _hoja_b1(wb: Workbook, p: dict) -> dict[int, tuple[int, int]]:
     return rangos
 
 
-_COSTOS = ("Costo directo", "Materiales", "Mano de obra", "Equipo")  # valores del APU por unidad: columnas auxiliares ocultas si alguna fórmula los usa
+# Valores del APU por unidad que las fórmulas pueden citar: van en columnas auxiliares OCULTAS (con los números exactos de la aplicación, sin redondear),
+# aunque la misma cifra se vea redondeada en otra columna de la hoja: así el Excel calcula lo mismo que la aplicación.
+_COSTOS = ("Costo directo", "Materiales", "Mano de obra", "Equipo", "Gastos generales", "Utilidad", "Impuestos")
+_TITULO_FIJA = {"n": "Ítem", "descripcion": "Descripción", "unidad": "Unidad", "cantidad": "Cantidad", "precio": "Precio Unitario", "total": "Precio Total"}
+_ANCHO_FIJA = {"n": 7, "descripcion": 48, "unidad": 10, "cantidad": 12, "precio": 16, "total": 16}
+_VARIABLE_FIJA = {"descripción": "descripcion", "descripcion": "descripcion", "unidad": "unidad", "cantidad": "cantidad", "precio unitario": "precio", "total": "total"}
+
+
+def _vista_de(p: dict) -> list[dict]:
+    """La vista de columnas del proyecto, completa: [{id, visible}] en el orden de la tabla. Sin ella (un proyecto que no la trae), la de siempre."""
+    propias = sorted(p.get("columnas", []), key=lambda c: (c.get("orden", 0), c.get("id", 0)))
+    por_id = {PREFIJO_PROPIA + c["clave"]: c for c in propias}
+    visible_propia = lambda c: c["config"].get("visible", True) is not False  # noqa: E731
+    salida, vistos = [], set()
+    for e in p.get("vista_columnas") or []:
+        i = e.get("id")
+        if i in vistos:
+            continue
+        if i in INTEGRADAS:
+            salida.append({"id": i, "visible": True if i == "descripcion" else bool(e.get("visible"))})
+        elif i in por_id:
+            salida.append({"id": i, "visible": visible_propia(por_id[i])})
+        else:
+            continue
+        vistos.add(i)
+    faltan = [{"id": i, "visible": i in FIJAS} for i in INTEGRADAS if i not in vistos]
+    lugar = max((k + 1 for k, e in enumerate(salida) if not e["id"].startswith(PREFIJO_PROPIA)), default=0)
+    salida[lugar:lugar] = faltan
+    vistos.update(e["id"] for e in faltan)
+    salida += [{"id": i, "visible": visible_propia(c)} for i, c in por_id.items() if i not in vistos]
+    return salida
 
 
 def _hoja_propia(wb: Workbook, p: dict) -> None:
-    """«Mi presupuesto»: las columnas fijas del presupuesto más las columnas propias de la persona, con subtotales y total vivos.
+    """«Mi presupuesto»: las columnas de la tabla tal como la persona las tiene en ESTE proyecto (las que ve y en su orden: las del presupuesto, las de costos
+    y las propias), con subtotales y total vivos. Con la vista de siempre y sin columnas propias visibles no hay hoja.
     Las columnas FÓRMULA se escriben como fórmulas de Excel (se recalculan al editar la hoja); si una usa algo que Excel no tiene, esa
     columna sale con sus valores y una nota en el encabezado. Es una hoja de trabajo: el Formulario B-1, que va a la entidad, NO lleva columnas propias."""
     todas = p.get("columnas", [])
-    visibles = [c for c in todas if c["config"].get("visible", True)]
-    if not visibles:
+    vista = _vista_de(p)
+    if [e["id"] for e in vista if e["visible"]] == list(FIJAS):
         return
     ws = wb.create_sheet("Mi presupuesto", 1)
     ws["A1"] = "MI PRESUPUESTO"
@@ -134,9 +167,11 @@ def _hoja_propia(wb: Workbook, p: dict) -> None:
     ws["A3"] = "Hoja de trabajo: sus columnas propias no forman parte del Formulario B-1 ni de ningún precio."
     ws["A3"].font = Font(italic=True, color="7F7F7F")
 
-    fijas = 6
     nombre = lambda t: " ".join(t.split()).casefold()  # noqa: E731
     por_titulo = {nombre(c["titulo"]): c for c in todas}
+    por_clave = {c["clave"]: c for c in todas}
+    # Una columna propia que ya se llamaba como una variable nueva (Utilidad…) conserva su significado, igual que en la aplicación.
+    es_variable = lambda k: k in SISTEMA and not (k in NUEVAS and k in por_titulo)  # noqa: E731
     arboles: dict[str, Any] = {}
     for c in todas:
         if c["tipo"] == "formula":
@@ -145,8 +180,8 @@ def _hoja_propia(wb: Workbook, p: dict) -> None:
             except (ErrorFormula, KeyError):
                 arboles[c["clave"]] = None
     # Se escriben las visibles y las (ocultas) que sus fórmulas necesitan para calcular
-    incluidas = {c["clave"] for c in visibles}
-    pendientes = list(visibles)
+    incluidas = {i[len(PREFIJO_PROPIA):] for i in (e["id"] for e in vista if e["visible"]) if i.startswith(PREFIJO_PROPIA)}
+    pendientes = [por_clave[k] for k in incluidas]
     while pendientes:
         c = pendientes.pop()
         if arboles.get(c["clave"]) is None:
@@ -156,16 +191,30 @@ def _hoja_propia(wb: Workbook, p: dict) -> None:
             if dep is not None and dep["clave"] not in incluidas:
                 incluidas.add(dep["clave"])
                 pendientes.append(dep)
-    cols = [c for c in todas if c["clave"] in incluidas]
-    letra_de = {c["clave"]: get_column_letter(fijas + 1 + i) for i, c in enumerate(cols)}
-    usados = {nombre(n) for c in cols if arboles.get(c["clave"]) is not None for n, _ in referencias(arboles[c["clave"]])}
-    aux = [v for v in _COSTOS if nombre(v) in usados]
-    letra_aux = {nombre(v): get_column_letter(fijas + 1 + len(cols) + i) for i, v in enumerate(aux)}
-    ncol = fijas + len(cols) + len(aux)
-    variables = p.get("variables_filas", {})
+    usados = {nombre(n) for k in incluidas if arboles.get(k) is not None for n, _ in referencias(arboles[k])}
+    fijas_necesarias = {_VARIABLE_FIJA[k] for k in usados if es_variable(k) and k in _VARIABLE_FIJA}
+    if any(e["id"] == "total" and e["visible"] for e in vista):
+        fijas_necesarias |= {"cantidad", "precio"}  # el total se calcula con ellas
+    aux = [v for v in _COSTOS if nombre(v) in usados and es_variable(nombre(v))]
 
-    fijas_letra = {"descripción": "B", "descripcion": "B", "unidad": "C", "cantidad": "D", "precio unitario": "E", "total": "F"}
-    letra_sistema = {**fijas_letra, **letra_aux}
+    # Las columnas de la hoja, en orden: las que se ven, y en su lugar (ocultas) las propias y fijas que alguna fórmula o el total necesitan; al final, las auxiliares
+    hoja: list[dict] = []
+    for e in vista:
+        i = e["id"]
+        propia = i.startswith(PREFIJO_PROPIA)
+        if propia and i[len(PREFIJO_PROPIA):] in incluidas:
+            hoja.append({"id": i, "oculta": not e["visible"]})
+        elif not propia and (e["visible"] or i in fijas_necesarias):
+            hoja.append({"id": i, "oculta": not e["visible"]})
+    hoja += [{"id": "aux:" + nombre(v), "oculta": True, "titulo": v} for v in aux]
+    columna = {e["id"]: k for k, e in enumerate(hoja, start=1)}
+    letra = {i: get_column_letter(k) for i, k in columna.items()}
+    ncol = len(hoja)
+    variables = p.get("variables_filas", {})
+    propias_hoja = [por_clave[e["id"][len(PREFIJO_PROPIA):]] for e in hoja if e["id"].startswith(PREFIJO_PROPIA)]
+    letra_de = {c["clave"]: letra[PREFIJO_PROPIA + c["clave"]] for c in propias_hoja}
+    letra_aux = {nombre(v): letra["aux:" + nombre(v)] for v in aux}
+    letra_sistema = {**{k: letra[i] for k, i in _VARIABLE_FIJA.items() if i in letra}, **letra_aux}
     numericas_fijas = {"cantidad", "precio unitario", "total"}
 
     # Disposición de las filas ANTES de escribir: las fórmulas de una fila citan el rango completo de su módulo y del proyecto
@@ -188,7 +237,7 @@ def _hoja_propia(wb: Workbook, p: dict) -> None:
 
         def celda(n: str, numerico: bool, resultado: bool) -> str:
             k = nombre(n)
-            if k in letra_sistema:
+            if es_variable(k):
                 crudo = ref = f"{letra_sistema[k]}{r}"
                 if numerico and (k in numericas_fijas or k in letra_aux):
                     ref = f"N({ref})"
@@ -210,102 +259,147 @@ def _hoja_propia(wb: Workbook, p: dict) -> None:
 
         def rango(n: str, ambito: str) -> str:
             k = nombre(n)
-            letra = letra_sistema[k] if k in letra_sistema else letra_de[por_titulo[k]["clave"]]
-            if por_titulo.get(k, {}).get("tipo") == "fecha":
+            col = letra_sistema[k] if es_variable(k) else letra_de[por_titulo[k]["clave"]]
+            if not es_variable(k) and por_titulo[k]["tipo"] == "fecha":
                 raise SinTraduccion("fecha")
             if ambito == "modulo":
-                return f"{letra}{rango_modulo[0]}:{letra}{rango_modulo[1]}"
+                return f"{col}{rango_modulo[0]}:{col}{rango_modulo[1]}"
             if len(items_con_filas) > 100:
                 raise SinTraduccion("demasiados módulos")
             # el proyecto = la unión de los rangos de ítems de cada módulo (sin las filas de subtotal, que Excel contaría dos veces)
-            return ",".join(f"{letra}{a}:{letra}{b}" for a, b in items_con_filas)
+            return ",".join(f"{col}{a}:{col}{b}" for a, b in items_con_filas)
         try:
             return "=" + a_excel(arbol, celda, rango)
         except (SinTraduccion, KeyError):
             return None
 
-    _cabecera(ws, 5, ["Ítem", "Descripción", "Unidad", "Cantidad", "Precio Unitario", "Precio Total"]
-              + [c["titulo"] for c in cols] + [f"{v} (por unidad, auxiliar)" for v in aux])
+    def titulo_de(e: dict) -> str:
+        i = e["id"]
+        if i.startswith("aux:"):
+            return f"{e['titulo']} (por unidad, auxiliar)"
+        if i.startswith(PREFIJO_PROPIA):
+            return por_clave[i[len(PREFIJO_PROPIA):]]["titulo"]
+        base = _TITULO_FIJA.get(i) or TITULOS_COSTOS[i]
+        return f"{base} (auxiliar)" if e["oculta"] else base
+
+    _cabecera(ws, 5, [titulo_de(e) for e in hoja])
     ws.row_dimensions[5].height = 32
     # ¿qué columnas fórmula se escribirán como valores? Se sabe al traducir la primera fila
     # En otra moneda las fórmulas salen como valores: sus números fijos están en bolivianos y en la hoja darían otro resultado.
     otra_moneda = bool(p.get("moneda_doc"))
-    como_valores: set[str] = {c["clave"] for c in cols if otra_moneda and c["tipo"] == "formula"}
-    for c in cols:
+    como_valores: set[str] = {c["clave"] for c in propias_hoja if otra_moneda and c["tipo"] == "formula"}
+    for c in propias_hoja:
         if c["tipo"] == "formula" and not otra_moneda and plan and traducir(c, plan[0][2], (plan[0][2], plan[0][3])) is None:
             como_valores.add(c["clave"])
-    for i, c in enumerate(cols, start=fijas + 1):
+    for c in propias_hoja:
         if c["clave"] in como_valores:
             motivo = ("se exportó en otra moneda y las fórmulas trabajan en bolivianos" if otra_moneda
                       else "su fórmula usa algo que Excel no puede calcular (por ejemplo una fecha)")
-            ws.cell(5, i).comment = Comment(f"Esta columna se exportó como valores: {motivo}. Para recalcularla, cámbiala en la aplicación.", "RinoCost")
+            ws.cell(5, columna[PREFIJO_PROPIA + c["clave"]]).comment = Comment(f"Esta columna se exportó como valores: {motivo}. Para recalcularla, cámbiala en la aplicación.", "RinoCost")
 
     def con_total(c: dict) -> Optional[int]:
         modo = c["config"].get("total", "ninguno") if c["tipo"] in ("numero", "moneda", "porcentaje", "formula") else "ninguno"
         return {"suma": 9, "promedio": 1}.get(modo)
 
+    # Las que se suman en el subtotal de cada módulo y en el total: el Total y los costos parciales (los «por unidad» no se suman)
+    con_suma = [e["id"] for e in hoja if e["id"] == "total" or e["id"] in COSTOS_PARCIALES]
+
     def fila_total(r: int, etiqueta: str, a: int, b: int) -> None:
-        ws.cell(r, 2, etiqueta).font = Font(bold=True)
-        ws.cell(r, fijas, f"=SUBTOTAL(9,{get_column_letter(fijas)}{a}:{get_column_letter(fijas)}{b})").number_format = _DINERO
-        for c in cols:
+        ws.cell(r, columna["descripcion"], etiqueta).font = Font(bold=True)
+        for i in con_suma:
+            ws[f"{letra[i]}{r}"] = f"=SUBTOTAL(9,{letra[i]}{a}:{letra[i]}{b})"
+            ws[f"{letra[i]}{r}"].number_format = _DINERO
+        for c in propias_hoja:
             codigo = con_total(c)
             if codigo:
-                letra = letra_de[c["clave"]]
-                total = f"SUBTOTAL({codigo},{letra}{a}:{letra}{b})"
+                col = letra_de[c["clave"]]
+                total = f"SUBTOTAL({codigo},{col}{a}:{col}{b})"
                 # una columna calculada con un error NO se tapa: Excel muestra el error (igual que la aplicación); en las demás, sin datos queda vacío
-                ws[f"{letra}{r}"] = "=" + total if c["tipo"] == "formula" else f'=IFERROR({total},"")'
-                ws[f"{letra}{r}"].number_format = _formato_extra(c)
+                ws[f"{col}{r}"] = "=" + total if c["tipo"] == "formula" else f'=IFERROR({total},"")'
+                ws[f"{col}{r}"].number_format = _formato_extra(c)
         for k in range(1, ncol + 1):
             ws.cell(r, k).font = Font(bold=True)
             ws.cell(r, k).fill = PatternFill("solid", fgColor=AZUL_SUAVE)
             ws.cell(r, k).border = _BORDE
 
+    def escribir(i: str, r: int, it: dict, rango_modulo: tuple[int, int]) -> None:
+        celda_i = ws.cell(r, columna[i])
+        if i == "n":
+            celda_i.value = it["numero"]
+        elif i == "descripcion":
+            celda_i.value = it["descripcion"]
+            celda_i.alignment = Alignment(wrap_text=True, vertical="top")
+        elif i == "unidad":
+            celda_i.value = it["unidad"]
+        elif i == "cantidad":
+            cantidad = _f(it.get("cantidad"))
+            celda_i.value = cantidad if cantidad is not None else it["cantidad_texto"]
+            celda_i.number_format = _DINERO
+        elif i == "precio":
+            pu = _f(it.get("precio_unitario"))
+            if pu is not None:
+                celda_i.value = pu
+            celda_i.number_format = _DINERO
+        elif i == "total":
+            celda_i.value = f'=IF(ISNUMBER({letra["precio"]}{r}),ROUND({letra["cantidad"]}{r}*{letra["precio"]}{r},2),"")'
+            celda_i.number_format = _DINERO
+        elif i in CLAVE_DE_COSTO:  # columnas de costos: lo que calculó la aplicación (nunca se inventa un número: sin dato, vacía)
+            origen = it.get("costos_parciales" if i in COSTOS_PARCIALES else "costos_unitarios") or {}
+            v = origen.get(CLAVE_DE_COSTO[i])
+            if v is not None:
+                celda_i.value = float(Decimal(v))
+            celda_i.number_format = _DINERO
+        elif i.startswith("aux:"):
+            valor = (variables.get(str(it["id"])) or variables.get(it["id"]) or {}).get(i[4:])
+            if valor is not None:
+                celda_i.value = float(Decimal(valor))
+            celda_i.number_format = _DINERO
+        else:
+            c = por_clave[i[len(PREFIJO_PROPIA):]]
+            if c["tipo"] != "formula":
+                _celda_extra(celda_i, c, (it.get("extras") or {}).get(c["clave"]))
+                return
+            texto = None if c["clave"] in como_valores else traducir(c, r, rango_modulo)
+            if texto is not None:
+                celda_i.value = texto
+            else:  # sin traducción: el valor que calculó la aplicación
+                v = (it.get("calculados") or {}).get(c["clave"])
+                celda_i.value = (v.get("error") or v.get("texto")) if isinstance(v, dict) else (float(Decimal(v)) if isinstance(v, str) else v)
+            celda_i.number_format = _formato_extra(c)
+
     for m, banda, primera, ultima in plan:
         _banda(ws, banda, f"> {m['codigo']} - {m['nombre']}", ncol)
         for r, it in zip(range(primera, ultima + 1), m["items"]):
-            ws.cell(r, 1, it["numero"])
-            ws.cell(r, 2, it["descripcion"]).alignment = Alignment(wrap_text=True, vertical="top")
-            ws.cell(r, 3, it["unidad"])
-            cantidad = _f(it.get("cantidad"))
-            ws.cell(r, 4, cantidad if cantidad is not None else it["cantidad_texto"]).number_format = _DINERO
-            pu = _f(it.get("precio_unitario"))
-            if pu is not None:
-                ws.cell(r, 5, pu)
-            ws.cell(r, 5).number_format = _DINERO
-            ws.cell(r, 6, f'=IF(ISNUMBER(E{r}),ROUND(D{r}*E{r},2),"")').number_format = _DINERO
-            for c in cols:
-                celda_c = ws[f"{letra_de[c['clave']]}{r}"]
-                if c["tipo"] != "formula":
-                    _celda_extra(celda_c, c, (it.get("extras") or {}).get(c["clave"]))
-                    continue
-                texto = None if c["clave"] in como_valores else traducir(c, r, (primera, ultima))
-                if texto is not None:
-                    celda_c.value = texto
-                    celda_c.number_format = _formato_extra(c)
-                else:  # sin traducción: el valor que calculó la aplicación
-                    v = (it.get("calculados") or {}).get(c["clave"])
-                    celda_c.value = (v.get("error") or v.get("texto")) if isinstance(v, dict) else (float(Decimal(v)) if isinstance(v, str) else v)
-                    celda_c.number_format = _formato_extra(c)
-            for v in aux:
-                valor = (variables.get(str(it["id"])) or variables.get(it["id"]) or {}).get(nombre(v))
-                if valor is not None:
-                    ws[f"{letra_aux[nombre(v)]}{r}"] = float(Decimal(valor))
-                    ws[f"{letra_aux[nombre(v)]}{r}"].number_format = _DINERO
+            for e in hoja:
+                escribir(e["id"], r, it, (primera, ultima))
             for k in range(1, ncol + 1):
                 ws.cell(r, k).border = _BORDE
         if primera <= ultima:
             fila_total(ultima + 1, f"Subtotal {m['codigo']}", primera, ultima)
     if items_con_filas:
         fila_total(fila + 1, "TOTAL GENERAL", primera_total, ultima_total)
-    _anchos(ws, [7, 48, 10, 12, 16, 16] + [round(c["config"].get("ancho", 140) / 7, 1) for c in cols] + [14] * len(aux))
-    for c in cols:
-        if not c["config"].get("visible", True):
-            ws.column_dimensions[letra_de[c["clave"]]].hidden = True  # la usa una fórmula visible, pero la persona la había ocultado
-    for v in aux:
-        ws.column_dimensions[letra_aux[nombre(v)]].hidden = True
-    for c in cols:
+
+    def ancho(e: dict) -> float:
+        i = e["id"]
+        if i.startswith(PREFIJO_PROPIA):
+            return round(por_clave[i[len(PREFIJO_PROPIA):]]["config"].get("ancho", 140) / 7, 1)
+        return _ANCHO_FIJA.get(i, 14 if i.startswith("aux:") else 16)
+    _anchos(ws, [ancho(e) for e in hoja])
+    for e in hoja:
+        if e["oculta"]:
+            ws.column_dimensions[letra[e["id"]]].hidden = True  # la usa una fórmula o el total, pero no está a la vista en la aplicación
+    for c in propias_hoja:
         _colorear(ws, c, letra_de[c["clave"]], items_con_filas)
-    ws.freeze_panes = "C6"
+    # Como en la tabla: N° y Descripción quedan fijos solo si abren la hoja (en ese orden); si otra columna va primero no se inmoviliza nada
+    fijadas = 0
+    for k, e in enumerate((e for e in hoja if not e["oculta"]), start=1):
+        if e["id"] == "n":
+            fijadas = columna[e["id"]]
+            continue
+        if e["id"] == "descripcion":
+            fijadas = columna[e["id"]]
+        break
+    ws.freeze_panes = f"{get_column_letter(fijadas + 1)}6" if fijadas else "A6"
 
 
 _RELLENOS = {"rojo": "F8CBC6", "naranja": "FBD9B5", "amarillo": "FFEF9E", "verde": "C9E9C0", "azul": "C5DDF7", "gris": "DDDDDD"}

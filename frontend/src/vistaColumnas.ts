@@ -1,6 +1,7 @@
 /** Vista de columnas de la tabla del presupuesto (sin pantalla): qué columnas hay, en qué orden y cuáles se ven. Es POR PROYECTO.
  *  El servidor (services/vista_columnas.py) es quien guarda y valida; aquí solo se acomoda la lista antes de mandarla y se la lee para dibujar la tabla. */
-import type { ColumnaOut, CostosItem, VistaColumna } from './types';
+import type { ValorCelda } from './reglas';
+import type { ColumnaOut, CostosItem, ItemOut, VistaColumna } from './types';
 
 export const PREFIJO_PROPIA = 'x:';
 export const idDePropia = (c: ColumnaOut) => PREFIJO_PROPIA + c.clave;
@@ -19,19 +20,25 @@ export interface Integrada {
 }
 
 const VACIO_DIRECTO = 'Vacío si el ítem no tiene un APU completo.';
-const VACIO_INDIRECTO = 'Vacío si el precio se escribió a mano, el APU no está completo o el modelo de costos del proyecto no tiene esa sección.';
+const VACIO_MODELO = 'Vacío si el precio se escribió a mano, el APU no está completo o el modelo de costos del proyecto no tiene esa sección.';
 const AYUDAS: Record<keyof CostosItem, string> = {
   materiales: `Materiales por unidad, según el APU. ${VACIO_DIRECTO}`,
-  mano_obra: `Jornales del APU por unidad, SIN cargas sociales ni impuestos de mano de obra (la hoja B-2 los suma dentro de «Mano de obra»). ${VACIO_DIRECTO}`,
-  equipo: `Equipo del APU por unidad, SIN el porcentaje de herramientas que la hoja B-2 suma después. ${VACIO_DIRECTO}`,
+  mano_obra: `Jornales del APU por unidad, SIN cargas sociales ni impuestos de mano de obra. El total que imprime la hoja B-2 está en «Total mano de obra (B-2)». ${VACIO_DIRECTO}`,
+  equipo: `Equipo del APU por unidad, SIN el porcentaje de herramientas. El total que imprime la hoja B-2 está en «Total equipo (B-2)». ${VACIO_DIRECTO}`,
   directo: `Materiales + mano de obra + equipo del APU, por unidad. ${VACIO_DIRECTO}`,
-  gastos_generales: `Gastos generales por unidad, según el modelo de costos del proyecto. ${VACIO_INDIRECTO}`,
-  utilidad: `Utilidad por unidad, según el modelo de costos del proyecto. ${VACIO_INDIRECTO}`,
-  impuestos: `Impuestos por unidad, según el modelo de costos del proyecto. ${VACIO_INDIRECTO}`,
+  b2_materiales: `Total de la sección «Materiales» de la hoja B-2, tal como se imprime. ${VACIO_MODELO}`,
+  b2_mano_obra: `Total de la sección «Mano de obra» de la hoja B-2, tal como se imprime: los jornales más las cargas sociales y el IVA de mano de obra que defina el modelo de costos. ${VACIO_MODELO}`,
+  b2_equipo: `Total de la sección «Equipo» de la hoja B-2, tal como se imprime: el equipo más el porcentaje de herramientas que defina el modelo de costos. ${VACIO_MODELO}`,
+  gastos_generales: `Total de gastos generales por unidad, como lo imprime la hoja B-2. ${VACIO_MODELO}`,
+  utilidad: `Total de utilidad por unidad, como lo imprime la hoja B-2. ${VACIO_MODELO}`,
+  impuestos: `Total de impuestos por unidad, como lo imprime la hoja B-2. ${VACIO_MODELO}`,
 };
 const NOTA_PARCIAL = ' Aquí multiplicado por la cantidad del ítem; se suma por módulo y en todo el proyecto, solo con los ítems que tienen dato.';
-/** Las claves que vienen del modelo de costos del proyecto (no del APU directamente). */
-export const INDIRECTOS: (keyof CostosItem)[] = ['gastos_generales', 'utilidad', 'impuestos'];
+/** Las claves que salen del modelo de costos del proyecto (no de los recursos del APU directamente). */
+export const DEL_MODELO: (keyof CostosItem)[] = ['b2_materiales', 'b2_mano_obra', 'b2_equipo', 'gastos_generales', 'utilidad', 'impuestos'];
+/** Las seis secciones de la hoja B-2: sumadas dan el precio unitario del ítem. */
+export const COMPOSICION_B2 = ['b2_materiales', 'b2_mano_obra', 'b2_equipo', 'gastos_generales', 'utilidad', 'impuestos'];
+export const COMPOSICION_B2_PARCIAL = COMPOSICION_B2.map((i) => 'parcial_' + i);
 
 const costo = (id: string, titulo: string, clave: keyof CostosItem, parcial: boolean): Integrada => ({
   id, titulo, ayuda: AYUDAS[clave] + (parcial ? NOTA_PARCIAL : ''), numerica: true, grupo: parcial ? 'costo_parcial' : 'costo_unitario', ocultable: true, costo: { clave, parcial },
@@ -45,17 +52,23 @@ export const CATALOGO: Integrada[] = [
   { id: 'cantidad', titulo: 'Cantidad', ayuda: 'Cantidad del ítem.', numerica: true, grupo: 'presupuesto', ocultable: true },
   { id: 'precio', titulo: 'Precio unitario', ayuda: 'Precio final por unidad, con gastos generales, utilidad e impuestos si el proyecto los tiene.', numerica: true, grupo: 'presupuesto', ocultable: true },
   { id: 'total', titulo: 'Total', ayuda: 'Cantidad × precio unitario.', numerica: true, grupo: 'presupuesto', ocultable: true },
-  costo('materiales', 'Materiales', 'materiales', false),
-  costo('mano_obra', 'Mano de obra', 'mano_obra', false),
-  costo('equipo', 'Equipo', 'equipo', false),
+  costo('materiales', 'Materiales (directos)', 'materiales', false),
+  costo('mano_obra', 'Mano de obra (directa)', 'mano_obra', false),
+  costo('equipo', 'Equipo (directo)', 'equipo', false),
   costo('costo_directo', 'Costo directo', 'directo', false),
+  costo('b2_materiales', 'Total materiales (B-2)', 'b2_materiales', false),
+  costo('b2_mano_obra', 'Total mano de obra (B-2)', 'b2_mano_obra', false),
+  costo('b2_equipo', 'Total equipo (B-2)', 'b2_equipo', false),
   costo('gastos_generales', 'Gastos generales', 'gastos_generales', false),
   costo('utilidad', 'Utilidad', 'utilidad', false),
   costo('impuestos', 'Impuestos', 'impuestos', false),
-  costo('parcial_materiales', 'Materiales (parcial)', 'materiales', true),
-  costo('parcial_mano_obra', 'Mano de obra (parcial)', 'mano_obra', true),
-  costo('parcial_equipo', 'Equipo (parcial)', 'equipo', true),
+  costo('parcial_materiales', 'Materiales directos (parcial)', 'materiales', true),
+  costo('parcial_mano_obra', 'Mano de obra directa (parcial)', 'mano_obra', true),
+  costo('parcial_equipo', 'Equipo directo (parcial)', 'equipo', true),
   costo('parcial_directo', 'Costo directo (parcial)', 'directo', true),
+  costo('parcial_b2_materiales', 'Total materiales B-2 (parcial)', 'b2_materiales', true),
+  costo('parcial_b2_mano_obra', 'Total mano de obra B-2 (parcial)', 'b2_mano_obra', true),
+  costo('parcial_b2_equipo', 'Total equipo B-2 (parcial)', 'b2_equipo', true),
   costo('parcial_gastos_generales', 'Gastos generales (parcial)', 'gastos_generales', true),
   costo('parcial_utilidad', 'Utilidad (parcial)', 'utilidad', true),
   costo('parcial_impuestos', 'Impuestos (parcial)', 'impuestos', true),
@@ -121,6 +134,9 @@ export const alternarVisible = (vista: VistaColumna[], id: string, visible: bool
 
 export const mostrarTodas = (vista: VistaColumna[]): VistaColumna[] => vista.map((e) => ({ ...e, visible: true }));
 
+/** Muestra además estas columnas (un atajo para un grupo, p. ej. la composición del precio de la hoja B-2). No cambia el orden. */
+export const mostrarIds = (vista: VistaColumna[], ids: string[]): VistaColumna[] => vista.map((e) => (ids.includes(e.id) ? { ...e, visible: true } : e));
+
 /** Mueve una columna al lado de su vecina VISIBLE (las ocultas se saltan: así un clic siempre cambia algo en pantalla). */
 export function moverVisible(vista: VistaColumna[], id: string, direccion: 'izquierda' | 'derecha'): VistaColumna[] {
   const i = vista.findIndex((e) => e.id === id);
@@ -184,4 +200,32 @@ export function repartoDelRotulo(visibles: ColTabla[]): RepartoRotulo {
   const siguiente = visibles.findIndex((c, i) => i > inicio && llevaTotal(c));
   const fin = siguiente < 0 ? visibles.length : siguiente;
   return { antes: visibles.slice(0, inicio), span: Math.max(1, fin - inicio), despues: visibles.slice(fin) };
+}
+
+// ---- Filtrar y ordenar por una columna integrada ----
+// El filtro y el orden (vista.ts) trabajan con columnas propias. Para no duplicarlos, cada integrada se presenta como una «columna virtual»
+// (clave «@id», con su tipo) y un lector que toma su valor del ítem: así sirven el mismo filtro, el mismo orden y los mismos campos del menú.
+
+export const PREFIJO_VIRTUAL = '@';
+const TIPO_VIRTUAL: Record<string, ColumnaOut['tipo']> = { n: 'numero', descripcion: 'texto', unidad: 'texto', cantidad: 'numero', precio: 'moneda', total: 'moneda' };
+
+export function columnaFiltrable(def: Integrada): ColumnaOut {
+  return { id: -1, clave: PREFIJO_VIRTUAL + def.id, titulo: def.titulo, tipo: def.costo ? 'moneda' : TIPO_VIRTUAL[def.id], orden: 0, config: {}, en_uso: 0 };
+}
+
+/** El valor de una columna integrada en un ítem (vacío si no hay dato: así «vacías» y el orden se portan como en las columnas propias). */
+export function valorIntegrada(it: ItemOut, id: string): ValorCelda {
+  switch (id) {
+    case 'n': return String(it.numero);
+    case 'descripcion': return it.descripcion;
+    case 'unidad': return it.unidad || null;
+    case 'cantidad': return it.cantidad ?? null; // «por definir» y otros textos no son un número
+    case 'precio': return it.precio_unitario ?? null;
+    case 'total': return it.total ?? null;
+    default: {
+      const costo = INTEGRADAS.get(id)?.costo;
+      if (!costo) return null;
+      return (costo.parcial ? it.costos_parciales : it.costos_unitarios)?.[costo.clave] ?? null;
+    }
+  }
 }

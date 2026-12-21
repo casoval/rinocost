@@ -13,7 +13,7 @@ import { CeldaCalculada } from './CeldaCalculada';
 import { CeldaCosto, CeldaTotal, CeldaTotalCosto } from './CeldaTotal';
 import { CeldaExtra } from './CeldaExtra';
 import { EncabezadoColumna, EncabezadoIntegrada, MenuColumnas, VentanaColumna, type DatosColumna } from './ColumnasPropias';
-import { alternarVisible, columnasEnOrden, hayColumnasExtra, intercambiar, moverVisible, mostrarTodas, pegadas, repartoDelRotulo, soloVisibles, vistaCompleta, type ColTabla } from '../vistaColumnas';
+import { alternarVisible, columnaFiltrable, columnasEnOrden, hayColumnasExtra, intercambiar, moverVisible, mostrarIds, mostrarTodas, pegadas, repartoDelRotulo, soloVisibles, vistaCompleta, type ColTabla } from '../vistaColumnas';
 import { esCalculada, esMonto, visibles } from '../columnas';
 import { colorDe } from '../reglas';
 import { filtroActivo, ordenar, pasa, type Filtros, type Orden } from '../vista';
@@ -151,8 +151,13 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   const ponerOrden = (o: Orden | null) => setVista({ proyecto: proyecto.id, orden: o, filtros });
   const ponerFiltros = (f: Filtros) => setVista({ proyecto: proyecto.id, orden: ordenVista, filtros: f });
   // Se calcula al cambiar el criterio (o al entrar y salir ítems), no al editar un valor: como en Excel, la fila no salta mientras escribes.
-  const columnasFiltradas = visibles(proyecto.columnas ?? []).filter((c) => filtroActivo(filtros[c.clave]));
-  const columnaOrden = visibles(proyecto.columnas ?? []).find((c) => c.clave === ordenVista?.clave);
+  const todas = columnasEnOrden(proyecto.vista_columnas, proyecto.columnas ?? []); // todas las columnas, en el orden de la vista del proyecto
+  const vis = soloVisibles(todas);
+  // Se filtra y ordena por cualquier columna que se vea: las propias y las integradas (estas como «columnas virtuales», ver vistaColumnas.ts).
+  // Una columna que se oculta deja de filtrar y de ordenar: lo que no se ve no puede esconder filas sin que se note.
+  const camposVista = vis.map((c) => (c.propia ? c.col : columnaFiltrable(c.def)));
+  const columnasFiltradas = camposVista.filter((c) => filtroActivo(filtros[c.clave]));
+  const columnaOrden = camposVista.find((c) => c.clave === ordenVista?.clave);
   const firmaVista = JSON.stringify([proyecto.id, columnaOrden ? ordenVista : null, columnasFiltradas.map((c) => [c.clave, filtros[c.clave]]),
     proyecto.modulos.map((m) => [m.id, m.items.map((i) => i.id)])]);
   const { ocultos, rango } = useMemo(() => {
@@ -362,8 +367,6 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   const cols = visibles(columnas);
   // Vista de columnas (de este proyecto): TODAS las de la tabla en un solo orden: las del presupuesto, las de costos y las propias.
   const listaVista = vistaCompleta(proyecto.vista_columnas, columnas);
-  const todas = columnasEnOrden(proyecto.vista_columnas, columnas);
-  const vis = soloVisibles(todas);
   const nCols = vis.length; // columnas que se ven: sirve para las filas que ocupan todo el ancho
   const conExtras = hayColumnasExtra(vis); // más ancha que la pantalla: se desplaza de lado y N° y Descripción se inmovilizan
   const { izquierda: izqPega, ultima: ultimaPega } = pegadas(vis);
@@ -695,7 +698,8 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
             )}
             <MenuColumnas todas={todas} ocupado={ocupado} onNueva={() => setVentanaColumna('nueva')} onConjuntos={() => setVerConjuntos(true)}
                           onAlternar={(id, v) => void alternarColumna(id, v)} onIntercambiar={(id, d) => void guardarVista(intercambiar(listaVista, id, d))}
-                          onMostrarTodas={() => void guardarVista(mostrarTodas(listaVista))} onRestablecer={() => void guardarVista([])} />
+                          onMostrarTodas={() => void guardarVista(mostrarTodas(listaVista))} onMostrarGrupo={(ids) => void guardarVista(mostrarIds(listaVista, ids))}
+                          onRestablecer={() => void guardarVista([])} />
           </div>
           <div className="tabla-caja tabla-presupuesto">
             <table className={conExtras ? 'con-extras' : undefined}>
@@ -711,6 +715,9 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                   ) : (
                     <EncabezadoIntegrada key={c.id} def={c.def} titulo={c.id === 'total' ? `Total (${simbolo()})` : c.def.titulo} primera={i === 0} ultima={i === vis.length - 1} ocupado={ocupado}
                                          onMover={(d) => void moverColumna(c.id, d)} onOcultar={() => void alternarColumna(c.id, false)}
+                                         campo={camposVista[i]} orden={ordenVista?.clave === camposVista[i].clave ? ordenVista.dir : null} filtro={filtros[camposVista[i].clave]}
+                                         onOrdenar={(dir) => ponerOrden(dir ? { clave: camposVista[i].clave, dir } : null)}
+                                         onFiltrar={(f) => { const n = { ...filtros }; if (f) n[camposVista[i].clave] = f; else delete n[camposVista[i].clave]; ponerFiltros(n); }}
                                          className={pegaDe(c.id)} style={estiloPega(c.id)} />
                   ))}
                 </tr>

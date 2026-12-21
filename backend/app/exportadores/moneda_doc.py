@@ -16,7 +16,7 @@ from copy import deepcopy
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Optional
 
-from ..costos import ModeloCostos, calcular, obtener_predefinido
+from ..costos import ModeloCostos, calcular, costos_item, obtener_predefinido
 from ..matching import LineaApuNueva, costo_unitario, costos_directos
 from ..monedas import catalogo, conversion
 
@@ -50,6 +50,7 @@ def convertir_item(it: dict, modelo: ModeloCostos, tc: D, decimales: int) -> Non
     """Pone el ítem (un diccionario de `ItemOut`) en la otra moneda, en el lugar. Vuelve a calcular su análisis de precios."""
     apu = it.get("apu")
     precio: Optional[D] = None
+    res = None
     if apu and apu.get("lineas"):
         for l in apu["lineas"]:
             if l.get("precio_unitario") is not None:
@@ -72,6 +73,8 @@ def convertir_item(it: dict, modelo: ModeloCostos, tc: D, decimales: int) -> Non
     it["precio_unitario"] = None if precio is None else format(precio, "f")  # ya viene redondeado (decimales del modelo o de la moneda)
     cant = it.get("cantidad")
     it["total"] = None if (precio is None or cant is None) else format(_q(D(cant) * precio, decimales), "f")
+    # Las columnas de costos pasan a la otra moneda con el MISMO cálculo (si no, el documento mostraría bolivianos con el símbolo de otra moneda)
+    it["costos_unitarios"], it["costos_parciales"] = costos_item.costos_de_item(None if cant is None else D(cant), res, it.get("modo_precio") or "apu", decimales)
 
 
 def info_moneda(codigo: str, tc: D, fuente: Optional[str] = None, fecha: Optional[str] = None) -> dict:
@@ -117,16 +120,23 @@ def convertir_proyecto(p: dict, codigo: str, tc, fuente: Optional[str] = None, f
     modelo = _modelo(out)
     total = D(0)
     hay_total = False
+    costos_proyecto: dict = {}
     for mod in out["modulos"]:
         sub = D(0)
+        costos_mod: dict = {}
         for it in mod["items"]:
             convertir_item(it, modelo, tc, m.decimales)
+            costos_item.sumar(costos_mod, it.get("costos_parciales"))
             if it.get("total") is not None:
                 sub += D(it["total"])
                 hay_total = True
         mod["total"] = _txt(sub, m.decimales)
+        mod["totales_costos"] = {k: _txt(v, m.decimales) for k, v in costos_mod.items()}
+        for k, v in costos_mod.items():
+            costos_proyecto[k] = costos_proyecto.get(k, D(0)) + v
         total += sub
     out["total"] = _txt(total, m.decimales) if hay_total or out["modulos"] else None
+    out["totales_costos"] = {k: _txt(v, m.decimales) for k, v in costos_proyecto.items()}
     rc = out.get("resumen_confianza")
     if rc and rc.get("montos"):  # monto de los ítems por color del semáforo: solo se muestra, se convierte tal cual
         rc["montos"] = {k: _txt(conversion.bob_a_moneda(v, tc, m.decimales), m.decimales) for k, v in rc["montos"].items()}

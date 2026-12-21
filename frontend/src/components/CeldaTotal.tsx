@@ -1,7 +1,7 @@
 import { esMonto, formatearTotal } from '../columnas';
 import { Monto, SegundaMoneda } from './Monto';
 import type { ColumnaOut, CostosItem, ItemOut, TotalValor } from '../types';
-import { INDIRECTOS, type ColTabla, type Integrada } from '../vistaColumnas';
+import { DEL_MODELO, type ColTabla, type Integrada } from '../vistaColumnas';
 
 /** Celda de total de una columna propia: el número, o «#error» con su explicación si alguna celda de la columna dio error. */
 export function CeldaTotal({ c, valor, clase, ayuda }: { c: ColumnaOut; valor: TotalValor | undefined; clase: string; ayuda?: string }) {
@@ -14,7 +14,7 @@ export function CeldaCosto({ def, item }: { def: Integrada; item: ItemOut }) {
   const origen = def.costo?.parcial ? item.costos_parciales : item.costos_unitarios;
   const v = def.costo ? origen?.[def.costo.clave] : undefined;
   return (
-    <td data-et={def.titulo} className="num celda-costo" title={v == null ? (def.costo && INDIRECTOS.includes(def.costo.clave)
+    <td data-et={def.titulo} className="num celda-costo" title={v == null ? (def.costo && DEL_MODELO.includes(def.costo.clave)
       ? 'Sin dato: el precio se escribió a mano, el APU no está completo, falta la cantidad o el modelo de costos no tiene esta sección.'
       : 'Este ítem no tiene un APU completo (o le falta la cantidad).') : undefined}>
       <Monto v={v} />

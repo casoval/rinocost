@@ -63,4 +63,11 @@ describe('aplicarCambioItem con costos del APU', () => {
     const sin = aplicarCambioItem(p as never, { parcial: true, item: { ...ind(1, null), etiqueta: null } as never, antes_semaforo: 'verde', antes_total: '0.10' }) as unknown as typeof p;
     expect(sin.modulos[0].totales_costos).toMatchObject({ gastos_generales: '0.20', utilidad: '0.10' }); // solo suma el ítem que sí lo tiene
   });
+
+  it('suma también los totales de las secciones B-2', () => {
+    const b2 = (id: number, mo: string) => ({ ...item(id, '1.00', 'verde'), costos_parciales: { materiales: '1.00', mano_obra: '0.50', equipo: '0.00', directo: '1.50', b2_mano_obra: mo, b2_equipo: '0.10' } });
+    const p = { ...proyecto, modulos: [{ id: 1, total: '0.20', items_con_precio: 2, items: [b2(1, '2.67'), b2(2, '1.00')], totales_costos: {} }] };
+    const r = aplicarCambioItem(p as never, { parcial: true, item: { ...b2(1, '2.70'), etiqueta: null } as never, antes_semaforo: 'verde', antes_total: '0.10' }) as unknown as typeof p;
+    expect(r.modulos[0].totales_costos).toMatchObject({ b2_mano_obra: '3.70', b2_equipo: '0.20', directo: '3.00' });
+  });
 });

@@ -8,7 +8,7 @@ import { FiltroColumna } from './FiltroColumna';
 import { operadoresDe } from '../reglas';
 import { filtroActivo, type Filtro, type Orden } from '../vista';
 import { Ventana } from './Ventana';
-import type { ColTabla, Integrada } from '../vistaColumnas';
+import { COMPOSICION_B2, COMPOSICION_B2_PARCIAL, type ColTabla, type Integrada } from '../vistaColumnas';
 import './columnas.css';
 
 export const ANCHO_DEFECTO: Record<TipoColumna, number> = {
@@ -77,13 +77,14 @@ interface MenuColumnasProps {
   onAlternar: (id: string, visible: boolean) => void;
   onIntercambiar: (id: string, direccion: 'arriba' | 'abajo') => void;
   onMostrarTodas: () => void;
+  onMostrarGrupo: (ids: string[]) => void;
   onRestablecer: () => void;
 }
 
 const tituloDe = (c: ColTabla) => (c.propia ? c.col.titulo : c.def.titulo);
 
 /** Botón «Columnas»: elige cuáles se ven y en qué orden (las del presupuesto, las de costos y las tuyas), y crea una nueva. Vale para este proyecto. */
-export function MenuColumnas({ todas, ocupado, onNueva, onConjuntos, onAlternar, onIntercambiar, onMostrarTodas, onRestablecer }: MenuColumnasProps) {
+export function MenuColumnas({ todas, ocupado, onNueva, onConjuntos, onAlternar, onIntercambiar, onMostrarTodas, onMostrarGrupo, onRestablecer }: MenuColumnasProps) {
   const [abierto, setAbierto] = useState(false);
   const boton = useRef<HTMLButtonElement>(null);
   const cerrar = useCallback(() => setAbierto(false), []);
@@ -100,6 +101,10 @@ export function MenuColumnas({ todas, ocupado, onNueva, onConjuntos, onAlternar,
           <p className="menu-nota">Marca las que quieres ver y usa ▲ ▼ para ordenarlas. Vale para este proyecto. Tus columnas son auxiliares: no cambian ningún precio ni total, y no salen en el Formulario B-1.</p>
           <div className="menu-herramientas">
             <button type="button" role="menuitem" className="boton chico" disabled={ocupado} onClick={onMostrarTodas}>Mostrar todas</button>
+            <button type="button" role="menuitem" className="boton chico" disabled={ocupado} title="Las seis secciones de la hoja B-2, por unidad: materiales, mano de obra, equipo, gastos generales, utilidad e impuestos. Suman el precio unitario."
+                    onClick={() => onMostrarGrupo(COMPOSICION_B2)}>Composición B-2</button>
+            <button type="button" role="menuitem" className="boton chico" disabled={ocupado} title="Las mismas seis secciones multiplicadas por la cantidad de cada ítem, con total por módulo y del proyecto."
+                    onClick={() => onMostrarGrupo(COMPOSICION_B2_PARCIAL)}>B-2 parcial</button>
             <button type="button" role="menuitem" className="boton chico" disabled={ocupado} title="Las seis de siempre, sin las de costos. Tus columnas no se tocan."
                     onClick={onRestablecer}>Restablecer</button>
           </div>
@@ -189,12 +194,17 @@ interface EncabezadoIntegradaProps {
   ocupado: boolean;
   onMover: (direccion: 'izquierda' | 'derecha') => void;
   onOcultar: () => void;
+  campo: ColumnaOut; // la «columna virtual» con la que se filtra y ordena (vistaColumnas.ts → columnaFiltrable)
+  orden: Orden['dir'] | null;
+  filtro: Filtro | undefined;
+  onOrdenar: (dir: Orden['dir'] | null) => void;
+  onFiltrar: (f: Filtro | undefined) => void;
   className?: string;
   style?: CSSProperties;
 }
 
 /** Encabezado de una columna que trae la aplicación: lleva un menú para moverla u ocultarla (no se edita ni se borra). */
-export function EncabezadoIntegrada({ def, titulo, primera, ultima, ocupado, onMover, onOcultar, className, style }: EncabezadoIntegradaProps) {
+export function EncabezadoIntegrada({ def, titulo, primera, ultima, ocupado, onMover, onOcultar, campo, orden, filtro, onOrdenar, onFiltrar, className, style }: EncabezadoIntegradaProps) {
   const [abierto, setAbierto] = useState(false);
   const boton = useRef<HTMLButtonElement>(null);
   const cerrar = useCallback(() => setAbierto(false), []);
@@ -202,12 +212,20 @@ export function EncabezadoIntegrada({ def, titulo, primera, ultima, ocupado, onM
   return (
     <th className={`${def.numerica ? 'num ' : ''}${def.grupo !== 'presupuesto' ? 'col-costo ' : ''}${className ?? ''}`.trim()} style={style} title={def.ayuda}>
       <div className="col-cab">
-        <span className="col-extra-titulo">{titulo}</span>
+        <span className="col-extra-titulo">
+          {titulo}
+          {orden && <span className="marca-vista" aria-label={orden === 'asc' ? 'Ordenada de menor a mayor' : 'Ordenada de mayor a menor'}> {orden === 'asc' ? '▲' : '▼'}</span>}
+          {filtroActivo(filtro) && <span className="marca-vista" aria-label="Filtrada"> ⏷</span>}
+        </span>
         <button ref={boton} type="button" className="col-menu-boton" aria-haspopup="menu" aria-expanded={abierto}
                 aria-label={`Opciones de la columna ${def.titulo}`} onClick={() => setAbierto((a) => !a)}>⋯</button>
       </div>
       {abierto && (
         <MenuFlotante ancla={boton} onCerrar={cerrar} alinear="derecha">
+          <button type="button" role="menuitem" className="menu-opcion" onClick={accion(() => onOrdenar(orden === 'asc' ? null : 'asc'))}>{orden === 'asc' ? '✓ ' : ''}Ordenar de menor a mayor (A→Z)</button>
+          <button type="button" role="menuitem" className="menu-opcion" onClick={accion(() => onOrdenar(orden === 'desc' ? null : 'desc'))}>{orden === 'desc' ? '✓ ' : ''}Ordenar de mayor a menor (Z→A)</button>
+          <FiltroColumna columna={campo} filtro={filtro} onFiltrar={onFiltrar} />
+          <hr />
           <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado || primera} onClick={accion(() => onMover('izquierda'))}>← Mover a la izquierda</button>
           <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado || ultima} onClick={accion(() => onMover('derecha'))}>Mover a la derecha →</button>
           <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado || !def.ocultable} onClick={accion(onOcultar)}>Ocultar columna</button>
