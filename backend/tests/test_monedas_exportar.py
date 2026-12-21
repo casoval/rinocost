@@ -148,6 +148,23 @@ class ExportarEnMoneda(BaseMonedas):
         self.assertIn("Bolivianos", t)
         self.assertNotIn("tipo de cambio", t)
 
+    def test_vista_previa_del_diseno_sale_en_la_moneda_del_proyecto(self):
+        """La vista previa de «Diseño de formularios» con un proyecto real sale como el PDF que se descarga: en su moneda."""
+        from app.exportadores.diseno import DisenoDef
+        definicion = DisenoDef().model_dump(mode="json")
+        pid, _, _ = self.armar("12")
+        for formulario in ("b1", "b2"):
+            r = self.ana.post("/disenos/vista-previa", json={"definicion": definicion, "formulario": formulario, "proyecto_id": pid})
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertIn("dólares", texto_pdf(r.content).lower(), formulario)
+        # con «BOB» se pide en bolivianos, y un proyecto en bolivianos no cambia
+        en_bob = self.ana.post("/disenos/vista-previa", json={"definicion": definicion, "proyecto_id": pid, "moneda": "BOB"})
+        self.assertEqual(en_bob.status_code, 200)
+        self.assertNotIn("dólares", texto_pdf(en_bob.content).lower())
+        pid2, _ = self.proyecto_con_item()
+        solo_bob = self.ana.post("/disenos/vista-previa", json={"definicion": definicion, "proyecto_id": pid2})
+        self.assertNotIn("dólares", texto_pdf(solo_bob.content).lower())
+
     def test_pdf_b1_forzado_a_bolivianos(self):
         pid, _, _ = self.armar("12")
         t = texto_pdf(self.ana.get(f"/proyectos/{pid}/pdf/b1", params={"moneda": "BOB"}).content)

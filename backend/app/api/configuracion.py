@@ -110,6 +110,7 @@ class VistaPreviaIn(BaseModel):
     papel: PapelFormulario = "carta"
     orientacion: OrientacionPagina = "vertical"
     proyecto_id: Optional[int] = None  # None = proyecto de ejemplo
+    moneda: Optional[str] = None  # como en las descargas: sin indicar sale en la moneda del proyecto; «BOB» fuerza bolivianos
     muestra: bool = True  # solo los primeros ítems del proyecto (más rápido)
 
 
@@ -140,7 +141,10 @@ def vista_previa(datos: VistaPreviaIn, db: Session = Depends(get_db)) -> Respons
         fila = db.get(Proyecto, datos.proyecto_id)
         if fila is None:
             raise HTTPException(status_code=404, detail="Ese proyecto ya no existe.")
-        proyecto = proy_srv.a_proyecto_out(fila).model_dump(mode="json")
+        from .proyectos import _datos_en_moneda  # aquí para no crear una dependencia circular entre los routers
+        # En la moneda del proyecto, igual que el PDF que se descarga (si no, el diseño se aprobaría viendo bolivianos y saldría en otra moneda).
+        # Se convierte ANTES de recortar: los totales del módulo y del proyecto salen de todos los ítems, no solo de los que se dibujan.
+        proyecto = _datos_en_moneda(fila, proy_srv.a_proyecto_out(fila).model_dump(mode="json"), datos.moneda)
         if datos.muestra:
             _recortar(proyecto, 2 if datos.formulario == "b2" else 10)
     exportar = exportar_b1_pdf if datos.formulario == "b1" else exportar_b2_pdf
