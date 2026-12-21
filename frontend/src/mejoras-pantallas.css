@@ -117,17 +117,17 @@
 
 /* ---------- 8. Botón del asistente: en tabletas pasa a círculo para no tapar botones del presupuesto ---------- */
 @media (min-width:601px) and (max-width:1100px) {
-  html .principal .ia-burbuja, .ia-burbuja { width:48px; height:48px; min-height:48px; padding:0; justify-content:center; opacity:.92; }
-  .ia-burbuja span { display:none; }
+  html .ia-burbuja, html .principal .ia-burbuja { width:48px; height:48px; min-height:48px; padding:0; justify-content:center; opacity:.92; }
+  html .ia-burbuja span { display:none; }
 }
 
 /* ---------- 9. Hoja de «Apariencia y menú»: la casilla y su ayuda en dos líneas ---------- */
-.lat-panel .lat-check { align-items:flex-start; }
-.lat-panel .lat-check > span { display:grid; gap:1px; min-width:0; }
-.lat-panel .lat-check > span > small { display:block; }
+html .lat-panel .lat-check { align-items:flex-start; }
+html .lat-panel .lat-check > span { display:grid; gap:1px; min-width:0; }
+html .lat-panel .lat-check > span > small { display:block; }
 @media (max-width:800px) {
-  .lat-panel { left:10px; right:10px; bottom:calc(10px + env(safe-area-inset-bottom, 0px)); border-radius:16px; padding:14px; }
-  .lat-panel .lat-tema-op { min-height:38px; font-size:.86rem; }
+  html .lat-panel { left:10px; right:10px; bottom:calc(10px + env(safe-area-inset-bottom, 0px)); border-radius:16px; padding:14px; }
+  html .lat-panel .lat-tema-op { min-height:38px; font-size:.86rem; }
 }
 
 /* ---------- 10. Detalles de diseño en el teléfono ---------- */
@@ -149,10 +149,6 @@
   /* el botón «Menú abierto» no deja que se escriba debajo: la zona táctil del pie respeta la barra del sistema */
   html .principal { padding-bottom:calc(30px + env(safe-area-inset-bottom, 0px)); }
 }
-@media (max-width:360px) {
-  html .principal { padding-left:8px; padding-right:8px; }
-  html .cabecera .acciones { grid-template-columns:1fr; }
-}
 
 /* ---------- 11. Tablas hechas tarjeta que seguían midiendo 520–720 px (pestaña «Precios», fórmulas de modelos…):
         su «min-width» fijo ganaba por especificidad a la regla que las vuelve tarjetas ---------- */
@@ -163,4 +159,66 @@
   html .grupo-recursos > .tabla-caja { overflow-x:visible; }
   /* «Incluir» a la izquierda de la tarjeta, lejos del botón flotante del asistente */
   table[data-tarjetas] td[data-tm="Incluir"] { justify-content:flex-start; gap:12px; }
+}
+
+/* ---------- 12. Menú «Descargar» en el teléfono: movil.css lo quería fijo abajo, pero descargas.css (que carga después) lo dejaba
+        «absolute» con top y bottom a la vez → la caja se aplastaba a 14 px y no se podía descargar nada ---------- */
+@media (max-width:800px) {
+  html .descargas-menu {
+    position:fixed; left:10px; right:10px; top:auto; bottom:calc(10px + env(safe-area-inset-bottom, 0px));
+    width:auto; max-height:80vh; overflow-y:auto; overscroll-behavior:contain; z-index:60;
+  }
+  @supports (height:100dvh) { html .descargas-menu { max-height:80dvh; } }
+}
+
+/* ---------- 13. APU del ítem (tabla anidada en el detalle): heredaba la cuadrícula de 5 columnas de las filas del presupuesto y
+        quedaba aplastada (descripciones de 30 px, campo de precio de 22 px). Ahora cada recurso es una tarjeta con sus rótulos ---------- */
+@media (max-width:800px) {
+  html .tabla-presupuesto tr.detalle table[data-tarjetas] tr:not(.modulo):not(.detalle):not(.formulario-fila):not(:has(.fila-vacia)) { display:block; }
+  html .tabla-presupuesto tr.detalle table[data-tarjetas] td { grid-column:auto; grid-row:auto; }
+  html .tabla-presupuesto tr.detalle table[data-tarjetas] td input.precio { width:100%; min-height:38px; }
+  html .tabla-presupuesto tr.detalle table[data-tarjetas] td .quitar { min-width:44px; min-height:38px; text-align:center; border:1px solid var(--linea); border-radius:8px; }
+}
+
+/* ---------- 13b. APU del ítem más compacto: cada recurso en una tarjeta de 2 columnas ---------- */
+@media (max-width:800px) {
+  html .tabla-presupuesto tr.detalle table[data-tarjetas] tr:not(.modulo):not(.detalle):not(.formulario-fila):not(:has(.fila-vacia)) {
+    display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:2px 12px; padding:8px 10px;
+  }
+  html .tabla-presupuesto tr.detalle table[data-tarjetas] td { display:block; padding:3px 0; border-bottom:0; min-width:0; }
+  html .tabla-presupuesto tr.detalle table[data-tarjetas] td::before { display:block; flex:none; max-width:none; margin-bottom:2px; }
+  html .tabla-presupuesto tr.detalle table[data-tarjetas] td:is([data-tm="Recurso"], [data-tm^="Origen"], [data-tm="Quitar"]) { grid-column:1 / -1; }
+  html .tabla-presupuesto tr.detalle table[data-tarjetas] td[data-tm="Quitar"] { text-align:right; }
+  html .tabla-presupuesto tr.detalle table[data-tarjetas] td[data-tm="Quitar"]::before { display:none; }
+  html .tabla-presupuesto tr.detalle table[data-tarjetas] td[data-tm="Importe (Bs)"] { text-align:right; align-self:end; font-weight:700; }
+  html .tabla-presupuesto tr.detalle table[data-tarjetas] td .quitar { min-width:0; width:auto; padding:0 14px; min-height:34px; }
+}
+
+/* ---------- 14. Barra inferior del proyecto: el chip «⚠ 2 avisos» empujaba el total fuera de la pantalla ---------- */
+@media (max-width:800px) {
+  html .bi-izq { flex:1 1 auto; min-width:0; overflow-x:auto; scrollbar-width:none; }
+  html .bi-izq::-webkit-scrollbar { display:none; }
+  html .bi-der { flex:none; gap:8px; padding:0 8px; }
+  html .bi-aviso { font-size:0; padding:2px 8px; min-height:28px; }   /* solo el aviso y el número; la palabra «avisos» sobra */
+  html .bi-aviso > * { font-size:.9rem; }
+  html .bi-total { padding-left:8px; }
+}
+
+/* ---------- 15. Listas desplegables con nombres largos (p. ej. una biblioteca con título extenso) no deben salirse de la pantalla ---------- */
+@media (max-width:800px) {
+  html .principal select { max-width:100%; text-overflow:ellipsis; }
+}
+@media (max-width:800px) {
+  /* un <select> dentro de una etiqueta en fila puede ser más ancho que la pantalla: que se encoja */
+  html .principal .campo > select { min-width:0; flex:1 1 0; }
+  html .principal .acciones > label.campo { max-width:100%; }
+}
+
+/* ---------- 16. Rejillas con columna mínima de 290–430 px (Plantillas, Bibliotecas, Administración…): en pantallas angostas la
+        columna era más ancha que la pantalla y el contenido se salía por la derecha. «min(100%, Npx)» deja que se encoja ---------- */
+@media (max-width:800px) {
+  html :is(.pl-crear, .agregar-rejilla, .adm-dos, .config-rejilla, .nuevo-opciones, .dos-columnas, .intercambio-rejilla) { grid-template-columns:repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+  html :is(.pl-lista, .tarjetas-bib, .lista-usos, .adm-planes-edit, .lista-tarjetas, .rejilla-pub, .pt-beneficios) { grid-template-columns:repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
+  html :is(.pl-crear, .pl-lista, .agregar-rejilla, .adm-dos, .config-rejilla, .nuevo-opciones, .dos-columnas, .intercambio-rejilla, .tarjetas-bib, .lista-usos, .adm-planes-edit, .lista-tarjetas, .rejilla-pub, .pt-beneficios) > * { min-width:0; max-width:100%; }
+  html .pl-campo :is(select, .campo, input) { width:100%; min-width:0; max-width:100%; }
 }
