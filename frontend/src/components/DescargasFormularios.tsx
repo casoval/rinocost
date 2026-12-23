@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { abrirPdf, api, descargar, mensajeDe, nombreArchivo, type Formulario } from '../api';
+import { useVistaMoneda } from '../moneda';
 import type { ProyectoOut, RupeVerificacion } from '../types';
 import { SelectorPapel, usePapelFormularios } from './SelectorPapel';
 import './descargas.css';
@@ -16,10 +17,12 @@ const FORMULARIOS: { id: Formulario; titulo: string; detalle: string }[] = [
 export function DescargasFormularios({ proyecto }: { proyecto: Pick<ProyectoOut, 'id' | 'nombre'> & { modalidad?: ProyectoOut['modalidad']; moneda?: string } }) {
   const [abierto, setAbierto] = useState(false);
   const [papelBase, setPapel] = usePapelFormularios();
-  // Un proyecto en otra moneda se descarga en ella; aquí se puede pedir en bolivianos (p. ej. para presentar un formulario oficial).
+  // Los documentos salen como se ve la app: en la moneda del proyecto o, si está en bolivianos, en la(s) que la persona eligió en «Monedas»
+  // (con dos monedas, el total también va en la segunda). Aquí se puede pedir en bolivianos, p. ej. para presentar un formulario oficial.
+  const vista = useVistaMoneda();
   const [enBolivianos, setEnBolivianos] = useState(false);
-  const otraMoneda = !!proyecto.moneda && proyecto.moneda !== 'BOB';
-  const papel = { ...papelBase, moneda: otraMoneda && enBolivianos ? 'BOB' : undefined };
+  const sigueLaVista = vista.principal.codigo !== 'BOB' || !!vista.secundaria;
+  const papel = { ...papelBase, moneda: sigueLaVista && enBolivianos ? 'BOB' : undefined };
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [error, setError] = useState('');
   const raiz = useRef<HTMLDivElement>(null);
@@ -105,11 +108,11 @@ export function DescargasFormularios({ proyecto }: { proyecto: Pick<ProyectoOut,
             <span className="tenue">Papel, orientación y diseño del PDF y del Excel</span>
             <SelectorPapel opciones={papelBase} onCambiar={setPapel} />
           </div>
-          {otraMoneda && (
+          {sigueLaVista && (
             <div className="descarga-grupo">
               <strong>Moneda de los documentos</strong>
-              <label className="descarga-moneda"><input type="radio" name="desc-moneda" checked={!enBolivianos} onChange={() => setEnBolivianos(false)} /> En {proyecto.moneda} <span className="tenue">(la del proyecto, con su cambio)</span></label>
-              <label className="descarga-moneda"><input type="radio" name="desc-moneda" checked={enBolivianos} onChange={() => setEnBolivianos(true)} /> En bolivianos <span className="tenue">(formularios oficiales)</span></label>
+              <label className="descarga-moneda"><input type="radio" name="desc-moneda" checked={!enBolivianos} onChange={() => setEnBolivianos(false)} /> Como lo ves: {vista.principal.nombre}{vista.secundaria ? ` (y el total también en ${vista.secundaria.nombre})` : ''}</label>
+              <label className="descarga-moneda"><input type="radio" name="desc-moneda" checked={enBolivianos} onChange={() => setEnBolivianos(true)} /> Solo en bolivianos <span className="tenue">(formularios oficiales)</span></label>
             </div>
           )}
           {FORMULARIOS.map((f) => (

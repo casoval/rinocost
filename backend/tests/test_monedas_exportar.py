@@ -126,9 +126,10 @@ class ExportarEnMoneda(BaseMonedas):
         b1 = self.excel(pid)["Formulario B-1"]
         self.assertEqual(b1["A2"].value, "PRESUPUESTO POR ÍTEMS Y GENERAL DE LA OBRA (En bolivianos)")
 
-    def test_excel_en_una_moneda_que_no_es_la_del_proyecto_es_422(self):
+    def test_excel_en_una_moneda_sin_cotizacion_es_422(self):
         pid, _, _ = self.armar("12")
-        self.err(self.ana.post(f"/proyectos/{pid}/exportar", json={"moneda": "EUR"}))
+        self.err(self.ana.post(f"/proyectos/{pid}/exportar", json={"moneda": "EUR"}))  # sin cotización del euro no se inventa un cambio
+        self.err(self.ana.post(f"/proyectos/{pid}/exportar", json={"moneda": "XYZ"}))  # moneda que no existe
 
     # ------------------------------------------------------------------ PDF
     def test_pdf_b1_en_dolares(self):
@@ -164,6 +165,77 @@ class ExportarEnMoneda(BaseMonedas):
         pid2, _ = self.proyecto_con_item()
         solo_bob = self.ana.post("/disenos/vista-previa", json={"definicion": definicion, "proyecto_id": pid2})
         self.assertNotIn("dólares", texto_pdf(solo_bob.content).lower())
+
+    # ------------------------------------------------------------------ lo que eligió la persona en «Monedas» (una o dos monedas)
+    def preferir(self, moneda="BOB", secundaria=None, ver_ambas=False):
+        self.ok(self.ana.put("/configuracion/moneda", json={"moneda": moneda, "secundaria": secundaria, "ver_ambas": ver_ambas}))
+
+    def texto(self, pid, formulario="b1", **consulta):
+        r = self.ana.get(f"/proyectos/{pid}/pdf/{formulario}", params=consulta)
+        self.assertEqual(r.status_code, 200, r.text[:300])
+        return " ".join(texto_pdf(r.content).lower().split())  # una sola línea: las notas largas se parten al imprimir
+
+    def test_proyecto_en_bolivianos_sale_en_la_moneda_principal_que_eligio_la_persona(self):
+        pid, _, _ = self.armar(None)  # el proyecto está en bolivianos
+        self.actualizar()
+        self.preferir("USD")
+        t = self.texto(pid)
+        self.assertIn("(en dólares americanos)", t)
+        self.assertIn("tipo de cambio de bs", t)
+        self.assertIn("dólares americanos", " ".join(str(c.value or "") for fila in self.excel(pid)["Formulario B-1"].iter_rows() for c in fila).lower())
+        # los formularios oficiales se pueden pedir en bolivianos, y el original no se toca
+        self.assertIn("(en bolivianos)", self.texto(pid, moneda="BOB"))
+
+    def test_con_dos_monedas_el_total_aparece_tambien_en_la_segunda(self):
+        pid, _, _ = self.armar(None)
+        self.actualizar()
+        self.preferir("BOB", "USD", True)
+        t = self.texto(pid)
+        self.assertIn("(en bolivianos)", t)  # las cifras siguen en la principal…
+        self.assertIn("equivalente en dólares americanos: us$", t)  # …y el total se ve también en la segunda
+        cambio = D(self.ok(self.ana.get("/cotizaciones/efectiva", params={"moneda": "USD"}))["bob_por_unidad"])
+        esperado = (D(self.bob(pid)["total"]) / cambio).quantize(D("0.01"), rounding="ROUND_HALF_UP")
+        self.assertIn(f"{esperado:,.2f}".replace(",", "\x00").replace(".", ",").replace("\x00", "."), t)
+        self.assertNotIn("equivalente", self.texto(pid, moneda="BOB"))  # pidiendo bolivianos solos, sin equivalente
+        self.preferir("BOB", "USD", False)  # si ve una sola moneda, no hay equivalente
+        self.assertNotIn("equivalente", self.texto(pid))
+
+    def test_proyecto_en_dolares_con_dos_monedas_muestra_los_bolivianos_como_equivalente(self):
+        pid, _, _ = self.armar("12")
+        self.actualizar()
+        self.preferir("BOB", "USD", True)
+        t = self.texto(pid)
+        self.assertIn("(en dólares americanos)", t)  # manda la moneda del proyecto, con su cambio congelado
+        self.assertIn("al tipo de cambio de bs 12.0000", t)
+        self.assertIn("equivalente en bolivianos: bs", t)
+
+    def test_si_a_la_moneda_elegida_le_falta_cotizacion_sale_en_bolivianos(self):
+        pid, _, _ = self.armar(None)
+        self.preferir("USD")  # sin actualizar cotizaciones: no hay cambio para el dólar
+        t = self.texto(pid)
+        self.assertIn("(en bolivianos)", t)
+        self.assertNotIn("tipo de cambio de bs", t)
+
+    def test_pidiendo_otra_moneda_se_usa_el_cambio_de_hoy(self):
+        pid, _, _ = self.armar("12")
+        self.actualizar()
+        t = self.texto(pid, moneda="EUR")
+        self.assertIn("(en euros)", t)
+        self.assertNotIn("equivalente", t)
+        self.assertNotIn("al tipo de cambio de bs 12.0000", t)  # no usa el cambio congelado del dólar
+
+    def test_la_vista_previa_y_la_hoja_del_item_siguen_las_monedas_elegidas(self):
+        from app.exportadores.diseno import DisenoDef
+        pid, iid, _ = self.armar(None)
+        self.actualizar()
+        self.preferir("USD")
+        definicion = DisenoDef().model_dump(mode="json")
+        ejemplo = self.ana.post("/disenos/vista-previa", json={"definicion": definicion, "formulario": "b1"})  # el proyecto de ejemplo
+        self.assertEqual(ejemplo.status_code, 200, ejemplo.text[:300])
+        self.assertIn("dólares americanos", " ".join(texto_pdf(ejemplo.content).lower().split()))
+        item = self.ana.get(f"/proyectos/items/{iid}/pdf-b2")
+        self.assertEqual(item.status_code, 200, item.text[:300])
+        self.assertIn("dólares", texto_pdf(item.content).lower())
 
     def test_pdf_b1_forzado_a_bolivianos(self):
         pid, _, _ = self.armar("12")

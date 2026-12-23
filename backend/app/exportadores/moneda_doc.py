@@ -156,15 +156,51 @@ def convertir_item_solo(proyecto: dict, item: dict, codigo: str, tc, fuente: Opt
     return p, it
 
 
-def nota_cambio(p: dict) -> Optional[str]:
-    """La frase que va al pie del documento cuando está en otra moneda."""
-    m = p.get("moneda_doc")
-    if not m:
+def agregar_secundaria(p: dict, codigo: str, tc, fuente: Optional[str] = None, fecha: Optional[str] = None, total_bob=None) -> dict:
+    """Pone en `p` la segunda moneda que eligió la persona: SOLO el total como equivalente informativo (las cifras del documento no cambian).
+    `total_bob` es el total del proyecto en bolivianos, antes de convertirlo a la moneda principal del documento."""
+    tc = conversion.validar_tc(tc)
+    info = info_moneda(codigo, tc, fuente, fecha)
+    info["total"] = None
+    if total_bob not in (None, ""):
+        info["total"] = _txt(conversion.bob_a_moneda(total_bob, tc, info["decimales"]), info["decimales"])
+    p["moneda_secundaria"] = info
+    return p
+
+
+def _formato(valor: str, decimales: int) -> str:
+    """«6667.5» -> «6.667,50» (como se escribe en Bolivia)."""
+    return f"{Decimal(valor):,.{decimales}f}".replace(",", "\x00").replace(".", ",").replace("\x00", ".")
+
+
+def _origen(m: dict) -> str:
+    return f" ({m['fuente']}{', ' + '/'.join(reversed(m['fecha'].split('-'))) if m.get('fecha') else ''})" if m.get("fuente") else ""
+
+
+def nota_secundaria(p: dict) -> Optional[str]:
+    """«Equivalente en …»: el total en la segunda moneda que eligió la persona, claramente marcado como informativo."""
+    s = p.get("moneda_secundaria")
+    if not s or s.get("total") is None:
         return None
-    origen = f" ({m['fuente']}{', ' + '/'.join(reversed(m['fecha'].split('-'))) if m.get('fecha') else ''})" if m.get("fuente") else ""
-    return (f"Importes expresados en {m['letras'].lower()}, al tipo de cambio de Bs {Decimal(m['tc']):.4f} por {m['simbolo']}{origen}. "
-            f"El precio de cada recurso se convirtió desde bolivianos y los análisis, ítems y totales se recalcularon con esos precios, "
-            f"por lo que pueden diferir en centavos de dividir el total en bolivianos por el cambio.")
+    base = f"Equivalente en {s['letras'].lower()}: {s['simbolo']} {_formato(s['total'], s['decimales'])}"
+    if s["codigo"] == catalogo.BASE:
+        return f"{base}. Solo informativo: las cifras del documento están expresadas en {nombre_moneda(p)}."
+    return (f"{base}, al tipo de cambio de Bs {Decimal(s['tc']):.4f} por {s['simbolo']}{_origen(s)} (total dividido por el cambio, sin recalcular los precios). "
+            f"Solo informativo: las cifras del documento están expresadas en {nombre_moneda(p)}.")
+
+
+def nota_cambio(p: dict) -> Optional[str]:
+    """La frase que va al pie del documento cuando está en otra moneda y/o muestra una segunda moneda."""
+    partes: list[str] = []
+    m = p.get("moneda_doc")
+    if m:
+        partes.append(f"Importes expresados en {m['letras'].lower()}, al tipo de cambio de Bs {Decimal(m['tc']):.4f} por {m['simbolo']}{_origen(m)}. "
+                      f"El precio de cada recurso se convirtió desde bolivianos y los análisis, ítems y totales se recalcularon con esos precios, "
+                      f"por lo que pueden diferir en centavos de dividir el total en bolivianos por el cambio.")
+    sec = nota_secundaria(p)
+    if sec:
+        partes.append(sec)
+    return " ".join(partes) or None
 
 
 def nombre_moneda(p: dict) -> str:

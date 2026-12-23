@@ -422,7 +422,7 @@ export function DisenoFormularios({ proyectos, onIrAConfiguracion }: { proyectos
             </label>
             <label>Con los datos de{' '}
               <select value={proyectoId ?? ''} onChange={(e) => setProyectoId(e.target.value ? Number(e.target.value) : null)}>
-                <option value="">un proyecto de ejemplo (en bolivianos)</option>
+                <option value="">un proyecto de ejemplo</option>
                 {proyectos.map((p) => <option key={p.id} value={p.id}>{p.nombre}{p.moneda && p.moneda !== 'BOB' ? ` · en ${p.moneda}` : ''}</option>)}
               </select>
             </label>

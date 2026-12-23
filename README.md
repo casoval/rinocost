@@ -1019,6 +1019,16 @@ que puedan **bajarla completa**; el sistema debe poder retirar una biblioteca. N
 ---
 
 ## 17. Registro de cambios
+**22-dic-2026 — Los documentos siguen las monedas que eligió la persona (una o dos)**
+- **Regla (`services/monedas.moneda_de_documento`, la misma que `vistaDeProyecto` del frontend):** sin pedir moneda, PDF (B-1, B-2, hoja B-2 de un ítem), Excel y la vista previa del diseño salen como la
+  persona ve la app. Proyecto en otra moneda -> la suya, con su cambio congelado. Proyecto en bolivianos -> la moneda principal de «Monedas», **con su cambio de hoy** (manual si lo escribió; si no, el oficial).
+  Si a esa moneda le falta cotización se cae a bolivianos, como la pantalla, y la descarga no falla.
+- **Dos monedas:** con «ver ambas», las cifras salen en la principal y el **total** se repite como «Equivalente en …» en la nota del pie (PDF y Excel), marcado como informativo
+  (`moneda_doc.agregar_secundaria`, `nota_secundaria`). En un proyecto con otra moneda, el equivalente va en bolivianos. La segunda moneda no cambia ninguna cifra del documento.
+- **Pedir una moneda:** `moneda=BOB` (formularios oficiales: salen en bolivianos y sin equivalente), la propia del proyecto (cambio congelado) o cualquier otra con cotización (cambio de hoy; sin cotización -> 422).
+  Antes solo se admitía la del proyecto. El menú «Descargar» pregunta «Como lo ves» o «Solo en bolivianos».
+- **RUPE** sigue saliendo siempre en bolivianos (archivos para una plataforma oficial). **Sobre el cronograma:** no lleva dinero, no cambia.
+
 **20-dic-2026 — Totales de la hoja B-2, Excel según la vista y filtrar/ordenar columnas integradas**
 - **Columnas «Total materiales / mano de obra / equipo (B-2)»** (y sus parciales), tal como las imprime el B-2 (la de mano de obra con cargas sociales e IVA; la de equipo con herramientas). Las seis secciones suman el precio unitario. Los títulos de las columnas directas pasaron a «(directos)» para no confundirlas. Atajos «Composición B-2» y «B-2 parcial» en el menú «Columnas».
 - **El Excel respeta la vista:** «Mi presupuesto» sale con las columnas visibles y en su orden. **Corrección:** una fórmula con `[Utilidad]`, `[Gastos generales]` o `[Impuestos]` se exportaba como valores fijos; ahora sale como fórmula viva.

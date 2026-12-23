@@ -177,6 +177,58 @@ def tipo_cambio_efectivo(db: Session, usuario_id: Optional[int], moneda: str) ->
     return TipoCambioEfectivo(m, Decimal(str(t.bob_por_unidad)), t.fecha, t.fuente, t.tipo, t.detalle or "", _desactualizada(t))
 
 
+# ------------------------------------------------------------------------------------------------ moneda de los documentos
+Cambio = tuple  # (código, bolivianos por unidad, fuente, fecha ISO o None)
+
+
+def moneda_de_documento(db: Session, proyecto, moneda: Optional[str], usuario_id: Optional[int]) -> tuple[Optional[Cambio], Optional[Cambio]]:
+    """(principal, secundaria) con que sale un documento (PDF, Excel, formularios). `None` = bolivianos / sin segunda moneda.
+
+    Sin pedir moneda manda lo mismo que ve la persona en pantalla (ver `vistaDeProyecto` en el frontend):
+      · proyecto con otra moneda -> la suya, con su cambio congelado; y, si la persona eligió ver dos monedas, los bolivianos como equivalente;
+      · proyecto en bolivianos   -> la moneda principal que eligió en «Monedas», con su cambio de hoy, y su secundaria como equivalente.
+    Si a esa moneda le falta cotización, se cae a bolivianos (como la pantalla) en vez de impedir la descarga.
+    Pidiendo `moneda` se obtiene esa y solo esa (sin equivalente): «BOB» sirve para los formularios oficiales; su moneda propia, con el cambio
+    congelado; cualquier otra, con el cambio de hoy de la persona. Si no hay cotización, `SinCotizacion` (el que llama la convierte en un 422)."""
+    propia = (getattr(proyecto, "moneda", None) or catalogo.BASE).upper()
+    pref = preferencia_a_dict(_preferencia(db, usuario_id)) if usuario_id is not None else preferencia_a_dict(None)
+
+    def de_hoy(codigo: str) -> Cambio:
+        t = tipo_cambio_efectivo(db, usuario_id, codigo)
+        return (t.moneda, t.valor, t.fuente, t.fecha.isoformat() if t.fecha else None)
+
+    def congelada() -> Cambio:
+        if not proyecto.tc_valor:
+            raise SinCotizacion(f"El proyecto está en {propia} pero no tiene un cambio guardado. Ábrelo en «Cambiar moneda o cambio» y aplícalo de nuevo.")
+        return (propia, proyecto.tc_valor, proyecto.tc_fuente, proyecto.tc_fecha.isoformat() if proyecto.tc_fecha else None)
+
+    if moneda and moneda.strip():
+        pedida = catalogo.obtener(moneda).codigo
+        if pedida == catalogo.BASE:
+            return None, None
+        return (congelada() if pedida == propia else de_hoy(pedida)), None
+
+    sec_codigo: Optional[str] = pref["secundaria"] if pref["ver_ambas"] else None
+    if propia != catalogo.BASE:
+        principal = congelada()
+        sec_codigo = catalogo.BASE if sec_codigo else None
+    else:
+        principal = None
+        if pref["moneda"] and pref["moneda"] != catalogo.BASE:
+            try:
+                principal = de_hoy(pref["moneda"])
+            except SinCotizacion:
+                principal = None
+    if sec_codigo is None or sec_codigo == (principal[0] if principal else catalogo.BASE):
+        return principal, None
+    if sec_codigo == catalogo.BASE:
+        return principal, (catalogo.BASE, Decimal(1), None, None)
+    try:
+        return principal, de_hoy(sec_codigo)
+    except SinCotizacion:
+        return principal, None
+
+
 # ------------------------------------------------------------------------------------------------ moneda del proyecto
 def _hay_licitacion_publica(p: Proyecto) -> bool:
     return bool(p.cuce) or (p.modalidad or "fisica") == "virtual" or bool(p.archivo_b1)

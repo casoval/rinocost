@@ -6,6 +6,8 @@ from fastapi import Body, APIRouter, Depends, File, Form, HTTPException, Query, 
 from sqlalchemy.orm import Session
 
 from ..services import llevar
+from ..services import monedas as monedas_srv
+from ..db import alcance
 from ..db.models import Biblioteca, Item, Modulo, Proyecto
 from ..db.session import get_db
 from ..schemas import (
@@ -16,7 +18,7 @@ from ..schemas import (
     VincularAutoOut, VincularIn, VistaColumnaOut, VistaColumnasIn, VistaColumnasOut,
 )
 from ..exportadores.excel import exportar_xlsx
-from ..exportadores.moneda_doc import convertir_item_solo, convertir_proyecto
+from ..exportadores.moneda_doc import agregar_secundaria, convertir_item_solo, convertir_proyecto
 from ..exportadores.papel import OrientacionPagina, PapelFormulario
 from ..exportadores.pdf import exportar_b1_pdf, exportar_b2_item_pdf, exportar_b2_pdf
 from ..exportadores.pdf import _cargar_logo
@@ -629,22 +631,23 @@ def cronograma_pdf_plan(proyecto_id: int, datos: CronogramaPdfIn, db: Session = 
     return plan_cronograma_pdf(crono, datos.papel, datos.orientacion, datos.escala, datos.repetir_nombres, extra_superior(diseno, hay_logo))
 
 
-def _moneda_del_documento(proyecto: Proyecto, moneda: Optional[str]) -> Optional[tuple[str, object, Optional[str], Optional[str]]]:
-    """(código, cambio, fuente, fecha) si el documento debe salir en otra moneda; None si va en bolivianos. Por defecto sale en la moneda del
-    proyecto; con «BOB» sale en bolivianos aunque el proyecto esté en otra. Solo se admite la moneda del proyecto (su cambio está congelado):
-    otra vista distinta sería un número que nadie guardó."""
-    propia = (proyecto.moneda or "BOB").upper()
-    pedida = (moneda or propia).strip().upper()
-    if pedida == "BOB":
-        return None
-    if pedida != propia or not proyecto.tc_valor:
-        raise HTTPException(status_code=422, detail=f"Este proyecto solo se puede descargar en su moneda ({propia}) o en bolivianos.")
-    return pedida, proyecto.tc_valor, proyecto.tc_fuente, proyecto.tc_fecha.isoformat() if proyecto.tc_fecha else None
+def _moneda_del_documento(db: Session, proyecto: Proyecto, moneda: Optional[str]):
+    """(principal, secundaria) con que sale el documento: lo que eligió la persona en «Monedas» (una o dos monedas) o la moneda del proyecto;
+    con `moneda` se pide una en concreto («BOB» para los formularios oficiales). Ver `services.monedas.moneda_de_documento`."""
+    try:
+        return monedas_srv.moneda_de_documento(db, proyecto, moneda, alcance.dueno(db))
+    except ValueError as e:  # moneda desconocida o sin cotización (SinCotizacion también es un ValueError)
+        raise HTTPException(status_code=422, detail=str(e)) from e
 
 
-def _datos_en_moneda(proyecto: Proyecto, datos: dict, moneda: Optional[str]) -> dict:
-    m = _moneda_del_documento(proyecto, moneda)
-    return datos if m is None else convertir_proyecto(datos, *m)
+def _datos_en_moneda(db: Session, proyecto: Proyecto, datos: dict, moneda: Optional[str]) -> dict:
+    principal, secundaria = _moneda_del_documento(db, proyecto, moneda)
+    total_bob = datos.get("total")  # el total en bolivianos, antes de convertir: de ahí sale el equivalente en la segunda moneda
+    salida = datos if principal is None else convertir_proyecto(datos, *principal)
+    if secundaria is not None:
+        salida = dict(salida)
+        agregar_secundaria(salida, *secundaria, total_bob=total_bob)
+    return salida
 
 
 @router.post("/{proyecto_id}/exportar")
@@ -656,7 +659,7 @@ def exportar(proyecto_id: int, datos: ExportarIn, db: Session = Depends(get_db))
         crono = _convertir_errores(lambda: crono_srv.calcular_cronograma(proyecto, datos.cronograma)).model_dump(mode="json")
     datos_proyecto = srv.a_proyecto_out(proyecto).model_dump(mode="json")
     datos_proyecto["variables_filas"] = columnas_srv.variables_para_excel(proyecto, srv.variables_item)  # lo del APU que usan las fórmulas
-    contenido = exportar_xlsx(_datos_en_moneda(proyecto, datos_proyecto, datos.moneda), crono, datos.solo,
+    contenido = exportar_xlsx(_datos_en_moneda(db, proyecto, datos_proyecto, datos.moneda), crono, datos.solo,
                               datos.papel, datos.orientacion, _diseno_o_404(db, datos.diseno), config_srv.empresa_para_exportar(db))
     nombre = _nombre_seguro(proyecto.nombre)
     prefijo = {"b1": "formulario-B1", "b2": "formulario-B2"}.get(datos.solo or "", "presupuesto")
@@ -681,7 +684,7 @@ def exportar_pdf(proyecto_id: int, formulario: Literal["b1", "b2"], papel: Papel
     `papel`: carta | a4 | oficio | doble_carta. `orientacion`: vertical | horizontal.
     `diseno`: predefinido:<codigo> | propio:<id> (sin él, el Clásico). Usa los datos de la empresa de Configuración."""
     proyecto = _o_404(db, proyecto_id)
-    datos = _datos_en_moneda(proyecto, srv.a_proyecto_out(proyecto).model_dump(mode="json"), moneda)  # en la moneda del proyecto, o «BOB»
+    datos = _datos_en_moneda(db, proyecto, srv.a_proyecto_out(proyecto).model_dump(mode="json"), moneda)  # como lo eligió la persona; «BOB» fuerza bolivianos
     exportar = exportar_b1_pdf if formulario == "b1" else exportar_b2_pdf
     contenido = exportar(datos, papel, orientacion, _diseno_o_404(db, diseno), config_srv.empresa_para_exportar(db))
     return Response(
@@ -697,7 +700,7 @@ def hoja_b2_del_item(item_id: int, moneda: Optional[str] = None, db: Session = D
     item = _item_o_404(db, item_id)
     proyecto = db.get(Proyecto, item.modulo.proyecto_id)
     datos, fila = srv.datos_b2_item(proyecto, item)
-    m = _moneda_del_documento(proyecto, moneda)
+    m, _ = _moneda_del_documento(db, proyecto, moneda)  # la hoja de un ítem no lleva el equivalente en la segunda moneda
     if m is not None:
         datos, fila = convertir_item_solo(datos, fila, *m)
     return construir_hoja_b2(datos, fila)
@@ -710,7 +713,7 @@ def pdf_b2_del_item(item_id: int, papel: PapelFormulario = "carta", orientacion:
     item = _item_o_404(db, item_id)
     proyecto = db.get(Proyecto, item.modulo.proyecto_id)
     datos, fila = srv.datos_b2_item(proyecto, item)
-    m = _moneda_del_documento(proyecto, moneda)
+    m, _ = _moneda_del_documento(db, proyecto, moneda)  # la hoja de un ítem no lleva el equivalente en la segunda moneda
     if m is not None:
         datos, fila = convertir_item_solo(datos, fila, *m)
     return Response(

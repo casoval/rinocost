@@ -1,4 +1,5 @@
 """Configuración de la persona: datos de la empresa (con logo) y diseños de los formularios."""
+from types import SimpleNamespace
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
@@ -110,7 +111,7 @@ class VistaPreviaIn(BaseModel):
     papel: PapelFormulario = "carta"
     orientacion: OrientacionPagina = "vertical"
     proyecto_id: Optional[int] = None  # None = proyecto de ejemplo
-    moneda: Optional[str] = None  # como en las descargas: sin indicar sale en la moneda del proyecto; «BOB» fuerza bolivianos
+    moneda: Optional[str] = None  # como en las descargas: sin indicar sale como lo eligió la persona en «Monedas»; «BOB» fuerza bolivianos
     muestra: bool = True  # solo los primeros ítems del proyecto (más rápido)
 
 
@@ -135,18 +136,19 @@ def vista_previa(datos: VistaPreviaIn, db: Session = Depends(get_db)) -> Respons
         raise HTTPException(status_code=422, detail="El diseño no es válido: revisa los colores y los tamaños.") from e
     if datos.formulario == "cronograma":
         return _vista_previa_cronograma(datos, diseno, db)
+    from .proyectos import _datos_en_moneda  # aquí para no crear una dependencia circular entre los routers
     if datos.proyecto_id is None:
-        proyecto = proyecto_ejemplo()
+        # El ejemplo está en bolivianos; sale en la(s) moneda(s) que eligió la persona en «Monedas», como saldría cualquier proyecto en bolivianos.
+        proyecto = _datos_en_moneda(db, SimpleNamespace(moneda="BOB", tc_valor=None, tc_fuente=None, tc_fecha=None), proyecto_ejemplo(), datos.moneda)
     else:
         fila = db.get(Proyecto, datos.proyecto_id)
         if fila is None:
             raise HTTPException(status_code=404, detail="Ese proyecto ya no existe.")
-        from .proyectos import _datos_en_moneda  # aquí para no crear una dependencia circular entre los routers
-        # En la moneda del proyecto, igual que el PDF que se descarga (si no, el diseño se aprobaría viendo bolivianos y saldría en otra moneda).
+        # Igual que el PDF que se descarga (si no, el diseño se aprobaría viendo bolivianos y saldría en otra moneda).
         # Se convierte ANTES de recortar: los totales del módulo y del proyecto salen de todos los ítems, no solo de los que se dibujan.
-        proyecto = _datos_en_moneda(fila, proy_srv.a_proyecto_out(fila).model_dump(mode="json"), datos.moneda)
-        if datos.muestra:
-            _recortar(proyecto, 2 if datos.formulario == "b2" else 10)
+        proyecto = _datos_en_moneda(db, fila, proy_srv.a_proyecto_out(fila).model_dump(mode="json"), datos.moneda)
+    if datos.muestra and datos.proyecto_id is not None:
+        _recortar(proyecto, 2 if datos.formulario == "b2" else 10)
     exportar = exportar_b1_pdf if datos.formulario == "b1" else exportar_b2_pdf
     contenido = exportar(proyecto, datos.papel, datos.orientacion, diseno, srv.empresa_para_exportar(db))
     return Response(content=contenido, media_type="application/pdf", headers={"Content-Disposition": 'inline; filename="vista-previa.pdf"'})
