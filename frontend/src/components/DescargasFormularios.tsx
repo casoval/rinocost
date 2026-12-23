@@ -126,6 +126,14 @@ export function DescargasFormularios({ proyecto }: { proyecto: Pick<ProyectoOut,
             </div>
           ))}
           <div className="descarga-grupo">
+            <strong>Mi presupuesto</strong>
+            <span className="tenue">La tabla con las columnas que ves y en tu orden (no es un formulario oficial). En Excel, va dentro del libro completo.</span>
+            <div className="descarga-fila">
+              <button type="button" className="descarga-opcion" disabled={ocupado !== null}
+                      onClick={() => { setError(''); abrirPdf(api.rutaPdfTabla(proyecto.id, papel)); setAbierto(false); }}>Abrir PDF</button>
+            </div>
+          </div>
+          <div className="descarga-grupo">
             <strong>Libro completo</strong>
             <span className="tenue">B-1, resumen, análisis de precios y lista de recursos</span>
             <div className="descarga-fila">{boton('todo-xlsx', 'Excel completo', null, 'xlsx')}</div>

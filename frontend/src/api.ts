@@ -346,6 +346,8 @@ export const api = {
   vistaPrevia: (cuerpo: VistaPreviaIn): Promise<Blob> =>
     descargaBlob('/disenos/vista-previa', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(cuerpo) }),
   rutaPdfItem: (itemId: number, opciones?: OpcionesPapel) => `/proyectos/items/${itemId}/pdf-b2${consultaPapel(opciones)}`,
+  /** PDF de la tabla con las columnas que se ven en el proyecto (sin orientación elegida sale en horizontal). */
+  rutaPdfTabla: (proyectoId: number, opciones?: OpcionesPapel) => `/proyectos/${proyectoId}/pdf/tabla${consultaPapel(opciones)}`,
   rutaPdf: (proyectoId: number, formulario: Formulario, opciones?: OpcionesPapel) =>
     `/proyectos/${proyectoId}/pdf/${formulario}${consultaPapel(opciones)}`,
   hojaB2: (itemId: number) => pedir<HojaB2Out>(`/proyectos/items/${itemId}/hoja-b2`),

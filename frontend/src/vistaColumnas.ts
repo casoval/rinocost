@@ -78,7 +78,7 @@ export const FIJAS = ['n', 'descripcion', 'unidad', 'cantidad', 'precio', 'total
 
 /** Una columna de la tabla, lista para dibujar: integrada o propia. */
 export type ColTabla =
-  | { id: string; propia: false; def: Integrada; visible: boolean }
+  | { id: string; propia: false; def: Integrada; visible: boolean; ancho?: number }
   | { id: string; propia: true; col: ColumnaOut; visible: boolean };
 
 /** La lista completa y válida. El servidor ya la manda así; esto cubre un proyecto que llegue sin ella (o con una propia de más o de menos),
@@ -93,7 +93,7 @@ export function vistaCompleta(vista: VistaColumna[] | undefined, columnas: Colum
     if (vistos.has(e.id)) continue;
     const def = INTEGRADAS.get(e.id);
     const propia = porId.get(e.id);
-    if (def) salida.push({ id: e.id, visible: def.ocultable ? e.visible : true });
+    if (def) salida.push({ id: e.id, visible: def.ocultable ? e.visible : true, ...(e.ancho ? { ancho: e.ancho } : {}) });
     else if (propia) salida.push({ id: e.id, visible: visiblePropia(propia) });
     else continue;
     vistos.add(e.id);
@@ -114,7 +114,7 @@ export function columnasEnOrden(vista: VistaColumna[] | undefined, columnas: Col
   const salida: ColTabla[] = [];
   for (const e of vistaCompleta(vista, columnas)) {
     const def = INTEGRADAS.get(e.id);
-    if (def) salida.push({ id: e.id, propia: false, def, visible: e.visible });
+    if (def) salida.push({ id: e.id, propia: false, def, visible: e.visible, ...(e.ancho ? { ancho: e.ancho } : {}) });
     else {
       const col = porId.get(e.id);
       if (col) salida.push({ id: e.id, propia: true, col, visible: e.visible });
@@ -161,9 +161,31 @@ export function intercambiar(vista: VistaColumna[], id: string, direccion: 'arri
   return sig;
 }
 
+// ---- Ancho y arrastre ----
+
+/** Los mismos límites que el servidor (vista_columnas.py): las propias no bajan de 60. */
+export const ANCHO_MIN = 40;
+export const ANCHO_MIN_PROPIA = 60;
+export const ANCHO_MAX = 600;
+export const acotarAncho = (id: string, px: number) =>
+  Math.round(Math.max(id.startsWith(PREFIJO_PROPIA) ? ANCHO_MIN_PROPIA : ANCHO_MIN, Math.min(ANCHO_MAX, px)));
+
+/** Pide un ancho para una columna (null = volver al automático). */
+export const ponerAncho = (vista: VistaColumna[], id: string, ancho: number | null): VistaColumna[] =>
+  vista.map((e) => (e.id === id ? { ...e, ancho: ancho === null ? null : acotarAncho(id, ancho) } : e));
+
+/** Deja la columna `id` justo antes o justo después de `destino` (al soltarla sobre ese encabezado). */
+export function moverJunto(vista: VistaColumna[], id: string, destino: string, antes: boolean): VistaColumna[] {
+  const movida = vista.find((e) => e.id === id);
+  if (!movida || id === destino || !vista.some((e) => e.id === destino)) return vista;
+  const sig = vista.filter((e) => e.id !== id);
+  sig.splice(sig.findIndex((e) => e.id === destino) + (antes ? 0 : 1), 0, movida);
+  return sig.every((e, k) => e === vista[k]) ? vista : sig;
+}
+
 // ---- Columnas que se quedan fijas a la izquierda al desplazar de lado ----
 
-export const ANCHO_N = 64; // px: el mismo del CSS (th.col-n)
+export const ANCHO_N = 64; // px: el mismo del CSS (th.col-n), salvo que la persona le haya dado otro ancho
 
 /** N° y Descripción se inmovilizan SOLO si abren la tabla (como «inmovilizar paneles»): N° en 0, Descripción a continuación.
  *  Si la persona pone otra columna antes, no se inmoviliza nada: no hay un ancho conocido sobre el cual apoyar la siguiente. */
@@ -172,7 +194,7 @@ export function pegadas(visibles: ColTabla[]): { izquierda: Map<string, number>;
   let ultima: string | null = null;
   let borde = 0;
   for (const c of visibles) {
-    if (c.id === 'n') { izquierda.set(c.id, borde); borde += ANCHO_N; ultima = c.id; continue; }
+    if (c.id === 'n') { izquierda.set(c.id, borde); borde += (!c.propia && c.ancho) || ANCHO_N; ultima = c.id; continue; }
     if (c.id === 'descripcion') { izquierda.set(c.id, borde); ultima = c.id; }
     break; // tras la descripción (de ancho variable) no se apoya nada más
   }

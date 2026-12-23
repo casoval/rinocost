@@ -19,17 +19,26 @@ table.con-extras .pega-fin { box-shadow:2px 0 0 var(--linea); }
 .barra-columnas { display:flex; justify-content:flex-end; align-items:center; gap:12px; margin:0 0 6px; }
 
 /* Encabezado de las columnas integradas (N°, Precio, Mano de obra…): el título y el menú ⋯ */
-.col-cab { display:flex; align-items:center; justify-content:space-between; gap:4px; }
+.col-cab { display:flex; align-items:center; justify-content:flex-start; gap:2px; }
 th.num .col-cab { flex-direction:row-reverse; }
 th.col-costo { min-width:110px; }
 td.celda-costo { white-space:nowrap; vertical-align:top; }
 th.col-extra { white-space:nowrap; }
-.col-extra-cab { display:flex; align-items:center; justify-content:space-between; gap:4px; }
+.col-extra-cab { display:flex; align-items:center; justify-content:flex-start; gap:2px; }
 th.col-extra.num .col-extra-cab { flex-direction:row-reverse; }
 .col-extra-titulo { overflow:hidden; text-overflow:ellipsis; }
 .col-menu-boton { all:unset; box-sizing:border-box; cursor:pointer; padding:0 6px; line-height:1.4; border-radius:4px; color:var(--tinta-2); font-weight:700; }
 .col-menu-boton:hover, .col-menu-boton[aria-expanded="true"] { background:var(--plano-suave); color:var(--plano); }
 .col-menu-boton:focus-visible { outline:2px solid var(--plano); outline-offset:1px; }
+
+/* Ancho (arrastrar el borde derecho) y arrastre del título para cambiar el lugar. Solo en pantallas anchas: en el teléfono no hay encabezados. */
+.col-tirador { position:absolute; top:0; right:0; bottom:0; width:7px; cursor:col-resize; touch-action:none; user-select:none; }
+.col-tirador:hover, .col-tirador:active, .col-tirador:focus-visible { background:color-mix(in srgb, var(--plano) 45%, transparent); outline:none; }
+.tabla-presupuesto > table > thead > tr > th:not(.pega) { position:relative; }
+.col-extra-titulo[draggable="true"] { cursor:grab; }
+th.soltar-antes { box-shadow:inset 3px 0 0 var(--plano) !important; }
+th.soltar-despues { box-shadow:inset -3px 0 0 var(--plano) !important; }
+@media (max-width:800px) { .col-tirador { display:none; } .tabla-presupuesto > table > thead > tr > th:not(.pega) { position:static; } }
 
 /* Celdas */
 td.celda-extra { padding:2px 4px; vertical-align:top; }
@@ -141,7 +150,7 @@ tfoot td.total-error, tr.modulo td.total-extra.total-error { color:var(--error);
 /* En teléfono cada ítem es una tarjeta (ver responsive.css): tus columnas van debajo, cada una con su rótulo. */
 @media (max-width:800px) {
   .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila) > td.celda-extra[data-et],
-  .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila) > td.celda-costo[data-et] { grid-column:1 / -1 !important; grid-row:auto !important; }
+  .tabla-presupuesto tr:not(.modulo):not(.detalle):not(.formulario-fila) > td.celda-costo[data-et] { grid-column:2 / -1 !important; grid-row:auto !important; }
   .tabla-presupuesto tr.modulo td.total-extra { text-align:left; }
   .tabla-presupuesto tr.modulo td.total-extra:empty, .tabla-presupuesto tfoot td:empty { display:none; }
   .tabla-presupuesto tfoot, .tabla-presupuesto tfoot tr.pie-extras { display:block !important; }

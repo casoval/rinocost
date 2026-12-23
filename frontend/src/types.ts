@@ -176,7 +176,7 @@ export interface CostosItem {
 }
 
 /** Una columna de la tabla en la vista del proyecto: su id (de las integradas, o «x:<clave>» de una propia) y si se ve. El orden de la lista es el de la tabla. */
-export interface VistaColumna { id: string; visible: boolean }
+export interface VistaColumna { id: string; visible: boolean; /** Ancho en px elegido arrastrando el borde; sin él (o null al pedirlo) es automático. */ ancho?: number | null; }
 
 /** Columna propia del presupuesto: auxiliar, no entra en ningún precio ni total. */
 export interface ColumnaOut {

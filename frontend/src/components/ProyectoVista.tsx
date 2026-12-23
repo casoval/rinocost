@@ -13,7 +13,7 @@ import { CeldaCalculada } from './CeldaCalculada';
 import { CeldaCosto, CeldaTotal, CeldaTotalCosto } from './CeldaTotal';
 import { CeldaExtra } from './CeldaExtra';
 import { EncabezadoColumna, EncabezadoIntegrada, MenuColumnas, VentanaColumna, type DatosColumna } from './ColumnasPropias';
-import { alternarVisible, columnaFiltrable, columnasEnOrden, hayColumnasExtra, intercambiar, moverVisible, mostrarIds, mostrarTodas, pegadas, repartoDelRotulo, soloVisibles, vistaCompleta, type ColTabla } from '../vistaColumnas';
+import { alternarVisible, columnaFiltrable, columnasEnOrden, hayColumnasExtra, intercambiar, moverVisible, mostrarIds, mostrarTodas, moverJunto, pegadas, ponerAncho, repartoDelRotulo, soloVisibles, vistaCompleta, type ColTabla } from '../vistaColumnas';
 import { esCalculada, esMonto, visibles } from '../columnas';
 import { colorDe } from '../reglas';
 import { filtroActivo, ordenar, pasa, type Filtros, type Orden } from '../vista';
@@ -400,6 +400,14 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
     if (ahora.id === proyecto.id) onActualizar({ ...ahora, vista_columnas: r.vista_columnas, columnas: r.columnas });
   });
   const alternarColumna = (id: string, visible: boolean) => guardarVista(alternarVisible(listaVista, id, visible));
+  const ajustesDe = (id: string) => ({
+    id, ocupado,
+    onAncho: (px: number | null) => guardarVista(ponerAncho(listaVista, id, px)),
+    onSoltar: (origen: string, antes: boolean) => {
+      const nueva = moverJunto(listaVista, origen, id, antes);
+      if (nueva !== listaVista) void guardarVista(nueva);
+    },
+  });
   const moverColumna = (id: string, direccion: 'izquierda' | 'derecha') => guardarVista(moverVisible(listaVista, id, direccion));
   const borrarColumna = (c: ColumnaOut) =>
     window.confirm(`¿Borrar la columna “${c.titulo}”${c.en_uso ? ` y sus ${c.en_uso} ${c.en_uso === 1 ? 'valor' : 'valores'}` : ''}? No se puede deshacer.`)
@@ -702,18 +710,18 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                           onRestablecer={() => void guardarVista([])} />
           </div>
           <div className="tabla-caja tabla-presupuesto">
-            <table className={conExtras ? 'con-extras' : undefined}>
+            <table className={conExtras || vis.some((c) => !c.propia && c.ancho) ? 'con-extras' : undefined}>
               <thead>
                 <tr>
                   {vis.map((c, i) => c.propia ? (
-                    <EncabezadoColumna key={c.id} columna={c.col} primera={i === 0} ultima={i === vis.length - 1} ocupado={ocupado}
+                    <EncabezadoColumna key={c.id} ajustes={ajustesDe(c.id)} columna={c.col} primera={i === 0} ultima={i === vis.length - 1} ocupado={ocupado}
                                        onEditar={() => setVentanaColumna(c.col)} onMover={(d) => void moverColumna(c.id, d)}
                                        onOcultar={() => void alternarColumna(c.id, false)} onBorrar={() => void borrarColumna(c.col)}
                                        orden={ordenVista?.clave === c.col.clave ? ordenVista.dir : null} filtro={filtros[c.col.clave]}
                                        onOrdenar={(dir) => ponerOrden(dir ? { clave: c.col.clave, dir } : null)}
                                        onFiltrar={(f) => { const n = { ...filtros }; if (f) n[c.col.clave] = f; else delete n[c.col.clave]; ponerFiltros(n); }} />
                   ) : (
-                    <EncabezadoIntegrada key={c.id} def={c.def} titulo={c.id === 'total' ? `Total (${simbolo()})` : c.def.titulo} primera={i === 0} ultima={i === vis.length - 1} ocupado={ocupado}
+                    <EncabezadoIntegrada key={c.id} ajustes={ajustesDe(c.id)} ancho={c.ancho} def={c.def} titulo={c.id === 'total' ? `Total (${simbolo()})` : c.def.titulo} primera={i === 0} ultima={i === vis.length - 1} ocupado={ocupado}
                                          onMover={(d) => void moverColumna(c.id, d)} onOcultar={() => void alternarColumna(c.id, false)}
                                          campo={camposVista[i]} orden={ordenVista?.clave === camposVista[i].clave ? ordenVista.dir : null} filtro={filtros[camposVista[i].clave]}
                                          onOrdenar={(dir) => ponerOrden(dir ? { clave: camposVista[i].clave, dir } : null)}

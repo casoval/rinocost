@@ -172,7 +172,7 @@ def contexto_texto(empresa: Optional[dict], proyecto: dict, formulario: str, hoy
         "ciudad": e.get("ciudad") or "", "telefonos": " / ".join(t for t in tels if t), "correo": e.get("correo") or "",
         "web": e.get("sitio_web") or "", "eslogan": e.get("eslogan") or "", "profesional": e.get("representante") or "",
         "cargo": e.get("cargo") or "", "registro": e.get("registro_profesional") or "",
-        "proyecto": str(proyecto.get("nombre") or ""), "formulario": "Cronograma" if formulario == "cronograma" else f"Formulario B-{formulario[-1]}",
+        "proyecto": str(proyecto.get("nombre") or ""), "formulario": {"cronograma": "Cronograma", "tabla": "Presupuesto"}.get(formulario) or f"Formulario B-{formulario[-1]}",
         "fecha": (hoy or date.today()).strftime("%d/%m/%Y"),
     }
 

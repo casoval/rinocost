@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ColumnaOut, VistaColumna } from './types';
-import {
+import { ANCHO_MAX, ANCHO_MIN, ANCHO_MIN_PROPIA, acotarAncho, moverJunto, ponerAncho,
   alternarVisible, CATALOGO, COMPOSICION_B2, COMPOSICION_B2_PARCIAL, columnasEnOrden, FIJAS, hayColumnasExtra, intercambiar, llevaTotal, moverVisible, mostrarIds, mostrarTodas, pegadas, repartoDelRotulo, soloVisibles, vistaCompleta,
 } from './vistaColumnas';
 
@@ -194,5 +194,25 @@ describe('los títulos de costos coinciden con los del servidor (también salen 
     expect(Object.keys(servidor).length).toBeGreaterThan(10);
     const pantalla = Object.fromEntries(CATALOGO.filter((c) => c.costo).map((c) => [c.id, c.titulo]));
     expect(pantalla).toEqual(servidor);
+  });
+});
+
+describe('ancho y arrastre de columnas', () => {
+  const v = () => vistaCompleta([], []);
+  it('acota el ancho y null vuelve al automático', () => {
+    expect(ponerAncho(v(), 'precio', 5).find((e) => e.id === 'precio')!.ancho).toBe(ANCHO_MIN);
+    expect(acotarAncho('x:a', 5)).toBe(ANCHO_MIN_PROPIA);
+    expect(acotarAncho('n', 9999)).toBe(ANCHO_MAX);
+    expect(ponerAncho(v(), 'precio', null).find((e) => e.id === 'precio')!.ancho).toBeNull();
+  });
+  it('conserva el ancho guardado al completar la vista', () => {
+    expect(vistaCompleta([{ id: 'precio', visible: true, ancho: 150 }], []).find((e) => e.id === 'precio')!.ancho).toBe(150);
+  });
+  it('suelta antes o después del destino y no cambia nada si ya está ahí', () => {
+    const base = v();
+    expect(moverJunto(base, 'total', 'unidad', true).slice(0, 4).map((e) => e.id)).toEqual(['n', 'descripcion', 'total', 'unidad']);
+    expect(moverJunto(base, 'n', 'unidad', false).slice(0, 3).map((e) => e.id)).toEqual(['descripcion', 'unidad', 'n']);
+    expect(moverJunto(base, 'n', 'descripcion', true)).toBe(base);
+    expect(moverJunto(base, 'n', 'n', true)).toBe(base);
   });
 });

@@ -22,6 +22,7 @@ from ..exportadores.moneda_doc import agregar_secundaria, convertir_item_solo, c
 from ..exportadores.papel import OrientacionPagina, PapelFormulario
 from ..exportadores.pdf import exportar_b1_pdf, exportar_b2_item_pdf, exportar_b2_pdf
 from ..exportadores.pdf import _cargar_logo
+from ..exportadores.pdf_tabla import exportar_tabla_pdf
 from ..exportadores.pdf_cronograma import exportar_cronograma_pdf, extra_superior, plan_cronograma_pdf
 from ..services import ajuste as ajuste_srv
 from ..services import configuracion as config_srv
@@ -675,6 +676,17 @@ def _diseno_o_404(db: Session, clave: Optional[str]):
         return config_srv.resolver_diseno(db, clave)
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
+
+
+@router.get("/{proyecto_id}/pdf/tabla")
+def exportar_pdf_tabla(proyecto_id: int, papel: PapelFormulario = "carta", orientacion: OrientacionPagina = "horizontal",
+                       diseno: Optional[str] = None, moneda: Optional[str] = None, db: Session = Depends(get_db)):
+    """PDF «Mi presupuesto»: la tabla con las columnas que se ven en este proyecto y en su orden. No es un formulario oficial."""
+    proyecto = _o_404(db, proyecto_id)
+    datos = _datos_en_moneda(db, proyecto, srv.a_proyecto_out(proyecto).model_dump(mode="json"), moneda)
+    contenido = exportar_tabla_pdf(datos, papel, orientacion, _diseno_o_404(db, diseno), config_srv.empresa_para_exportar(db))
+    return Response(content=contenido, media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="mi-presupuesto-{_nombre_seguro(proyecto.nombre)}.pdf"'})
 
 
 @router.get("/{proyecto_id}/pdf/{formulario}")

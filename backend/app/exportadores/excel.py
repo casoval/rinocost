@@ -27,7 +27,7 @@ from ..importers.b1_parser import normalizar_unidad
 from ..matching import preparar
 from ..services.columnas import NUEVAS, SISTEMA
 from ..services.formulas import ErrorFormula, SinTraduccion, a_excel, leer_formula, referencias
-from ..services.vista_columnas import CLAVE_DE_COSTO, COSTOS_PARCIALES, FIJAS, INTEGRADAS, PREFIJO_PROPIA, TITULOS_COSTOS
+from ..services.vista_columnas import CLAVE_DE_COSTO, COSTOS_PARCIALES, FIJAS, INTEGRADAS, PREFIJO_PROPIA, TITULOS_COSTOS, vista_de_salida
 from .letras import numero_a_letras
 from .diseno import FUENTES, DisenoDef, contexto_texto, hex_sin_almohadilla, predefinido, rellenar
 from .papel import CODIGO_EXCEL, validar_excel
@@ -126,38 +126,13 @@ _ANCHO_FIJA = {"n": 7, "descripcion": 48, "unidad": 10, "cantidad": 12, "precio"
 _VARIABLE_FIJA = {"descripción": "descripcion", "descripcion": "descripcion", "unidad": "unidad", "cantidad": "cantidad", "precio unitario": "precio", "total": "total"}
 
 
-def _vista_de(p: dict) -> list[dict]:
-    """La vista de columnas del proyecto, completa: [{id, visible}] en el orden de la tabla. Sin ella (un proyecto que no la trae), la de siempre."""
-    propias = sorted(p.get("columnas", []), key=lambda c: (c.get("orden", 0), c.get("id", 0)))
-    por_id = {PREFIJO_PROPIA + c["clave"]: c for c in propias}
-    visible_propia = lambda c: c["config"].get("visible", True) is not False  # noqa: E731
-    salida, vistos = [], set()
-    for e in p.get("vista_columnas") or []:
-        i = e.get("id")
-        if i in vistos:
-            continue
-        if i in INTEGRADAS:
-            salida.append({"id": i, "visible": True if i == "descripcion" else bool(e.get("visible"))})
-        elif i in por_id:
-            salida.append({"id": i, "visible": visible_propia(por_id[i])})
-        else:
-            continue
-        vistos.add(i)
-    faltan = [{"id": i, "visible": i in FIJAS} for i in INTEGRADAS if i not in vistos]
-    lugar = max((k + 1 for k, e in enumerate(salida) if not e["id"].startswith(PREFIJO_PROPIA)), default=0)
-    salida[lugar:lugar] = faltan
-    vistos.update(e["id"] for e in faltan)
-    salida += [{"id": i, "visible": visible_propia(c)} for i, c in por_id.items() if i not in vistos]
-    return salida
-
-
 def _hoja_propia(wb: Workbook, p: dict) -> None:
     """«Mi presupuesto»: las columnas de la tabla tal como la persona las tiene en ESTE proyecto (las que ve y en su orden: las del presupuesto, las de costos
     y las propias), con subtotales y total vivos. Con la vista de siempre y sin columnas propias visibles no hay hoja.
     Las columnas FÓRMULA se escriben como fórmulas de Excel (se recalculan al editar la hoja); si una usa algo que Excel no tiene, esa
     columna sale con sus valores y una nota en el encabezado. Es una hoja de trabajo: el Formulario B-1, que va a la entidad, NO lleva columnas propias."""
     todas = p.get("columnas", [])
-    vista = _vista_de(p)
+    vista = vista_de_salida(p)
     if [e["id"] for e in vista if e["visible"]] == list(FIJAS):
         return
     ws = wb.create_sheet("Mi presupuesto", 1)
@@ -205,7 +180,7 @@ def _hoja_propia(wb: Workbook, p: dict) -> None:
         if propia and i[len(PREFIJO_PROPIA):] in incluidas:
             hoja.append({"id": i, "oculta": not e["visible"]})
         elif not propia and (e["visible"] or i in fijas_necesarias):
-            hoja.append({"id": i, "oculta": not e["visible"]})
+            hoja.append({"id": i, "oculta": not e["visible"], "ancho": e.get("ancho")})
     hoja += [{"id": "aux:" + nombre(v), "oculta": True, "titulo": v} for v in aux]
     columna = {e["id"]: k for k, e in enumerate(hoja, start=1)}
     letra = {i: get_column_letter(k) for i, k in columna.items()}
@@ -383,6 +358,8 @@ def _hoja_propia(wb: Workbook, p: dict) -> None:
         i = e["id"]
         if i.startswith(PREFIJO_PROPIA):
             return round(por_clave[i[len(PREFIJO_PROPIA):]]["config"].get("ancho", 140) / 7, 1)
+        if e.get("ancho"):
+            return round(e["ancho"] / 7, 1)
         return _ANCHO_FIJA.get(i, 14 if i.startswith("aux:") else 16)
     _anchos(ws, [ancho(e) for e in hoja])
     for e in hoja:

@@ -58,6 +58,15 @@ TITULOS_COSTOS = {
 }
 
 MAX_ENTRADAS = 100
+# Ancho (px) que se puede pedir arrastrando el borde de un encabezado. Las propias no bajan de 60 (lo exige `columnas.py`).
+ANCHO_MIN, ANCHO_MAX, ANCHO_MIN_PROPIA = 40, 600, 60
+
+
+def _ancho_valido(v: Any, minimo: int = ANCHO_MIN) -> Optional[int]:
+    """El ancho pedido, dentro de los límites; None si no es un número (= ancho automático)."""
+    if isinstance(v, bool) or not isinstance(v, int):
+        return None
+    return max(minimo, min(ANCHO_MAX, v))
 
 
 def id_de_propia(c: ColumnaProyecto) -> str:
@@ -89,7 +98,11 @@ def normalizar(guardada: Optional[Iterable[Any]], columnas: Iterable[ColumnaProy
         if not isinstance(i, str) or i in vistos:
             continue
         if i in INTEGRADAS:
-            salida.append(_entrada_integrada(i, e.get("visible")))
+            entrada = _entrada_integrada(i, e.get("visible"))
+            ancho = _ancho_valido(e.get("ancho"))
+            if ancho is not None:
+                entrada["ancho"] = ancho
+            salida.append(entrada)
         elif i in por_id:
             visible = bool(e.get("visible", True)) if pedida and "visible" in e else _se_ve(por_id[i])
             salida.append({"id": i, "visible": visible})
@@ -112,11 +125,45 @@ def vista_de(p: Proyecto) -> list[dict[str, Any]]:
     return normalizar(p.vista_columnas, p.columnas)
 
 
+def vista_de_salida(p: dict) -> list[dict]:
+    """La vista de columnas de un proyecto YA armado (diccionario de `ProyectoOut`), completa: [{id, visible, ancho?}] en el orden de la tabla.
+    La usan los documentos (Excel y PDF). Sin ella (un proyecto que no la trae), la de siempre."""
+    propias = sorted(p.get("columnas", []), key=lambda c: (c.get("orden", 0), c.get("id", 0)))
+    por_id = {PREFIJO_PROPIA + c["clave"]: c for c in propias}
+    visible_propia = lambda c: c["config"].get("visible", True) is not False  # noqa: E731
+    salida, vistos = [], set()
+    for e in p.get("vista_columnas") or []:
+        i = e.get("id")
+        if i in vistos:
+            continue
+        if i in INTEGRADAS:
+            salida.append({"id": i, "visible": True if i == "descripcion" else bool(e.get("visible")), "ancho": e.get("ancho")})
+        elif i in por_id:
+            salida.append({"id": i, "visible": visible_propia(por_id[i])})
+        else:
+            continue
+        vistos.add(i)
+    faltan = [{"id": i, "visible": i in FIJAS} for i in INTEGRADAS if i not in vistos]
+    lugar = max((k + 1 for k, e in enumerate(salida) if not e["id"].startswith(PREFIJO_PROPIA)), default=0)
+    salida[lugar:lugar] = faltan
+    vistos.update(e["id"] for e in faltan)
+    salida += [{"id": i, "visible": visible_propia(c)} for i, c in por_id.items() if i not in vistos]
+    return salida
+
+
 def guardar(db: Session, p: Proyecto, entradas: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     """Guarda el orden y la visibilidad pedidos. Lo que no se nombra queda como estaba (con lista vacía: la vista de siempre en las integradas,
     y las propias conservan lo suyo). Ids desconocidos se ignoran: la pantalla pudo quedar vieja tras borrar una columna en otra ventana."""
     pedidas = list(entradas)[:MAX_ENTRADAS]
     vista = normalizar(pedidas, p.columnas, pedida=True)
+    pedido = {e["id"]: e for e in pedidas}
+    if pedidas:  # quien no dice nada del ancho lo conserva; `ancho: null` lo quita; con la lista vacía (restablecer) se quitan todos
+        anchos = {e.get("id"): e.get("ancho") for e in p.vista_columnas or [] if isinstance(e, dict)}
+        for e in vista:
+            if e["id"] in INTEGRADAS and "ancho" not in pedido.get(e["id"], {}):
+                previo = _ancho_valido(anchos.get(e["id"]))
+                if previo is not None:
+                    e["ancho"] = previo
     por_id = {id_de_propia(c): c for c in p.columnas}
     orden = 0
     for e in vista:
@@ -128,8 +175,16 @@ def guardar(db: Session, p: Proyecto, entradas: Iterable[dict[str, Any]]) -> lis
             c.orden = orden
         if _se_ve(c) != e["visible"]:
             c.config = {**(c.config or {}), "visible": e["visible"]}  # un dict NUEVO: así SQLAlchemy nota el cambio
+        pide = pedido.get(e["id"], {})
+        if "ancho" in pide:  # el ancho de una propia vive en su config, como siempre
+            ancho = _ancho_valido(pide["ancho"], ANCHO_MIN_PROPIA)
+            config = {k: v for k, v in (c.config or {}).items() if k != "ancho"}
+            if ancho is not None:
+                config["ancho"] = ancho
+            if config != (c.config or {}):
+                c.config = config
     # De las propias solo se guarda el lugar: si se ven o no lo dice su config.
-    p.vista_columnas = [{"id": e["id"]} if e["id"] in por_id else {"id": e["id"], "visible": e["visible"]} for e in vista]
+    p.vista_columnas = [{"id": e["id"]} if e["id"] in por_id else dict(e) for e in vista]
     db.commit()
     return vista_de(p)
 

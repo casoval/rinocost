@@ -2,7 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_serializer
 
 from .exportadores.papel import OrientacionPagina, PapelFormulario
 
@@ -187,6 +187,7 @@ class ColumnaMoverIn(BaseModel):
 class VistaColumnaIn(BaseModel):
     id: str = Field(max_length=40)  # n, descripcion, materiales, parcial_directo… o «x:<clave>» de una columna propia
     visible: Optional[bool] = None  # sin valor: se queda como estaba
+    ancho: Optional[int] = Field(None, ge=1, le=5000)  # px; sin la clave se queda como estaba; null = automático
 
 
 class VistaColumnasIn(BaseModel):
@@ -197,6 +198,14 @@ class VistaColumnasIn(BaseModel):
 class VistaColumnaOut(BaseModel):
     id: str
     visible: bool
+    ancho: Optional[int] = None  # solo las integradas que la persona ensanchó o angostó (las propias lo llevan en su config)
+
+    @model_serializer(mode="wrap")
+    def _sin_ancho_vacio(self, siguiente):
+        datos = siguiente(self)
+        if datos.get("ancho") is None:
+            datos.pop("ancho", None)
+        return datos
 
 
 class VistaColumnasOut(BaseModel):

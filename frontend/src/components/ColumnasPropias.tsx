@@ -8,6 +8,7 @@ import { FiltroColumna } from './FiltroColumna';
 import { operadoresDe } from '../reglas';
 import { filtroActivo, type Filtro, type Orden } from '../vista';
 import { Ventana } from './Ventana';
+import { useAjusteCabecera, type Ajustes } from './AjusteCabecera';
 import { COMPOSICION_B2, COMPOSICION_B2_PARCIAL, type ColTabla, type Integrada } from '../vistaColumnas';
 import './columnas.css';
 
@@ -148,17 +149,20 @@ interface EncabezadoProps {
   filtro: Filtro | undefined;
   onOrdenar: (dir: Orden['dir'] | null) => void;
   onFiltrar: (f: Filtro | undefined) => void;
+  ajustes: Ajustes;
 }
 
-export function EncabezadoColumna({ columna, primera, ultima, ocupado, onEditar, onMover, onOcultar, onBorrar, orden, filtro, onOrdenar, onFiltrar }: EncabezadoProps) {
+export function EncabezadoColumna({ columna, primera, ultima, ocupado, onEditar, onMover, onOcultar, onBorrar, orden, filtro, onOrdenar, onFiltrar, ajustes }: EncabezadoProps) {
   const [abierto, setAbierto] = useState(false);
   const boton = useRef<HTMLButtonElement>(null);
   const cerrar = useCallback(() => setAbierto(false), []);
   const accion = (f: () => void) => () => { cerrar(); f(); };
+  const aj = useAjusteCabecera(ajustes, columna.titulo);
   return (
-    <th className={`col-extra${esNumerica(columna.tipo) || esCalculada(columna) ? ' num' : ''}`} style={{ minWidth: anchoDe(columna) }}>
+    <th {...aj.celda} data-columna={ajustes.id} className={`col-extra${esNumerica(columna.tipo) || esCalculada(columna) ? ' num' : ''} ${aj.claseSoltar}`}
+        style={aj.estilo(anchoDe(columna))}>
       <div className="col-extra-cab">
-        <span className="col-extra-titulo" title={esCalculada(columna) ? `${columna.titulo} = ${columna.config.formula ?? ''}` : columna.titulo}>
+        <span {...aj.asa} className="col-extra-titulo" title={esCalculada(columna) ? `${columna.titulo} = ${columna.config.formula ?? ''}` : columna.titulo}>
           {esCalculada(columna) && <i className="marca-fx" aria-label="Columna calculada">ƒx</i>}{columna.titulo}
           {orden && <span className="marca-vista" aria-label={orden === 'asc' ? 'Ordenada de menor a mayor' : 'Ordenada de mayor a menor'}> {orden === 'asc' ? '▲' : '▼'}</span>}
           {filtroActivo(filtro) && <span className="marca-vista" aria-label="Filtrada"> ⏷</span>}
@@ -166,6 +170,7 @@ export function EncabezadoColumna({ columna, primera, ultima, ocupado, onEditar,
         <button ref={boton} type="button" className="col-menu-boton" aria-haspopup="menu" aria-expanded={abierto}
                 aria-label={`Opciones de la columna ${columna.titulo}`} onClick={() => setAbierto((a) => !a)}>⋯</button>
       </div>
+      {aj.tirador}
       {abierto && (
         <MenuFlotante ancla={boton} onCerrar={cerrar} alinear="derecha">
           <button type="button" role="menuitem" className="menu-opcion" onClick={accion(() => onOrdenar(orden === 'asc' ? null : 'asc'))}>{orden === 'asc' ? '✓ ' : ''}Ordenar de menor a mayor (A→Z)</button>
@@ -176,6 +181,7 @@ export function EncabezadoColumna({ columna, primera, ultima, ocupado, onEditar,
           <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado || primera} onClick={accion(() => onMover('izquierda'))}>← Mover a la izquierda</button>
           <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado || ultima} onClick={accion(() => onMover('derecha'))}>Mover a la derecha →</button>
           <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado} onClick={accion(onOcultar)}>Ocultar columna</button>
+          <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado} onClick={accion(() => void ajustes.onAncho(null))}>Ancho automático</button>
           <hr />
           <button type="button" role="menuitem" className="menu-opcion peligro" disabled={ocupado} onClick={accion(onBorrar)}>Borrar columna…</button>
         </MenuFlotante>
@@ -201,18 +207,22 @@ interface EncabezadoIntegradaProps {
   onFiltrar: (f: Filtro | undefined) => void;
   className?: string;
   style?: CSSProperties;
+  ancho?: number; // el que eligió la persona
+  ajustes: Ajustes;
 }
 
 /** Encabezado de una columna que trae la aplicación: lleva un menú para moverla u ocultarla (no se edita ni se borra). */
-export function EncabezadoIntegrada({ def, titulo, primera, ultima, ocupado, onMover, onOcultar, campo, orden, filtro, onOrdenar, onFiltrar, className, style }: EncabezadoIntegradaProps) {
+export function EncabezadoIntegrada({ def, titulo, primera, ultima, ocupado, onMover, onOcultar, campo, orden, filtro, onOrdenar, onFiltrar, className, style, ancho, ajustes }: EncabezadoIntegradaProps) {
   const [abierto, setAbierto] = useState(false);
   const boton = useRef<HTMLButtonElement>(null);
   const cerrar = useCallback(() => setAbierto(false), []);
   const accion = (f: () => void) => () => { cerrar(); f(); };
+  const aj = useAjusteCabecera(ajustes, def.titulo);
   return (
-    <th className={`${def.numerica ? 'num ' : ''}${def.grupo !== 'presupuesto' ? 'col-costo ' : ''}${className ?? ''}`.trim()} style={style} title={def.ayuda}>
+    <th {...aj.celda} data-columna={ajustes.id} className={`${def.numerica ? 'num ' : ''}${def.grupo !== 'presupuesto' ? 'col-costo ' : ''}${className ?? ''} ${aj.claseSoltar}`.trim()}
+        style={{ ...style, ...aj.estilo(ancho) }} title={def.ayuda}>
       <div className="col-cab">
-        <span className="col-extra-titulo">
+        <span {...aj.asa} className="col-extra-titulo">
           {titulo}
           {orden && <span className="marca-vista" aria-label={orden === 'asc' ? 'Ordenada de menor a mayor' : 'Ordenada de mayor a menor'}> {orden === 'asc' ? '▲' : '▼'}</span>}
           {filtroActivo(filtro) && <span className="marca-vista" aria-label="Filtrada"> ⏷</span>}
@@ -220,6 +230,7 @@ export function EncabezadoIntegrada({ def, titulo, primera, ultima, ocupado, onM
         <button ref={boton} type="button" className="col-menu-boton" aria-haspopup="menu" aria-expanded={abierto}
                 aria-label={`Opciones de la columna ${def.titulo}`} onClick={() => setAbierto((a) => !a)}>⋯</button>
       </div>
+      {aj.tirador}
       {abierto && (
         <MenuFlotante ancla={boton} onCerrar={cerrar} alinear="derecha">
           <button type="button" role="menuitem" className="menu-opcion" onClick={accion(() => onOrdenar(orden === 'asc' ? null : 'asc'))}>{orden === 'asc' ? '✓ ' : ''}Ordenar de menor a mayor (A→Z)</button>
@@ -229,6 +240,7 @@ export function EncabezadoIntegrada({ def, titulo, primera, ultima, ocupado, onM
           <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado || primera} onClick={accion(() => onMover('izquierda'))}>← Mover a la izquierda</button>
           <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado || ultima} onClick={accion(() => onMover('derecha'))}>Mover a la derecha →</button>
           <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado || !def.ocultable} onClick={accion(onOcultar)}>Ocultar columna</button>
+          <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado || !ancho} onClick={accion(() => void ajustes.onAncho(null))}>Ancho automático</button>
           {!def.ocultable && <p className="menu-nota tenue">Esta columna siempre se ve: ahí están las acciones de cada ítem.</p>}
         </MenuFlotante>
       )}
