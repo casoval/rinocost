@@ -322,7 +322,7 @@ export function MenuLateral({ vista, onCambiar, abierto, onAlternar, total, enEd
           ))}
         </nav>
 
-        {botonesInferiores}
+        <div className="lat-pie">{botonesInferiores}</div>
           </>
         )}
       </aside>

@@ -19,26 +19,28 @@
 }
 
 /* ---------- 2. Menú lateral: «Comunidad», «Apariencia» y la cuenta siempre a la vista.
-        Lo que se desplaza es la lista de secciones, no todo el menú ---------- */
+        Se desplaza TODO el menú (un solo contenedor, como el original; el desplazamiento anidado fallaba en teléfonos reales)
+        y el pie (.lat-pie) queda pegado abajo con «position:sticky» ---------- */
+.lat-pie { display:grid; gap:8px; margin-top:auto; }
+@media (min-width:801px) { :root[data-menu-pos="arriba"] .lateral .lat-pie { display:contents; } }   /* en la barra superior los botones siguen siendo hijos directos de la fila */
 @media (max-width:800px) {
-  .lateral.abierto { overflow:hidden; overscroll-behavior:contain; padding-bottom:calc(10px + env(safe-area-inset-bottom, 0px)); }
+  .lateral.abierto { overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; padding-bottom:0; }
   .lateral.abierto > * { flex:none; }
-  .lateral.abierto > .lat-nav { flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; align-content:start; scrollbar-width:thin; }
-  .lateral.abierto > .lat-portal { margin-top:0; }
+  html .lateral.abierto .lat-pie {
+    position:sticky; bottom:0; z-index:2; padding:10px 0 calc(10px + env(safe-area-inset-bottom, 0px));
+    background:var(--lat-fondo); box-shadow:0 -12px 14px -10px rgba(0,0,0,.5);
+  }
 }
 @media (min-width:801px) {
-  :root[data-menu-pos="izquierda"] .lateral:not(.cinta) { overflow:hidden; }
+  :root[data-menu-pos="izquierda"] .lateral:not(.cinta) { overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain; padding-bottom:0; }
   :root[data-menu-pos="izquierda"] .lateral:not(.cinta) > * { flex:none; }
-  :root[data-menu-pos="izquierda"] .lateral:not(.cinta) > .lat-nav {
-    flex:1 1 auto; min-height:0; overflow-x:hidden; overflow-y:auto; align-content:start; overscroll-behavior:contain;
-    scrollbar-width:thin; scrollbar-color:transparent transparent;
+  :root[data-menu-pos="izquierda"] .lateral:not(.cinta) .lat-pie {
+    position:sticky; bottom:0; z-index:2; padding:10px 0 12px; background:var(--lat-fondo); box-shadow:0 -12px 14px -10px rgba(0,0,0,.5);
   }
-  :root[data-menu-pos="izquierda"] .lateral:not(.cinta):hover > .lat-nav { scrollbar-color:color-mix(in srgb, var(--lat-tinta) 32%, transparent) transparent; }
-  :root[data-menu-pos="izquierda"] .lateral:not(.cinta) > .lat-portal { margin-top:0; }
 }
 /* Pantalla baja (portátil chico, teléfono de lado): el menú se compacta en lugar de esconder la cuenta */
 @media (min-width:801px) and (max-height:820px) {
-  :root[data-menu-pos="izquierda"] .lateral:not(.cinta) { gap:8px; padding-top:10px; padding-bottom:10px; }
+  :root[data-menu-pos="izquierda"] .lateral:not(.cinta) { gap:8px; padding-top:10px; }
   :root[data-menu-pos="izquierda"] .lateral .marca { padding-bottom:8px; }
   :root[data-menu-pos="izquierda"] .lateral :is(.opcion, .proyecto) .tenue,
   :root[data-menu-pos="izquierda"] .lateral :is(.lat-nota, .lat-portal small) { display:none; }
@@ -221,4 +223,48 @@ html .lat-panel .lat-check > span > small { display:block; }
   html :is(.pl-lista, .tarjetas-bib, .lista-usos, .adm-planes-edit, .lista-tarjetas, .rejilla-pub, .pt-beneficios) { grid-template-columns:repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
   html :is(.pl-crear, .pl-lista, .agregar-rejilla, .adm-dos, .config-rejilla, .nuevo-opciones, .dos-columnas, .intercambio-rejilla, .tarjetas-bib, .lista-usos, .adm-planes-edit, .lista-tarjetas, .rejilla-pub, .pt-beneficios) > * { min-width:0; max-width:100%; }
   html .pl-campo :is(select, .campo, input) { width:100%; min-width:0; max-width:100%; }
+}
+
+/* ---------- 17. Hoja B-2 (ventana del análisis de precio unitario) en pantallas chicas: la barra montaba el título sobre los
+        controles, «Cerrar ✕» quedaba cortado y las tablas de ancho fijo se recortaban ---------- */
+@media (max-width:800px) {
+  html .b2-fondo { align-items:flex-end; padding:0; }
+  html .b2-ventana { width:100%; max-height:94vh; border-radius:16px 16px 0 0; }
+  @supports (height:100dvh) { html .b2-ventana { max-height:94dvh; } }
+  html .b2-barra { flex-wrap:wrap; align-items:flex-start; gap:8px; padding:10px 12px; }
+  html .b2-titulo { flex:1 1 100%; order:1; }
+  html .b2-titulo strong { white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+  html .b2-acciones { flex:1 1 100%; order:2; justify-content:flex-start; gap:8px; }
+  html .b2-acciones .boton { min-height:38px; }
+  html .b2-cuerpo { padding:10px; }
+  html .b2-resumen { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+  /* la hoja es un formulario oficial: sus tablas conservan columnas y se desplazan de lado DENTRO de la hoja, sin recortarse */
+  html .b2-cuerpo { grid-template-columns:minmax(0, 1fr); overflow:auto; -webkit-overflow-scrolling:touch; }
+  html .b2-hoja { padding:10px; width:max(100%, 500px); overflow:visible; }
+  html .b2-hoja table { min-width:0; font-size:.84rem; }
+  html .b2-hoja col.c-n { width:28px; } html .b2-hoja col.c-u { width:48px; } html .b2-hoja col.c-c { width:66px; }
+  html .b2-hoja col.c-p { width:76px; } html .b2-hoja col.c-t { width:80px; }
+  html .b2-generales th { width:130px; }
+  html .b2-hoja th, html .b2-hoja td { padding:4px 6px; }
+}
+
+/* ---------- 18. Tabletas y teléfonos en horizontal (diseño de escritorio, pero con el dedo): controles de al menos 36 px de alto ---------- */
+@media (pointer:coarse) and (min-width:801px) {
+  html .principal :is(button, .boton, select, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"])) { min-height:36px; }
+  html .principal thead :is(button, .boton) { min-height:0; }
+}
+
+/* ---------- 17b. La Hoja B-2 se abre dentro de la fila de detalle del presupuesto y heredaba sus reglas de tarjeta
+        (tablas en bloque, filas en cuadrícula): se restablece el diseño de tabla de verdad ---------- */
+@media (max-width:800px) {
+  html .b2-ventana .b2-hoja table { display:table; width:100%; border-collapse:collapse; border:1px solid var(--linea); }
+  html .b2-ventana .b2-hoja thead { display:table-header-group; position:static; clip:auto; width:auto; height:auto; overflow:visible; }
+  html .b2-ventana .b2-hoja tbody { display:table-row-group; }
+  html .b2-ventana .b2-hoja tr:not(.modulo):not(.detalle):not(.formulario-fila):not(:has(.fila-vacia)) {
+    display:table-row; grid-template-columns:none; padding:0; margin:0; border:0; border-radius:0; box-shadow:none; background:transparent;
+  }
+  html .b2-ventana .b2-hoja :is(td, th) { display:table-cell; padding:4px 6px; border:1px solid var(--linea); text-align:left; vertical-align:top; grid-column:auto; grid-row:auto; }
+  html .b2-ventana .b2-hoja td.num { text-align:right; }
+  html .b2-ventana .b2-hoja :is(td, th)::before { content:none; display:none; }
+  html .b2-ventana .b2-hoja .b2-banda th { color:#fff; }
 }
