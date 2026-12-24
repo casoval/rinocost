@@ -27,6 +27,7 @@ from ..db.models import Apu, ApuLinea, EspecificacionItem, Item, Modulo, Proyect
 from ..importers.b1_parser import parse_cantidad
 from ..matching import LineaApuNueva
 from ..services import apu as apu_srv, bim_vinculos as bim_srv, costos as costos_srv, proyectos as srv
+from . import motores
 from .medicion import ErrorIa
 
 MAX_OPERACIONES = 60
@@ -250,16 +251,26 @@ def validar(db: Session, proyecto: Proyecto, cambios, agente: str = "asistente")
                     raise ErrorPropuesta(f"Operación {n}: la línea {lid} no existe en los APU de este proyecto. Consúltala con ver_apu_del_item.")
                 if lid in lineas_editadas:
                     raise ErrorPropuesta(f"Operación {n}: la línea {lid} ya se edita en otra operación; júntalas.")
-                cant = _cantidad(op.get("cantidad"))
+                calc = None
+                if op.get("calculo") is not None:  # la cantidad la pone la calculadora, no la IA
+                    try:
+                        calc = motores.cantidad_para_linea(op["calculo"], ln.unidad)
+                    except ValueError as e:
+                        raise ErrorPropuesta(f"Operación {n}: {e}") from None
+                cant = _cantidad(op.get("cantidad")) if calc is None else calc["cantidad"].replace(".", ",")
                 if cant is None:
                     raise ErrorPropuesta(f"Operación {n}: falta la cantidad (el rendimiento o consumo nuevo).")
                 it = db.scalar(select(Item).where(Item.apu_id == apu_ln.id))
                 if it is None:
                     raise ErrorPropuesta(f"Operación {n}: la línea {lid} no pertenece a ningún ítem.")
                 lineas_editadas[lid] = parse_cantidad(cant)
-                limpias.append(dict(op=tipo, linea_id=lid, cantidad=cant))
+                limpias.append(dict(op=tipo, linea_id=lid, cantidad=cant, **({} if calc is None else {"calculo": op["calculo"]})))
                 fila = dict(op=tipo, texto=f"Ítem {it.numero}: {it.descripcion} — {ln.descripcion}"[:200], unidad=ln.unidad,
                             cambios={"cantidad": dict(antes=_coma(ln.cantidad), despues=cant)})
+                if calc is not None:
+                    usados = ", ".join(f"{k}={v}" for k, v in op["calculo"]["datos"].items())
+                    fila["nota"] = (f"Calculado por la app: {calc['formula']}. Datos que eligió la IA, revísalos: {usados}."
+                                    + (" Usa supuestos por defecto: queda como estimación." if calc["estimacion"] else ""))
                 lineas.append(fila)
                 por_item.setdefault(it.id, (it, apu_ln, []))[2].append(fila)
             elif tipo == "fijar_precio_recurso":
@@ -488,7 +499,11 @@ def aplicar(db: Session, propuesta_id: int) -> PropuestaIa:
                 ln = db.get(ApuLinea, op["linea_id"])
                 efecto = dict(t="linea", id=ln.id, antes=apu_srv.instantanea_linea(ln), despues=None)
                 efectos.append(efecto)  # se anota ANTES de cambiar (ver fijar_precio_recurso)
-                apu_srv.editar_linea(db, ln.id, {"cantidad": op["cantidad"]})
+                cambios_l = {"cantidad": op["cantidad"]}
+                if op.get("calculo") is not None:
+                    calc = motores.cantidad_para_linea(op["calculo"], ln.unidad)
+                    cambios_l.update(origen_rendimiento=calc["origen"], formula=calc["formula"], estimacion=calc["estimacion"])
+                apu_srv.editar_linea(db, ln.id, cambios_l)
                 db.refresh(ln)
                 efecto["despues"] = apu_srv.instantanea_linea(ln)
             elif t == "fijar_precio_recurso":

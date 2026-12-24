@@ -46,6 +46,7 @@ export const AGENTES: Record<string, string> = {
 };
 
 export const HERRAMIENTAS: Record<string, string> = {
+  emparejar_items_sin_apu: 'el emparejador de APU', sugerir_precios_recursos: 'los precios sugeridos', calcular_rendimiento: 'las calculadoras', simular_ajuste: 'el ajuste del presupuesto',
   listar_proyectos: 'Lista de proyectos', resumen_proyecto: 'Resumen del proyecto', listar_items: 'Ítems del proyecto',
   ver_apu_del_item: 'APU de un ítem', buscar_apus_biblioteca: 'Búsqueda en bibliotecas', proponer_cambios: 'Propuesta de cambios',
 };
