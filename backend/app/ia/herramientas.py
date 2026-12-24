@@ -93,6 +93,24 @@ def _lim(v, defecto: int, maximo: int) -> int:
     return max(1, min(int(v if v is not None else defecto), maximo))
 
 
+def _pagina(filas: list, desde: int, n: int) -> tuple[list, dict]:
+    """Hasta `n` filas desde `desde`, sin pasar del tamaño máximo de un resultado. `siguiente_desde` permite pedir el resto."""
+    out, usado = [], 0
+    for fila in filas[desde:desde + n]:
+        largo = len(json.dumps(fila, ensure_ascii=False, default=str)) + 2
+        if out and usado + largo > MAX_RESULTADO - 1000:  # margen para el resto de la respuesta
+            break
+        out.append(fila)
+        usado += largo
+    fin = desde + len(out)
+    hay_mas = len(filas) > fin
+    return out, {"hay_mas": hay_mas, "siguiente_desde": fin if hay_mas else None}
+
+
+def _desde(v) -> int:
+    return max(0, int(v or 0))
+
+
 # ---- Herramientas -----------------------------------------------------------------------------------------
 
 def _listar_proyectos(ctx: Contexto, **_):
@@ -113,7 +131,7 @@ def _resumen_proyecto(ctx: Contexto, proyecto_id: Optional[int] = None, **_):
 
 
 def _listar_items(ctx: Contexto, proyecto_id: Optional[int] = None, texto: Optional[str] = None, modulo_id: Optional[int] = None,
-                  solo_sin_precio: bool = False, solo_sin_apu: bool = False, solo_sin_especificacion: bool = False, limite: Optional[int] = None, **_):
+                  solo_sin_precio: bool = False, solo_sin_apu: bool = False, solo_sin_especificacion: bool = False, limite: Optional[int] = None, desde: Optional[int] = None, **_):
     p = _proyecto(ctx, proyecto_id)
     q = select(Item).join(Modulo, Item.modulo_id == Modulo.id).where(Modulo.proyecto_id == p.id).order_by(Modulo.orden, Item.orden)
     if modulo_id is not None:
@@ -127,12 +145,13 @@ def _listar_items(ctx: Contexto, proyecto_id: Optional[int] = None, texto: Optio
     if texto:
         q = q.where(Item.descripcion.ilike(f"%{texto.strip()[:80]}%"))
     n = _lim(limite, 25, 50)
-    filas = ctx.db.scalars(q.limit(n + 1)).all()
-    return {"proyecto_id": p.id, "hay_mas": len(filas) > n, "items": [
+    filas = [
         dict(id=it.id, numero=it.numero, descripcion=_t(it.descripcion, 200), unidad=it.unidad, cantidad=None if it.cantidad is None else str(it.cantidad),
              precio_unitario=None if it.precio_unitario is None else str(it.precio_unitario), total=(lambda t: None if t is None else str(t))(srv_proyectos.total_item(it)),
              modo_precio=it.modo_precio, origen=it.origen, semaforo=srv_proyectos.semaforo_item(it), tiene_apu=it.apu_id is not None, tiene_especificacion=it.especificacion is not None)
-        for it in filas[:n]]}
+        for it in ctx.db.scalars(q).all()]
+    pagina, mas = _pagina(filas, _desde(desde), n)
+    return {"proyecto_id": p.id, **mas, "items": pagina}
 
 
 def _ver_apu_del_item(ctx: Contexto, item_id: int, **_):
@@ -153,18 +172,20 @@ def _buscar_apus_biblioteca(ctx: Contexto, texto: str = "", limite: Optional[int
     return {"apus": [{k: (_t(v, 150) if isinstance(v, str) else v) for k, v in fila.items()} for fila in busqueda.buscar_apus_libre(ctx.db, texto, None, n)]}
 
 
-def _lineas_por_revisar(ctx: Contexto, proyecto_id: Optional[int] = None, limite: Optional[int] = None, **_):
+def _lineas_por_revisar(ctx: Contexto, proyecto_id: Optional[int] = None, limite: Optional[int] = None, desde: Optional[int] = None, **_):
     """Líneas de APU del proyecto que son estimaciones o no tienen cantidad: lo primero que conviene revisar de los rendimientos."""
     p = _proyecto(ctx, proyecto_id)
     n = _lim(limite, 25, 40)
     q = (select(ApuLinea, Item).join(Apu, ApuLinea.apu_id == Apu.id).join(Item, Item.apu_id == Apu.id)
          .where(Apu.proyecto_id == p.id, or_(ApuLinea.cantidad.is_(None), ApuLinea.confianza.in_(("supuesta", "estimada", "por_defecto"))))
-         .order_by(Item.numero, ApuLinea.id).limit(n + 1))
+         .order_by(Item.numero, ApuLinea.id))
     filas = ctx.db.execute(q).all()
-    return {"proyecto_id": p.id, "hay_mas": len(filas) > n, "lineas": [
+    lineas = [
         dict(linea_id=l.id, item_id=it.id, item_numero=it.numero, item=_t(it.descripcion, 120), tipo=l.tipo, descripcion=_t(l.descripcion, 120), unidad=l.unidad,
              cantidad=None if l.cantidad is None else str(l.cantidad), precio_unitario=None if l.precio_unitario is None else str(l.precio_unitario),
-             origen_rendimiento=l.origen_rendimiento, confianza=l.confianza) for l, it in filas[:n]]}
+             origen_rendimiento=l.origen_rendimiento, confianza=l.confianza) for l, it in filas]
+    pagina, mas = _pagina(lineas, _desde(desde), n)
+    return {"proyecto_id": p.id, **mas, "lineas": pagina}
 
 
 def _ver_apu_biblioteca(ctx: Contexto, apu_id: int, **_):
@@ -176,7 +197,7 @@ def _ver_apu_biblioteca(ctx: Contexto, apu_id: int, **_):
              precio_unitario=None if l.precio_unitario is None else str(l.precio_unitario)) for l in a.lineas[:60]])}
 
 
-def _recursos_del_proyecto(ctx: Contexto, proyecto_id: Optional[int] = None, solo_sin_precio: bool = False, texto: Optional[str] = None, limite: Optional[int] = None, **_):
+def _recursos_del_proyecto(ctx: Contexto, proyecto_id: Optional[int] = None, solo_sin_precio: bool = False, texto: Optional[str] = None, limite: Optional[int] = None, desde: Optional[int] = None, **_):
     """La lista de precios del proyecto: un renglón por recurso, con su «clave» (la que se usa para proponer un precio)."""
     p = _proyecto(ctx, proyecto_id)
     n = _lim(limite, 30, 60)
@@ -185,8 +206,10 @@ def _recursos_del_proyecto(ctx: Contexto, proyecto_id: Optional[int] = None, sol
         rec = [r for r in rec if r.estado in ("sin_precio", "varios")]
     if texto:
         rec = [r for r in rec if texto.lower() in r.nombre.lower()]
-    return {"proyecto_id": p.id, "total": len(rec), "hay_mas": len(rec) > n, "recursos": [
-        dict(clave=r.clave, tipo=r.tipo, nombre=_t(r.nombre, 120), unidad=r.unidad, usado_en_items=r.usos, precio=r.precio, estado=r.estado, importe_total=r.importe_total) for r in rec[:n]]}
+    filas = [
+        dict(clave=r.clave, tipo=r.tipo, nombre=_t(r.nombre, 120), unidad=r.unidad, usado_en_items=r.usos, precio=r.precio, estado=r.estado, importe_total=r.importe_total) for r in rec]
+    pagina, mas = _pagina(filas, _desde(desde), n)
+    return {"proyecto_id": p.id, "total": len(rec), **mas, "recursos": pagina}
 
 
 def _buscar_recursos_biblioteca(ctx: Contexto, texto: str, tipo: Optional[str] = None, limite: Optional[int] = None, **_):
@@ -267,7 +290,9 @@ def _sugerir_cronograma(ctx: Contexto, titulo: str, parametros: dict, motivo: Op
     datos, resumen = _calcular_cronograma(ctx, parametros, proyecto_id)
     ctx.sugerencias.append(dict(titulo=_t(titulo, 120) or "Sugerencia", motivo=_t(motivo, 500), parametros=datos.model_dump(mode="json", include=set(parametros)), resultado=resumen))
     return {"estado": "sugerida", "resultado": resumen,
-            "nota": "La persona verá un botón «Probar en el cronograma». No se cambió nada: dile qué sugieres y por qué."}
+            "nota": ("La persona verá la sugerencia con un botón «Probar en el cronograma»." if ctx.agente == "cronograma" else
+                     "La persona verá la sugerencia y sus parámetros; para probarla abre «Agente IA» en la pestaña Cronograma o los escribe allí.")
+            + " No se cambió nada: dile qué sugieres y por qué."}
 
 
 def _resumen_modelo_calculo(m) -> dict:
@@ -357,15 +382,17 @@ def _previsualizar_vinculo_bim(ctx: Contexto, item_id: int, modelo_id: int, filt
     return salida
 
 
-def _comparar_bim_presupuesto(ctx: Contexto, proyecto_id: Optional[int] = None, solo_sin_vinculo: bool = False, limite: Optional[int] = None, **_):
+def _comparar_bim_presupuesto(ctx: Contexto, proyecto_id: Optional[int] = None, solo_sin_vinculo: bool = False, limite: Optional[int] = None, desde: Optional[int] = None, **_):
     """Cada ítem del presupuesto: su cantidad del B-1, la que sale del modelo BIM y su estado (coincide, difiere, sin vínculo…)."""
     p = _proyecto(ctx, proyecto_id)
     n = _lim(limite, 30, 50)
     c = bim_srv.comparar(ctx.db, p.id)
     filas = [f for f in c["items"] if f["estado"] == "sin_vinculo"] if solo_sin_vinculo else c["items"]
-    return {"resumen": c["resumen"], "hay_mas": len(filas) > n, "items": [
+    out = [
         dict(item_id=f["item_id"], numero=f["numero"], descripcion=_t(f["descripcion"], 100), unidad=f["unidad"], cantidad_b1=f["cantidad_b1"], cantidad_modelo=f["cantidad_modelo"],
-             porcentaje=f["porcentaje"], estado=f["estado"], vinculos=len(f["vinculos"])) for f in filas[:n]]}
+             porcentaje=f["porcentaje"], estado=f["estado"], vinculos=len(f["vinculos"])) for f in filas]
+    pagina, mas = _pagina(out, _desde(desde), n)
+    return {"resumen": c["resumen"], **mas, "items": pagina}
 
 
 def _cobertura_modelo_bim(ctx: Contexto, modelo_id: int, proyecto_id: Optional[int] = None, **_):
@@ -396,7 +423,7 @@ HERRAMIENTAS: dict[str, Herramienta] = {h.nombre: h for h in (
     Herramienta("resumen_proyecto", "Resumen de un proyecto: total, módulos, cuántos ítems tienen precio o APU, confianza de los precios y alertas.", _obj({"proyecto_id": _PID}), 1, _resumen_proyecto),
     Herramienta("listar_items", "Ítems de un proyecto, con cantidad, precio y semáforo. Filtra por texto, módulo, solo los que no tienen precio, solo los que no tienen APU o solo los que no tienen especificación.", _obj({
         "proyecto_id": _PID, "texto": {"type": "string", "description": "Palabra a buscar en la descripción."}, "modulo_id": {"type": "integer"},
-        "solo_sin_precio": {"type": "boolean"}, "solo_sin_apu": {"type": "boolean"}, "solo_sin_especificacion": {"type": "boolean"}, "limite": {"type": "integer", "description": "Máximo 50."}}), 1, _listar_items),
+        "solo_sin_precio": {"type": "boolean"}, "solo_sin_apu": {"type": "boolean"}, "solo_sin_especificacion": {"type": "boolean"}, "desde": {"type": "integer", "description": "Para seguir: el siguiente_desde de la respuesta anterior."}, "limite": {"type": "integer", "description": "Máximo 50."}}), 1, _listar_items),
     Herramienta("ver_apu_del_item", "El APU de un ítem línea por línea: materiales, mano de obra y equipo con rendimiento, precio, origen y confianza.", _obj({
         "item_id": {"type": "integer"}}, ("item_id",)), 1, _ver_apu_del_item),
     Herramienta("modelo_de_calculo", "El modelo de cálculo del proyecto: cómo pasa del costo directo al precio (cargas sociales, gastos generales, utilidad, impuestos) con sus porcentajes.", _obj({"proyecto_id": _PID}), 1, _modelo_de_calculo),
@@ -411,11 +438,11 @@ HERRAMIENTAS: dict[str, Herramienta] = {h.nombre: h for h in (
     Herramienta("previsualizar_vinculo_bim", "Lo que daría un vínculo ítem ↔ elementos del modelo, sin guardarlo: cuántos elementos, qué cantidades traen y, con «nombre», la cantidad en la unidad del ítem y su comparación con el B-1. filtro = {clases?, tipos?, niveles?, materiales?, global_ids?} (al menos un criterio). nombre = la cantidad a sumar o «__elementos__» para contar.", _obj({
         "item_id": {"type": "integer"}, "modelo_id": {"type": "integer"}, "filtro": {"type": "object"}, "nombre": {"type": "string"}, "conjunto": {"type": "string"}, "factor": {"type": "number", "description": "Por ejemplo 2 si el revoque va por ambas caras. Por defecto 1."}, "proyecto_id": _PID}, ("item_id", "modelo_id", "filtro")), 1, _previsualizar_vinculo_bim),
     Herramienta("comparar_bim_presupuesto", "Cada ítem del presupuesto con su cantidad del B-1, la del modelo BIM y su estado (coincide, difiere poco o mucho, sin vínculo…).", _obj({
-        "proyecto_id": _PID, "solo_sin_vinculo": {"type": "boolean"}, "limite": {"type": "integer", "description": "Máximo 50."}}), 1, _comparar_bim_presupuesto),
+        "proyecto_id": _PID, "solo_sin_vinculo": {"type": "boolean"}, "desde": {"type": "integer", "description": "Para seguir: el siguiente_desde de la respuesta anterior."}, "limite": {"type": "integer", "description": "Máximo 50."}}), 1, _comparar_bim_presupuesto),
     Herramienta("cobertura_modelo_bim", "Cuántos elementos de un modelo BIM ya están vinculados a algún ítem y cuáles faltan, por clase.", _obj({
         "modelo_id": {"type": "integer"}, "proyecto_id": _PID}, ("modelo_id",)), 1, _cobertura_modelo_bim),
     Herramienta("recursos_del_proyecto", "La lista de precios del proyecto: cada recurso (material, mano de obra, equipo) con su «clave», precio, estado (completo, varios precios o sin precio) y en cuántos ítems se usa.", _obj({
-        "proyecto_id": _PID, "solo_sin_precio": {"type": "boolean", "description": "Solo los que no tienen precio o tienen varios."}, "texto": {"type": "string"}, "limite": {"type": "integer", "description": "Máximo 60."}}), 1, _recursos_del_proyecto),
+        "proyecto_id": _PID, "solo_sin_precio": {"type": "boolean", "description": "Solo los que no tienen precio o tienen varios."}, "texto": {"type": "string"}, "desde": {"type": "integer", "description": "Para seguir: el siguiente_desde de la respuesta anterior."}, "limite": {"type": "integer", "description": "Máximo 60."}}), 1, _recursos_del_proyecto),
     Herramienta("buscar_recursos_biblioteca", "Busca materiales, mano de obra o equipo en las bibliotecas de la persona, con su precio de referencia. De aquí sale el recurso_id para proponer un precio.", _obj({
         "texto": {"type": "string"}, "tipo": {"type": "string", "enum": ["material", "mano_obra", "equipo"]}, "limite": {"type": "integer", "description": "Máximo 20."}}, ("texto",)), 2, _buscar_recursos_biblioteca),
     Herramienta("ver_especificacion_del_item", "La especificación de un ítem, los recursos que pide y sus datos técnicos (del pliego o de una importación).", _obj({
@@ -425,7 +452,7 @@ HERRAMIENTAS: dict[str, Herramienta] = {h.nombre: h for h in (
     Herramienta("sugerir_cronograma", "Deja hasta 3 sugerencias de parámetros que la persona puede PROBAR con un botón en la pestaña Cronograma. Se calcula y se verifica antes. No cambia datos.", _obj({
         "titulo": {"type": "string"}, "parametros": {"type": "object"}, "motivo": {"type": "string", "description": "Por qué conviene, en una o dos frases."}, "proyecto_id": _PID}, ("titulo", "parametros")), 1, _sugerir_cronograma),
     Herramienta("lineas_por_revisar", "Líneas de los APU del proyecto cuya cantidad (rendimiento o consumo) es una estimación o falta. Trae item_id y linea_id para proponer ajustes.", _obj({
-        "proyecto_id": _PID, "limite": {"type": "integer", "description": "Máximo 40."}}), 1, _lineas_por_revisar),
+        "proyecto_id": _PID, "desde": {"type": "integer", "description": "Para seguir: el siguiente_desde de la respuesta anterior."}, "limite": {"type": "integer", "description": "Máximo 40."}}), 1, _lineas_por_revisar),
     Herramienta("ver_apu_biblioteca", "Un APU de las bibliotecas de la persona, línea por línea (rendimientos y precios de referencia). Sirve para comparar con el de un ítem.", _obj({
         "apu_id": {"type": "integer"}}, ("apu_id",)), 2, _ver_apu_biblioteca),
     Herramienta("proponer_cambios", "Guarda una PROPUESTA de cambios al presupuesto para que la persona la revise y la apruebe; no cambia nada por sí sola. "

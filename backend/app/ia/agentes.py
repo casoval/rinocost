@@ -19,9 +19,9 @@ from .proveedores import Llamada, Mensaje, Resultado
 MAX_PASOS = 5
 # Cada agente: su prompt versionado, su tope de pasos y de salida. «presupuesto», «apu», «materiales», «especificaciones», «calculo» y «bim» hacen su tarea PROPONIENDO cambios; «cronograma» solo calcula y sugiere parámetros.
 AGENTES = {"asistente": dict(max_pasos=MAX_PASOS, max_salida=1500, exige_proyecto=False, exige_propuestas=False),
-           "presupuesto": dict(max_pasos=8, max_salida=3000, exige_proyecto=True, exige_propuestas=True),
-           "apu": dict(max_pasos=8, max_salida=3000, exige_proyecto=True, exige_propuestas=True),
-           "materiales": dict(max_pasos=8, max_salida=3000, exige_proyecto=True, exige_propuestas=True),
+           "presupuesto": dict(max_pasos=8, max_salida=3000, exige_proyecto=True, exige_propuestas=True, nivel_min=2),
+           "apu": dict(max_pasos=8, max_salida=3000, exige_proyecto=True, exige_propuestas=True, nivel_min=2),
+           "materiales": dict(max_pasos=8, max_salida=3000, exige_proyecto=True, exige_propuestas=True, nivel_min=2),
            "especificaciones": dict(max_pasos=8, max_salida=4000, exige_proyecto=True, exige_propuestas=True),
            "calculo": dict(max_pasos=8, max_salida=3000, exige_proyecto=True, exige_propuestas=True),
            "bim": dict(max_pasos=10, max_salida=3000, exige_proyecto=True, exige_propuestas=True),
@@ -83,7 +83,8 @@ def conversar(db: Session, usuario_id: int, texto: str, *, sesion_id: Optional[i
     if cfg_agente["exige_propuestas"] and not puede:
         raise ErrorIa("Este agente propone cambios que tú apruebas. Actívalo en Asistente → Privacidad y acceso (permitir propuestas, con acceso al proyecto).", 409, requiere_permiso_propuestas=True)
     if nivel < cfg_agente.get("nivel_min", 0):
-        raise ErrorIa("Este agente necesita ver el proyecto. Actívalo en Asistente → Privacidad y acceso (acceso al proyecto).", 409, requiere_acceso_proyecto=True)
+        que = "tus bibliotecas (acceso a todos tus proyectos y bibliotecas)" if cfg_agente["nivel_min"] >= 2 else "el proyecto (acceso al proyecto)"
+        raise ErrorIa(f"Este agente necesita ver {que}. Actívalo en Asistente → Privacidad y acceso. No se cobró nada.", 409, requiere_acceso_proyecto=True)
     ses = _sesion(db, usuario_id, sesion_id, proyecto_id, texto, cons)
     if cfg_agente["exige_proyecto"] and ses.proyecto_id is None:
         raise ErrorIa("Elige el proyecto sobre el que trabajará este agente.", 422)
@@ -113,6 +114,9 @@ def conversar(db: Session, usuario_id: int, texto: str, *, sesion_id: Optional[i
                 db.add(AgenteAccionLog(usuario_id=usuario_id, sesion_id=ses.id, herramienta=ll.nombre[:40], argumentos=ll.args, ok=ok, resumen=resumen))
                 usadas.append(ll.nombre)
                 resultados.append(Resultado(ll.nombre, contenido, ll.id))
+            # Cada llamada del modelo necesita su respuesta, también las que pasan del tope (no se ejecutan).
+            for ll in ultimo.llamadas[MAX_LLAMADAS_POR_PASO:]:
+                resultados.append(Resultado(ll.nombre, {"error": f"No se ejecutó: máximo {MAX_LLAMADAS_POR_PASO} consultas por paso. Pídela de nuevo."}, ll.id))
             mensajes.append(Mensaje("user", resultados=resultados))
     except ErrorIa as e:
         if cobrado > 0:

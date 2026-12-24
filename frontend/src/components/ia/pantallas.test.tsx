@@ -113,13 +113,13 @@ describe('pantallas de IA (dibujado básico)', () => {
     expect(html).toContain('Aplicar al presupuesto');
   });
 
-  it('«Hacer con IA»: en el proyecto es un botón general y en un ítem es «Con IA» (solo el botón, el panel no se abre solo)', () => {
+  it('«Agente IA»: el mismo nombre en el proyecto y en un ítem (solo el botón, el panel no se abre solo)', () => {
     const proyecto = { id: 1, nombre: 'Escuela Rural' } as never;
     const general = renderToStaticMarkup(<HacerConIa proyecto={proyecto} onActualizar={() => {}} />);
-    expect(general).toContain('✨ Hacer con IA');
+    expect(general).toContain('✨ Agente IA');
     expect(general).not.toContain('role="dialog"');
     const deItem = renderToStaticMarkup(<HacerConIa proyecto={proyecto} onActualizar={() => {}} tarea="apu" item={{ id: 9, numero: 3, descripcion: 'Muro' }} />);
-    expect(deItem).toContain('✨ Con IA');
+    expect(deItem).toContain('✨ Agente IA');
     expect(deItem).not.toContain('role="dialog"');
   });
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, mensajeDe } from '../../api';
-import type { ConsentimientoIa, EstimacionIa, NivelElegido, PropuestaIa, SaldoIa, SesionIa } from '../../tiposIa';
+import type { ConsentimientoIa, EstimacionIa, NivelElegido, PropuestaIa, SaldoIa, SesionIa , SugerenciaCronograma } from '../../tiposIa';
 import type { ProyectoResumen } from '../../types';
 import { fecha } from '../admin/formato';
 import { HERRAMIENTAS, NIVELES, creditos, guardarNivel, nivelDisponible, nivelGuardado, nivelUsado } from './formatoIa';
@@ -12,7 +12,7 @@ import { PropuestaTarjeta } from './PropuestaTarjeta';
 import { PanelLlamada } from './Llamada';
 import { IconoAsistente, IconoEnviar } from './IconoAsistente';
 
-interface Mensaje { rol: 'user' | 'model'; texto: string; usadas?: string[]; costo?: number; nivel?: string }
+interface Mensaje { rol: 'user' | 'model'; texto: string; usadas?: string[]; costo?: number; nivel?: string; sugerencias?: SugerenciaCronograma[] }
 interface Props {
   saldo: SaldoIa;
   consentimiento: ConsentimientoIa;
@@ -113,7 +113,7 @@ export function Chat({ saldo, consentimiento, proyectos, onSaldo, onVerCreditos,
     try {
       const r = await api.iaChat({ mensaje: t, sesion_id: sesionId, proyecto_id: sesionId === null && proyectoId ? Number(proyectoId) : null, nivel });
       setSesionId(r.sesion_id);
-      setMensajes((m) => [...m, { rol: 'model', texto: r.respuesta, usadas: r.herramientas_usadas, costo: r.creditos, nivel: r.nivel_usado ? nivelUsado(r.nivel_usado, !!r.automatico) : undefined }]);
+      setMensajes((m) => [...m, { rol: 'model', texto: r.respuesta, usadas: r.herramientas_usadas, costo: r.creditos, nivel: r.nivel_usado ? nivelUsado(r.nivel_usado, !!r.automatico) : undefined, sugerencias: r.sugerencias }]);
       onSaldo(r.saldo);
       void cargarSesiones();
       if (r.propuestas?.length && proyectoId) void traerPropuestas(r.propuestas, Number(proyectoId));
@@ -173,6 +173,14 @@ export function Chat({ saldo, consentimiento, proyectos, onSaldo, onVerCreditos,
               {m.rol === 'model' && <span className="ia-avatar chico" aria-hidden="true"><IconoAsistente tam={15} /></span>}
               <span className="ia-msg-quien">{m.rol === 'user' ? 'Tú' : 'Asistente'}</span>
               <div className="ia-msg-texto">{m.rol === 'user' ? <p>{m.texto}</p> : <TextoAsistente texto={m.texto} />}</div>
+              {m.sugerencias?.map((s) => (
+                <div key={s.titulo} className="ia-prop panel">
+                  <strong>{s.titulo}</strong>
+                  <p>{s.resultado.dias_calendario} días calendario · hasta {s.resultado.pico_personas} personas</p>
+                  <p className="tenue">{Object.entries(s.parametros).map(([k, v]) => `${k}: ${String(v)}`).join(' · ')}</p>
+                  <p className="tenue">Para probarla, pon estos valores en la pestaña Cronograma.</p>
+                </div>
+              ))}
               {m.rol === 'model' && typeof window !== 'undefined' && 'speechSynthesis' in window && (
                 <button type="button" className="enlace ia-escuchar" onClick={() => escuchar(m.texto)}>🔊 Escuchar o detener</button>
               )}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import { api, mensajeDe } from '../../api';
 import type { ConsentimientoIa, EstimacionIa, NivelElegido, PropuestaIa, SaldoIa, SugerenciaCronograma } from '../../tiposIa';
 import type { ProyectoOut } from '../../types';
@@ -29,7 +29,7 @@ interface Props {
   onSugerencia?: (s: SugerenciaCronograma) => void;
 }
 
-export const TAREAS: Record<TareaIa, { pestana: string; ayuda: string; placeholder: string; ejemplos: string[]; boton: string; esperando: string; enCurso: string; propone: boolean }> = {
+export const TAREAS: Record<TareaIa, { pestana: string; ayuda: string; placeholder: string; ejemplos: string[]; boton: string; esperando: string; enCurso: string; propone: boolean; bibliotecas?: boolean }> = {
   presupuesto: {
     pestana: 'Armar el presupuesto',
     ayuda: 'La IA arma o completa módulos e ítems con los APU de tus bibliotecas.',
@@ -38,7 +38,7 @@ export const TAREAS: Record<TareaIa, { pestana: string; ayuda: string; placehold
       'Arma el presupuesto de una vivienda de 80 m² de un piso: obras preliminares, obra gruesa y acabados.',
       'Completa lo que falte en las obras preliminares usando mis bibliotecas.',
     ],
-    boton: 'Armar con IA', enCurso: 'Armando…', esperando: 'La IA está consultando tu proyecto y tus bibliotecas. Puede tardar un minuto.', propone: true,
+    boton: 'Armar con IA', enCurso: 'Armando…', esperando: 'La IA está consultando tu proyecto y tus bibliotecas. Puede tardar un minuto.', propone: true, bibliotecas: true,
   },
   apu: {
     pestana: 'APU y rendimientos',
@@ -48,7 +48,7 @@ export const TAREAS: Record<TareaIa, { pestana: string; ayuda: string; placehold
       'Vincula un APU de mis bibliotecas a los ítems que todavía no tienen precio.',
       'Revisa los rendimientos estimados o sin cantidad y propón ajustes solo donde mis bibliotecas den una base.',
     ],
-    boton: 'Revisar con IA', enCurso: 'Revisando…', esperando: 'La IA está revisando los APU de tu proyecto y comparando con tus bibliotecas. Puede tardar un minuto.', propone: true,
+    boton: 'Revisar con IA', enCurso: 'Revisando…', esperando: 'La IA está revisando los APU de tu proyecto y comparando con tus bibliotecas. Puede tardar un minuto.', propone: true, bibliotecas: true,
   },
   materiales: {
     pestana: 'Costos de materiales',
@@ -58,7 +58,7 @@ export const TAREAS: Record<TareaIa, { pestana: string; ayuda: string; placehold
       'Pon precio a los materiales que no tienen, usando los precios de mis bibliotecas.',
       'Revisa los recursos que tienen varios precios y propón el de mi biblioteca cuando haya uno equivalente.',
     ],
-    boton: 'Preciar con IA', enCurso: 'Buscando precios…', esperando: 'La IA está revisando la lista de precios y buscando en tus bibliotecas. Puede tardar un minuto.', propone: true,
+    boton: 'Preciar con IA', enCurso: 'Buscando precios…', esperando: 'La IA está revisando la lista de precios y buscando en tus bibliotecas. Puede tardar un minuto.', propone: true, bibliotecas: true,
   },
   especificaciones: {
     pestana: 'Especificaciones',
@@ -102,6 +102,10 @@ export const TAREAS: Record<TareaIa, { pestana: string; ayuda: string; placehold
   },
 };
 
+/** La conversación de cada tarea: se conserva al cerrar el panel, así la persona puede contestar lo que la IA pregunte. */
+interface Turno { pedido: string; respuesta: string; costo: number; nivel?: string }
+type Conversaciones = Partial<Record<TareaIa, { sesionId: number; turnos: Turno[] }>>;
+
 /** Texto de partida cuando se abre desde un ítem: lleva el id para que la IA lo consulte con sus herramientas. */
 export function textoParaItem(item: ItemRef, tarea: TareaIa = 'apu'): string {
   if (tarea === 'especificaciones') {
@@ -110,22 +114,24 @@ export function textoParaItem(item: ItemRef, tarea: TareaIa = 'apu'): string {
   return `Revisa el APU y los rendimientos del ítem ${item.numero} «${item.descripcion.slice(0, 120)}» (item_id ${item.id}). Si no tiene APU, busca uno adecuado en mis bibliotecas; si lo tiene, dime qué líneas conviene revisar y propón ajustes solo donde haya una base en mis datos.`;
 }
 
-/** «Hacer con IA»: el botón (del proyecto o de un ítem) y su panel. La persona elige hacerlo a mano o pedírselo a la IA; la IA solo deja propuestas que se aplican con un clic y se deshacen. */
+/** «Agente IA»: el botón (del proyecto o de un ítem) y su panel. La persona elige hacerlo a mano o pedírselo a la IA; la IA solo deja propuestas que se aplican con un clic y se deshacen. */
 export function HacerConIa({ proyecto, onActualizar, tarea = 'presupuesto', item, tareas, onSugerencia }: Props) {
   const [abierto, setAbierto] = useState(false);
+  const [conversaciones, setConversaciones] = useState<Conversaciones>({});
   return (
     <>
       {item ? (
-        <button type="button" className="boton chico ia-boton" onClick={() => setAbierto(true)} title="Pídele a la IA que revise el APU, los rendimientos o la especificación de este ítem. Tú revisas y apruebas">✨ Con IA</button>
+        <button type="button" className="boton chico ia-boton" onClick={() => setAbierto(true)} title="Pídele a la IA que revise el APU, los rendimientos o la especificación de este ítem. Tú revisas y apruebas">✨ Agente IA</button>
       ) : (
-        <button type="button" className="boton ia-boton" onClick={() => setAbierto(true)} title="Pídele a la IA que arme el presupuesto, revise APU, ponga precio a los recursos, redacte especificaciones o calcule el cronograma. Tú revisas y apruebas">✨ Hacer con IA</button>
+        <button type="button" className="boton ia-boton" onClick={() => setAbierto(true)} title="Pídele a la IA que arme el presupuesto, revise APU, ponga precio a los recursos, redacte especificaciones o calcule el cronograma. Tú revisas y apruebas">✨ Agente IA</button>
       )}
-      {abierto && <Panel proyecto={proyecto} onActualizar={onActualizar} tarea={tarea} item={item} tareas={tareas} onSugerencia={onSugerencia} onCerrar={() => setAbierto(false)} />}
+      {abierto && <Panel proyecto={proyecto} onActualizar={onActualizar} tarea={tarea} item={item} tareas={tareas} onSugerencia={onSugerencia} onCerrar={() => setAbierto(false)}
+                        conversaciones={conversaciones} setConversaciones={setConversaciones} />}
     </>
   );
 }
 
-function Panel({ proyecto, onActualizar, tarea: tareaInicial = 'presupuesto', item, tareas, onSugerencia, onCerrar }: Props & { onCerrar: () => void }) {
+function Panel({ proyecto, onActualizar, tarea: tareaInicial = 'presupuesto', item, tareas, onSugerencia, onCerrar, conversaciones, setConversaciones }: Props & { onCerrar: () => void; conversaciones: Conversaciones; setConversaciones: Dispatch<SetStateAction<Conversaciones>> }) {
   const ofrecidas: TareaIa[] = tareas ?? (item ? ['apu', 'especificaciones'] : TODAS_LAS_TAREAS);
   const [tarea, setTarea] = useState<TareaIa>(ofrecidas.includes(tareaInicial) ? tareaInicial : ofrecidas[0]);
   const cfg = TAREAS[tarea];
@@ -139,7 +145,8 @@ function Panel({ proyecto, onActualizar, tarea: tareaInicial = 'presupuesto', it
   const [estimacion, setEstimacion] = useState<EstimacionIa | null>(null);
   const [trabajando, setTrabajando] = useState(false);
   const [ocupado, setOcupado] = useState(false);
-  const [respuesta, setRespuesta] = useState<{ texto: string; costo: number; nivel?: string } | null>(null);
+  const conversacion = conversaciones[tarea];
+  const olvidar = () => setConversaciones((c) => ({ ...c, [tarea]: undefined }));
   const [error, setError] = useState('');
   const [acepto, setAcepto] = useState(false);
 
@@ -157,33 +164,37 @@ function Panel({ proyecto, onActualizar, tarea: tareaInicial = 'presupuesto', it
     return () => window.removeEventListener('keydown', cerrar);
   }, [onCerrar]);
 
-  const listo = !!saldo?.ia_disponible && !!consent?.aceptado && consent.nivel_acceso >= 1 && (consent.permite_propuestas || !cfg.propone) && !consent.proyectos_excluidos.includes(proyecto.id);
+  const listo = !!saldo?.ia_disponible && !!consent?.aceptado && consent.nivel_acceso >= (cfg.bibliotecas ? 2 : 1) && (consent.permite_propuestas || !cfg.propone) && !consent.proyectos_excluidos.includes(proyecto.id);
   useEffect(() => {
     if (!listo || !saldo || !nivelDisponible(saldo.niveles, nivel)) { setEstimacion(null); return; }
     let vivo = true;
-    const t = window.setTimeout(() => { api.iaEstimar(nivel, Math.min(texto.length, 49_000), tarea).then((e) => { if (vivo) setEstimacion(e); }).catch(() => { if (vivo) setEstimacion(null); }); }, 400);
+    const t = window.setTimeout(() => { api.iaEstimar(nivel, Math.min(texto.length, 49_000), tarea, conversacion?.sesionId).then((e) => { if (vivo) setEstimacion(e); }).catch(() => { if (vivo) setEstimacion(null); }); }, 400);
     return () => { vivo = false; window.clearTimeout(t); };
-  }, [listo, nivel, texto.length, saldo?.niveles, tarea]);
+  }, [listo, nivel, texto.length, saldo?.niveles, tarea, conversacion?.sesionId]);
 
-  async function activar() {
+  async function activar(minimo: 1 | 2 = cfg.bibliotecas ? 2 : 1) {
     if (!consent) return;
     setOcupado(true); setError('');
     try {
-      setConsent(await api.iaFijarConsentimiento({ aceptar: true, nivel_acceso: Math.max(1, consent.nivel_acceso) as 1 | 2, proyectos_excluidos: consent.proyectos_excluidos, permite_propuestas: cfg.propone ? true : consent.permite_propuestas }));
+      setConsent(await api.iaFijarConsentimiento({ aceptar: true, nivel_acceso: Math.max(minimo, consent.nivel_acceso) as 1 | 2, proyectos_excluidos: consent.proyectos_excluidos, permite_propuestas: cfg.propone ? true : consent.permite_propuestas }));
     } catch (e) { setError(mensajeDe(e)); } finally { setOcupado(false); }
   }
 
   async function pedir() {
     const t = texto.trim();
     if (!t || trabajando) return;
-    setTrabajando(true); setError(''); setRespuesta(null); setSugerencias([]);
+    setTrabajando(true); setError(''); setSugerencias([]);
     try {
-      const r = await api.iaChat({ mensaje: t, proyecto_id: proyecto.id, nivel, agente: tarea });
-      setRespuesta({ texto: r.respuesta, costo: r.creditos, nivel: r.nivel_usado ? nivelUsado(r.nivel_usado, !!r.automatico) : undefined });
+      const r = await api.iaChat({ mensaje: t, sesion_id: conversacion?.sesionId ?? null, proyecto_id: conversacion ? null : proyecto.id, nivel, agente: tarea });
+      const turno: Turno = { pedido: t, respuesta: r.respuesta, costo: r.creditos, nivel: r.nivel_usado ? nivelUsado(r.nivel_usado, !!r.automatico) : undefined };
+      setConversaciones((c) => ({ ...c, [tarea]: { sesionId: r.sesion_id, turnos: [...(c[tarea]?.turnos ?? []), turno] } }));
       setSugerencias(r.sugerencias ?? []);
       setSaldo((s) => (s ? { ...s, saldo: r.saldo } : s));
       setTexto('');
-    } catch (e) { setError(mensajeDe(e)); } finally {
+    } catch (e) {
+      if (mensajeDe(e).includes('No existe esa conversación')) olvidar();  // la borraron desde el chat: el siguiente envío empieza otra
+      setError(mensajeDe(e));
+    } finally {
       setTrabajando(false);
       void cargar(); // aunque falle a mitad, lo que ya quedó propuesto se puede revisar
     }
@@ -202,10 +213,10 @@ function Panel({ proyecto, onActualizar, tarea: tareaInicial = 'presupuesto', it
 
   return (
     <div className="ia-panel-fondo" onMouseDown={(e) => { if (e.target === e.currentTarget) onCerrar(); }}>
-      <aside className="ia-panel" role="dialog" aria-modal="true" aria-labelledby="t-hacer-ia">
+      <aside className="ia-panel" role="dialog" aria-modal="true" aria-labelledby="t-agente-ia">
         <header>
           <div>
-            <h3 id="t-hacer-ia">Hacer con IA</h3>
+            <h3 id="t-agente-ia">Agente IA</h3>
             <p className="tenue">Proyecto «{proyecto.nombre}»{item ? `, ítem ${item.numero}` : ''}. La IA propone; tú decides.</p>
           </div>
           <div className="ia-panel-cab-der">
@@ -217,7 +228,7 @@ function Panel({ proyecto, onActualizar, tarea: tareaInicial = 'presupuesto', it
         <div className="ia-tareas" role="tablist" aria-label="Qué quieres hacer con la IA">
           {ofrecidas.length > 1 && ofrecidas.map((t) => (
             <button key={t} type="button" role="tab" aria-selected={tarea === t} className={`boton chico${tarea === t ? ' primario' : ''}`} disabled={trabajando}
-                    onClick={() => { setTarea(t); setRespuesta(null); setSugerencias([]); setTexto(item ? textoParaItem(item, t) : ''); }}>{TAREAS[t].pestana}</button>
+                    onClick={() => { setTarea(t); setSugerencias([]); setTexto(item ? textoParaItem(item, t) : ''); }}>{TAREAS[t].pestana}</button>
           ))}
         </div>
         <p className="tenue ia-panel-alt">{cfg.ayuda} También puedes hacerlo a mano, como siempre: la IA es opcional y no cambia nada hasta que apruebes su propuesta.</p>
@@ -232,13 +243,30 @@ function Panel({ proyecto, onActualizar, tarea: tareaInicial = 'presupuesto', it
 
         {saldo?.ia_disponible && consent && !consent.proyectos_excluidos.includes(proyecto.id) && !listo && (
           <div className="ia-activar panel">
-            <p><strong>Para trabajar con la IA necesito tu permiso.</strong> La IA verá este proyecto (y lo que le escribas, enviado a Google Gemini){cfg.propone ? <> y podrá <em>proponer</em> cambios. Nunca los aplica sola.</> : <>. Aquí no cambia nada: solo calcula y te sugiere.</>}</p>
+            <p><strong>Para trabajar con la IA necesito tu permiso.</strong> La IA verá {cfg.bibliotecas ? <><strong>todos tus proyectos y bibliotecas</strong> (los necesita para buscar APU y precios; puedes excluir proyectos en Asistente → Privacidad y acceso)</> : 'este proyecto'} (y lo que le escribas, enviado a Google Gemini){cfg.propone ? <> y podrá <em>proponer</em> cambios. Nunca los aplica sola.</> : <>. Aquí no cambia nada: solo calcula y te sugiere.</>}</p>
             {!consent.aceptado && (
               <label className="adm-check ia-acepto"><input type="checkbox" checked={acepto} onChange={(e) => setAcepto(e.target.checked)} />
                 <span>Entiendo y acepto que mis mensajes y los datos del proyecto se envíen a Google para procesarlos.</span></label>
             )}
-            <button type="button" className="boton primario" disabled={ocupado || (!consent.aceptado && !acepto)} onClick={() => void activar()}>{cfg.propone ? 'Permitir que la IA proponga cambios' : 'Permitir que la IA vea este proyecto'}</button>
+            <button type="button" className="boton primario" disabled={ocupado || (!consent.aceptado && !acepto)} onClick={() => void activar()}>{cfg.bibliotecas ? 'Permitir ver mis bibliotecas y proponer cambios' : cfg.propone ? 'Permitir que la IA proponga cambios' : 'Permitir que la IA vea este proyecto'}</button>
           </div>
+        )}
+
+        {conversacion?.turnos.map((m, i) => (
+          <div key={i}>
+            <div className="ia-msg yo"><span className="ia-msg-quien">Tú</span><div className="ia-msg-texto"><p>{m.pedido}</p></div></div>
+            <div className="ia-msg ia" role="status">
+              <span className="ia-msg-quien">IA</span>
+              <div className="ia-msg-texto"><TextoAsistente texto={m.respuesta} /></div>
+              <small className="tenue ia-msg-pie">{m.nivel && <>Nivel {m.nivel} · </>}Costó {creditos(m.costo)} créditos</small>
+            </div>
+          </div>
+        ))}
+        {conversacion && <button type="button" className="enlace" disabled={trabajando} onClick={() => { olvidar(); setSugerencias([]); }}>＋ Nueva conversación</button>}
+
+        {listo && consent && tarea === 'calculo' && consent.nivel_acceso < 2 && (
+          <p className="tenue">Para comparar o cambiar modelos la IA necesita ver tus bibliotecas y proyectos.{' '}
+            <button type="button" className="enlace" disabled={ocupado} onClick={() => void activar(2)}>Permitirlo</button></p>
         )}
 
         {listo && saldo && (
@@ -257,14 +285,6 @@ function Panel({ proyecto, onActualizar, tarea: tareaInicial = 'presupuesto', it
             </div>
             {saldo.saldo <= 0 && <p className="mensaje error" role="status">Te quedaste sin créditos. Pide una recarga a la administración.</p>}
             {trabajando && <p className="tenue" role="status">{cfg.esperando}</p>}
-          </div>
-        )}
-
-        {respuesta && (
-          <div className="ia-msg ia" role="status">
-            <span className="ia-msg-quien">IA</span>
-            <div className="ia-msg-texto"><TextoAsistente texto={respuesta.texto} /></div>
-            <small className="tenue ia-msg-pie">{respuesta.nivel && <>Nivel {respuesta.nivel} · </>}Costó {creditos(respuesta.costo)} créditos</small>
           </div>
         )}
 

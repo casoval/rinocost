@@ -101,7 +101,7 @@ def preparar(db: Session, usuario_id: int, proyecto_id: Optional[int]) -> Llamad
     ctx = herr.Contexto(db, usuario_id, nivel, proyecto_id, excluidos, puede_proponer=puede, sesion_id=ses.id, agente="asistente")
     _, base = prompts.cargar("llamada")
     return Llamada(uso.id, ses.id, segundos, reservado, precio, cfg.llamada_modelo, cfg.llamada_voz,
-                   agentes._sistema(base, nivel, proyecto_id, puede), herr.declaraciones(nivel, puede) if nivel > 0 else [], ctx)
+                   agentes._sistema(base, nivel, proyecto_id, puede), [d for d in herr.declaraciones(nivel, puede) if d.nombre != "sugerir_cronograma"] if nivel > 0 else [], ctx)
 
 
 def usar_herramienta(db: Session, ll: Llamada, nombre: str, args: dict) -> dict:

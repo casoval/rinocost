@@ -48,7 +48,7 @@ class Propuestas(Base_):
             ed.agregar_linea(db, a, tipo="material", nombre="Ladrillo", unidad="pza", cantidad="50", precio="2")  # 50 × 2 = Bs 100 por m²
             return p1.id, p2.id, a.id
 
-    def consentir(self, cliente=None, nivel=1, propuestas=True):
+    def consentir(self, cliente=None, nivel=2, propuestas=True):
         return self.ok((cliente or self.ana).put("/ia/consentimiento", json={"aceptar": True, "nivel_acceso": nivel, "permite_propuestas": propuestas}))
 
     def chat(self, mensaje="arma el presupuesto", codigo=(200,), **kw):

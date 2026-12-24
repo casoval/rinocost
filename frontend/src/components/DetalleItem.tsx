@@ -50,7 +50,7 @@ interface Props {
   bibliotecaIds: number[];
   onActualizar: (p: ProyectoOut) => void;
   onCambioLineas: (c: CambioLineas | ProyectoOut) => void;
-  /** El proyecto del ítem: con él aparece «✨ Con IA» (vincular APU y revisar rendimientos de este ítem). Sin él (o en una plantilla) no se ofrece. */
+  /** El proyecto del ítem: con él aparece «✨ Agente IA» (vincular APU y revisar rendimientos de este ítem). Sin él (o en una plantilla) no se ofrece. */
   proyecto?: ProyectoOut;
   /** Vista de referencia en otra moneda: los precios se ven pero no se editan. */
   soloLectura?: boolean;
