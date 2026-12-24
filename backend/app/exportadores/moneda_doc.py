@@ -102,6 +102,11 @@ def _convertir_columnas(p: dict, tc: D) -> None:
                             regla[k] = conv(regla[k])
                         except (ArithmeticError, ValueError):  # comparación con un texto
                             pass
+    for donde in (p, *p["modulos"]):  # los totales de columna de dinero también (un conteo no es dinero)
+        totales = donde.get("totales_extras") or {}
+        for c in montos:
+            if c.get("config", {}).get("total") != "contar" and c["clave"] in totales:
+                totales[c["clave"]] = conv(totales[c["clave"]])
     for mod in p["modulos"]:
         for it in mod["items"]:
             for c in montos:

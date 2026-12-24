@@ -463,7 +463,7 @@ export const api = {
   duplicarProyecto: (id: number, nombre?: string) => pedir<ProyectoOut>(`/proyectos/${id}/duplicar`, J('POST', { nombre: nombre || null })),
   borrarItem: (itemId: number) => pedir<ProyectoOut>(`/proyectos/items/${itemId}`, J('DELETE')),
   // Columnas propias del presupuesto (auxiliares: no entran en ningún precio ni total)
-  crearColumna: (proyectoId: number, d: { titulo: string; tipo: TipoColumna; config?: ConfigColumna }) =>
+  crearColumna: (proyectoId: number, d: { titulo: string; tipo: TipoColumna; config?: ConfigColumna; junto_a?: string; lado?: 'izquierda' | 'derecha' }) =>
     pedir<ProyectoOut>(`/proyectos/${proyectoId}/columnas`, J('POST', d)),
   editarColumna: (columnaId: number, d: { titulo?: string; tipo?: TipoColumna; config?: ConfigColumna }) =>
     pedir<ProyectoOut>(`/proyectos/columnas/${columnaId}`, J('PATCH', d)),
@@ -480,6 +480,9 @@ export const api = {
   borrarConjunto: (id: number) => pedir<void>(`/conjuntos-columnas/${id}`, J('DELETE')),
   aplicarConjunto: (id: number, proyectoId: number) =>
     pedir<{ proyecto: ProyectoOut; agregadas: string[]; avisos: string[] }>(`/conjuntos-columnas/${id}/aplicar`, J('POST', { proyecto_id: proyectoId })),
+  pegarEnItems: (proyectoId: number, campo: 'cantidad' | 'precio', celdas: { item_id: number; valor: string }[], moneda?: string) =>
+    pedir<ProyectoOut>(`/proyectos/${proyectoId}/items/pegar`, J('POST', { campo, celdas, moneda })),
+  duplicarColumna: (columnaId: number) => pedir<ProyectoOut>(`/proyectos/columnas/${columnaId}/duplicar`, J('POST', {})),
   borrarColumna: (columnaId: number) => pedir<ProyectoOut>(`/proyectos/columnas/${columnaId}`, J('DELETE')),
   fijarExtra: (itemId: number, clave: string, valor: ValorExtra, moneda?: string) =>
     pedir<ProyectoOut>(`/proyectos/items/${itemId}/extras`, J('PATCH', { valores: { [clave]: valor }, moneda })),

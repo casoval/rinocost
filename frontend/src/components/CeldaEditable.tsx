@@ -1,3 +1,5 @@
+import type { ClipboardEvent } from 'react';
+import { esPegadoDeCeldas, leerPegado } from '../columnas';
 import { AreaNombre } from './AreaNombre';
 
 interface Props {
@@ -6,11 +8,20 @@ interface Props {
   nuevo?: string; onCambiar: (v: string) => void; onAceptar: () => void; onCancelar: () => void;
   /** Valor leído del documento; si difiere del actual aparece ↺ para restaurar solo este dato. */
   original?: string | null; onRestaurar?: () => void;
+  /** Pegado de varias celdas desde Excel a partir de esta fila. */
+  onPegar?: (matriz: string[][]) => void;
 }
 
-export function CeldaEditable({ valor, etiqueta, largo, nuevo, onCambiar, onAceptar, onCancelar, original, onRestaurar }: Props) {
+export function CeldaEditable({ valor, etiqueta, largo, nuevo, onCambiar, onAceptar, onCancelar, original, onRestaurar, onPegar }: Props) {
   const props = { 'aria-label': `${etiqueta} (nuevo valor)`, placeholder: etiqueta, className: largo ? 'campo area-nombre' : 'campo',
-    value: nuevo ?? '', onChange: (e: { target: { value: string } }) => onCambiar(e.target.value) };
+    value: nuevo ?? '',
+    onPaste: (e: ClipboardEvent) => {
+      const pegado = e.clipboardData.getData('text');
+      if (!onPegar || !esPegadoDeCeldas(pegado)) return;
+      e.preventDefault();
+      onPegar(leerPegado(pegado));
+    },
+    onChange: (e: { target: { value: string } }) => onCambiar(e.target.value) };
   return (
     <span className="celda-editable">
       <span>{valor || '—'}

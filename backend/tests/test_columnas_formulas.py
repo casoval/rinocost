@@ -185,7 +185,7 @@ class TestValidacion(Formulas):
         self.assertEqual(self.get()["columnas"][0]["config"]["formula"], "[Total]")   # no se guardó
 
     def test_opciones_invalidas(self):
-        for cfg in ({"formato": "texto"}, {"decimales": 9}, {"total": "maximo"}):
+        for cfg in ({"formato": "texto"}, {"decimales": 9}, {"total": "mediana"}):
             self.assertEqual(self.crear("X", "[Total]", **cfg).status_code, 422, cfg)
 
     def test_nombres_reservados_para_las_variables(self):

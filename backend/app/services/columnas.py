@@ -28,9 +28,11 @@ from . import monedas as monedas_srv
 from . import formulas as fm
 from . import vista_columnas as vista_srv
 
-TIPOS = ("texto", "texto_largo", "numero", "moneda", "porcentaje", "fecha", "casilla", "lista", "formula")
+TIPOS = ("texto", "texto_largo", "numero", "moneda", "porcentaje", "fecha", "casilla", "lista", "formula", "enlace", "multiple")
 NUMERICOS = ("numero", "moneda", "porcentaje")
-TOTALES = ("ninguno", "suma", "promedio")
+TOTALES = ("ninguno", "suma", "promedio", "minimo", "maximo", "contar")
+_TOTAL_MAL = "El total de la columna debe ser «ninguno», «suma», «promedio», «minimo», «maximo» o «contar»."
+MAX_DESCRIPCION, MAX_UNIDAD = 200, 12
 MAX_COLUMNAS = 30
 MAX_CELDAS_PEGADO = 5000
 MAX_TEXTO = {"texto": 300, "texto_largo": 3000}
@@ -54,7 +56,7 @@ def _es_variable(k: str, por_titulo: dict) -> bool:
     return k in SISTEMA and not (k in NUEVAS and k in por_titulo)
 ALIAS = {"descripcion": "descripción"}
 RESERVADOS = {"n°", "n", "ítem", "item", "total (bs)", "descripcion"} | SISTEMA
-ANCHO_DEFECTO = {"texto": 160, "texto_largo": 260, "numero": 110, "moneda": 120, "porcentaje": 100, "fecha": 130, "casilla": 90, "lista": 150, "formula": 130}
+ANCHO_DEFECTO = {"texto": 160, "texto_largo": 260, "numero": 110, "moneda": 120, "porcentaje": 100, "fecha": 130, "casilla": 90, "lista": 150, "formula": 130, "enlace": 200, "multiple": 180}
 FORMATOS = ("numero", "moneda", "porcentaje")
 _GRUPOS = (frozenset({"texto", "texto_largo"}), frozenset(NUMERICOS))
 
@@ -80,7 +82,7 @@ def normalizar_config(tipo: str, config: Optional[dict], anterior: Optional[dict
             raise ValueError("Los decimales deben ser un número entero entre 0 y 6.")
         total = cfg.get("total", "ninguno" if tipo == "porcentaje" else "suma")
         if total not in TOTALES:
-            raise ValueError("El total de la columna debe ser «ninguno», «suma» o «promedio».")
+            raise ValueError(_TOTAL_MAL)
         salida.update(decimales=dec, total=total)
     if tipo == "formula":
         texto = fm.normalizar(cfg.get("formula") if isinstance(cfg.get("formula"), str) else "")
@@ -98,9 +100,9 @@ def normalizar_config(tipo: str, config: Optional[dict], anterior: Optional[dict
             raise ValueError("Los decimales deben ser un número entero entre 0 y 6.")
         total = cfg.get("total", "ninguno")
         if total not in TOTALES:
-            raise ValueError("El total de la columna debe ser «ninguno», «suma» o «promedio».")
+            raise ValueError(_TOTAL_MAL)
         salida.update(formula=texto, formato=formato, decimales=dec, total=total)
-    if tipo == "lista":
+    if tipo in ("lista", "multiple"):
         crudas = cfg.get("opciones")
         if not isinstance(crudas, list):
             raise ValueError("Escribe las opciones de la lista (al menos una).")
@@ -111,6 +113,8 @@ def normalizar_config(tipo: str, config: Optional[dict], anterior: Optional[dict
                 continue
             if len(t) > MAX_LARGO_OPCION:
                 raise ValueError(f"Cada opción admite hasta {MAX_LARGO_OPCION} caracteres.")
+            if tipo == "multiple" and ";" in t:
+                raise ValueError("En una selección múltiple las opciones no pueden llevar «;»: separa con él las elegidas.")
             if t.casefold() not in {x.casefold() for x in opciones}:
                 opciones.append(t)
         if not opciones:
@@ -121,6 +125,33 @@ def normalizar_config(tipo: str, config: Optional[dict], anterior: Optional[dict
     reglas = _reglas_validas(tipo, cfg.get("reglas"))
     if reglas:
         salida["reglas"] = reglas
+    salida.update(_presentacion(tipo, cfg))
+    return salida
+
+
+def _presentacion(tipo: str, cfg: dict) -> dict:
+    """Lo opcional de una columna, solo presentación: descripción, color del encabezado, unidad y si sale en Excel y PDF.
+    Solo se guarda lo que se usa; un texto vacío (o `exportar: true`) lo quita."""
+    salida: dict[str, Any] = {}
+    for clave, tope, nombre in (("descripcion", MAX_DESCRIPCION, "La descripción"), ("unidad", MAX_UNIDAD, "La unidad")):
+        v = cfg.get(clave)
+        if v is not None and not isinstance(v, str):
+            raise ValueError(f"{nombre} debe ser un texto.")
+        v = " ".join((v or "").split()).replace('"', "")
+        if len(v) > tope:
+            raise ValueError(f"{nombre} admite hasta {tope} caracteres.")
+        if v and (clave != "unidad" or tipo in ("numero", "moneda", "formula")):
+            salida[clave] = v
+    color = cfg.get("color")
+    if color:
+        if color not in COLORES:
+            raise ValueError("Ese color de encabezado no existe.")
+        salida["color"] = color
+    exportar = cfg.get("exportar", True)
+    if not isinstance(exportar, bool):
+        raise ValueError("«exportar» debe ser verdadero o falso.")
+    if not exportar:
+        salida["exportar"] = False
     return salida
 
 
@@ -131,7 +162,7 @@ MAX_REGLAS = 5
 _OPS_NUMERO = ("mayor", "menor", "igual", "entre", "vacio", "no_vacio")
 _OPS_TEXTO = ("igual", "contiene", "vacio", "no_vacio")
 OPERADORES = {**{t: _OPS_NUMERO for t in (*NUMERICOS, "fecha")}, "formula": (*_OPS_NUMERO, "contiene"),
-              "texto": _OPS_TEXTO, "texto_largo": _OPS_TEXTO, "lista": _OPS_TEXTO, "casilla": ("igual",)}
+              "texto": _OPS_TEXTO, "texto_largo": _OPS_TEXTO, "lista": _OPS_TEXTO, "enlace": _OPS_TEXTO, "multiple": _OPS_TEXTO, "casilla": ("igual",)}
 
 
 def _reglas_validas(tipo: str, reglas: Any) -> list[dict]:
@@ -280,6 +311,16 @@ def normalizar_valor(col: ColumnaProyecto, valor: Any) -> Any:
         if valor is False or t in _NO:
             return None  # sin marcar = sin valor
         raise ValueError(f"En «{titulo}»: «{valor}» no es sí ni no.")
+    if tipo == "enlace":
+        return _enlace(valor, titulo)
+    if tipo == "multiple":  # varias opciones de la lista, guardadas como texto «A; B» en el orden de la lista
+        pedidas = valor if isinstance(valor, list) else str(valor).split(";")
+        pedidas = {" ".join(str(x).split()).casefold() for x in pedidas} - {""}
+        opciones = col.config.get("opciones", [])
+        sobran = pedidas - {o.casefold() for o in opciones}
+        if sobran:
+            raise ValueError(f"En «{titulo}»: «{sorted(sobran)[0]}» no está en las opciones de la lista.")
+        return "; ".join(o for o in opciones if o.casefold() in pedidas) or None
     if tipo == "lista":
         t = " ".join(str(valor).split()).casefold()
         for o in col.config.get("opciones", []):
@@ -287,6 +328,23 @@ def normalizar_valor(col: ColumnaProyecto, valor: Any) -> Any:
                 return o
         raise ValueError(f"En «{titulo}»: «{valor}» no está en las opciones de la lista.")
     raise ValueError(f"Tipo de columna no válido: {tipo}.")
+
+
+_DOMINIO = re.compile(r"^[\w-]+(\.[\w-]+)+(:\d+)?([/?#]\S*)?$")
+MAX_ENLACE = 1000
+
+
+def _enlace(valor: Any, titulo: str) -> str:
+    """Solo direcciones web o de correo: nunca «javascript:», «file:» u otro esquema que al hacer clic haga algo distinto de abrir una página."""
+    t = str(valor).strip()
+    if len(t) > MAX_ENLACE:
+        raise ValueError(f"En «{titulo}» el enlace admite hasta {MAX_ENLACE} caracteres.")
+    if not any(c.isspace() for c in t):
+        if re.match(r"(?i)^(https?://[^/]|mailto:[^@]+@.)", t):
+            return t
+        if _DOMINIO.match(t):
+            return "https://" + t
+    raise ValueError(f"En «{titulo}»: «{t[:60]}» no es una dirección web (ejemplo: https://ejemplo.com).")
 
 
 # ---- Búsquedas ----------------------------------------------------------------------------------------------------------
@@ -318,7 +376,8 @@ def _poner(item: Item, clave: str, valor: Any) -> None:
 
 # ---- Columnas -------------------------------------------------------------------------------------------------------------
 
-def crear(db: Session, proyecto: Proyecto, titulo: str, tipo: str, config: Optional[dict] = None) -> ColumnaProyecto:
+def crear(db: Session, proyecto: Proyecto, titulo: str, tipo: str, config: Optional[dict] = None,
+          junto_a: Optional[str] = None, despues: bool = True) -> ColumnaProyecto:
     if len(proyecto.columnas) >= MAX_COLUMNAS:
         raise ValueError(f"Un proyecto admite hasta {MAX_COLUMNAS} columnas propias.")
     titulo = _titulo_valido(proyecto, titulo)
@@ -331,8 +390,29 @@ def crear(db: Session, proyecto: Proyecto, titulo: str, tipo: str, config: Optio
         orden=max((c.orden for c in proyecto.columnas), default=0) + 1, config=config,
     )
     proyecto.columnas.append(col)
+    if junto_a:
+        vista_srv.colocar(proyecto, clave, junto_a, despues)
     db.commit()
     return col
+
+
+def duplicar(db: Session, columna_id: int) -> int:
+    """Copia la columna (configuración y valores) y la pone a la derecha de la original. Devuelve el id del proyecto."""
+    original = _columna(db, columna_id)
+    proyecto = original.proyecto
+    usados = {c.titulo.casefold() for c in proyecto.columnas}
+    n = 1
+    while True:
+        sufijo = " (copia)" if n == 1 else f" (copia {n})"
+        titulo = original.titulo[:80 - len(sufijo)].rstrip() + sufijo
+        if titulo.casefold() not in usados:
+            break
+        n += 1
+    copia = crear(db, proyecto, titulo, original.tipo, dict(original.config), junto_a=vista_srv.id_de_propia(original))
+    for it in _con_valor(proyecto, original.clave):
+        _poner(it, copia.clave, it.extras[original.clave])
+    db.commit()
+    return proyecto.id
 
 
 def editar(db: Session, columna_id: int, cambios: dict) -> ColumnaProyecto:
@@ -341,7 +421,7 @@ def editar(db: Session, columna_id: int, cambios: dict) -> ColumnaProyecto:
     tipo = cambios.get("tipo", col.tipo)
     titulo = _titulo_valido(proyecto, cambios["titulo"], col.id) if "titulo" in cambios else col.titulo
     # al pasar a otro grupo de tipos solo se conserva lo común (visible, ancho); lo propio del tipo viejo no tiene sentido en el nuevo
-    anterior = col.config if _mismo_grupo(tipo, col.tipo) else {"visible": col.config.get("visible", True)}
+    anterior = col.config if _mismo_grupo(tipo, col.tipo) else {k: col.config[k] for k in ("visible", "descripcion", "color", "exportar") if k in col.config}
     config = normalizar_config(tipo, cambios.get("config"), anterior)
     if tipo == "formula":
         _validar_formula(proyecto, col.clave, titulo, config["formula"])
@@ -349,9 +429,10 @@ def editar(db: Session, columna_id: int, cambios: dict) -> ColumnaProyecto:
     if tipo != col.tipo and items and not _mismo_grupo(tipo, col.tipo):
         raise ValueError(f"No se puede cambiar el tipo de «{col.titulo}» porque ya tiene {len(items)} "
                          f"{'valor' if len(items) == 1 else 'valores'}. Crea una columna nueva del tipo que necesitas.")
-    if tipo == "lista":
+    if tipo in ("lista", "multiple"):
         permitidas = {o.casefold() for o in config["opciones"]}
-        usos = Counter(it.extras[col.clave] for it in items if str(it.extras[col.clave]).casefold() not in permitidas)
+        usadas = [x for it in items for x in (str(it.extras[col.clave]).split("; ") if tipo == "multiple" else [it.extras[col.clave]])]
+        usos = Counter(x for x in usadas if str(x).casefold() not in permitidas)
         if usos:
             valor, n = usos.most_common(1)[0]
             raise ValueError(f"La opción «{valor}» está en uso en {n} {'ítem' if n == 1 else 'ítems'}: no se puede quitar de la lista.")
@@ -484,12 +565,18 @@ def totales(items: list[Item], columnas: list[ColumnaProyecto], calc: Optional[d
             valores = [v for v in celdas if isinstance(v, Decimal)]
         else:
             valores = [Decimal(it.extras[c.clave]) for it in items if (it.extras or {}).get(c.clave) is not None]
+        if modo == "contar":
+            salida[c.clave] = str(len(valores))
+            continue
         if not valores:
             salida[c.clave] = None
             continue
-        t = sum(valores, Decimal("0"))
-        if modo == "promedio":
-            t = t / len(valores)
+        if modo in ("minimo", "maximo"):
+            t = min(valores) if modo == "minimo" else max(valores)
+        else:
+            t = sum(valores, Decimal("0"))
+            if modo == "promedio":
+                t = t / len(valores)
         dec = c.config.get("decimales", 2)
         salida[c.clave] = format(t.quantize(Decimal(1).scaleb(-dec), rounding=ROUND_HALF_UP), "f")
     return salida
@@ -605,6 +692,7 @@ class _Contexto:
         self.por_titulo = {_k(c.titulo): c for c in columnas}
         self.resultados: dict[str, dict[int, Any]] = {}  # clave de una columna fórmula → {id de ítem: valor}
         self._cache: dict[tuple, list] = {}
+        self._posiciones: dict[str, dict[int, int]] = {}
 
     def valor_columna(self, col: ColumnaProyecto, it: Item) -> Any:
         if col.tipo == "formula":
@@ -626,6 +714,18 @@ class _Contexto:
             return fm.Err("#NOMBRE?", f"No existe la columna «{nombre}».")
         return self.valor_columna(col, it)
 
+    def posiciones(self, ambito: str) -> dict[int, int]:
+        """{id de ítem: su lugar dentro del módulo o del proyecto}, en el orden en que se ven."""
+        if ambito not in self._posiciones:
+            cuenta: dict[Any, int] = {}
+            salida: dict[int, int] = {}
+            for m, it in self.filas:
+                grupo = m.id if ambito == "modulo" else None
+                salida[it.id] = cuenta.get(grupo, 0)
+                cuenta[grupo] = salida[it.id] + 1
+            self._posiciones[ambito] = salida
+        return self._posiciones[ambito]
+
     def columna(self, nombre: str, ambito: str, modulo: Any) -> list:
         k = _k(nombre)
         clave = (k, ambito, modulo.id if ambito == "modulo" else None)
@@ -644,6 +744,9 @@ class _Entorno(fm.Entorno):
 
     def columna(self, nombre: str, ambito: str):
         return self.ctx.columna(nombre, ambito, self.modulo)
+
+    def posicion(self, ambito: str) -> int:
+        return self.ctx.posiciones(ambito)[self.it.id]
 
 
 def _orden_de_calculo(formulas: list[ColumnaProyecto], deps: dict[str, set[str]]) -> tuple[list[ColumnaProyecto], list[ColumnaProyecto]]:
@@ -747,7 +850,7 @@ def ayuda() -> dict[str, Any]:
     """Lo que el editor de fórmulas muestra: funciones con su ejemplo y valores propios de cada fila."""
     return {
         "variables": [{"nombre": v, "ayuda": _AYUDA_VARIABLES[v]} for v in VARIABLES],
-        "funciones": [{"nombre": f.nombre, "ayuda": f.ayuda, "ejemplo": f.ejemplo, "minimo": f.minimo, "maximo": f.maximo, "agregado": f.agregado}
+        "funciones": [{"nombre": f.nombre, "ayuda": f.ayuda, "ejemplo": f.ejemplo, "minimo": f.minimo, "maximo": f.maximo, "agregado": f.agregado, "categoria": fm.categoria(f.nombre)}
                       for f in fm.FUNCIONES.values()],
     }
 

@@ -10,6 +10,8 @@ export const TIPOS_COLUMNA: { valor: TipoColumna; titulo: string; ayuda: string 
   { valor: 'porcentaje', titulo: 'Porcentaje', ayuda: 'Avance, descuento… se escribe 15 para 15 %.' },
   { valor: 'fecha', titulo: 'Fecha', ayuda: 'Día/mes/año (por ejemplo, cuándo cotizaste).' },
   { valor: 'casilla', titulo: 'Casilla', ayuda: 'Sí o no: revisado, aprobado, comprado…' },
+  { valor: 'enlace', titulo: 'Enlace', ayuda: 'Una dirección web o de correo: ficha técnica, cotización, proveedor…' },
+  { valor: 'multiple', titulo: 'Selección múltiple', ayuda: 'Varias opciones a la vez de una lista que tú defines: etiquetas, frentes…' },
   { valor: 'lista', titulo: 'Lista de opciones', ayuda: 'Eliges de una lista que tú defines: estado, prioridad…' },
   { valor: 'formula', titulo: 'Fórmula (calculada)', ayuda: 'Se calcula sola con las demás columnas: incidencia, costo de materiales, recargos…' },
 ];
@@ -43,7 +45,8 @@ export function formatearNumero(valor: string | null | undefined, c: ColumnaOut)
   if (!Number.isFinite(crudo)) return String(valor);
   const n = esMonto(c) ? crudo / vistaActual().principal.tc : crudo; // los montos llegan en bolivianos
   const t = formatoNumero(c.config.decimales ?? 2).format(n);
-  return conSimboloPorcentaje(c) ? `${t} %` : t;
+  if (conSimboloPorcentaje(c)) return `${t} %`;
+  return c.config.unidad ? `${t} ${c.config.unidad}` : t;
 }
 
 /** Cómo se ve el resultado de una celda calculada: número con su formato, texto, Sí/No, o el código del error. */
@@ -59,7 +62,9 @@ export function formatearCalculado(c: ColumnaOut, v: ValorCalculado | undefined)
 export function formatearTotal(c: ColumnaOut, v: TotalValor | undefined): { texto: string; error?: string } {
   if (v === undefined || v === null) return { texto: '' };
   if (esErrorCalculo(v)) return { texto: v.error, error: v.mensaje };
-  return { texto: `${c.config.total === 'promedio' ? 'Prom. ' : ''}${formatearNumero(v, c)}` };
+  if (c.config.total === 'contar') return { texto: `Cant. ${String(v)}` }; // cuántos hay: ni decimales, ni moneda, ni unidad
+  const rotulo = { promedio: 'Prom. ', minimo: 'Mín. ', maximo: 'Máx. ' }[c.config.total as string] ?? '';
+  return { texto: `${rotulo}${formatearNumero(v, c)}` };
 }
 
 /** Lo que se escribe al editar: el valor tal cual, con coma decimal. */

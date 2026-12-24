@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { api } from '../api';
+import { sugerencias, trozoEnCursor, type Sugerencia, type Trozo } from '../autocompletarFormula';
 import { formatearCalculado } from '../columnas';
 import type { ColumnaOut, FormulaAyuda, FormulaPrueba } from '../types';
 
@@ -29,6 +30,8 @@ export function EditorFormula({ proyectoId, columnaId, titulo, columnas, formula
   const [busca, setBusca] = useState('');
   const [estado, setEstado] = useState<Estado>({ tipo: 'vacia' });
   const turno = useRef(0);
+  const [trozo, setTrozo] = useState<Trozo | null>(null); // lo que se está escribiendo, si hay algo que sugerir
+  const [marcada, setMarcada] = useState(0);
 
   useEffect(() => { void pedirAyuda().then(setAyuda).catch(() => undefined); }, []);
 
@@ -60,9 +63,41 @@ export function EditorFormula({ proyectoId, columnaId, titulo, columnas, formula
   }
 
   const otras = columnas.filter((c) => c.id !== columnaId);
+  const propuestas = sugerencias(trozo, {
+    columnas: [...(ayuda?.variables ?? []), ...otras.map((c) => ({ nombre: c.titulo, ayuda: c.tipo === 'formula' ? 'Columna calculada' : 'Tu columna' }))],
+    funciones: ayuda?.funciones ?? [],
+  });
+
+  function mirar(el: HTMLTextAreaElement) {
+    setTrozo(el.selectionStart === el.selectionEnd ? trozoEnCursor(el.value, el.selectionStart) : null);
+    setMarcada(0);
+  }
+
+  function aceptar(s: Sugerencia) {
+    if (!trozo) return;
+    onFormula(formula.slice(0, trozo.ini) + s.insertar + formula.slice(trozo.fin));
+    // tras «SUMA.PROYECTO([» se sigue sugiriendo, ahora columnas
+    const pos = trozo.ini + s.cursor;
+    setTrozo(s.insertar.endsWith('[') ? { tipo: 'columna', ini: pos - 1, fin: pos, escrito: '' } : null);
+    setMarcada(0);
+    requestAnimationFrame(() => { caja.current?.focus(); caja.current?.setSelectionRange(pos, pos); });
+  }
+
+  function tecla(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (propuestas.length === 0) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      setMarcada((m) => (m + (e.key === 'ArrowDown' ? 1 : propuestas.length - 1)) % propuestas.length);
+    } else if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) aceptar(propuestas[marcada] ?? propuestas[0]);
+    else if (e.key === 'Escape') { e.stopPropagation(); e.nativeEvent.stopImmediatePropagation(); setTrozo(null); }
+    else return;
+    e.preventDefault();
+  }
   const funciones = useMemo(() => {
     const q = busca.trim().toLowerCase();
-    return (ayuda?.funciones ?? []).filter((f) => !q || f.nombre.toLowerCase().includes(q) || f.ayuda.toLowerCase().includes(q));
+    const vistas = (ayuda?.funciones ?? []).filter((f) => !q || f.nombre.toLowerCase().includes(q) || f.ayuda.toLowerCase().includes(q));
+    const grupos = new Map<string, typeof vistas>();
+    for (const f of vistas) grupos.set(f.categoria, [...(grupos.get(f.categoria) ?? []), f]);
+    return [...grupos];
   }, [ayuda, busca]);
   const columnaDeMuestra = { id: 0, clave: '', titulo, tipo: 'formula', orden: 0, en_uso: 0, config: { formato, decimales } } as ColumnaOut;
 
@@ -72,10 +107,24 @@ export function EditorFormula({ proyectoId, columnaId, titulo, columnas, formula
         <span>Fórmula *</span>
         <div className="caja-formula">
           <span className="igual" aria-hidden="true">=</span>
-          <textarea ref={caja} value={formula} onChange={(e) => onFormula(e.target.value)} rows={3} spellCheck={false} maxLength={500}
+          <textarea ref={caja} value={formula} onChange={(e) => { onFormula(e.target.value); mirar(e.target); }} rows={3} spellCheck={false} maxLength={500}
+                    onKeyDown={tecla} onClick={(e) => mirar(e.currentTarget)} onBlur={() => setTrozo(null)} aria-autocomplete="list"
+                    aria-controls={propuestas.length > 0 ? 'sugerencias-formula' : undefined}
+                    aria-activedescendant={propuestas.length > 0 ? `sugerencia-${marcada}` : undefined}
                     placeholder="Ej.: [Total]/SUMA.PROYECTO([Total])*100" aria-invalid={estado.tipo === 'error'} aria-describedby="resultado-formula" />
         </div>
       </label>
+      {propuestas.length > 0 && (
+        <ul id="sugerencias-formula" className="sugerencias-formula" role="listbox" aria-label="Sugerencias">
+          {propuestas.map((s, i) => (
+            // onMouseDown: elegir antes de que la caja pierda el foco
+            <li key={s.texto} id={`sugerencia-${i}`} role="option" aria-selected={i === marcada}
+                onMouseDown={(e) => { e.preventDefault(); aceptar(s); }} onMouseEnter={() => setMarcada(i)}>
+              <code>{s.texto}</code><span>{s.ayuda}</span>
+            </li>
+          ))}
+        </ul>
+      )}
 
       <div id="resultado-formula" className="resultado-formula" role="status" aria-live="polite">
         {estado.tipo === 'vacia' && <p className="tenue">Escribe la fórmula, o elige columnas y funciones de la derecha. Las columnas se escriben entre corchetes: [Total].</p>}
@@ -131,12 +180,18 @@ export function EditorFormula({ proyectoId, columnaId, titulo, columnas, formula
           <h4>Funciones</h4>
           <input type="search" className="campo" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar una función…" aria-label="Buscar una función" />
           <ul className="lista-funciones">
-            {funciones.map((f) => (
-              <li key={f.nombre}>
-                <button type="button" className="funcion" onClick={() => insertar(f.agregado ? `${f.nombre}([` : `${f.nombre}(`, 0)} title={`Ejemplo: ${f.ejemplo}`}>
-                  <code>{f.nombre}</code><span>{f.ayuda}</span>
-                </button>
-              </li>
+            {funciones.map(([grupo, lista]) => (
+              <Fragment key={grupo}>
+                <li className="grupo-funciones">{grupo}</li>
+                {lista.map((f) => (
+                  <li key={f.nombre}>
+                    <button type="button" className="funcion" title={`Ejemplo: ${f.ejemplo}`}
+                            onClick={() => insertar(f.maximo === 0 ? `${f.nombre}()` : f.agregado ? `${f.nombre}([` : `${f.nombre}(`, 0)}>
+                      <code>{f.nombre}</code><span>{f.ayuda}</span>
+                    </button>
+                  </li>
+                ))}
+              </Fragment>
             ))}
             {ayuda && funciones.length === 0 && <li className="tenue">Ninguna función se parece a «{busca}».</li>}
           </ul>

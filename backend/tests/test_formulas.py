@@ -325,7 +325,7 @@ class TestExcel(unittest.TestCase):
 
     def test_toda_funcion_se_puede_traducir(self):
         for nombre, fn in f.FUNCIONES.items():
-            if not fn.agregado:
+            if not fn.agregado and f.categoria(nombre) != "Fechas":  # las fechas se exportan con sus valores
                 self.assertTrue(fn.excel, nombre)
 
 

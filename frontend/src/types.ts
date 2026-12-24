@@ -105,6 +105,9 @@ export interface DatoTecnicoOut {
 export interface ItemOut {
   etiqueta: string;
   codigo_interno: string | null;
+  horas_hombre?: string | null; // por unidad
+  horas_hombre_parcial?: string | null; // × cantidad
+  estado_apu?: string;
   original: { descripcion: string; unidad: string; cantidad_texto: string } | null;
   id: number;
   numero: number;
@@ -140,7 +143,7 @@ export interface ItemOut {
 
 /** Valor de una celda de columna propia: texto (también número y fecha ISO, tal como los guarda la API), true (casilla marcada) o ausente. */
 export type ValorExtra = string | boolean | null;
-export type TipoColumna = 'texto' | 'texto_largo' | 'numero' | 'moneda' | 'porcentaje' | 'fecha' | 'casilla' | 'lista' | 'formula';
+export type TipoColumna = 'texto' | 'texto_largo' | 'numero' | 'moneda' | 'porcentaje' | 'fecha' | 'casilla' | 'lista' | 'formula' | 'enlace' | 'multiple';
 
 /** Resultado de una celda calculada. Un NÚMERO viaja como texto decimal ("12.5"); un TEXTO, como {texto}; true/false; null = vacío; o un error. */
 export interface ErrorCalculo { error: string; mensaje: string }
@@ -149,7 +152,7 @@ export const esErrorCalculo = (v: unknown): v is ErrorCalculo => typeof v === 'o
 export const esTextoCalculado = (v: unknown): v is { texto: string } => typeof v === 'object' && v !== null && 'texto' in v;
 /** Total de una columna: texto decimal, null (sin datos) o el error que dejó una celda. */
 export type TotalValor = string | null | ErrorCalculo;
-export type TotalColumna = 'ninguno' | 'suma' | 'promedio';
+export type TotalColumna = 'ninguno' | 'suma' | 'promedio' | 'minimo' | 'maximo' | 'contar';
 
 export interface ConfigColumna {
   visible?: boolean;
@@ -160,6 +163,10 @@ export interface ConfigColumna {
   formula?: string; // solo fórmulas (sin el «=» inicial)
   formato?: 'numero' | 'moneda' | 'porcentaje'; // solo fórmulas: cómo se muestra un resultado numérico
   reglas?: ReglaColor[]; // colorear celdas según su valor
+  descripcion?: string; // ayuda que aparece sobre el encabezado
+  color?: ColorRegla | ''; // color del encabezado
+  unidad?: string; // se escribe tras el número (kg, m², h)
+  exportar?: boolean; // false: no sale en Excel ni PDF
 }
 
 export type ColorRegla = 'rojo' | 'naranja' | 'amarillo' | 'verde' | 'azul' | 'gris';
@@ -196,7 +203,7 @@ export interface ColumnaOut {
 /** Ayuda del editor de fórmulas: lo que se puede citar y las funciones disponibles (viene de la API: una sola fuente de verdad). */
 export interface FormulaAyuda {
   variables: { nombre: string; ayuda: string }[];
-  funciones: { nombre: string; ayuda: string; ejemplo: string; minimo: number; maximo: number | null; agregado: string | null }[];
+  funciones: { nombre: string; ayuda: string; ejemplo: string; minimo: number; maximo: number | null; agregado: string | null; categoria: string }[];
 }
 
 /** Prueba de una fórmula sin guardarla: ¿está bien escrita? y qué da en los primeros ítems. */
@@ -220,6 +227,7 @@ export interface ModuloOut {
   totales_extras?: Record<string, TotalValor>; // suma o promedio por columna propia numérica o fórmula que lo pide
   totales_costos?: Partial<CostosItem>; // suma de los costos parciales de sus ítems (los que tienen APU completo)
   incidencia?: string | null; // peso del módulo en el total del proyecto, en %
+  horas_hombre?: string | null;
 }
 
 export interface AlertaOut {
@@ -232,6 +240,7 @@ export interface AlertaOut {
 }
 
 export interface ProyectoOut {
+  horas_hombre?: string | null;
   numeracion: Numeracion;
   id: number;
   nombre: string;

@@ -32,6 +32,8 @@ export function CeldaExtra(props: Props) {
   const { columna } = props;
   if (columna.tipo === 'casilla') return <CampoCasilla {...props} />;
   if (columna.tipo === 'lista') return <CampoLista {...props} />;
+  if (columna.tipo === 'multiple') return <CampoMultiple {...props} />;
+  if (columna.tipo === 'enlace') return <CampoEnlace {...props} />;
   if (columna.tipo === 'fecha') return <CampoFecha {...props} />;
   return <CampoTexto {...props} />;
 }
@@ -45,6 +47,38 @@ function CampoCasilla({ columna, valor, etiqueta, onGuardar }: Props) {
              onGuardar(e.target.checked ? true : null).catch(() => setMarcada(valor === true));
            }}
            onKeyDown={(e) => { if (e.key === 'ArrowDown' || e.key === 'Enter') irA(e, `x:${columna.clave}`, 1); else if (e.key === 'ArrowUp') irA(e, `x:${columna.clave}`, -1); }} />
+  );
+}
+
+/** Varias opciones: se guardan como «A; B». La lista se abre dentro de la celda (un menú flotante lo recortaría la caja de la tabla). */
+function CampoMultiple({ columna, valor, etiqueta, onGuardar, soloLectura }: Props) {
+  const actual = typeof valor === 'string' ? valor : '';
+  const [texto, setTexto] = useEspejo(actual);
+  const elegidas = texto ? texto.split('; ') : [];
+  const opciones = columna.config.opciones ?? [];
+  function alternar(o: string, marcada: boolean) {
+    const nuevo = opciones.filter((x) => (x === o ? marcada : elegidas.includes(x))).join('; ');
+    setTexto(nuevo);
+    onGuardar(nuevo || null).catch(() => setTexto(actual));
+  }
+  return (
+    <details className="extra-multiple">
+      <summary aria-label={etiqueta}>{texto || '—'}</summary>
+      {opciones.map((o) => (
+        <label key={o}><input type="checkbox" checked={elegidas.includes(o)} disabled={soloLectura} onChange={(e) => alternar(o, e.target.checked)} /> {o}</label>
+      ))}
+    </details>
+  );
+}
+
+/** El campo de texto de siempre, con un botón para abrir la dirección guardada. Solo se abre lo que es web o correo. */
+function CampoEnlace(props: Props) {
+  const v = typeof props.valor === 'string' ? props.valor : '';
+  return (
+    <span className="extra-enlace">
+      <CampoTexto {...props} />
+      {/^(https?:\/\/|mailto:)/i.test(v) && <a href={v} target="_blank" rel="noopener noreferrer" title={v} aria-label={`Abrir ${props.etiqueta}`}>↗</a>}
+    </span>
   );
 }
 

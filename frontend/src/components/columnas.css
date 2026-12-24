@@ -196,3 +196,36 @@ td.celda-abc { text-align:center; }
 @media (max-width:800px) {
   .menu-flotante { top:auto !important; left:8px !important; right:8px; bottom:8px; max-width:none; max-height:75vh; z-index:200; }
 }
+
+/* Sugerencias al escribir una fórmula */
+.sugerencias-formula { list-style:none; margin:-4px 0 8px; padding:4px; border:1px solid var(--plano); border-radius:6px; background:var(--superficie); max-height:240px; overflow:auto; }
+.sugerencias-formula li { display:flex; gap:10px; align-items:baseline; padding:5px 8px; border-radius:4px; cursor:pointer; }
+.sugerencias-formula li[aria-selected="true"] { background:var(--plano-suave); }
+.sugerencias-formula code { flex:0 0 auto; font-weight:700; }
+.sugerencias-formula span { color:var(--tinta); opacity:.7; font-size:.82rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.grupo-funciones { padding:8px 10px 3px; font-size:.75rem; font-weight:700; text-transform:uppercase; letter-spacing:.04em; opacity:.65; }
+
+/* Color del encabezado de una columna propia (los mismos tonos que en Excel). El texto va oscuro también en modo oscuro. */
+.tabla-presupuesto th.cab-rojo { background:#f8cbc6 !important; color:#111 !important; }
+.tabla-presupuesto th.cab-naranja { background:#fbd9b5 !important; color:#111 !important; }
+.tabla-presupuesto th.cab-amarillo { background:#ffef9e !important; color:#111 !important; }
+.tabla-presupuesto th.cab-verde { background:#c9e9c0 !important; color:#111 !important; }
+.tabla-presupuesto th.cab-azul { background:#c5ddf7 !important; color:#111 !important; }
+.tabla-presupuesto th.cab-gris { background:#ddd !important; color:#111 !important; }
+th[class*="cab-"] .col-menu-boton, th[class*="cab-"] .col-extra-titulo { color:#111 !important; }
+.casilla-exportar { display:flex !important; flex-direction:row !important; align-items:center; gap:8px; }
+
+/* Comodidad: alto de filas y lo que se inmoviliza (solo en pantallas anchas; en el teléfono cada ítem es una tarjeta) */
+.menu-comodidad { display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:6px 8px; border-top:1px solid var(--linea); }
+.menu-comodidad label { display:grid; gap:2px; font-size:.8rem; color:var(--tinta-2); min-width:0; }
+.menu-comodidad select { width:100%; }
+@media (min-width: 761px) {
+  .tabla-presupuesto table.densidad-compacta > tbody > tr > td { padding-top:2px; padding-bottom:2px; }
+  .tabla-presupuesto table.densidad-amplia > tbody > tr > td { padding-top:13px; padding-bottom:13px; }
+}
+
+.extra-multiple summary { cursor:pointer; min-height:1.6em; }
+.extra-multiple label { display:flex; align-items:center; gap:6px; padding:2px 0; white-space:nowrap; }
+.extra-enlace { display:flex; align-items:center; gap:6px; min-width:0; }
+.extra-enlace > :first-child { flex:1; min-width:0; }
+.extra-enlace a { text-decoration:none; font-weight:700; }

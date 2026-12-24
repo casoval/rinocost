@@ -12,7 +12,7 @@ from typing import Any, Optional, Union
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import CondPageBreak, Paragraph, Spacer, Table, TableStyle
 
-from ..services.vista_columnas import ANALISIS, TITULOS_ANALISIS, CLAVE_DE_COSTO, COSTOS_PARCIALES, PREFIJO_PROPIA, TITULOS_COSTOS, vista_de_salida
+from ..services.vista_columnas import ANALISIS, CAMPO_DE_OBRA, OBRA, TITULOS_OBRA, TITULOS_ANALISIS, CLAVE_DE_COSTO, COSTOS_PARCIALES, PREFIJO_PROPIA, TITULOS_COSTOS, vista_de_salida
 from .diseno import DisenoDef
 from .moneda_doc import nombre_moneda, nota_cambio
 from .papel import tamano_pagina
@@ -29,7 +29,7 @@ _PX_A_PT = 0.75
 def _titulo(i: str, propias: dict) -> str:
     if i in _FIJAS:
         return _FIJAS[i][0]
-    return TITULOS_COSTOS.get(i) or TITULOS_ANALISIS.get(i) or propias[i]["titulo"]
+    return TITULOS_COSTOS.get(i) or TITULOS_ANALISIS.get(i) or TITULOS_OBRA.get(i) or propias[i]["titulo"]
 
 
 def _ancho(e: dict, propias: dict) -> float:
@@ -44,7 +44,7 @@ def _ancho(e: dict, propias: dict) -> float:
 def _es_numerica(i: str, propias: dict) -> bool:
     if i in propias:
         return propias[i]["tipo"] in ("numero", "moneda", "porcentaje", "formula")
-    return i not in ("descripcion", "unidad")
+    return i not in ("descripcion", "unidad", "estado_apu")
 
 
 def _decimales(c: dict) -> int:
@@ -62,6 +62,8 @@ def _valor_propio(c: dict, v: Any) -> str:
     tipo = c["tipo"]
     if tipo in ("numero", "moneda", "porcentaje", "formula"):
         sufijo = " %" if tipo == "porcentaje" or (tipo == "formula" and c.get("config", {}).get("formato") == "porcentaje") else ""
+        if not sufijo and c.get("config", {}).get("unidad"):
+            sufijo = " " + c["config"]["unidad"]
         return _num(v, _decimales(c)) + sufijo
     if tipo == "fecha":
         return date.fromisoformat(v).strftime("%d/%m/%Y")
@@ -84,6 +86,9 @@ def _celda(i: str, it: dict, propias: dict) -> str:
     if i in CLAVE_DE_COSTO:  # sin dato queda vacía: nunca un cero inventado
         v = (it.get("costos_parciales" if i in COSTOS_PARCIALES else "costos_unitarios") or {}).get(CLAVE_DE_COSTO[i])
         return "" if v is None else _num(v)
+    if i in OBRA:
+        v = it.get(CAMPO_DE_OBRA[i])
+        return "" if v is None else v if i == "estado_apu" else _num(v)
     if i in ANALISIS:
         v = (it.get("analisis") or {}).get(i)
         return "" if v is None else v if i == "abc" else _num(v) + " %"
@@ -99,17 +104,24 @@ def _total_de(i: str, totales: dict, propias: dict) -> str:
     if i in COSTOS_PARCIALES:
         v = (totales.get("costos") or {}).get(CLAVE_DE_COSTO[i])
         return "" if v is None else _num(v)
+    if i == "parcial_horas_hombre":
+        v = totales.get("horas_hombre")
+        return "" if v is None else _num(v)
     if i == "inc_proyecto":
         v = totales.get("incidencia")
         return "" if v is None else _num(v) + " %"
     c = propias.get(i)
     if c is None or c.get("config", {}).get("total", "ninguno") == "ninguno":
         return ""
-    return _valor_propio(c, (totales.get("extras") or {}).get(c["clave"]))
+    modo, v = c["config"]["total"], (totales.get("extras") or {}).get(c["clave"])
+    if modo == "contar" and isinstance(v, str):
+        return f"Cant. {v}"
+    texto = _valor_propio(c, v)
+    return {"minimo": "Mín. ", "maximo": "Máx. "}.get(modo, "") + texto if texto else ""
 
 
 def _lleva_total(i: str, propias: dict) -> bool:
-    if i in ("total", "inc_proyecto") or i in COSTOS_PARCIALES:
+    if i in ("total", "inc_proyecto", "parcial_horas_hombre") or i in COSTOS_PARCIALES:
         return True
     return i in propias and propias[i].get("config", {}).get("total", "ninguno") != "ninguno"
 
@@ -142,7 +154,7 @@ def exportar_tabla_pdf(proyecto: dict, papel: str = "carta", orientacion: str = 
     est = _estilos(t)
     ctx = contexto_texto(empresa, proyecto, "tabla")
     propias = {PREFIJO_PROPIA + c["clave"]: c for c in proyecto.get("columnas", [])}
-    visibles = [e for e in vista_de_salida(proyecto) if e["visible"]]
+    visibles = [e for e in vista_de_salida(proyecto) if e["visible"] and propias.get(e["id"], {}).get("config", {}).get("exportar", True) is not False]
     ocultar_modulos = bool(proyecto.get("numeracion", {}).get("ocultar_modulos")) and len(proyecto["modulos"]) == 1
 
     def historia_de(ancho: float) -> list:
@@ -198,9 +210,9 @@ def exportar_tabla_pdf(proyecto: dict, papel: str = "carta", orientacion: str = 
                     if t.d.filas_alternas and k % 2 == 1:
                         estilo.append(("BACKGROUND", (0, len(filas) - 1), (-1, len(filas) - 1), t.alterna))
                 if not ocultar_modulos and any(_lleva_total(i, propias) for i in ids):
-                    fila_total(f"Subtotal {m['codigo']}", {"total": m.get("total"), "costos": m.get("totales_costos"), "extras": m.get("totales_extras"), "incidencia": m.get("incidencia")}, t.cabecera_suave)
+                    fila_total(f"Subtotal {m['codigo']}", {"total": m.get("total"), "costos": m.get("totales_costos"), "extras": m.get("totales_extras"), "incidencia": m.get("incidencia"), "horas_hombre": m.get("horas_hombre")}, t.cabecera_suave)
             if any(_lleva_total(i, propias) for i in ids):
-                fila_total("TOTAL GENERAL", {"total": proyecto.get("total"), "costos": proyecto.get("totales_costos"), "extras": proyecto.get("totales_extras"),
+                fila_total("TOTAL GENERAL", {"total": proyecto.get("total"), "horas_hombre": proyecto.get("horas_hombre"), "costos": proyecto.get("totales_costos"), "extras": proyecto.get("totales_extras"),
                                              "incidencia": "100" if proyecto.get("total") and Decimal(proyecto["total"]) > 0 else None}, t.cabecera)
             tabla = Table(filas, colWidths=anchos, repeatRows=1)
             tabla.setStyle(TableStyle(estilo))

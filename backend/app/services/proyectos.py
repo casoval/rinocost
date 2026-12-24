@@ -8,7 +8,7 @@ import copy
 from sqlalchemy import inspect as sa_inspect, select
 from sqlalchemy.orm import Session, object_session, selectinload
 
-from ..costos import obtener_predefinido
+from ..costos import obtener_predefinido, obra
 from ..db.models import (
     Apu, ApuLinea, AlertaImportacion, DatoTecnicoItem, EspecificacionItem, Item, Modulo, PreguntaOmitida, Proyecto, RequisitoRecurso,
 )
@@ -210,7 +210,10 @@ def a_item_out(it: Item) -> ItemOut:
     t = total_item(it)
     res = _resultado_apu(it.apu)
     unitarios, parciales = _costos_de_item(it.cantidad, res, it.modo_precio)
+    hh, hh_parcial = obra.horas_hombre(it)
+    apu_out = _apu_out(it.apu, res)
     return ItemOut(
+        horas_hombre=hh, horas_hombre_parcial=hh_parcial, estado_apu=obra.estado_apu(it, None if apu_out is None else apu_out.estado),
         id=it.id, numero=it.numero, codigo=it.codigo, original=it.original, codigo_interno=it.codigo_interno, descripcion=it.descripcion, unidad=it.unidad,
         unidad_normalizada=it.unidad_normalizada,
         cantidad=None if it.cantidad is None else str(it.cantidad),
@@ -228,7 +231,7 @@ def a_item_out(it: Item) -> ItemOut:
             DatoTecnicoOut(tipo=d.tipo, valor=d.valor, fragmento=d.fragmento, pagina=d.pagina)
             for d in it.datos_tecnicos
         ],
-        apu=_apu_out(it.apu, res), vinculo_confianza=it.vinculo_confianza,
+        apu=apu_out, vinculo_confianza=it.vinculo_confianza,
         vinculo_confirmado=it.vinculo_confirmado, semaforo=semaforo_item(it), origen=it.origen or "b1",
         extras=dict(it.extras or {}), costos_unitarios=unitarios, costos_parciales=parciales,
     )
@@ -329,7 +332,8 @@ def _a_proyecto_out(p: Proyecto) -> ProyectoOut:
             ModuloOut(nombre_original=m.nombre_original, id=m.id, codigo=codigo_de_modulo(conf.modulo, n_mod, m.codigo), nombre=m.nombre, orden=m.orden, items=items,
                       total=_dos(total_m) or "0.00", items_con_precio=con_m,
                       editable=not any(it.bloqueado for it in m.items),
-                      totales_extras=columnas_srv.totales(list(m.items), columnas, calc), totales_costos=_totales_costos(costos_m), incidencia=peso_modulo[n_mod - 1])
+                      totales_extras=columnas_srv.totales(list(m.items), columnas, calc), totales_costos=_totales_costos(costos_m), incidencia=peso_modulo[n_mod - 1],
+                      horas_hombre=obra.sumar_horas(i.horas_hombre_parcial for i in items))
         )
         for k, v in costos_m.items():
             costos_proyecto[k] = costos_proyecto.get(k, Decimal(0)) + v
@@ -352,6 +356,7 @@ def _a_proyecto_out(p: Proyecto) -> ProyectoOut:
         columnas=_a_columnas_out(columnas, usos),
         totales_extras=columnas_srv.totales([it for m in p.modulos for it in m.items], columnas, calc),
         totales_costos=_totales_costos(costos_proyecto),
+        horas_hombre=obra.sumar_horas(m.horas_hombre for m in modulos),
         vista_columnas=[VistaColumnaOut(**e) for e in vista_srv.vista_de(p)],
         **_campos_moneda(p),
     )
@@ -658,6 +663,48 @@ def editar_item(db: Session, item_id: int, cambios: dict) -> Item:
         item.cantidad, item.cantidad_texto = _cantidad(cambios["cantidad"])
     db.commit()
     return item
+
+
+def pegar_en_items(db: Session, proyecto: Proyecto, campo: str, celdas: list[tuple[int, str]], moneda: Optional[str] = None) -> int:
+    """Pega cantidades o precios en varios ítems a la vez (una columna de Excel). Todo o nada: si una no es válida no se guarda ninguna."""
+    if not celdas:
+        raise ValueError("No hay nada que pegar.")
+    if len(celdas) > columnas_srv.MAX_CELDAS_PEGADO:
+        raise ValueError(f"Se pueden pegar hasta {columnas_srv.MAX_CELDAS_PEGADO} celdas a la vez.")
+    items = {it.id: it for m in proyecto.modulos for it in m.items}
+    plan, errores = [], []
+    for item_id, texto in celdas:
+        it = items.get(item_id)
+        if it is None:
+            raise LookupError("Alguna fila ya no existe: actualiza la pantalla y vuelve a pegar.")
+        try:
+            if campo == "cantidad":
+                _solo_manual([it])
+                plan.append((it, _cantidad(texto)))
+                continue
+            if it.modo_precio == "apu":
+                raise ValueError("Su precio se calcula con el APU.")
+            limpio = texto.strip()
+            valor = parse_cantidad(limpio) if limpio else None
+            if limpio and (valor is None or valor < 0):
+                raise ValueError("Precio no válido. Usa solo números, con coma para los decimales.")
+            plan.append((it, None if valor is None else monedas_srv.convertir_entrada(db, proyecto, valor, moneda)))
+        except ValueError as e:
+            errores.append(f"ítem {it.numero}: {e}")
+    if errores:
+        resto = f" … y {len(errores) - 5} más" if len(errores) > 5 else ""
+        raise ValueError("No se pegó nada. " + "; ".join(errores[:5]) + resto)
+    for it, v in plan:
+        if campo == "cantidad":
+            it.cantidad, it.cantidad_texto = v
+        elif v is None:
+            it.precio_unitario, it.modo_precio = None, "pendiente"
+            it.moneda_origen = it.monto_origen = None
+        else:
+            bob, it.moneda_origen, it.monto_origen = v
+            it.precio_unitario, it.modo_precio = _redondear(bob), "directo"
+    db.commit()
+    return len(plan)
 
 
 def fijar_codigo(db: Session, item_id: int, codigo: Optional[str]) -> Item:

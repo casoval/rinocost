@@ -1,6 +1,6 @@
 import './plantillas.css';
 import { useCinta, type GrupoCinta, type IconoCinta } from '../cintaContexto';
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode, useLayoutEffect } from 'react';
 import { type CambioItem, type CambioLineas, api, mensajeDe } from '../api';
 import type { BibliotecaOut, ColumnaOut, ModoRecursos, ProyectoDatos, ProyectoOut, ModeloCostos, RecursoProyectoOut, ValorExtra, VistaColumna } from '../types';
 import { fijarVistaProyecto, importe, ladoDe, monedaDeEntrada, restaurarVistaUsuario, simbolo, vistaActual, vistaDeProyecto } from '../moneda';
@@ -9,8 +9,9 @@ import { cambioDe, useMonedas } from '../monedaContexto';
 import { MonedaProyecto } from './MonedaProyecto';
 import type { SugerenciaCronograma } from '../tiposIa';
 import { CeldaPrecio } from './CeldaPrecio';
+import { cssInmovil, guardarComodidad, leerComodidad, type Comodidad } from '../inmovilizar';
 import { CeldaCalculada } from './CeldaCalculada';
-import { CeldaAnalisis, CeldaCosto, CeldaPeso, CeldaTotal, CeldaTotalCosto } from './CeldaTotal';
+import { CeldaAnalisis, CeldaCosto, CeldaHoras, CeldaObra, CeldaPeso, CeldaTotal, CeldaTotalCosto } from './CeldaTotal';
 import { CeldaExtra } from './CeldaExtra';
 import { EncabezadoColumna, EncabezadoIntegrada, MenuColumnas, VentanaColumna, type DatosColumna } from './ColumnasPropias';
 import { alternarVisible, columnaFiltrable, columnasEnOrden, hayColumnasExtra, moverVisible, mostrarIds, mostrarTodas, moverJunto, pegadas, ponerAncho, repartoDelRotulo, soloVisibles, vistaCompleta, type ColTabla } from '../vistaColumnas';
@@ -144,6 +145,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   const [moduloActivo, setModuloActivo] = useState<number | null>(proyecto.modulos[0]?.id ?? null);
 
   const [ventanaColumna, setVentanaColumna] = useState<ColumnaOut | 'nueva' | null>(null); // crear o editar una columna propia
+  const [insercion, setInsercion] = useState<{ junto_a: string; lado: 'izquierda' | 'derecha' } | null>(null); // dónde va la columna nueva
 
   const [verConjuntos, setVerConjuntos] = useState(false);
   const [verVistas, setVerVistas] = useState(false);
@@ -313,7 +315,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
     if (b && b.nombre.trim()) void mover(() => api.editarModulo(b.id, { nombre: b.nombre.trim() }));
   };
   const campoItem = (it: Item, campo: 'descripcion' | 'unidad' | 'cantidad', largo?: boolean) => (
-    <CeldaEditable largo={largo} etiqueta={{ descripcion: 'Descripción', unidad: 'Unidad', cantidad: 'Cantidad' }[campo]}
+    <CeldaEditable largo={largo} onPegar={campo === 'cantidad' ? (m) => pegarEnColumna(it.id, 'cantidad', m) : undefined} etiqueta={{ descripcion: 'Descripción', unidad: 'Unidad', cantidad: 'Cantidad' }[campo]}
       valor={campo === 'cantidad' ? it.cantidad_texto : it[campo]}
       nuevo={borrador?.id === it.id ? borrador[campo] : undefined}
       onCambiar={(v) => setBorrador((b) => b && { ...b, [campo]: v })} onAceptar={() => aceptarItem(it)} onCancelar={() => setBorrador(null)}
@@ -377,10 +379,12 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   const totalDeModulo = (c: ColTabla, m: ProyectoOut['modulos'][number]) => c.propia
     ? <CeldaTotal key={c.id} c={c.col} valor={m.totales_extras?.[c.col.clave]} clase="total-extra" ayuda={c.col.config.total === 'promedio' ? 'Promedio del módulo' : c.col.config.total === 'suma' ? 'Suma del módulo' : undefined} />
     : c.id === 'inc_proyecto' ? <CeldaPeso key={c.id} titulo={c.def.titulo} valor={m.incidencia} />
+    : c.id === 'parcial_horas_hombre' ? <CeldaHoras key={c.id} titulo={c.def.titulo} valor={m.horas_hombre} />
     : <CeldaTotalCosto key={c.id} c={c} valores={m.totales_costos} ayuda="Suma del módulo, solo con los ítems que tienen un APU completo" />;
   const totalDelProyecto = (c: ColTabla) => c.propia
     ? <CeldaTotal key={c.id} c={c.col} valor={totalesExtras[c.col.clave]} clase="num" />
     : c.id === 'inc_proyecto' ? <CeldaPeso key={c.id} titulo={c.def.titulo} valor={proyecto.modulos.some((m) => m.incidencia != null) ? '100' : null} pie />
+    : c.id === 'parcial_horas_hombre' ? <CeldaHoras key={c.id} titulo={c.def.titulo} valor={proyecto.horas_hombre} pie />
     : <CeldaTotalCosto key={c.id} c={c} valores={totalesCostos} ayuda="Suma de todo el proyecto, solo con los ítems que tienen un APU completo" pie />;
   const pegaDe = (id: string, base = '') => [base, id === 'n' ? 'col-n' : '', id === 'descripcion' ? 'col-desc' : '', izqPega.has(id) ? 'pega' : '', ultimaPega === id ? 'pega-fin' : ''].filter(Boolean).join(' ') || undefined;
   const estiloPega = (id: string) => (izqPega.has(id) ? { left: izqPega.get(id) } : undefined);
@@ -392,7 +396,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   async function guardarColumna(d: DatosColumna) {
     // Si la API rechaza algo, el error sube a la ventana (que sigue abierta) y se muestra allí.
     const nuevo = ventanaColumna === 'nueva' || ventanaColumna === null
-      ? await api.crearColumna(proyecto.id, d)
+      ? await api.crearColumna(proyecto.id, { ...d, ...insercion })
       : await api.editarColumna(ventanaColumna.id, d);
     onActualizar(nuevo);
     setVentanaColumna(null);
@@ -412,6 +416,8 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
       if (nueva !== listaVista) void guardarVista(nueva);
     },
   });
+  const insertarColumna = (junto_a: string, lado: 'izquierda' | 'derecha') => { setInsercion({ junto_a, lado }); setVentanaColumna('nueva'); };
+  const duplicarColumna = (c: ColumnaOut) => ejecutar(async () => onActualizar(await api.duplicarColumna(c.id)));
   const moverColumna = (id: string, direccion: 'izquierda' | 'derecha') => guardarVista(moverVisible(listaVista, id, direccion));
   const borrarColumna = (c: ColumnaOut) =>
     window.confirm(`¿Borrar la columna “${c.titulo}”${c.en_uso ? ` y sus ${c.en_uso} ${c.en_uso === 1 ? 'valor' : 'valores'}` : ''}? No se puede deshacer.`)
@@ -459,6 +465,39 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
       setInfo(`Se pegaron ${celdas.length} ${celdas.length === 1 ? 'celda' : 'celdas'}.${fuera ? ` ${fuera} quedaron fuera de la tabla (no hay más filas o columnas) y no se pegaron.` : ''}`);
     });
   }
+
+  /** Pegado de una columna de Excel sobre Cantidad o Precio: hacia abajo, por las filas que se ven. */
+  function pegarEnColumna(itemId: number, campo: 'cantidad' | 'precio', matriz: string[][]) {
+    if (referencia) { setError('Estás viendo otra moneda solo como referencia: vuelve a la del proyecto para pegar.'); return; }
+    const fila0 = filasVisibles.indexOf(itemId);
+    if (fila0 < 0 || matriz.length === 0) return;
+    const celdas = matriz.flatMap((fila, di) => (filasVisibles[fila0 + di] === undefined ? [] : [{ item_id: filasVisibles[fila0 + di], valor: (fila[0] ?? '').trim() }]));
+    const fuera = matriz.length - celdas.length;
+    const ancha = matriz.some((f) => f.length > 1);
+    void ejecutar(async () => {
+      onActualizar(await enCola(() => api.pegarEnItems(proyecto.id, campo, celdas, monedaDeEntrada())));
+      setBorrador(null);
+      setInfo(`Se pegaron ${celdas.length} ${celdas.length === 1 ? 'celda' : 'celdas'} de ${campo}.${fuera ? ` ${fuera} quedaron fuera de la tabla.` : ''}${ancha ? ' Solo se usó la primera columna de lo copiado.' : ''}`);
+    });
+  }
+
+  // Comodidad de la tabla (de quien mira, en este navegador): columnas inmovilizadas y alto de las filas
+  const [comodidad, setComodidad] = useState(() => leerComodidad(proyecto.id));
+  useEffect(() => setComodidad(leerComodidad(proyecto.id)), [proyecto.id]);
+  const cambiarComodidad = (c: Comodidad) => { setComodidad(c); guardarComodidad(proyecto.id, c); };
+  const tabla = useRef<HTMLTableElement>(null);
+  const [estiloInmovil, setEstiloInmovil] = useState('');
+  useLayoutEffect(() => { // sin dependencias: los anchos cambian con casi cualquier cambio; si el CSS queda igual no se vuelve a pintar
+    const medir = () => {
+      const t = tabla.current;
+      const celdas = Array.from(t?.querySelectorAll<HTMLTableCellElement>(':scope > thead > tr > th') ?? []);
+      const k = celdas.findIndex((th) => th.dataset.columna === comodidad.hasta);
+      setEstiloInmovil(k < 0 ? '' : cssInmovil(celdas.slice(0, k + 1).map((th) => th.offsetWidth), t?.parentElement?.clientWidth ?? 0));
+    };
+    medir();
+    window.addEventListener('resize', medir);
+    return () => window.removeEventListener('resize', medir);
+  });
 
   const modulosBarra: ModuloBarra[] = proyecto.modulos.map((m) => ({
     id: m.id, codigo: m.codigo, nombre: m.nombre, total: m.total, items: m.items.length, conPrecio: m.items_con_precio,
@@ -708,17 +747,19 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                 <button type="button" className="enlace" onClick={() => setVista({ proyecto: proyecto.id, orden: null, filtros: {} })}>Quitar filtros y orden</button>
               </p>
             )}
-            <MenuColumnas todas={todas} ocupado={ocupado} onNueva={() => setVentanaColumna('nueva')} onConjuntos={() => setVerConjuntos(true)} onVistas={() => setVerVistas(true)}
+            <MenuColumnas todas={todas} ocupado={ocupado} comodidad={comodidad} onComodidad={cambiarComodidad} onNueva={() => { setInsercion(null); setVentanaColumna('nueva'); }} onConjuntos={() => setVerConjuntos(true)} onVistas={() => setVerVistas(true)}
                           onAlternar={(id, v) => void alternarColumna(id, v)} onMover={(id, d) => void moverColumna(id, d)}
                           onMostrarTodas={() => void guardarVista(mostrarTodas(listaVista))} onMostrarGrupo={(ids) => void guardarVista(mostrarIds(listaVista, ids))}
                           onRestablecer={() => void guardarVista([])} />
           </div>
+          {estiloInmovil && <style>{estiloInmovil}</style>}
           <div className="tabla-caja tabla-presupuesto">
-            <table className={conExtras || vis.some((c) => !c.propia && c.ancho) ? 'con-extras' : undefined}>
+            <table ref={tabla} className={[conExtras || vis.some((c) => !c.propia && c.ancho) ? 'con-extras' : '', estiloInmovil ? 'tabla-inmovil' : '', `densidad-${comodidad.densidad}`].filter(Boolean).join(' ')}>
               <thead>
                 <tr>
                   {vis.map((c, i) => c.propia ? (
                     <EncabezadoColumna key={c.id} ajustes={ajustesDe(c.id)} columna={c.col} primera={i === 0} ultima={i === vis.length - 1} ocupado={ocupado}
+                                       onDuplicar={() => void duplicarColumna(c.col)} onInsertar={(lado) => insertarColumna(c.id, lado)}
                                        onEditar={() => setVentanaColumna(c.col)} onMover={(d) => void moverColumna(c.id, d)}
                                        onOcultar={() => void alternarColumna(c.id, false)} onBorrar={() => void borrarColumna(c.col)}
                                        orden={ordenVista?.clave === c.col.clave ? ordenVista.dir : null} filtro={filtros[c.col.clave]}
@@ -726,6 +767,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                                        onFiltrar={(f) => { const n = { ...filtros }; if (f) n[c.col.clave] = f; else delete n[c.col.clave]; ponerFiltros(n); }} />
                   ) : (
                     <EncabezadoIntegrada key={c.id} ajustes={ajustesDe(c.id)} ancho={c.ancho} def={c.def} titulo={c.id === 'total' ? `Total (${simbolo()})` : c.def.titulo} primera={i === 0} ultima={i === vis.length - 1} ocupado={ocupado}
+                                         onInsertar={(lado) => insertarColumna(c.id, lado)}
                                          onMover={(d) => void moverColumna(c.id, d)} onOcultar={() => void alternarColumna(c.id, false)}
                                          campo={camposVista[i]} orden={ordenVista?.clave === camposVista[i].clave ? ordenVista.dir : null} filtro={filtros[camposVista[i].clave]}
                                          onOrdenar={(dir) => ponerOrden(dir ? { clave: camposVista[i].clave, dir } : null)}
@@ -901,7 +943,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                                 {it.modo_precio === 'apu' ? (
                                   <span title={it.precio_unitario == null ? 'El APU tiene líneas pendientes' : 'Calculado con el APU'}><Monto v={it.precio_unitario} /></span>
                                 ) : (
-                                  <CeldaPrecio valor={it.precio_unitario} convertir soloLectura={!!referencia} onGuardar={(v) => fijarPrecio(it.id, v)} />
+                                  <CeldaPrecio valor={it.precio_unitario} onPegar={(m) => pegarEnColumna(it.id, 'precio', m)} convertir soloLectura={!!referencia} onGuardar={(v) => fijarPrecio(it.id, v)} />
                                 )}
                               </td>
                               );
@@ -910,6 +952,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                               <td key={c.id} className="num" data-et={`Total (${simbolo()})`} data-col="total"><Monto v={it.total} /></td>
                               );
                             default:
+                              if (c.def.obra) return <CeldaObra key={c.id} def={c.def} item={it} />;
                               return c.def.analisis ? <CeldaAnalisis key={c.id} def={c.def} item={it} /> : <CeldaCosto key={c.id} def={c.def} item={it} />;
                           }
                         };
@@ -948,7 +991,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                   );
                 })}
               </tbody>
-              {vis.some((c) => (c.propia ? c.col.clave in totalesExtras : c.id === 'inc_proyecto' || (c.def.grupo === 'costo_parcial' && Object.keys(totalesCostos).length > 0))) && (
+              {vis.some((c) => (c.propia ? c.col.clave in totalesExtras : c.id === 'inc_proyecto' || c.id === 'parcial_horas_hombre' || (c.def.grupo === 'costo_parcial' && Object.keys(totalesCostos).length > 0))) && (
                 <tfoot>
                   <tr className="pie-extras">
                     {reparto.antes.map(totalDelProyecto)}

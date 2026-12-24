@@ -13,7 +13,7 @@ from ..db.session import get_db
 from ..schemas import (
     CambioItemOut, CambioLineasOut,
     ApuLibreOut, ItemMoverIn, MoverIn, ProyectoDuplicarIn, ItemEditIn, ItemNuevoIn, ItemsDeBibliotecaIn, ModuloEditIn, ModuloIn, ProyectoDatosIn, ProyectoNuevoIn,
-    ColumnaEditIn, ColumnaMoverIn, ColumnaNuevaIn, ExtrasIn, FormulaAyudaOut, FormulaProbarIn, FormulaProbarOut, PegarExtrasIn,
+    ColumnaEditIn, ColumnaMoverIn, ColumnaNuevaIn, ExtrasIn, FormulaAyudaOut, FormulaProbarIn, FormulaProbarOut, PegarExtrasIn, PegarItemsIn,
     AjusteAplicadoOut, AjusteIn, AjusteOut, PlanPdfOut, AgregarDesdeApuIn, AgregarOut, CompletarOut, OmitirIn, PreguntasOut, RespuestaIn, RespuestaOut, AgregarRecursoIn, ApuBusquedaOut, CandidatoOut, RecursoBusquedaOut, CronogramaIn, CronogramaOut, CronogramaPdfIn, ExportarIn, LineaEditIn, LineaNuevaIn, LineaRestablecerIn, PrecioIn, PrecioRecursoIn, ProyectoOut, CodigoSicoesIn, NumeracionIn, LlevarABibliotecaIn, ProyectoResumen, VincularAutoIn,
     VincularAutoOut, VincularIn, VistaColumnaOut, VistaColumnasIn, VistaColumnasOut,
 )
@@ -450,8 +450,15 @@ def _convertir_errores(accion):
 def crear_columna(proyecto_id: int, datos: ColumnaNuevaIn, db: Session = Depends(get_db)):
     """Agrega una columna propia al presupuesto (texto, número, moneda, fecha, casilla, lista…)."""
     proyecto = _o_404(db, proyecto_id)
-    _convertir_errores(lambda: columnas_srv.crear(db, proyecto, datos.titulo, datos.tipo, datos.config))
+    _convertir_errores(lambda: columnas_srv.crear(db, proyecto, datos.titulo, datos.tipo, datos.config, datos.junto_a, datos.lado == "derecha"))
     return srv.a_proyecto_out(proyecto)
+
+
+@router.post("/columnas/{columna_id}/duplicar", response_model=ProyectoOut, status_code=201)
+def duplicar_columna(columna_id: int, db: Session = Depends(get_db)):
+    """Copia la columna con su configuración y sus valores, a la derecha de la original."""
+    proyecto_id = _convertir_errores(lambda: columnas_srv.duplicar(db, columna_id))
+    return srv.a_proyecto_out(db.get(Proyecto, proyecto_id))
 
 
 @router.get("/formulas/ayuda", response_model=FormulaAyudaOut)
@@ -502,6 +509,14 @@ def fijar_extras(item_id: int, datos: ExtrasIn, db: Session = Depends(get_db)):
     """Cambia los valores de las columnas propias de un ítem (también los del B-1: son columnas auxiliares)."""
     item = _convertir_errores(lambda: columnas_srv.fijar_valores(db, item_id, datos.valores, datos.moneda))
     return srv.a_proyecto_out(db.get(Proyecto, item.modulo.proyecto_id))
+
+
+@router.post("/{proyecto_id}/items/pegar", response_model=ProyectoOut)
+def pegar_en_items(proyecto_id: int, datos: PegarItemsIn, db: Session = Depends(get_db)):
+    """Pega cantidades o precios de varios ítems de una vez (desde Excel). Todo o nada."""
+    proyecto = _o_404(db, proyecto_id)
+    _convertir_errores(lambda: srv.pegar_en_items(db, proyecto, datos.campo, [(c.item_id, c.valor) for c in datos.celdas], datos.moneda))
+    return srv.a_proyecto_out(proyecto)
 
 
 @router.post("/{proyecto_id}/extras/pegar", response_model=ProyectoOut)

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 import { BotonRestablecer } from './BotonRestablecer';
 import { nombreMoneda, textoEditable, vistaActual } from '../moneda';
 import { SegundaMoneda } from './Monto';
+import { esPegadoDeCeldas, leerPegado } from '../columnas';
 
 interface Props {
   valor: string | null; // "10.50" tal como lo devuelve la API
@@ -18,12 +19,14 @@ interface Props {
   convertir?: boolean;
   /** Se ve pero no se edita (vista de referencia en otra moneda). */
   soloLectura?: boolean;
+  /** Pegado de varias celdas desde Excel a partir de esta. Sin él, pegar se porta como en cualquier campo. */
+  onPegar?: (matriz: string[][]) => void;
 }
 
 const aTexto = (v: string | null) => (v == null ? '' : v.replace('.', ','));
 
 /** Celda numérica editable: guarda al salir o con Enter; Esc deshace. Coma o punto decimal. */
-export function CeldaPrecio({ valor, onGuardar, etiqueta, grupo = 'precio', ancho, valorBase, onRestablecer, tituloRestablecer, convertir = false, soloLectura = false }: Props) {
+export function CeldaPrecio({ valor, onGuardar, etiqueta, grupo = 'precio', ancho, valorBase, onRestablecer, tituloRestablecer, convertir = false, soloLectura = false, onPegar }: Props) {
   const lado = vistaActual().principal;
   const mostrar = (v: string | null) => (convertir ? textoEditable(v) : aTexto(v));
   const [texto, setTexto] = useState(mostrar(valor));
@@ -71,6 +74,13 @@ export function CeldaPrecio({ valor, onGuardar, etiqueta, grupo = 'precio', anch
       style={ancho ? { width: ancho } : undefined}
       onChange={(e) => setTexto(e.target.value)}
       onBlur={guardar}
+      onPaste={(e) => {
+        const pegado = e.clipboardData.getData('text');
+        if (!onPegar || !esPegadoDeCeldas(pegado)) return;
+        e.preventDefault();
+        setTexto(mostrar(valor)); // lo que hubiera escrito a medias no se guarda por encima de lo pegado
+        onPegar(leerPegado(pegado));
+      }}
       onKeyDown={teclas}
       onFocus={(e) => e.currentTarget.select()}
     />

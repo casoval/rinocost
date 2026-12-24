@@ -6,7 +6,7 @@ import type { ClaveAnalisis, ColumnaOut, CostosItem, ItemOut, VistaColumna } fro
 export const PREFIJO_PROPIA = 'x:';
 export const idDePropia = (c: ColumnaOut) => PREFIJO_PROPIA + c.clave;
 
-export type GrupoColumna = 'presupuesto' | 'analisis' | 'costo_unitario' | 'costo_parcial';
+export type GrupoColumna = 'presupuesto' | 'analisis' | 'obra' | 'costo_unitario' | 'costo_parcial';
 
 export interface Integrada {
   id: string;
@@ -19,6 +19,8 @@ export interface Integrada {
   costo?: { clave: keyof CostosItem; parcial: boolean };
   /** La clave en `analisis` del ítem. Solo las de incidencia y Pareto. */
   analisis?: ClaveAnalisis;
+  /** El campo del ítem. Solo las de obra (horas-hombre y estado del APU). */
+  obra?: 'horas_hombre' | 'horas_hombre_parcial' | 'estado_apu';
 }
 
 const VACIO_DIRECTO = 'Vacío si el ítem no tiene un APU completo.';
@@ -81,6 +83,9 @@ export const CATALOGO: Integrada[] = [
   analisis('inc_proyecto', 'Incidencia en el proyecto', 'Cuánto pesa el total del ítem en todo el proyecto. En la fila del módulo: el peso del módulo.'),
   analisis('inc_acumulada', 'Acumulado (Pareto)', 'Sumando los ítems del más caro al más barato, qué parte del proyecto va cubierta hasta este. Ordena por esta columna para ver el Pareto.'),
   analisis('abc', 'Clase ABC', 'A: los ítems más caros que juntos llegan al 80 % del proyecto. B: los siguientes hasta el 95 %. C: el resto.'),
+  { id: 'horas_hombre', titulo: 'Horas-hombre por unidad', ayuda: 'Suma de la mano de obra del APU por unidad del ítem (una línea en días cuenta 8 horas). Vacía si falta algún dato.', numerica: true, grupo: 'obra', ocultable: true, obra: 'horas_hombre' },
+  { id: 'parcial_horas_hombre', titulo: 'Horas-hombre (parcial)', ayuda: 'Las horas-hombre por unidad por la cantidad del ítem; se suman por módulo y en todo el proyecto.', numerica: true, grupo: 'obra', ocultable: true, obra: 'horas_hombre_parcial' },
+  { id: 'estado_apu', titulo: 'Estado del APU', ayuda: 'Completo, Con pendientes, Sin APU o Precio directo.', numerica: false, grupo: 'obra', ocultable: true, obra: 'estado_apu' },
 ];
 export const INTEGRADAS = new Map(CATALOGO.map((c) => [c.id, c]));
 export const FIJAS = ['n', 'descripcion', 'unidad', 'cantidad', 'precio', 'total'];
@@ -203,7 +208,7 @@ export function pegadas(visibles: ColTabla[]): { izquierda: Map<string, number>;
 // ---- Módulo y pie: cuántas celdas ocupa el rótulo antes de la primera columna con total ----
 
 /** Las columnas que llevan total en la fila del módulo y al pie: las propias numéricas que lo piden y las de costos parciales. */
-export const llevaTotal = (c: ColTabla): boolean => (c.propia ? !!c.col.config.total && c.col.config.total !== 'ninguno' : c.def.grupo === 'costo_parcial' || c.id === 'inc_proyecto');
+export const llevaTotal = (c: ColTabla): boolean => (c.propia ? !!c.col.config.total && c.col.config.total !== 'ninguno' : c.def.grupo === 'costo_parcial' || c.id === 'inc_proyecto' || c.id === 'parcial_horas_hombre');
 
 export interface RepartoRotulo {
   antes: ColTabla[]; // celdas sueltas a la izquierda del rótulo (solo si una columna con total quedó antes de la Descripción)
@@ -231,7 +236,7 @@ export const PREFIJO_VIRTUAL = '@';
 const TIPO_VIRTUAL: Record<string, ColumnaOut['tipo']> = { n: 'numero', descripcion: 'texto', unidad: 'texto', cantidad: 'numero', precio: 'moneda', total: 'moneda' };
 
 export function columnaFiltrable(def: Integrada): ColumnaOut {
-  return { id: -1, clave: PREFIJO_VIRTUAL + def.id, titulo: def.titulo, tipo: def.costo ? 'moneda' : def.analisis ? (def.numerica ? 'numero' : 'texto') : TIPO_VIRTUAL[def.id], orden: 0, config: {}, en_uso: 0 };
+  return { id: -1, clave: PREFIJO_VIRTUAL + def.id, titulo: def.titulo, tipo: def.costo ? 'moneda' : def.analisis || def.obra ? (def.numerica ? 'numero' : 'texto') : TIPO_VIRTUAL[def.id], orden: 0, config: {}, en_uso: 0 };
 }
 
 /** El valor de una columna integrada en un ítem (vacío si no hay dato: así «vacías» y el orden se portan como en las columnas propias). */
@@ -245,6 +250,7 @@ export function valorIntegrada(it: ItemOut, id: string): ValorCelda {
     case 'total': return it.total ?? null;
     default: {
       const def = INTEGRADAS.get(id);
+      if (def?.obra) return it[def.obra] ?? null;
       if (def?.analisis) return it.analisis?.[def.analisis] ?? null;
       const costo = def?.costo;
       if (!costo) return null;
@@ -256,7 +262,7 @@ export function valorIntegrada(it: ItemOut, id: string): ValorCelda {
 // ---- Menú «Columnas»: grupos y buscador ----
 
 export const GRUPOS_MENU: { id: GrupoColumna | 'propias'; titulo: string }[] = [
-  { id: 'presupuesto', titulo: 'Presupuesto' }, { id: 'analisis', titulo: 'Incidencia y Pareto' }, { id: 'costo_unitario', titulo: 'Costos por unidad' },
+  { id: 'presupuesto', titulo: 'Presupuesto' }, { id: 'analisis', titulo: 'Incidencia y Pareto' }, { id: 'obra', titulo: 'Obra' }, { id: 'costo_unitario', titulo: 'Costos por unidad' },
   { id: 'costo_parcial', titulo: 'Costos parciales (× cantidad)' }, { id: 'propias', titulo: 'Mis columnas' },
 ];
 

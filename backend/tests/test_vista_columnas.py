@@ -23,7 +23,7 @@ if HAY:
 FIJAS = ["n", "descripcion", "unidad", "cantidad", "precio", "total"]
 UNIDAD = ["materiales", "mano_obra", "equipo", "costo_directo", "b2_materiales", "b2_mano_obra", "b2_equipo", "gastos_generales", "utilidad", "impuestos"]
 PARCIAL = ["parcial_" + i for i in ("materiales", "mano_obra", "equipo")] + ["parcial_directo"] + ["parcial_" + i for i in UNIDAD[4:]]
-ANALISIS = ["inc_modulo", "inc_proyecto", "inc_acumulada", "abc"]
+ANALISIS = ["inc_modulo", "inc_proyecto", "inc_acumulada", "abc", "horas_hombre", "parcial_horas_hombre", "estado_apu"]  # y las de obra
 
 
 def propia(clave, orden, **config):

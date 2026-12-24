@@ -31,7 +31,11 @@ COSTOS_PARCIALES = ("parcial_materiales", "parcial_mano_obra", "parcial_equipo",
                     "parcial_b2_equipo", "parcial_gastos_generales", "parcial_utilidad", "parcial_impuestos")
 # Incidencia y Pareto (costos/incidencia.py): salen de los totales, no del APU.
 ANALISIS = ("inc_modulo", "inc_proyecto", "inc_acumulada", "abc")
-INTEGRADAS = FIJAS + COSTOS_UNIDAD + COSTOS_PARCIALES + ANALISIS
+# Datos de obra (costos/obra.py)
+OBRA = ("horas_hombre", "parcial_horas_hombre", "estado_apu")
+TITULOS_OBRA = {"horas_hombre": "Horas-hombre por unidad", "parcial_horas_hombre": "Horas-hombre (parcial)", "estado_apu": "Estado del APU"}
+CAMPO_DE_OBRA = {"horas_hombre": "horas_hombre", "parcial_horas_hombre": "horas_hombre_parcial", "estado_apu": "estado_apu"}
+INTEGRADAS = FIJAS + COSTOS_UNIDAD + COSTOS_PARCIALES + ANALISIS + OBRA
 TITULOS_ANALISIS = {"inc_modulo": "Incidencia en el módulo", "inc_proyecto": "Incidencia en el proyecto",
                     "inc_acumulada": "Acumulado (Pareto)", "abc": "Clase ABC"}
 
@@ -191,6 +195,23 @@ def guardar(db: Session, p: Proyecto, entradas: Iterable[dict[str, Any]]) -> lis
     p.vista_columnas = [{"id": e["id"]} if e["id"] in por_id else dict(e) for e in vista]
     db.commit()
     return vista_de(p)
+
+
+def colocar(p: Proyecto, clave: str, junto_a: str, despues: bool) -> None:
+    """Pone la columna propia `clave` al lado de la columna `junto_a` (un id de la vista). Si esa ya no existe, queda donde estaba.
+    No confirma la transacción."""
+    vista = normalizar(p.vista_columnas, p.columnas)
+    nueva = PREFIJO_PROPIA + clave
+    movida = next((e for e in vista if e["id"] == nueva), None)
+    resto = [e for e in vista if e["id"] != nueva]
+    k = next((k for k, e in enumerate(resto) if e["id"] == junto_a), None)
+    if movida is None or k is None:
+        return
+    resto.insert(k + 1 if despues else k, movida)
+    por_id = {id_de_propia(c): c for c in p.columnas}
+    for orden, c in enumerate((por_id[e["id"]] for e in resto if e["id"] in por_id), start=1):
+        c.orden = orden
+    p.vista_columnas = [{"id": e["id"]} if e["id"] in por_id else dict(e) for e in resto]
 
 
 def intercambiar_propias(p: Proyecto, clave_a: str, clave_b: str) -> None:

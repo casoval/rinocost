@@ -16,7 +16,7 @@ describe('vistaCompleta', () => {
     expect(ids(r).slice(0, 6)).toEqual(FIJAS);
     expect(r.filter((e) => e.visible).map((e) => e.id)).toEqual([...FIJAS, 'x:a', 'x:b']);
     expect(ids(r).slice(-2)).toEqual(['x:a', 'x:b']);
-    expect(r).toHaveLength(30 + 2);
+    expect(r).toHaveLength(33 + 2);
   });
 
   it('descarta ids desconocidos y repetidos, y agrega lo que falta', () => {
@@ -147,7 +147,7 @@ describe('el catálogo coincide con el del servidor', () => {
   };
   it.skipIf(!hay)('mismos ids y en el mismo orden', () => {
     const py = readFileSync(ruta, 'utf-8');
-    const servidor = [...lista(py, 'FIJAS'), ...lista(py, 'COSTOS_UNIDAD'), ...lista(py, 'COSTOS_PARCIALES'), ...lista(py, 'ANALISIS')];
+    const servidor = [...lista(py, 'FIJAS'), ...lista(py, 'COSTOS_UNIDAD'), ...lista(py, 'COSTOS_PARCIALES'), ...lista(py, 'ANALISIS'), ...lista(py, 'OBRA')];
     expect(servidor.length).toBeGreaterThan(10);
     expect(CATALOGO.map((c) => c.id)).toEqual(servidor);
   });
@@ -213,7 +213,7 @@ describe('ancho y arrastre de columnas', () => {
 describe('incidencia y menú agrupado', () => {
   const todas = () => columnasEnOrden([], []);
   it('agrupa, y busca sin importar tildes', () => {
-    expect(agrupar(todas()).map((g) => g.id)).toEqual(['presupuesto', 'analisis', 'costo_unitario', 'costo_parcial']);
+    expect(agrupar(todas()).map((g) => g.id)).toEqual(['presupuesto', 'analisis', 'obra', 'costo_unitario', 'costo_parcial']);
     expect(agrupar(todas(), 'numero')).toEqual([]);
     expect(agrupar(todas(), 'INCIDENCIA').flatMap((g) => g.columnas.map((c) => c.id))).toEqual(['inc_modulo', 'inc_proyecto']);
     expect(agrupar(todas(), 'descripcion')[0].columnas[0].id).toBe('descripcion');

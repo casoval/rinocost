@@ -10,7 +10,7 @@ export const NOMBRE_OP: Record<OpRegla, string> = {
 
 export function operadoresDe(c: Pick<ColumnaOut, 'tipo'>): OpRegla[] {
   if (c.tipo === 'casilla') return ['igual'];
-  if (c.tipo === 'texto' || c.tipo === 'texto_largo' || c.tipo === 'lista') return ['igual', 'contiene', 'vacio', 'no_vacio'];
+  if (c.tipo === 'texto' || c.tipo === 'texto_largo' || c.tipo === 'lista' || c.tipo === 'enlace' || c.tipo === 'multiple') return ['igual', 'contiene', 'vacio', 'no_vacio'];
   const numero: OpRegla[] = ['mayor', 'menor', 'igual', 'entre', 'vacio', 'no_vacio'];
   return c.tipo === 'formula' ? [...numero, 'contiene'] : numero;
 }

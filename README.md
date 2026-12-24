@@ -1019,6 +1019,22 @@ que puedan **bajarla completa**; el sistema debe poder retirar una biblioteca. N
 ---
 
 ## 17. Registro de cambios
+**24-dic-2026 — Datos de obra, comodidad de la tabla y tipos de columna nuevos**
+- Columnas «Horas-hombre» (por unidad y parcial, con suma por módulo y proyecto) y «Estado del APU». Las horas salen de la mano de obra del APU; una línea en días cuenta 8 horas.
+- Pegar desde Excel sobre **Precio unitario** (ítems sin APU) y sobre **Cantidad** (al editar un ítem propio). Todo o nada.
+- En «Columnas»: inmovilizar hasta la columna elegida y alto de filas. Se guardan en el navegador de cada persona.
+- Tipos nuevos: **Enlace** (web o correo) y **Selección múltiple**. Sin migración.
+
+**24-dic-2026 — Más opciones en las columnas propias**
+- Desde el menú ⋯ de un encabezado: **duplicar** (con sus valores) e **insertar** una columna a la izquierda o a la derecha.
+- En la ventana de la columna: descripción, unidad (kg, m², h), color del encabezado e «Incluir en Excel y PDF».
+- Totales nuevos: el menor, el mayor y cuántos hay. Sin migración.
+- **Corrección:** en documentos en otra moneda, los totales de las columnas de dinero quedaban en bolivianos.
+
+**24-dic-2026 — Funciones nuevas para fórmulas y autocompletado**
+- Condicionales, puesto y acumulado, redondeo a múltiplos, texto y fechas; sugerencias al escribir. Detalle en «Columnas propias del presupuesto». Sin migración.
+- **Corrección:** en el Excel, `SUMA.PROYECTO` de una columna de porcentaje daba 100 veces menos que en la aplicación; ahora sale con sus valores.
+
 **23-dic-2026 — Incidencia y Pareto, menú de columnas agrupado y vistas guardadas**
 - Cuatro columnas de análisis, menú con grupos y buscador, vistas reutilizables entre proyectos. **Migración 0036.** Detalle en «Vista de columnas».
 
@@ -1499,6 +1515,9 @@ En «Columnas ▾», sobre la tabla, se agregan columnas auxiliares (texto, núm
 * **Filtros y orden:** en el menú «⋯» de cada columna propia. Solo cambian lo que se ve (dentro de cada módulo); no se guardan y los totales incluyen todo.
 * **Colores:** hasta 5 reglas por columna (ventana «Editar columna»); también salen en el Excel como formato condicional.
 * **Conjuntos:** «Columnas ▾ → Conjuntos guardados» guarda las definiciones (sin valores) para usarlas en otros proyectos. Son de cada persona (migración 0030).
+* **Funciones (desde el 24-dic-2026):** condicionales (`SUMAR.SI`, `CONTAR.SI` y `PROMEDIO.SI`, con `.MODULO` o `.PROYECTO`), `SI.CONJUNTO`, `CAMBIAR`, `CONTIENE`, puesto y acumulado (`RANGO`, `ACUMULADO`), `MEDIANA`, `DESVEST`, `TECHO`, `PISO`, `REDONDEAR.MULTIPLO`, texto y fechas. El editor sugiere funciones y columnas mientras se escribe (flechas, Enter o Tab; Esc cierra).
+  * Un criterio escrito puede empezar con `>`, `<`, `>=`, `<=`, `<>` o `=` (`">1000"`); `*` y `?` no son comodines. Una celda vacía no cumple ningún criterio.
+  * En Excel salen como fórmulas vivas, salvo las de fechas y las que suman o comparan una columna entera de porcentaje o casilla (salen con sus valores). `HOY()` usa la hora de Bolivia; `DIAS.LAB` no descuenta feriados.
 
 ### Vista de columnas (por proyecto) y columnas de costos del APU
 

@@ -27,7 +27,7 @@ from ..importers.b1_parser import normalizar_unidad
 from ..matching import preparar
 from ..services.columnas import NUEVAS, SISTEMA
 from ..services.formulas import ErrorFormula, SinTraduccion, a_excel, leer_formula, referencias
-from ..services.vista_columnas import ANALISIS, TITULOS_ANALISIS, CLAVE_DE_COSTO, COSTOS_PARCIALES, FIJAS, INTEGRADAS, PREFIJO_PROPIA, TITULOS_COSTOS, vista_de_salida
+from ..services.vista_columnas import ANALISIS, CAMPO_DE_OBRA, OBRA, TITULOS_OBRA, TITULOS_ANALISIS, CLAVE_DE_COSTO, COSTOS_PARCIALES, FIJAS, INTEGRADAS, PREFIJO_PROPIA, TITULOS_COSTOS, vista_de_salida
 from .letras import numero_a_letras
 from .diseno import FUENTES, DisenoDef, contexto_texto, hex_sin_almohadilla, predefinido, rellenar
 from .papel import CODIGO_EXCEL, validar_excel
@@ -159,6 +159,8 @@ def _hoja_propia(wb: Workbook, p: dict) -> None:
                 arboles[c["clave"]] = None
     # Se escriben las visibles y las (ocultas) que sus fórmulas necesitan para calcular
     incluidas = {i[len(PREFIJO_PROPIA):] for i in (e["id"] for e in vista if e["visible"]) if i.startswith(PREFIJO_PROPIA)}
+    fuera = {c["clave"] for c in todas if c["config"].get("exportar", True) is False}  # «no sale en Excel ni PDF»
+    incluidas -= fuera
     pendientes = [por_clave[k] for k in incluidas]
     while pendientes:
         c = pendientes.pop()
@@ -181,7 +183,7 @@ def _hoja_propia(wb: Workbook, p: dict) -> None:
         i = e["id"]
         propia = i.startswith(PREFIJO_PROPIA)
         if propia and i[len(PREFIJO_PROPIA):] in incluidas:
-            hoja.append({"id": i, "oculta": not e["visible"]})
+            hoja.append({"id": i, "oculta": not e["visible"] or i[len(PREFIJO_PROPIA):] in fuera})
         elif not propia and (e["visible"] or i in fijas_necesarias):
             hoja.append({"id": i, "oculta": not e["visible"], "ancho": e.get("ancho")})
     hoja += [{"id": "aux:" + nombre(v), "oculta": True, "titulo": v} for v in aux]
@@ -240,6 +242,8 @@ def _hoja_propia(wb: Workbook, p: dict) -> None:
             col = letra_sistema[k] if es_variable(k) else letra_de[por_titulo[k]["clave"]]
             if not es_variable(k) and por_titulo[k]["tipo"] == "fecha":
                 raise SinTraduccion("fecha")
+            if not es_variable(k) and por_titulo[k]["tipo"] in ("porcentaje", "casilla"):
+                raise SinTraduccion("el rango guarda 0,4 y «Sí», no lo que ve la aplicación")
             if ambito == "modulo":
                 return f"{col}{rango_modulo[0]}:{col}{rango_modulo[1]}"
             if len(items_con_filas) > 100:
@@ -257,7 +261,7 @@ def _hoja_propia(wb: Workbook, p: dict) -> None:
             return f"{e['titulo']} (por unidad, auxiliar)"
         if i.startswith(PREFIJO_PROPIA):
             return por_clave[i[len(PREFIJO_PROPIA):]]["titulo"]
-        base = _TITULO_FIJA.get(i) or TITULOS_ANALISIS.get(i) or TITULOS_COSTOS[i]
+        base = _TITULO_FIJA.get(i) or TITULOS_ANALISIS.get(i) or TITULOS_OBRA.get(i) or TITULOS_COSTOS[i]
         return f"{base} (auxiliar)" if e["oculta"] else base
 
     _cabecera(ws, 5, [titulo_de(e) for e in hoja])
@@ -274,13 +278,21 @@ def _hoja_propia(wb: Workbook, p: dict) -> None:
             motivo = ("se exportó en otra moneda y las fórmulas trabajan en bolivianos" if otra_moneda
                       else "su fórmula usa algo que Excel no puede calcular (por ejemplo una fecha)")
             ws.cell(5, columna[PREFIJO_PROPIA + c["clave"]]).comment = Comment(f"Esta columna se exportó como valores: {motivo}. Para recalcularla, cámbiala en la aplicación.", "RinoCost")
+    for c in propias_hoja:
+        cabeza = ws.cell(5, columna[PREFIJO_PROPIA + c["clave"]])
+        if c["config"].get("color"):
+            cabeza.fill = PatternFill("solid", fgColor=_RELLENOS[c["config"]["color"]])
+            cabeza.font = Font(bold=True, color="000000")
+        if c["config"].get("descripcion"):
+            previo = f"\n\n{cabeza.comment.text}" if cabeza.comment else ""
+            cabeza.comment = Comment(c["config"]["descripcion"] + previo, "RinoCost")
 
     def con_total(c: dict) -> Optional[int]:
         modo = c["config"].get("total", "ninguno") if c["tipo"] in ("numero", "moneda", "porcentaje", "formula") else "ninguno"
-        return {"suma": 9, "promedio": 1}.get(modo)
+        return {"suma": 9, "promedio": 1, "minimo": 5, "maximo": 4, "contar": 2}.get(modo)
 
     # Las que se suman en el subtotal de cada módulo y en el total: el Total y los costos parciales (los «por unidad» no se suman)
-    con_suma = [e["id"] for e in hoja if e["id"] in ("total", "inc_proyecto") or e["id"] in COSTOS_PARCIALES]
+    con_suma = [e["id"] for e in hoja if e["id"] in ("total", "inc_proyecto", "parcial_horas_hombre") or e["id"] in COSTOS_PARCIALES]
 
     def fila_total(r: int, etiqueta: str, a: int, b: int) -> None:
         ws.cell(r, columna["descripcion"], etiqueta).font = Font(bold=True)
@@ -293,8 +305,13 @@ def _hoja_propia(wb: Workbook, p: dict) -> None:
                 col = letra_de[c["clave"]]
                 total = f"SUBTOTAL({codigo},{col}{a}:{col}{b})"
                 # una columna calculada con un error NO se tapa: Excel muestra el error (igual que la aplicación); en las demás, sin datos queda vacío
-                ws[f"{col}{r}"] = "=" + total if c["tipo"] == "formula" else f'=IFERROR({total},"")'
-                ws[f"{col}{r}"].number_format = _formato_extra(c)
+                if codigo in (4, 5):  # sin ningún número Excel daría 0: la aplicación lo deja vacío
+                    total = f'IF({total}=0,IF(SUBTOTAL(2,{col}{a}:{col}{b})=0,"",0),{total})'
+                elif codigo == 2:  # contar ignora los errores: que no se tapen
+                    suma = f"SUBTOTAL(9,{col}{a}:{col}{b})"
+                    total = f"IF(ISERROR({suma}),{suma},{total})"
+                ws[f"{col}{r}"] = "=" + total if c["tipo"] == "formula" or codigo != 9 and codigo != 1 else f'=IFERROR({total},"")'
+                ws[f"{col}{r}"].number_format = "0" if codigo == 2 else _formato_extra(c)
         for k in range(1, ncol + 1):
             ws.cell(r, k).font = Font(bold=True)
             ws.cell(r, k).fill = PatternFill("solid", fgColor=AZUL_SUAVE)
@@ -327,6 +344,13 @@ def _hoja_propia(wb: Workbook, p: dict) -> None:
             if v is not None:
                 celda_i.value = float(Decimal(v))
             celda_i.number_format = _DINERO
+        elif i in OBRA:
+            v = it.get(CAMPO_DE_OBRA[i])
+            if i == "estado_apu":
+                celda_i.value = v
+            else:
+                celda_i.value = None if v is None else float(Decimal(v))
+                celda_i.number_format = _DINERO
         elif i in ANALISIS:  # lo que calculó la aplicación
             v = (it.get("analisis") or {}).get(i)
             if i == "abc":
@@ -437,6 +461,9 @@ def _colorear(ws, c: dict, letra: str, tramos: list[tuple[int, int]]) -> None:
 def _formato_extra(c: dict) -> str:
     dec = c["config"].get("decimales", 2)
     base = "#,##0" + (("." + "0" * dec) if dec else "")
+    unidad = c["config"].get("unidad", "").replace('"', "")
+    if unidad and c["config"].get("formato") != "porcentaje":
+        base += f'" {unidad}"'
     if c["tipo"] == "formula":
         # el resultado de una fórmula está en PUNTOS (12,5 = 12,5 %), igual que en la app: se muestra con un « %» literal, sin dividir
         return base + '" %"' if c["config"].get("formato") == "porcentaje" else base
@@ -461,6 +488,9 @@ def _celda_extra(celda, c: dict, valor: Any) -> None:
     else:
         celda.value = valor
         celda.alignment = Alignment(wrap_text=True, vertical="top")
+        if tipo == "enlace":
+            celda.hyperlink = valor
+            celda.font = Font(color="0563C1", underline="single")
 
 
 def _hoja_resumen(wb: Workbook, p: dict, rangos: dict[int, tuple[int, int]]) -> None:

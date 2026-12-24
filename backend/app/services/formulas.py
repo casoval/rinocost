@@ -16,13 +16,16 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from decimal import ROUND_DOWN, ROUND_FLOOR, ROUND_HALF_UP, ROUND_UP, Decimal, DivisionByZero, InvalidOperation, Overflow
+from datetime import date, datetime, timedelta, timezone
+from decimal import ROUND_CEILING, ROUND_DOWN, ROUND_FLOOR, ROUND_HALF_UP, ROUND_UP, Decimal, DivisionByZero, InvalidOperation, Overflow
 from typing import Any, Callable, Optional, Union
 
 MAX_LARGO = 500
 MAX_PROFUNDIDAD = 30
 MAX_ARGUMENTOS = 30
 LIMITE = Decimal("1e15")
+MAX_TEXTO = 32767  # lo que admite una celda de Excel
+_BOLIVIA = timezone(timedelta(hours=-4))  # para HOY(): el servidor puede estar en otra hora
 
 # ---- Errores -------------------------------------------------------------------------------------------------------------------------
 
@@ -305,7 +308,8 @@ class Funcion:
     ayuda: str
     ejemplo: str
     excel: Optional[str] = None  # nombre en Excel (en inglés); None = se traduce a mano
-    agregado: Optional[str] = None  # modulo | proyecto: recibe UNA columna entera
+    agregado: Optional[str] = None  # modulo | proyecto: recibe columnas enteras
+    columnas: tuple = (0,)  # en un agregado, qué argumentos son una columna entera (los demás son un valor de la fila)
 
 
 def _lista(*especificaciones: tuple) -> dict[str, Funcion]:
@@ -336,6 +340,32 @@ FUNCIONES: dict[str, Funcion] = _lista(
     ("CONCATENAR", 1, None, "Une textos.", "CONCATENAR([Descripción]; \" - \"; [Estado])", "CONCATENATE"),
     ("LARGO", 1, 1, "Cantidad de caracteres de un texto.", "LARGO([Observaciones])", "LEN"),
     ("MAYUSCULA", 1, 1, "Texto en MAYÚSCULAS.", "MAYUSCULA([Estado])", "UPPER"),
+    ("SI.CONJUNTO", 2, None, "Primer resultado cuya condición se cumple (vacío si ninguna).", "SI.CONJUNTO([Total]>10000; \"Alto\"; [Total]>1000; \"Medio\"; VERDADERO; \"Bajo\")", "IF"),
+    ("CAMBIAR", 3, None, "Según el valor, devuelve un resultado; el último suelto es «si no».", "CAMBIAR([Estado]; \"Comprado\"; 1; \"Pendiente\"; 0; -1)", "IF"),
+    ("CONTIENE", 2, 2, "Verdadero si el texto contiene a otro (sin importar mayúsculas).", "CONTIENE([Descripción]; \"hormig\")", "ISNUMBER"),
+    ("TECHO", 1, 2, "Sube al múltiplo indicado (si no, al entero).", "TECHO([Cantidad]; 5)", "INT"),
+    ("PISO", 1, 2, "Baja al múltiplo indicado (si no, al entero).", "PISO([Cantidad]; 5)", "INT"),
+    ("REDONDEAR.MULTIPLO", 2, 2, "Redondea al múltiplo más cercano.", "REDONDEAR.MULTIPLO([Total]; 10)", "ROUND"),
+    ("PI", 0, 0, "El número π.", "PI()*POTENCIA([Radio]; 2)", "PI"),
+    ("MEDIANA", 1, None, "El valor del medio.", "MEDIANA([A]; [B]; [C])", "MEDIAN"),
+    ("DESVEST", 1, None, "Desviación estándar (muestra).", "DESVEST([A]; [B]; [C])", "STDEV"),
+    ("MINUSCULA", 1, 1, "Texto en minúsculas.", "MINUSCULA([Estado])", "LOWER"),
+    ("NOMPROPIO", 1, 1, "La Primera Letra De Cada Palabra En Mayúscula.", "NOMPROPIO([Descripción])", "PROPER"),
+    ("RECORTAR", 1, 1, "Quita los espacios que sobran.", "RECORTAR([Observaciones])", "TRIM"),
+    ("IZQUIERDA", 1, 2, "Los primeros caracteres.", "IZQUIERDA([Descripción]; 10)", "LEFT"),
+    ("DERECHA", 1, 2, "Los últimos caracteres.", "DERECHA([Observaciones]; 4)", "RIGHT"),
+    ("EXTRAE", 3, 3, "Caracteres desde una posición.", "EXTRAE([Descripción]; 1; 8)", "MID"),
+    ("SUSTITUIR", 3, 3, "Reemplaza un texto por otro.", "SUSTITUIR([Estado]; \"Comprado\"; \"OK\")", "SUBSTITUTE"),
+    ("ENCONTRAR", 2, 3, "Posición de un texto dentro de otro (distingue mayúsculas).", "SI.ERROR(ENCONTRAR(\"H21\"; [Descripción]); 0)", "FIND"),
+    # Fechas: se escriben y devuelven como AAAA-MM-DD. En Excel salen con sus valores ya calculados.
+    ("HOY", 0, 0, "La fecha de hoy (hora de Bolivia).", "DIAS([Entrega]; HOY())"),
+    ("FECHA", 3, 3, "Arma una fecha con año, mes y día.", "FECHA(2026; 12; 31)"),
+    ("DIAS", 2, 2, "Días entre dos fechas (final; inicial).", "DIAS([Entrega]; HOY())"),
+    ("DIAS.LAB", 2, 2, "Días de lunes a viernes entre dos fechas, contando ambas (inicial; final). No descuenta feriados.", "DIAS.LAB([Inicio]; [Entrega])"),
+    ("SUMAR.DIAS", 2, 2, "La fecha que resulta de sumar días.", "SUMAR.DIAS([Pedido]; 15)"),
+    ("AÑO", 1, 1, "El año de una fecha.", "AÑO([Entrega])"),
+    ("MES", 1, 1, "El mes (1 a 12).", "MES([Entrega])"),
+    ("DIA", 1, 1, "El día del mes.", "DIA([Entrega])"),
     # Agregados: reciben UNA columna entera (de todo el módulo del ítem o de todo el proyecto)
     ("SUMA.MODULO", 1, 1, "Suma de una columna en el módulo del ítem.", "[Total]/SUMA.MODULO([Total])*100", None, "modulo"),
     ("SUMA.PROYECTO", 1, 1, "Suma de una columna en todo el proyecto.", "[Total]/SUMA.PROYECTO([Total])*100", None, "proyecto"),
@@ -347,9 +377,56 @@ FUNCIONES: dict[str, Funcion] = _lista(
     ("MIN.PROYECTO", 1, 1, "El menor de una columna en el proyecto.", "[Total]-MIN.PROYECTO([Total])", None, "proyecto"),
     ("CONTAR.MODULO", 1, 1, "Cuántos números tiene una columna en el módulo.", "CONTAR.MODULO([Costo real])", None, "modulo"),
     ("CONTAR.PROYECTO", 1, 1, "Cuántos números tiene una columna en el proyecto.", "CONTAR.PROYECTO([Costo real])", None, "proyecto"),
+    ("SUMAR.SI.MODULO", 3, 3, 'Suma una columna solo donde otra cumple, en el módulo.', 'SUMAR.SI.MODULO([Unidad]; "m3"; [Total])', None, "modulo", (0, 2)),
+    ("CONTAR.SI.MODULO", 2, 2, 'Cuántos ítems de el módulo cumplen.', 'CONTAR.SI.MODULO([Total]; ">1000")', None, "modulo", (0,)),
+    ("PROMEDIO.SI.MODULO", 3, 3, 'Promedio de una columna donde otra cumple, en el módulo.', 'PROMEDIO.SI.MODULO([Unidad]; [Unidad]; [Precio unitario])', None, "modulo", (0, 2)),
+    ("RANGO.MODULO", 1, 1, 'Puesto del ítem en el módulo (1 = el mayor).', 'RANGO.MODULO([Total])', None, "modulo", (0,)),
+    ("ACUMULADO.MODULO", 1, 1, 'Suma desde el primer ítem de el módulo hasta este.', 'ACUMULADO.MODULO([Total])', None, "modulo", (0,)),
+    ("MEDIANA.MODULO", 1, 1, 'El valor del medio de una columna en el módulo.', 'MEDIANA.MODULO([Precio unitario])', None, "modulo", (0,)),
+    ("DESVEST.MODULO", 1, 1, 'Desviación estándar de una columna en el módulo.', 'DESVEST.MODULO([Precio unitario])', None, "modulo", (0,)),
+    ("SUMAR.SI.PROYECTO", 3, 3, 'Suma una columna solo donde otra cumple, en el proyecto.', 'SUMAR.SI.PROYECTO([Unidad]; "m3"; [Total])', None, "proyecto", (0, 2)),
+    ("CONTAR.SI.PROYECTO", 2, 2, 'Cuántos ítems de el proyecto cumplen.', 'CONTAR.SI.PROYECTO([Total]; ">1000")', None, "proyecto", (0,)),
+    ("PROMEDIO.SI.PROYECTO", 3, 3, 'Promedio de una columna donde otra cumple, en el proyecto.', 'PROMEDIO.SI.PROYECTO([Unidad]; [Unidad]; [Precio unitario])', None, "proyecto", (0, 2)),
+    ("RANGO.PROYECTO", 1, 1, 'Puesto del ítem en el proyecto (1 = el mayor).', 'RANGO.PROYECTO([Total])', None, "proyecto", (0,)),
+    ("ACUMULADO.PROYECTO", 1, 1, 'Suma desde el primer ítem de el proyecto hasta este.', 'ACUMULADO.PROYECTO([Total])', None, "proyecto", (0,)),
+    ("MEDIANA.PROYECTO", 1, 1, 'El valor del medio de una columna en el proyecto.', 'MEDIANA.PROYECTO([Precio unitario])', None, "proyecto", (0,)),
+    ("DESVEST.PROYECTO", 1, 1, 'Desviación estándar de una columna en el proyecto.', 'DESVEST.PROYECTO([Precio unitario])', None, "proyecto", (0,)),
 )
 
-_AGREGADOS_BASE = {"SUMA": "SUM", "PROMEDIO": "AVERAGE", "MAX": "MAX", "MIN": "MIN", "CONTAR": "COUNT"}
+_CATEGORIAS = {
+    "Condiciones": "SI SI.ERROR SI.CONJUNTO CAMBIAR Y O NO ESBLANCO ESNUMERO CONTIENE",
+    "Números": "SUMA PROMEDIO MAX MIN CONTAR MEDIANA DESVEST ABS REDONDEAR REDONDEAR.MAS REDONDEAR.MENOS REDONDEAR.MULTIPLO TECHO PISO ENTERO POTENCIA RAIZ RESIDUO PI",
+    "Texto": "CONCATENAR LARGO MAYUSCULA MINUSCULA NOMPROPIO RECORTAR IZQUIERDA DERECHA EXTRAE SUSTITUIR ENCONTRAR",
+    "Fechas": "HOY FECHA DIAS DIAS.LAB SUMAR.DIAS AÑO MES DIA",
+}
+_DE_FECHA = frozenset(_CATEGORIAS["Fechas"].split())
+
+
+def categoria(nombre: str) -> str:
+    """Grupo en el que el editor muestra la función."""
+    f = FUNCIONES[nombre]
+    if f.agregado:
+        return "De todo el módulo" if f.agregado == "modulo" else "De todo el proyecto"
+    return next(c for c, nombres in _CATEGORIAS.items() if nombre in nombres.split())
+
+_AGREGADOS_BASE = {"SUMA": "SUM", "PROMEDIO": "AVERAGE", "MAX": "MAX", "MIN": "MIN", "CONTAR": "COUNT", "MEDIANA": "MEDIAN", "DESVEST": "STDEV"}
+_CONDICIONALES = ("SUMAR.SI", "CONTAR.SI", "PROMEDIO.SI")
+_OPERADOR_CRITERIO = re.compile(r"^(<=|>=|<>|<|>|=)\s*(.*)$", re.S)
+
+
+def _criterio_escrito(nodo: Nodo) -> Optional[tuple[str, Valor]]:
+    """Un criterio escrito en la fórmula que empieza con un operador (">1000", "<>Anulado") → (operador, valor). Si no, None: se
+    compara por igualdad. Solo vale para texto ESCRITO: lo que venga de una celda se compara tal cual (así Excel puede hacer lo mismo)."""
+    if not isinstance(nodo, Texto) or not (m := _OPERADOR_CRITERIO.match(nodo.valor)):
+        return None
+    op, resto = m.group(1), m.group(2).strip()
+    try:
+        v: Valor = Decimal(resto.replace(",", "."))
+        if not v.is_finite():
+            v = resto
+    except InvalidOperation:
+        v = resto
+    return op, v
 
 
 def _revisar_llamadas(nodo: Nodo) -> None:
@@ -364,9 +441,15 @@ def _revisar_llamadas(nodo: Nodo) -> None:
         if n < f.minimo or (f.maximo is not None and n > f.maximo):
             esperado = f"{f.minimo}" if f.maximo == f.minimo else (f"al menos {f.minimo}" if f.maximo is None else f"entre {f.minimo} y {f.maximo}")
             raise ErrorFormula(f"{nodo.nombre} necesita {esperado} {'argumento' if f.minimo == f.maximo == 1 else 'argumentos'} y tiene {n}.", nodo.pos)
-        if f.agregado and not isinstance(nodo.args[0], Ref):
-            raise ErrorFormula(f"{nodo.nombre} trabaja sobre UNA columna entera: escribe solo su nombre entre corchetes, por ejemplo "
-                               f"{nodo.nombre}([Total]).", nodo.pos)
+        if f.agregado and not all(isinstance(nodo.args[i], Ref) for i in f.columnas):
+            cuales = "UNA columna entera" if f.columnas == (0,) else "columnas enteras"
+            raise ErrorFormula(f"{nodo.nombre} trabaja sobre {cuales}: escribe solo el nombre entre corchetes, por ejemplo {f.ejemplo}.", nodo.pos)
+        if nodo.nombre == "SI.CONJUNTO" and n % 2:
+            raise ErrorFormula("SI.CONJUNTO va en parejas: condición; resultado.", nodo.pos)
+        if nodo.nombre.rsplit(".", 1)[0] in _CONDICIONALES:
+            c = _criterio_escrito(nodo.args[1])
+            if c and c[0] not in ("=", "<>") and not isinstance(c[1], Decimal):
+                raise ErrorFormula(f"Con «{c[0]}» el criterio debe ser un número, por ejemplo \"{c[0]}1000\".", nodo.pos)
     for hijo in _hijos(nodo):
         _revisar_llamadas(hijo)
 
@@ -389,9 +472,9 @@ def referencias(nodo: Nodo) -> list[tuple[str, bool]]:
         if isinstance(n, Ref):
             vistas[(n.nombre, agregado)] = None
         elif isinstance(n, Llamada):
-            es_agr = bool(FUNCIONES.get(n.nombre) and FUNCIONES[n.nombre].agregado)
-            for a in n.args:
-                ir(a, es_agr)
+            f = FUNCIONES.get(n.nombre)
+            for i, a in enumerate(n.args):
+                ir(a, bool(f and f.agregado and i in f.columnas))
         else:
             for h in _hijos(n):
                 ir(h)
@@ -424,6 +507,9 @@ class Entorno:
         raise NotImplementedError
 
     def columna(self, nombre: str, ambito: str) -> list[Valor]:  # todos los valores de una columna (ambito: modulo | proyecto)
+        raise NotImplementedError
+
+    def posicion(self, ambito: str) -> int:  # lugar de la fila actual dentro de `columna(…, ambito)`, desde 0
         raise NotImplementedError
 
 
@@ -596,15 +682,22 @@ def _llamada(n: Llamada, e: Entorno) -> Valor:
     nombre, a = n.nombre, n.args
     f = FUNCIONES[nombre]
     if f.agregado:
-        base, ambito = nombre.rsplit(".", 1)[0], f.agregado
-        nums = _numeros(e.columna(a[0].nombre, ambito), estricto=False)  # type: ignore[union-attr]
-        if base == "CONTAR":
-            return Decimal(len(nums))
-        if base == "SUMA":
-            return _comprobar(sum(nums, Decimal(0)))
-        if not nums:
-            return _promedio_vacio() if base == "PROMEDIO" else Decimal(0)
-        return _comprobar({"PROMEDIO": lambda: sum(nums, Decimal(0)) / len(nums), "MAX": lambda: max(nums), "MIN": lambda: min(nums)}[base]())
+        return _agregado(n, f, e)
+    if nombre == "PI":
+        return Decimal("3.14159265358979323846")
+    if nombre == "HOY":
+        return datetime.now(_BOLIVIA).date().isoformat()
+    if nombre == "SI.CONJUNTO":
+        for k in range(0, len(a), 2):
+            if _logico(_ev(a[k], e)):
+                return _ev(a[k + 1], e)
+        return None
+    if nombre == "CAMBIAR":
+        v = _ev(a[0], e)
+        for k in range(1, len(a) - 1, 2):
+            if _comparar("=", v, _ev(a[k], e)):
+                return _ev(a[k + 1], e)
+        return _ev(a[-1], e) if len(a) % 2 == 0 else None
     # funciones de control: no evalúan todos sus argumentos
     if nombre == "SI":
         return _ev(a[1], e) if _logico(_ev(a[0], e)) else (_ev(a[2], e) if len(a) > 2 else None)
@@ -627,6 +720,38 @@ def _llamada(n: Llamada, e: Entorno) -> Valor:
         except _Falla:
             return False
     vals = [_ev(x, e) for x in a]
+    if nombre in _DE_FECHA:
+        return _de_fecha(nombre, vals)
+    if nombre in ("MEDIANA", "DESVEST"):
+        return _estadistica(nombre, _numeros(vals, estricto=True))
+    if nombre == "CONTIENE":
+        return _texto(vals[1]).upper() in _texto(vals[0]).upper()
+    if nombre == "MINUSCULA":
+        return _texto(vals[0]).lower()
+    if nombre == "NOMPROPIO":
+        t = _texto(vals[0]).lower()
+        return "".join(c.upper() if i == 0 or not t[i - 1].isalpha() else c for i, c in enumerate(t))
+    if nombre == "RECORTAR":
+        return " ".join(p for p in _texto(vals[0]).split(" ") if p)
+    if nombre in ("IZQUIERDA", "DERECHA"):
+        t, k = _texto(vals[0]), _entero(vals[1], 0) if len(vals) > 1 else 1
+        return t[:k] if nombre == "IZQUIERDA" else (t[-k:] if k else "")
+    if nombre == "EXTRAE":
+        t, ini, k = _texto(vals[0]), _entero(vals[1], 1), _entero(vals[2], 0)
+        return t[ini - 1:ini - 1 + k]
+    if nombre == "SUSTITUIR":
+        t, viejo, nuevo = (_texto(v) for v in vals)
+        if not viejo:
+            return t
+        if len(t) + t.count(viejo) * len(nuevo) > MAX_TEXTO:
+            _fallar("#VALOR!", "El texto que resulta es demasiado largo.")
+        return t.replace(viejo, nuevo)
+    if nombre == "ENCONTRAR":
+        buscado, t, ini = _texto(vals[0]), _texto(vals[1]), _entero(vals[2], 1) if len(vals) > 2 else 1
+        k = t.find(buscado, ini - 1) if ini - 1 <= len(t) else -1
+        if k < 0:
+            _fallar("#VALOR!", f"«{buscado}» no está en el texto.")
+        return Decimal(k + 1)
     if nombre == "NO":
         return not _logico(vals[0])
     if nombre in ("SUMA", "PROMEDIO", "MAX", "MIN", "CONTAR"):
@@ -653,6 +778,14 @@ def _llamada(n: Llamada, e: Entorno) -> Valor:
         if x < 0:
             _fallar("#NUM!", "No existe la raíz cuadrada de un número negativo.")
         return _comprobar(x.sqrt())
+    if nombre in ("TECHO", "PISO", "REDONDEAR.MULTIPLO"):
+        m = _num(vals[1]) if len(vals) > 1 else Decimal(1)
+        if m == 0:
+            _fallar("#DIV/0!", "El múltiplo no puede ser cero.")
+        if m < 0:
+            _fallar("#NUM!", "El múltiplo debe ser positivo.")
+        modo = {"TECHO": ROUND_CEILING, "PISO": ROUND_FLOOR, "REDONDEAR.MULTIPLO": ROUND_HALF_UP}[nombre]
+        return _comprobar(_redondear_dec(x / m, 9, ROUND_HALF_UP).to_integral_value(rounding=modo) * m)
     y = _num(vals[1])
     if nombre in ("REDONDEAR", "REDONDEAR.MAS", "REDONDEAR.MENOS"):
         if y != y.to_integral_value() or abs(y) > 10:
@@ -666,6 +799,110 @@ def _llamada(n: Llamada, e: Entorno) -> Valor:
             _fallar("#DIV/0!", "División entre cero.")
         return _comprobar(x - y * (x / y).to_integral_value(rounding=ROUND_FLOOR))  # el resto lleva el signo del divisor, como en Excel
     raise AssertionError(nombre)
+
+
+def _entero(v: Valor, minimo: int) -> int:
+    d = _num(v)
+    if d != d.to_integral_value() or d < minimo or d > MAX_TEXTO:
+        _fallar("#VALOR!", f"Aquí va un número entero desde {minimo}.")
+    return int(d)
+
+
+def _fecha(v: Valor) -> date:
+    if isinstance(v, str):
+        try:
+            return date.fromisoformat(v.strip())
+        except ValueError:
+            pass
+    _fallar("#VALOR!", "Aquí va una fecha (AAAA-MM-DD)." if v not in (None, "") else "Falta la fecha.")
+    raise AssertionError
+
+
+def _de_fecha(nombre: str, vals: list[Valor]) -> Valor:
+    for v in vals:
+        if isinstance(v, Err):
+            raise _Falla(v)
+    try:
+        if nombre == "FECHA":
+            anio, mes, dia = (_entero(v, 1) for v in vals)
+            return date(anio, mes, dia).isoformat()
+        if nombre == "SUMAR.DIAS":
+            d, k = _fecha(vals[0]), _num(vals[1])
+            return (d + timedelta(days=int(k))).isoformat()
+        if nombre == "DIAS":
+            return Decimal((_fecha(vals[0]) - _fecha(vals[1])).days)
+        if nombre == "DIAS.LAB":
+            a, b = _fecha(vals[0]), _fecha(vals[1])
+            signo = 1 if a <= b else -1
+            a, b = min(a, b), max(a, b)
+            semanas, resto = divmod((b - a).days + 1, 7)
+            return Decimal(signo * (semanas * 5 + sum((a.weekday() + k) % 7 < 5 for k in range(resto))))
+        d = _fecha(vals[0])
+        return Decimal({"AÑO": d.year, "MES": d.month, "DIA": d.day}[nombre])
+    except (ValueError, OverflowError):
+        _fallar("#NUM!", "Esa fecha no existe.")
+    raise AssertionError
+
+
+def _estadistica(nombre: str, nums: list[Decimal]) -> Decimal:
+    if nombre == "MEDIANA":
+        if not nums:
+            _fallar("#NUM!", "No hay ningún número para sacar la mediana.")
+        o, k = sorted(nums), len(nums) // 2
+        return o[k] if len(o) % 2 else _comprobar((o[k - 1] + o[k]) / 2)
+    if len(nums) < 2:
+        _fallar("#DIV/0!", "La desviación necesita al menos dos números.")
+    media = sum(nums, Decimal(0)) / len(nums)
+    return _comprobar((sum(((x - media) ** 2 for x in nums), Decimal(0)) / (len(nums) - 1)).sqrt())
+
+
+def _cumple(v: Valor, op: str, contra: Valor) -> bool:
+    """¿La celda cumple el criterio? Una celda vacía (o un criterio vacío) no cumple nunca."""
+    if isinstance(v, Err):
+        raise _Falla(v)
+    if v is None or v == "" or contra is None or (contra == "" and op == "="):
+        return False
+    if op not in ("=", "<>") and not isinstance(v, Decimal):
+        return False
+    return _comparar(op, v, contra)
+
+
+def _agregado(n: Llamada, f: Funcion, e: Entorno) -> Valor:
+    base, ambito = n.nombre.rsplit(".", 1)[0], f.agregado
+    valores = e.columna(n.args[0].nombre, ambito)  # type: ignore[union-attr,arg-type]
+    if base in _CONDICIONALES:
+        escrito = _criterio_escrito(n.args[1])
+        op, contra = escrito if escrito else ("=", _ev(n.args[1], e))
+        si = [_cumple(v, op, contra) for v in valores]
+        if base == "CONTAR.SI":
+            return Decimal(sum(si))
+        sumar = e.columna(n.args[2].nombre, ambito)  # type: ignore[union-attr,arg-type]
+        elegidos = [v for v, ok in zip(sumar, si) if ok]
+        if base == "SUMAR.SI":
+            return _comprobar(sum(_numeros(elegidos, estricto=False), Decimal(0)))
+        nums = _numeros(elegidos, estricto=False)
+        if not nums:
+            return _promedio_vacio()
+        return _comprobar(sum(nums, Decimal(0)) / len(nums))
+    if base == "RANGO":
+        propio = valores[e.posicion(ambito)]  # type: ignore[arg-type]
+        if isinstance(propio, Err):
+            raise _Falla(propio)
+        if not isinstance(propio, Decimal):
+            return None
+        return Decimal(1 + sum(x > propio for x in _numeros(valores, estricto=False)))
+    if base == "ACUMULADO":
+        return _comprobar(sum(_numeros(valores[:e.posicion(ambito) + 1], estricto=False), Decimal(0)))  # type: ignore[arg-type]
+    nums = _numeros(valores, estricto=False)
+    if base == "CONTAR":
+        return Decimal(len(nums))
+    if base == "SUMA":
+        return _comprobar(sum(nums, Decimal(0)))
+    if base in ("MEDIANA", "DESVEST"):
+        return _estadistica(base, nums)
+    if not nums:
+        return _promedio_vacio() if base == "PROMEDIO" else Decimal(0)
+    return _comprobar({"PROMEDIO": lambda: sum(nums, Decimal(0)) / len(nums), "MAX": lambda: max(nums), "MIN": lambda: min(nums)}[base]())
 
 
 def _promedio_vacio():
@@ -704,6 +941,7 @@ class SinTraduccion(Exception):
 
 
 _NUMERICAS = {"ABS", "REDONDEAR", "REDONDEAR.MAS", "REDONDEAR.MENOS", "ENTERO", "POTENCIA", "RAIZ", "RESIDUO"}
+_FILA_DE_CELDA = re.compile(r"[A-Z]+(\d+)")
 
 
 def a_excel(nodo: Nodo, celda: Callable[[str, bool, bool], str], rango: Callable[[str, str], str]) -> str:
@@ -737,8 +975,25 @@ def a_excel(nodo: Nodo, celda: Callable[[str, bool, bool], str], rango: Callable
         if isinstance(n, Llamada):
             fn = FUNCIONES[n.nombre]
             if fn.agregado:
-                base = n.nombre.rsplit(".", 1)[0]
-                return f"{_AGREGADOS_BASE[base]}({rango(n.args[0].nombre, fn.agregado)})"
+                return agregado(n, fn)
+            if n.nombre == "SI.CONJUNTO":
+                salida = '""'
+                for k in range(len(n.args) - 2, -1, -2):
+                    salida = f"IF({ir(n.args[k])},{ir(n.args[k + 1], False, resultado)},{salida})"
+                return salida
+            if n.nombre == "CAMBIAR":
+                x = ir(n.args[0])
+                salida = ir(n.args[-1], False, resultado) if len(n.args) % 2 == 0 else '""'
+                for k in range((len(n.args) - 3) // 2 * 2 + 1, 0, -2):
+                    salida = f"IF({x}={ir(n.args[k])},{ir(n.args[k + 1], False, resultado)},{salida})"
+                return salida
+            if n.nombre == "CONTIENE":
+                return f"ISNUMBER(FIND(UPPER({ir(n.args[1])}),UPPER({ir(n.args[0])})))"
+            if n.nombre in ("TECHO", "PISO", "REDONDEAR.MULTIPLO"):
+                x, m = ir(n.args[0], True), ir(n.args[1], True) if len(n.args) > 1 else "1"
+                q = f"ROUND({x}/{m},9)"
+                q = {"TECHO": f"(-INT(-{q}))", "PISO": f"INT({q})", "REDONDEAR.MULTIPLO": f"ROUND({q},0)"}[n.nombre]
+                return f"({q}*{m})"
             if fn.excel is None:
                 raise SinTraduccion(n.nombre)
             if n.nombre == "SI":  # sin «si no»: la aplicación deja vacío; Excel devolvería FALSE
@@ -749,4 +1004,56 @@ def a_excel(nodo: Nodo, celda: Callable[[str, bool, bool], str], rango: Callable
                 return f"IFERROR({ir(n.args[0], False, resultado)},{ir(n.args[1], False, resultado)})"
             return f"{fn.excel}({','.join(ir(a, n.nombre in _NUMERICAS) for a in n.args)})"
         raise AssertionError(n)
+
+    def agregado(n: Llamada, fn: Funcion) -> str:
+        base = n.nombre.rsplit(".", 1)[0]
+        nombre = n.args[0].nombre
+        todo = rango(nombre, fn.agregado)
+        if base in _AGREGADOS_BASE:
+            return f"{_AGREGADOS_BASE[base]}({todo})"
+        partes = todo.split(",")  # un rango por módulo
+        if base == "RANGO":
+            x = celda(nombre, False, False)
+            mayores = "+".join(f"SUMPRODUCT(ISNUMBER({r})*({r}>{x}))" for r in partes)
+            return f'IF(ISNUMBER({x}),1+{mayores},"")'
+        if base == "ACUMULADO":
+            encontrada = _FILA_DE_CELDA.search(celda(nombre, False, False))
+            if not encontrada:
+                raise SinTraduccion(n.nombre)
+            fila = int(encontrada.group(1))
+            hasta = []
+            for r in partes:
+                a, b = r.split(":")
+                col, ini = a.rstrip("0123456789"), int(a.lstrip("ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
+                fin = int(b.lstrip("ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
+                if ini <= fila:
+                    hasta.append(f"{col}{ini}:{col}{min(fin, fila)}")
+            return f"SUM({','.join(hasta)})"
+        # condicionales: con SUMPRODUCT y no con SUMIF, que trata «*» y «?» como comodines y no admite varios rangos
+        escrito = _criterio_escrito(n.args[1])
+        if escrito:
+            op, v = escrito
+            if v == "":
+                raise SinTraduccion("criterio vacío")
+            contra, vacio = (num(v), False) if isinstance(v, Decimal) else (ir(Texto(v)), False)
+        else:
+            op, contra = "=", ir(n.args[1])
+            v = n.args[1].valor if isinstance(n.args[1], (Num, Texto)) else None
+            vacio = isinstance(n.args[1], (Ref, Binario, Llamada, Unario))
+        numerico = isinstance(v, Decimal)
+
+        def condicion(r: str) -> str:
+            c = f"({r}{op}{contra})"
+            if op != "<>" and (numerico or op != "="):
+                c = f"ISNUMBER({r})*{c}"
+            else:
+                c = f'({r}<>"")*{c}'
+            return f'{c}*(({contra})<>"")' if vacio else c
+        contar = "+".join(f"SUMPRODUCT({condicion(r)}*1)" for r in partes)
+        if base == "CONTAR.SI":
+            return f"({contar})"
+        sumas = rango(n.args[2].nombre, fn.agregado).split(",")
+        sumar = "+".join(f"SUMPRODUCT({condicion(r)}*1,{s})" for r, s in zip(partes, sumas))
+        return f"({sumar})" if base == "SUMAR.SI" else f"(({sumar})/({contar}))"
+
     return ir(nodo, False, True)

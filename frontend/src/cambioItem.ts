@@ -40,6 +40,12 @@ export function conIncidencia(modulos: Modulo[]): Modulo[] {
   }));
 }
 
+/** Suma de horas-hombre (textos con 2 decimales); null si no hay ninguna, igual que el servidor. */
+const sumarHoras = (lista: (string | null | undefined)[]): string | null => {
+  const hay = lista.filter((v): v is string => v != null);
+  return hay.length ? texto(hay.reduce((s, v) => s + centavos(v), 0)) : null;
+};
+
 /** Pone en el proyecto lo recién editado y rehace los totales que dependen de ello, sin volver a pedirlo todo. */
 export function aplicarCambioItem(p: ProyectoOut, c: CambioItem | CambioLineas | ProyectoOut): ProyectoOut {
   if (!('parcial' in c)) return c.id === p.id ? c : p; // llegó el proyecto entero (hay columnas fórmula)
@@ -61,7 +67,7 @@ export function aplicarCambioItem(p: ProyectoOut, c: CambioItem | CambioLineas |
     const n = items.filter((i) => i.precio_unitario != null).length;
     total += suma;
     conPrecio += n;
-    return tiene ? { ...m, items, total: texto(suma), items_con_precio: n, totales_costos: sumarCostos(items.map((i) => i.costos_parciales)) } : m;
+    return tiene ? { ...m, items, total: texto(suma), items_con_precio: n, totales_costos: sumarCostos(items.map((i) => i.costos_parciales)), horas_hombre: sumarHoras(items.map((i) => i.horas_hombre_parcial)) } : m;
   });
 
   let resumen = p.resumen_confianza;
@@ -97,5 +103,5 @@ export function aplicarCambioItem(p: ProyectoOut, c: CambioItem | CambioLineas |
     }
   }
 
-  return { ...p, modulos: conIncidencia(modulos), recursos, total: texto(total), items_con_precio: conPrecio, resumen_confianza: resumen, totales_costos: sumarCostos(modulos.map((m) => m.totales_costos)) };
+  return { ...p, modulos: conIncidencia(modulos), recursos, total: texto(total), items_con_precio: conPrecio, resumen_confianza: resumen, totales_costos: sumarCostos(modulos.map((m) => m.totales_costos)), horas_hombre: sumarHoras(modulos.map((m) => m.horas_hombre)) };
 }

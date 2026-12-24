@@ -130,6 +130,9 @@ class ItemOut(BaseModel):
     # (nunca se inventa un número). Los unitarios son por unidad del ítem; los parciales son unitario × cantidad, redondeados a 2 decimales.
     costos_unitarios: Optional[dict[str, str]] = None
     costos_parciales: Optional[dict[str, str]] = None
+    horas_hombre: Optional[str] = None  # por unidad (ver costos/obra.py)
+    horas_hombre_parcial: Optional[str] = None  # × cantidad
+    estado_apu: str = "Sin APU"
     analisis: dict[str, str] = {}  # inc_modulo, inc_proyecto, inc_acumulada (en %) y abc; ver costos/incidencia.py
 
 
@@ -146,13 +149,15 @@ class ColumnaOut(BaseModel):
 
 class ColumnaNuevaIn(BaseModel):
     titulo: str
-    tipo: Literal["texto", "texto_largo", "numero", "moneda", "porcentaje", "fecha", "casilla", "lista", "formula"]
+    tipo: Literal["texto", "texto_largo", "numero", "moneda", "porcentaje", "fecha", "casilla", "lista", "formula", "enlace", "multiple"]
     config: Optional[dict[str, Any]] = None
+    junto_a: Optional[str] = Field(None, max_length=40)  # id de la vista junto a la que se inserta; sin él, al final
+    lado: Literal["izquierda", "derecha"] = "derecha"
 
 
 class ColumnaEditIn(BaseModel):
     titulo: Optional[str] = None
-    tipo: Optional[Literal["texto", "texto_largo", "numero", "moneda", "porcentaje", "fecha", "casilla", "lista", "formula"]] = None
+    tipo: Optional[Literal["texto", "texto_largo", "numero", "moneda", "porcentaje", "fecha", "casilla", "lista", "formula", "enlace", "multiple"]] = None
     config: Optional[dict[str, Any]] = None
 
 
@@ -231,6 +236,17 @@ class PegarExtrasIn(BaseModel):
     moneda: Optional[str] = None  # igual que en ExtrasIn
 
 
+class CeldaDeItemIn(BaseModel):
+    item_id: int
+    valor: str
+
+
+class PegarItemsIn(BaseModel):
+    campo: Literal["cantidad", "precio"]
+    celdas: list[CeldaDeItemIn]
+    moneda: Optional[str] = None  # en la que se escribieron los precios
+
+
 class NumeracionIn(BaseModel):
     modulo: str = "M01"  # ejemplo del primer módulo: M01, M1, 1, Mod-01
     items: Literal["corrido", "por_modulo"] = "corrido"
@@ -249,6 +265,7 @@ class ModuloOut(BaseModel):
     editable: bool = False  # True si ningún ítem viene del B-1: se puede renombrar y borrar
     totales_extras: dict[str, Any] = {}  # total (suma o promedio) de cada columna propia numérica que lo pide
     totales_costos: dict[str, str] = {}  # suma de los costos parciales de sus ítems (materiales, mano_obra, equipo, directo)
+    horas_hombre: Optional[str] = None  # suma de las parciales de sus ítems
     incidencia: Optional[str] = None  # peso del módulo en el total del proyecto, en %
 
 
@@ -293,6 +310,7 @@ class ProyectoOut(BaseModel):
     cuce: Optional[str] = None
     columnas: list[ColumnaOut] = []
     totales_extras: dict[str, Any] = {}  # totales de todo el proyecto, por columna propia
+    horas_hombre: Optional[str] = None  # horas-hombre de todo el proyecto
     totales_costos: dict[str, str] = {}  # suma de los costos parciales de todo el proyecto
     vista_columnas: list[VistaColumnaOut] = []  # todas las columnas de la tabla, en orden, con si se ven o no
     # Moneda del proyecto y su cambio congelado. Todos los montos de este objeto siguen en BOLIVIANOS: la pantalla los convierte con `tc_valor`.

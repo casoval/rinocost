@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { esCalculada, esNumerica, TIPOS_COLUMNA, tipoCompatible } from '../columnas';
-import type { ColumnaOut, ConfigColumna, ReglaColor, TipoColumna, TotalColumna } from '../types';
+import type { ColorRegla, ColumnaOut, ConfigColumna, ReglaColor, TipoColumna, TotalColumna } from '../types';
 import { EditorFormula } from './EditorFormula';
 import { EditorReglas } from './EditorReglas';
 import { FiltroColumna } from './FiltroColumna';
@@ -10,10 +10,11 @@ import { filtroActivo, type Filtro, type Orden } from '../vista';
 import { Ventana } from './Ventana';
 import { useAjusteCabecera, type Ajustes } from './AjusteCabecera';
 import { agrupar, COLUMNAS_ANALISIS, COMPOSICION_B2, COMPOSICION_B2_PARCIAL, soloVisibles, type ColTabla, type Integrada } from '../vistaColumnas';
+import type { Comodidad } from '../inmovilizar';
 import './columnas.css';
 
 export const ANCHO_DEFECTO: Record<TipoColumna, number> = {
-  texto: 160, texto_largo: 260, numero: 110, moneda: 120, porcentaje: 100, fecha: 130, casilla: 90, lista: 150, formula: 130,
+  texto: 160, texto_largo: 260, numero: 110, moneda: 120, porcentaje: 100, fecha: 130, casilla: 90, lista: 150, formula: 130, enlace: 200, multiple: 180,
 };
 export const anchoDe = (c: ColumnaOut) => c.config.ancho ?? ANCHO_DEFECTO[c.tipo];
 
@@ -78,6 +79,8 @@ function MenuFlotante({ ancla, onCerrar, alinear = 'izquierda', children }: {
 // ---- Menú «Columnas» de la barra del presupuesto -------------------------------------------------------------------------------------
 
 interface MenuColumnasProps {
+  comodidad: Comodidad;
+  onComodidad: (c: Comodidad) => void;
   todas: ColTabla[]; // todas las columnas (también las ocultas) en el orden de la tabla
   ocupado: boolean;
   onNueva: () => void;
@@ -93,7 +96,7 @@ interface MenuColumnasProps {
 const tituloDe = (c: ColTabla) => (c.propia ? c.col.titulo : c.def.titulo);
 
 /** Botón «Columnas»: elige cuáles se ven y en qué orden (las del presupuesto, las de costos y las tuyas), y crea una nueva. Vale para este proyecto. */
-export function MenuColumnas({ todas, ocupado, onNueva, onConjuntos, onVistas, onAlternar, onMover, onMostrarTodas, onMostrarGrupo, onRestablecer }: MenuColumnasProps) {
+export function MenuColumnas({ comodidad, onComodidad, todas, ocupado, onNueva, onConjuntos, onVistas, onAlternar, onMover, onMostrarTodas, onMostrarGrupo, onRestablecer }: MenuColumnasProps) {
   const [abierto, setAbierto] = useState(false);
   const boton = useRef<HTMLButtonElement>(null);
   const cerrar = useCallback(() => setAbierto(false), []);
@@ -104,7 +107,7 @@ export function MenuColumnas({ todas, ocupado, onNueva, onConjuntos, onVistas, o
   const grupos = agrupar(todas, busqueda);
   const visibles = soloVisibles(todas);
   const estaAbierto = (g: (typeof grupos)[number]) => !!busqueda.trim()
-    || (plegados[g.id] ?? (g.id === 'presupuesto' || g.id === 'analisis' || g.id === 'propias' || g.columnas.some((c) => c.visible)));
+    || (plegados[g.id] ?? (g.id === 'presupuesto' || g.id === 'analisis' || g.id === 'obra' || g.id === 'propias' || g.columnas.some((c) => c.visible)));
   return (
     <>
       <button ref={boton} type="button" className="boton" aria-haspopup="menu" aria-expanded={abierto}
@@ -164,6 +167,21 @@ export function MenuColumnas({ todas, ocupado, onNueva, onConjuntos, onVistas, o
               ))}
             </>
           )}
+          <div className="menu-comodidad">
+            <label>Fijas hasta
+              <select className="campo" value={comodidad.hasta ?? ''} onChange={(e) => onComodidad({ ...comodidad, hasta: e.target.value || null })}>
+                <option value="">Automático</option>
+                {visibles.map((c) => <option key={c.id} value={c.id}>{tituloDe(c)}</option>)}
+              </select>
+            </label>
+            <label>Alto de filas
+              <select className="campo" value={comodidad.densidad} onChange={(e) => onComodidad({ ...comodidad, densidad: e.target.value as Comodidad['densidad'] })}>
+                <option value="compacta">Compacta</option>
+                <option value="normal">Normal</option>
+                <option value="amplia">Amplia</option>
+              </select>
+            </label>
+          </div>
           <button type="button" role="menuitem" className="menu-opcion menu-nueva" disabled={ocupado} onClick={() => { cerrar(); onVistas(); }}>Vistas guardadas…</button>
           <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado} onClick={() => { cerrar(); onNueva(); }}>＋ Nueva columna…</button>
           <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado} onClick={() => { cerrar(); onConjuntos(); }}>Conjuntos guardados…</button>
@@ -181,6 +199,8 @@ interface EncabezadoProps {
   ultima: boolean;
   ocupado: boolean;
   onEditar: () => void;
+  onDuplicar: () => void;
+  onInsertar: (lado: 'izquierda' | 'derecha') => void;
   onMover: (direccion: 'izquierda' | 'derecha') => void;
   onOcultar: () => void;
   onBorrar: () => void;
@@ -191,17 +211,17 @@ interface EncabezadoProps {
   ajustes: Ajustes;
 }
 
-export function EncabezadoColumna({ columna, primera, ultima, ocupado, onEditar, onMover, onOcultar, onBorrar, orden, filtro, onOrdenar, onFiltrar, ajustes }: EncabezadoProps) {
+export function EncabezadoColumna({ columna, primera, ultima, ocupado, onDuplicar, onInsertar, onEditar, onMover, onOcultar, onBorrar, orden, filtro, onOrdenar, onFiltrar, ajustes }: EncabezadoProps) {
   const [abierto, setAbierto] = useState(false);
   const boton = useRef<HTMLButtonElement>(null);
   const cerrar = useCallback(() => setAbierto(false), []);
   const accion = (f: () => void) => () => { cerrar(); f(); };
   const aj = useAjusteCabecera(ajustes, columna.titulo);
   return (
-    <th {...aj.celda} data-columna={ajustes.id} className={`col-extra${esNumerica(columna.tipo) || esCalculada(columna) ? ' num' : ''} ${aj.claseSoltar}`}
+    <th {...aj.celda} data-columna={ajustes.id} className={`col-extra${esNumerica(columna.tipo) || esCalculada(columna) ? ' num' : ''}${columna.config.color ? ` cab-${columna.config.color}` : ''} ${aj.claseSoltar}`}
         style={aj.estilo(anchoDe(columna))}>
       <div className="col-extra-cab">
-        <span {...aj.asa} className="col-extra-titulo" title={esCalculada(columna) ? `${columna.titulo} = ${columna.config.formula ?? ''}` : columna.titulo}>
+        <span {...aj.asa} className="col-extra-titulo" title={[esCalculada(columna) ? `${columna.titulo} = ${columna.config.formula ?? ''}` : columna.titulo, columna.config.descripcion].filter(Boolean).join('\n')}>
           {esCalculada(columna) && <i className="marca-fx" aria-label="Columna calculada">ƒx</i>}{columna.titulo}
           {orden && <span className="marca-vista" aria-label={orden === 'asc' ? 'Ordenada de menor a mayor' : 'Ordenada de mayor a menor'}> {orden === 'asc' ? '▲' : '▼'}</span>}
           {filtroActivo(filtro) && <span className="marca-vista" aria-label="Filtrada"> ⏷</span>}
@@ -217,6 +237,9 @@ export function EncabezadoColumna({ columna, primera, ultima, ocupado, onEditar,
           <FiltroColumna columna={columna} filtro={filtro} onFiltrar={onFiltrar} />
           <hr />
           <button type="button" role="menuitem" className="menu-opcion" onClick={accion(onEditar)}>{esCalculada(columna) ? 'Editar fórmula…' : 'Editar columna…'}</button>
+          <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado} onClick={accion(onDuplicar)}>Duplicar columna</button>
+          <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado} onClick={accion(() => onInsertar('izquierda'))}>＋ Insertar columna a la izquierda</button>
+          <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado} onClick={accion(() => onInsertar('derecha'))}>＋ Insertar columna a la derecha</button>
           <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado || primera} onClick={accion(() => onMover('izquierda'))}>← Mover a la izquierda</button>
           <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado || ultima} onClick={accion(() => onMover('derecha'))}>Mover a la derecha →</button>
           <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado} onClick={accion(onOcultar)}>Ocultar columna</button>
@@ -238,6 +261,7 @@ interface EncabezadoIntegradaProps {
   ultima: boolean;
   ocupado: boolean;
   onMover: (direccion: 'izquierda' | 'derecha') => void;
+  onInsertar: (lado: 'izquierda' | 'derecha') => void;
   onOcultar: () => void;
   campo: ColumnaOut; // la «columna virtual» con la que se filtra y ordena (vistaColumnas.ts → columnaFiltrable)
   orden: Orden['dir'] | null;
@@ -251,7 +275,7 @@ interface EncabezadoIntegradaProps {
 }
 
 /** Encabezado de una columna que trae la aplicación: lleva un menú para moverla u ocultarla (no se edita ni se borra). */
-export function EncabezadoIntegrada({ def, titulo, primera, ultima, ocupado, onMover, onOcultar, campo, orden, filtro, onOrdenar, onFiltrar, className, style, ancho, ajustes }: EncabezadoIntegradaProps) {
+export function EncabezadoIntegrada({ def, titulo, primera, ultima, ocupado, onInsertar, onMover, onOcultar, campo, orden, filtro, onOrdenar, onFiltrar, className, style, ancho, ajustes }: EncabezadoIntegradaProps) {
   const [abierto, setAbierto] = useState(false);
   const boton = useRef<HTMLButtonElement>(null);
   const cerrar = useCallback(() => setAbierto(false), []);
@@ -280,6 +304,9 @@ export function EncabezadoIntegrada({ def, titulo, primera, ultima, ocupado, onM
           <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado || ultima} onClick={accion(() => onMover('derecha'))}>Mover a la derecha →</button>
           <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado || !def.ocultable} onClick={accion(onOcultar)}>Ocultar columna</button>
           <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado || !ancho} onClick={accion(() => void ajustes.onAncho(null))}>Ancho automático</button>
+          <hr />
+          <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado} onClick={accion(() => onInsertar('izquierda'))}>＋ Insertar columna a la izquierda</button>
+          <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado} onClick={accion(() => onInsertar('derecha'))}>＋ Insertar columna a la derecha</button>
           {!def.ocultable && <p className="menu-nota tenue">Esta columna siempre se ve: ahí están las acciones de cada ítem.</p>}
         </MenuFlotante>
       )}
@@ -313,11 +340,17 @@ export function VentanaColumna({ proyectoId, columnas, inicial, onGuardar, onCer
   const [formato, setFormato] = useState<'numero' | 'moneda' | 'porcentaje'>(inicial?.config.formato ?? 'numero');
   const [formulaValida, setFormulaValida] = useState(inicial?.tipo === 'formula');
   const [reglas, setReglas] = useState<ReglaColor[]>(inicial?.config.reglas ?? []);
+  const [descripcion, setDescripcion] = useState(inicial?.config.descripcion ?? '');
+  const [unidad, setUnidad] = useState(inicial?.config.unidad ?? '');
+  const [color, setColor] = useState<ColorRegla | ''>(inicial?.config.color ?? '');
+  const [exportar, setExportar] = useState(inicial?.config.exportar !== false);
+  const conUnidad = tipo === 'numero' || tipo === 'moneda' || (tipo === 'formula' && formato !== 'porcentaje');
   const [error, setError] = useState('');
   const [guardando, setGuardando] = useState(false);
   const ayuda = TIPOS_COLUMNA.find((t) => t.valor === tipo)?.ayuda ?? '';
   const bloqueaTipo = (t: TipoColumna) => editando && inicial.en_uso > 0 && !tipoCompatible(inicial.tipo, t);
-  const listaVacia = tipo === 'lista' && opciones.split('\n').every((o) => !o.trim());
+  const conOpciones = tipo === 'lista' || tipo === 'multiple';
+  const listaVacia = conOpciones && opciones.split('\n').every((o) => !o.trim());
   const valido = titulo.trim() !== '' && !listaVacia && (tipo !== 'formula' || (formula.trim() !== '' && formulaValida));
 
   function cambiarTipo(nuevo: TipoColumna) {
@@ -329,11 +362,11 @@ export function VentanaColumna({ proyectoId, columnas, inicial, onGuardar, onCer
   async function enviar(e: FormEvent) {
     e.preventDefault();
     if (!valido || guardando) return;
-    const config: ConfigColumna = { ancho: ancho === '' ? ANCHO_DEFECTO[tipo] : ancho };
+    const config: ConfigColumna = { ancho: ancho === '' ? ANCHO_DEFECTO[tipo] : ancho, descripcion, color, exportar, unidad: conUnidad ? unidad : '' };
     if (esNumerica(tipo)) Object.assign(config, { decimales, total });
     if (tipo === 'formula') Object.assign(config, { formula, formato, decimales, total });
     config.reglas = reglas.filter((r) => operadoresDe({ tipo }).includes(r.op)); // [] quita las que había
-    if (tipo === 'lista') config.opciones = opciones.split('\n').map((o) => o.trim()).filter(Boolean);
+    if (conOpciones) config.opciones = opciones.split('\n').map((o) => o.trim()).filter(Boolean);
     try {
       setError('');
       setGuardando(true);
@@ -356,6 +389,9 @@ export function VentanaColumna({ proyectoId, columnas, inicial, onGuardar, onCer
           <option value="ninguno">Sin total</option>
           <option value="suma">Suma</option>
           <option value="promedio">Promedio</option>
+          <option value="minimo">El menor</option>
+          <option value="maximo">El mayor</option>
+          <option value="contar">Cuántos hay</option>
         </select>
       </label>
     </div>
@@ -401,13 +437,29 @@ export function VentanaColumna({ proyectoId, columnas, inicial, onGuardar, onCer
           <p className="mensaje aviso">Al cambiar el tipo se pierde la fórmula de esta columna.</p>
         )}
         {esNumerica(tipo) && camposNumericos}
-        {tipo === 'lista' && (
+        {conOpciones && (
           <label>Opciones (una por línea) *
             <textarea className="campo" rows={5} value={opciones} onChange={(e) => setOpciones(e.target.value)} placeholder={'Pendiente\nCotizado\nComprado'} />
             {editando && <span className="tenue nota">No puedes quitar una opción que algún ítem esté usando.</span>}
           </label>
         )}
         <EditorReglas tipo={tipo} reglas={reglas} onCambiar={setReglas} />
+        <label>Descripción (opcional)
+          <input className="campo" value={descripcion} onChange={(e) => setDescripcion(e.target.value)} maxLength={200} placeholder="Aparece al pasar el mouse sobre el encabezado" />
+        </label>
+        <div className="fila-dos">
+          {conUnidad && (
+            <label>Unidad (opcional)
+              <input className="campo" value={unidad} onChange={(e) => setUnidad(e.target.value)} maxLength={12} placeholder="kg, m², h" />
+            </label>
+          )}
+          <label>Color del encabezado
+            <select className="campo" value={color} onChange={(e) => setColor(e.target.value as ColorRegla | '')}>
+              <option value="">Sin color</option>
+              {(['rojo', 'naranja', 'amarillo', 'verde', 'azul', 'gris'] as const).map((c) => <option key={c} value={c}>{c[0].toUpperCase() + c.slice(1)}</option>)}
+            </select>
+          </label>
+        </div>
         <label>Ancho de la columna
           <select className="campo" value={ancho} onChange={(e) => setAncho(e.target.value === '' ? '' : Number(e.target.value))}>
             <option value="">Según el tipo</option>
@@ -415,6 +467,7 @@ export function VentanaColumna({ proyectoId, columnas, inicial, onGuardar, onCer
             {ANCHOS.map((a) => <option key={a.v} value={a.v}>{a.t}</option>)}
           </select>
         </label>
+        <label className="casilla-exportar"><input type="checkbox" checked={exportar} onChange={(e) => setExportar(e.target.checked)} /> Incluir en Excel y PDF</label>
         {error && <p className="mensaje error" role="alert">{error}</p>}
       </form>
     </Ventana>

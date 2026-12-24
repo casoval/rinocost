@@ -18,7 +18,7 @@ export const valorDe = (it: ItemOut, c: ColumnaOut): ValorCelda =>
 
 export function tipoDeFiltro(c: ColumnaOut): Filtro['tipo'] {
   if (c.tipo === 'lista' || c.tipo === 'casilla') return 'valores';
-  return c.tipo === 'texto' || c.tipo === 'texto_largo' ? 'texto' : 'rango';
+  return ['texto', 'texto_largo', 'enlace', 'multiple'].includes(c.tipo) ? 'texto' : 'rango';
 }
 
 const aNumero = (t: string) => (t.trim() === '' ? NaN : Number(t.trim().replace(',', '.')));
