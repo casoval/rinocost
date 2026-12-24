@@ -33,3 +33,20 @@ export function CeldaTotalCosto({ c, valores, ayuda, pie }: { c: ColTabla; valor
     </td>
   );
 }
+
+const porciento = (v: string) => `${Number(v).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} %`;
+
+/** Incidencia o clase ABC de un ítem. Vacía si el ítem no tiene total. */
+export function CeldaAnalisis({ def, item }: { def: Integrada; item: ItemOut }) {
+  const v = def.analisis ? item.analisis?.[def.analisis] : undefined;
+  return (
+    <td data-et={def.titulo} className={`celda-costo ${def.numerica ? 'num' : 'celda-abc'}`} title={v == null ? 'Este ítem todavía no tiene total.' : undefined}>
+      {v == null ? <span className="tenue">—</span> : def.analisis === 'abc' ? <span className={`clase-abc abc-${v}`}>{v}</span> : porciento(v)}
+    </td>
+  );
+}
+
+/** El peso de un módulo (o el 100 % del proyecto) bajo «Incidencia en el proyecto». */
+export function CeldaPeso({ titulo, valor, pie }: { titulo: string; valor: string | null | undefined; pie?: boolean }) {
+  return <td data-et={titulo} className={pie ? 'num' : 'total-extra'}>{valor == null ? '' : porciento(valor)}</td>;
+}

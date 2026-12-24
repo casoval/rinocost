@@ -33,8 +33,9 @@ class TestLineaParcial(Base_):
         self.assertEqual([c["item"]["id"] for c in d["cambios"]], esperados)
         items = {i["id"]: i for m in entero["modulos"] for i in m["items"]}
         for c in d["cambios"]:
-            # la etiqueta (numeración) no va en la respuesta corta: la pantalla conserva la que tiene
-            self.assertEqual({**c["item"], "etiqueta": None}, {**items[c["item"]["id"]], "etiqueta": None})
+            # la etiqueta (numeración) y la incidencia (depende de TODOS los ítems) no van en la respuesta corta: la pantalla las conserva o rehace
+            sin = {"etiqueta": None, "analisis": None}
+            self.assertEqual({**c["item"], **sin}, {**items[c["item"]["id"]], **sin})
         recursos = {x["clave"]: x for x in entero["recursos"]}
         for x in d["recursos"]:
             self.assertEqual(x, recursos[x["clave"]])

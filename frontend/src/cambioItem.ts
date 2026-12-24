@@ -15,6 +15,31 @@ function sumarCostos(lista: (Partial<CostosItem> | null | undefined)[]): Partial
   return salida;
 }
 
+type Modulo = ProyectoOut['modulos'][number];
+
+/** Incidencia y Pareto de todos los ítems: la misma cuenta que `costos/incidencia.py` del servidor (mitades hacia arriba, con enteros).
+ *  Hay que rehacerla entera: al cambiar un total cambian los porcentajes de todos los demás. */
+export function conIncidencia(modulos: Modulo[]): Modulo[] {
+  const totales = modulos.map((m) => m.items.reduce((s, i) => s + centavos(i.total), 0));
+  const proyecto = totales.reduce((s, t) => s + t, 0);
+  const pct = (parte: number, todo: number) => texto(Number((BigInt(parte) * BigInt(20000) + BigInt(todo)) / (BigInt(2) * BigInt(todo))));
+  const analisis = new Map<number, NonNullable<Modulo['items'][number]['analisis']>>();
+  if (proyecto > 0) {
+    const conTotal = modulos.flatMap((m, k) => m.items.filter((i) => i.total != null).map((i) => ({ id: i.id, t: centavos(i.total), modulo: totales[k] })));
+    for (const x of conTotal) analisis.set(x.id, { ...(x.modulo > 0 ? { inc_modulo: pct(x.t, x.modulo) } : {}), inc_proyecto: pct(x.t, proyecto) });
+    let acumulado = 0;
+    for (const x of [...conTotal].sort((a, b) => b.t - a.t)) { // estable: a igual total, en el orden del presupuesto
+      const antes = acumulado * 100;
+      acumulado += x.t;
+      Object.assign(analisis.get(x.id)!, { inc_acumulada: pct(acumulado, proyecto), abc: antes < 80 * proyecto ? 'A' : antes < 95 * proyecto ? 'B' : 'C' });
+    }
+  }
+  return modulos.map((m, k) => ({
+    ...m, incidencia: proyecto > 0 ? pct(totales[k], proyecto) : null,
+    items: m.items.map((i) => ({ ...i, analisis: analisis.get(i.id) ?? {} })),
+  }));
+}
+
 /** Pone en el proyecto lo recién editado y rehace los totales que dependen de ello, sin volver a pedirlo todo. */
 export function aplicarCambioItem(p: ProyectoOut, c: CambioItem | CambioLineas | ProyectoOut): ProyectoOut {
   if (!('parcial' in c)) return c.id === p.id ? c : p; // llegó el proyecto entero (hay columnas fórmula)
@@ -72,5 +97,5 @@ export function aplicarCambioItem(p: ProyectoOut, c: CambioItem | CambioLineas |
     }
   }
 
-  return { ...p, modulos, recursos, total: texto(total), items_con_precio: conPrecio, resumen_confianza: resumen, totales_costos: sumarCostos(modulos.map((m) => m.totales_costos)) };
+  return { ...p, modulos: conIncidencia(modulos), recursos, total: texto(total), items_con_precio: conPrecio, resumen_confianza: resumen, totales_costos: sumarCostos(modulos.map((m) => m.totales_costos)) };
 }

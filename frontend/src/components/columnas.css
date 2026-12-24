@@ -177,3 +177,22 @@ tfoot td.total-error, tr.modulo td.total-extra.total-error { color:var(--error);
 .conjunto-nuevo .campo { flex:1; min-width:160px; }
 .conjunto { display:flex; gap:8px; align-items:center; border-top:1px solid var(--linea); padding-top:8px; }
 .conjunto > div { flex:1; min-width:0; display:grid; overflow-wrap:anywhere; }
+
+/* Menú «Columnas»: pestañas Elegir / Ordenar y grupos plegables */
+.menu-pestanas { display:flex; gap:6px; padding:4px 8px; }
+.menu-pestanas .boton { flex:1; }
+.menu-pestanas [aria-pressed="true"] { background:var(--plano); color:#fff; border-color:var(--plano); }
+.menu-grupo { all:unset; box-sizing:border-box; display:flex; justify-content:space-between; align-items:center; gap:8px; width:100%; padding:7px 10px; cursor:pointer; font-weight:650; font-size:.85rem; border-radius:5px; }
+.menu-grupo:hover, .menu-grupo:focus-visible { background:var(--plano-suave); }
+.menu-grupo:focus-visible { outline:2px solid var(--plano); outline-offset:-2px; }
+.menu-grupo small { color:var(--tinta-2); font-weight:400; }
+td.celda-abc { text-align:center; }
+.clase-abc { display:inline-block; min-width:1.6em; padding:0 6px; border-radius:999px; font-weight:700; text-align:center; }
+.abc-A { background:rgba(229,72,54,.22); }
+.abc-B { background:rgba(240,200,0,.28); }
+.abc-C { background:rgba(128,128,128,.22); }
+
+/* En el teléfono los menús salen desde abajo, como una hoja: debajo del botón casi no queda pantalla. !important: ganan a la posición calculada. */
+@media (max-width:800px) {
+  .menu-flotante { top:auto !important; left:8px !important; right:8px; bottom:8px; max-width:none; max-height:75vh; z-index:200; }
+}

@@ -130,6 +130,7 @@ class ItemOut(BaseModel):
     # (nunca se inventa un número). Los unitarios son por unidad del ítem; los parciales son unitario × cantidad, redondeados a 2 decimales.
     costos_unitarios: Optional[dict[str, str]] = None
     costos_parciales: Optional[dict[str, str]] = None
+    analisis: dict[str, str] = {}  # inc_modulo, inc_proyecto, inc_acumulada (en %) y abc; ver costos/incidencia.py
 
 
 class ColumnaOut(BaseModel):
@@ -192,7 +193,7 @@ class VistaColumnaIn(BaseModel):
 
 class VistaColumnasIn(BaseModel):
     """El orden de TODAS las columnas (o las que se quieran acomodar). Lista vacía = la vista de siempre en las integradas."""
-    columnas: list[VistaColumnaIn] = Field(default_factory=list, max_length=100)
+    columnas: list[VistaColumnaIn] = Field(default_factory=list, max_length=120)
 
 
 class VistaColumnaOut(BaseModel):
@@ -248,6 +249,7 @@ class ModuloOut(BaseModel):
     editable: bool = False  # True si ningún ítem viene del B-1: se puede renombrar y borrar
     totales_extras: dict[str, Any] = {}  # total (suma o promedio) de cada columna propia numérica que lo pide
     totales_costos: dict[str, str] = {}  # suma de los costos parciales de sus ítems (materiales, mano_obra, equipo, directo)
+    incidencia: Optional[str] = None  # peso del módulo en el total del proyecto, en %
 
 
 class AlertaOut(BaseModel):

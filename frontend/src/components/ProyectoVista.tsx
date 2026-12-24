@@ -10,13 +10,14 @@ import { MonedaProyecto } from './MonedaProyecto';
 import type { SugerenciaCronograma } from '../tiposIa';
 import { CeldaPrecio } from './CeldaPrecio';
 import { CeldaCalculada } from './CeldaCalculada';
-import { CeldaCosto, CeldaTotal, CeldaTotalCosto } from './CeldaTotal';
+import { CeldaAnalisis, CeldaCosto, CeldaPeso, CeldaTotal, CeldaTotalCosto } from './CeldaTotal';
 import { CeldaExtra } from './CeldaExtra';
 import { EncabezadoColumna, EncabezadoIntegrada, MenuColumnas, VentanaColumna, type DatosColumna } from './ColumnasPropias';
-import { alternarVisible, columnaFiltrable, columnasEnOrden, hayColumnasExtra, intercambiar, moverVisible, mostrarIds, mostrarTodas, moverJunto, pegadas, ponerAncho, repartoDelRotulo, soloVisibles, vistaCompleta, type ColTabla } from '../vistaColumnas';
+import { alternarVisible, columnaFiltrable, columnasEnOrden, hayColumnasExtra, moverVisible, mostrarIds, mostrarTodas, moverJunto, pegadas, ponerAncho, repartoDelRotulo, soloVisibles, vistaCompleta, type ColTabla } from '../vistaColumnas';
 import { esCalculada, esMonto, visibles } from '../columnas';
 import { colorDe } from '../reglas';
 import { filtroActivo, ordenar, pasa, type Filtros, type Orden } from '../vista';
+import { VentanaVistas } from './VistasGuardadas';
 import { VentanaConjuntos } from './ConjuntosColumnas';
 import { ModeloProyecto } from './ModeloProyecto';
 import { AjustePresupuesto } from './AjustePresupuesto';
@@ -145,6 +146,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   const [ventanaColumna, setVentanaColumna] = useState<ColumnaOut | 'nueva' | null>(null); // crear o editar una columna propia
 
   const [verConjuntos, setVerConjuntos] = useState(false);
+  const [verVistas, setVerVistas] = useState(false);
   // Filtros y orden por columnas propias: son de la vista, no se guardan.
   const [vista, setVista] = useState<{ proyecto: number; orden: Orden | null; filtros: Filtros }>({ proyecto: proyecto.id, orden: null, filtros: {} });
   const { orden: ordenVista, filtros } = vista.proyecto === proyecto.id ? vista : { orden: null, filtros: {} as Filtros };
@@ -374,9 +376,11 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   const totalesCostos = proyecto.totales_costos ?? {};
   const totalDeModulo = (c: ColTabla, m: ProyectoOut['modulos'][number]) => c.propia
     ? <CeldaTotal key={c.id} c={c.col} valor={m.totales_extras?.[c.col.clave]} clase="total-extra" ayuda={c.col.config.total === 'promedio' ? 'Promedio del módulo' : c.col.config.total === 'suma' ? 'Suma del módulo' : undefined} />
+    : c.id === 'inc_proyecto' ? <CeldaPeso key={c.id} titulo={c.def.titulo} valor={m.incidencia} />
     : <CeldaTotalCosto key={c.id} c={c} valores={m.totales_costos} ayuda="Suma del módulo, solo con los ítems que tienen un APU completo" />;
   const totalDelProyecto = (c: ColTabla) => c.propia
     ? <CeldaTotal key={c.id} c={c.col} valor={totalesExtras[c.col.clave]} clase="num" />
+    : c.id === 'inc_proyecto' ? <CeldaPeso key={c.id} titulo={c.def.titulo} valor={proyecto.modulos.some((m) => m.incidencia != null) ? '100' : null} pie />
     : <CeldaTotalCosto key={c.id} c={c} valores={totalesCostos} ayuda="Suma de todo el proyecto, solo con los ítems que tienen un APU completo" pie />;
   const pegaDe = (id: string, base = '') => [base, id === 'n' ? 'col-n' : '', id === 'descripcion' ? 'col-desc' : '', izqPega.has(id) ? 'pega' : '', ultimaPega === id ? 'pega-fin' : ''].filter(Boolean).join(' ') || undefined;
   const estiloPega = (id: string) => (izqPega.has(id) ? { left: izqPega.get(id) } : undefined);
@@ -704,8 +708,8 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                 <button type="button" className="enlace" onClick={() => setVista({ proyecto: proyecto.id, orden: null, filtros: {} })}>Quitar filtros y orden</button>
               </p>
             )}
-            <MenuColumnas todas={todas} ocupado={ocupado} onNueva={() => setVentanaColumna('nueva')} onConjuntos={() => setVerConjuntos(true)}
-                          onAlternar={(id, v) => void alternarColumna(id, v)} onIntercambiar={(id, d) => void guardarVista(intercambiar(listaVista, id, d))}
+            <MenuColumnas todas={todas} ocupado={ocupado} onNueva={() => setVentanaColumna('nueva')} onConjuntos={() => setVerConjuntos(true)} onVistas={() => setVerVistas(true)}
+                          onAlternar={(id, v) => void alternarColumna(id, v)} onMover={(id, d) => void moverColumna(id, d)}
                           onMostrarTodas={() => void guardarVista(mostrarTodas(listaVista))} onMostrarGrupo={(ids) => void guardarVista(mostrarIds(listaVista, ids))}
                           onRestablecer={() => void guardarVista([])} />
           </div>
@@ -906,7 +910,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                               <td key={c.id} className="num" data-et={`Total (${simbolo()})`} data-col="total"><Monto v={it.total} /></td>
                               );
                             default:
-                              return <CeldaCosto key={c.id} def={c.def} item={it} />;
+                              return c.def.analisis ? <CeldaAnalisis key={c.id} def={c.def} item={it} /> : <CeldaCosto key={c.id} def={c.def} item={it} />;
                           }
                         };
                         return (
@@ -944,7 +948,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                   );
                 })}
               </tbody>
-              {vis.some((c) => (c.propia ? c.col.clave in totalesExtras : c.def.grupo === 'costo_parcial' && Object.keys(totalesCostos).length > 0)) && (
+              {vis.some((c) => (c.propia ? c.col.clave in totalesExtras : c.id === 'inc_proyecto' || (c.def.grupo === 'costo_parcial' && Object.keys(totalesCostos).length > 0))) && (
                 <tfoot>
                   <tr className="pie-extras">
                     {reparto.antes.map(totalDelProyecto)}
@@ -1184,6 +1188,14 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
       {ajustando && (
         <AjustePresupuesto proyecto={proyecto} onCerrar={() => setAjustando(false)} onActualizar={onActualizar}
                            onAplicado={(p, aviso) => { onActualizar(p); setAjustando(false); setError(''); setInfo(aviso); }} />
+      )}
+      {verVistas && (
+        <VentanaVistas proyectoId={proyecto.id} onCerrar={() => setVerVistas(false)}
+                       onAplicada={(r, aviso) => {
+                         const ahora = proyectoActual.current;
+                         if (ahora.id === proyecto.id) onActualizar({ ...ahora, vista_columnas: r.vista_columnas, columnas: r.columnas });
+                         setVerVistas(false); setError(''); setInfo(aviso);
+                       }} />
       )}
       {verConjuntos && (
         <VentanaConjuntos proyectoId={proyecto.id} hayColumnas={columnas.length > 0} onCerrar={() => setVerConjuntos(false)}

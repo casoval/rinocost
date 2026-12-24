@@ -9,7 +9,7 @@ import { operadoresDe } from '../reglas';
 import { filtroActivo, type Filtro, type Orden } from '../vista';
 import { Ventana } from './Ventana';
 import { useAjusteCabecera, type Ajustes } from './AjusteCabecera';
-import { COMPOSICION_B2, COMPOSICION_B2_PARCIAL, type ColTabla, type Integrada } from '../vistaColumnas';
+import { agrupar, COLUMNAS_ANALISIS, COMPOSICION_B2, COMPOSICION_B2_PARCIAL, soloVisibles, type ColTabla, type Integrada } from '../vistaColumnas';
 import './columnas.css';
 
 export const ANCHO_DEFECTO: Record<TipoColumna, number> = {
@@ -48,14 +48,17 @@ function MenuFlotante({ ancla, onCerrar, alinear = 'izquierda', children }: {
     };
     const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape') { onCerrar(); ancla.current?.focus(); } };
     const mover = (e: Event) => { if (!caja.current?.contains(e.target as Node)) onCerrar(); };
+    // Solo si cambia el ANCHO: en el teléfono, al salir el teclado (p. ej. en el buscador) cambia el alto y el menú no debe cerrarse.
+    const anchoInicial = window.innerWidth;
+    const redimensionada = () => { if (window.innerWidth !== anchoInicial) onCerrar(); };
     document.addEventListener('mousedown', fuera);
     document.addEventListener('keydown', tecla);
-    window.addEventListener('resize', onCerrar);
+    window.addEventListener('resize', redimensionada);
     window.addEventListener('scroll', mover, true);
     return () => {
       document.removeEventListener('mousedown', fuera);
       document.removeEventListener('keydown', tecla);
-      window.removeEventListener('resize', onCerrar);
+      window.removeEventListener('resize', redimensionada);
       window.removeEventListener('scroll', mover, true);
     };
   }, [ancla, onCerrar]);
@@ -75,8 +78,9 @@ interface MenuColumnasProps {
   ocupado: boolean;
   onNueva: () => void;
   onConjuntos: () => void;
+  onVistas: () => void;
   onAlternar: (id: string, visible: boolean) => void;
-  onIntercambiar: (id: string, direccion: 'arriba' | 'abajo') => void;
+  onMover: (id: string, direccion: 'izquierda' | 'derecha') => void;
   onMostrarTodas: () => void;
   onMostrarGrupo: (ids: string[]) => void;
   onRestablecer: () => void;
@@ -85,11 +89,18 @@ interface MenuColumnasProps {
 const tituloDe = (c: ColTabla) => (c.propia ? c.col.titulo : c.def.titulo);
 
 /** Botón «Columnas»: elige cuáles se ven y en qué orden (las del presupuesto, las de costos y las tuyas), y crea una nueva. Vale para este proyecto. */
-export function MenuColumnas({ todas, ocupado, onNueva, onConjuntos, onAlternar, onIntercambiar, onMostrarTodas, onMostrarGrupo, onRestablecer }: MenuColumnasProps) {
+export function MenuColumnas({ todas, ocupado, onNueva, onConjuntos, onVistas, onAlternar, onMover, onMostrarTodas, onMostrarGrupo, onRestablecer }: MenuColumnasProps) {
   const [abierto, setAbierto] = useState(false);
   const boton = useRef<HTMLButtonElement>(null);
   const cerrar = useCallback(() => setAbierto(false), []);
   const mostradas = todas.filter((c) => c.visible).length;
+  const [modo, setModo] = useState<'elegir' | 'ordenar'>('elegir');
+  const [busqueda, setBusqueda] = useState('');
+  const [plegados, setPlegados] = useState<Record<string, boolean>>({}); // lo que la persona abrió o cerró a mano
+  const grupos = agrupar(todas, busqueda);
+  const visibles = soloVisibles(todas);
+  const estaAbierto = (g: (typeof grupos)[number]) => !!busqueda.trim()
+    || (plegados[g.id] ?? (g.id === 'presupuesto' || g.id === 'analisis' || g.id === 'propias' || g.columnas.some((c) => c.visible)));
   return (
     <>
       <button ref={boton} type="button" className="boton" aria-haspopup="menu" aria-expanded={abierto}
@@ -99,34 +110,58 @@ export function MenuColumnas({ todas, ocupado, onNueva, onConjuntos, onAlternar,
       </button>
       {abierto && (
         <MenuFlotante ancla={boton} onCerrar={cerrar}>
-          <p className="menu-nota">Marca las que quieres ver y usa ▲ ▼ para ordenarlas. Vale para este proyecto. Tus columnas son auxiliares: no cambian ningún precio ni total, y no salen en el Formulario B-1.</p>
-          <div className="menu-herramientas">
-            <button type="button" role="menuitem" className="boton chico" disabled={ocupado} onClick={onMostrarTodas}>Mostrar todas</button>
-            <button type="button" role="menuitem" className="boton chico" disabled={ocupado} title="Las seis secciones de la hoja B-2, por unidad: materiales, mano de obra, equipo, gastos generales, utilidad e impuestos. Suman el precio unitario."
-                    onClick={() => onMostrarGrupo(COMPOSICION_B2)}>Composición B-2</button>
-            <button type="button" role="menuitem" className="boton chico" disabled={ocupado} title="Las mismas seis secciones multiplicadas por la cantidad de cada ítem, con total por módulo y del proyecto."
-                    onClick={() => onMostrarGrupo(COMPOSICION_B2_PARCIAL)}>B-2 parcial</button>
-            <button type="button" role="menuitem" className="boton chico" disabled={ocupado} title="Las seis de siempre, sin las de costos. Tus columnas no se tocan."
-                    onClick={onRestablecer}>Restablecer</button>
+          <div className="menu-pestanas" role="group" aria-label="Qué hacer con las columnas">
+            <button type="button" className="boton chico" aria-pressed={modo === 'elegir'} onClick={() => setModo('elegir')}>Elegir</button>
+            <button type="button" className="boton chico" aria-pressed={modo === 'ordenar'} onClick={() => setModo('ordenar')}>Ordenar ({visibles.length})</button>
           </div>
-          <hr />
-          {todas.map((c, i) => {
-            const titulo = tituloDe(c);
-            const fija = !c.propia && !c.def.ocultable;
-            return (
-              <div key={c.id} className="menu-columna">
-                <label className="menu-opcion" role="menuitemcheckbox" aria-checked={c.visible} title={c.propia ? 'Columna tuya' : c.def.ayuda}>
-                  <input type="checkbox" checked={c.visible} disabled={ocupado || fija} onChange={(e) => onAlternar(c.id, e.target.checked)} />
-                  <span>{titulo}</span>
-                </label>
-                <span className="menu-flechas">
-                  <button type="button" role="menuitem" aria-label={`Subir ${titulo}`} title="Subir un lugar" disabled={ocupado || i === 0} onClick={() => onIntercambiar(c.id, 'arriba')}>▲</button>
-                  <button type="button" role="menuitem" aria-label={`Bajar ${titulo}`} title="Bajar un lugar" disabled={ocupado || i === todas.length - 1} onClick={() => onIntercambiar(c.id, 'abajo')}>▼</button>
-                </span>
+          {modo === 'elegir' ? (
+            <>
+              <input type="search" className="campo filtro-campo" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar columna" aria-label="Buscar columna" />
+              <div className="menu-herramientas">
+                <button type="button" role="menuitem" className="boton chico" disabled={ocupado} onClick={onMostrarTodas}>Mostrar todas</button>
+                <button type="button" role="menuitem" className="boton chico" disabled={ocupado} title="Las seis secciones de la hoja B-2, por unidad: materiales, mano de obra, equipo, gastos generales, utilidad e impuestos. Suman el precio unitario."
+                        onClick={() => onMostrarGrupo(COMPOSICION_B2)}>Composición B-2</button>
+                <button type="button" role="menuitem" className="boton chico" disabled={ocupado} title="Las mismas seis secciones multiplicadas por la cantidad de cada ítem, con total por módulo y del proyecto."
+                        onClick={() => onMostrarGrupo(COMPOSICION_B2_PARCIAL)}>B-2 parcial</button>
+                <button type="button" role="menuitem" className="boton chico" disabled={ocupado} title="Incidencia en el módulo y en el proyecto, acumulado y clase ABC."
+                        onClick={() => onMostrarGrupo(COLUMNAS_ANALISIS)}>Pareto</button>
+                <button type="button" role="menuitem" className="boton chico" disabled={ocupado} title="Las seis de siempre, sin las demás. Tus columnas no se tocan."
+                        onClick={onRestablecer}>Restablecer</button>
               </div>
-            );
-          })}
-          <button type="button" role="menuitem" className="menu-opcion menu-nueva" disabled={ocupado} onClick={() => { cerrar(); onNueva(); }}>＋ Nueva columna…</button>
+              <hr />
+              {grupos.length === 0 && <p className="menu-nota">Ninguna columna se llama así.</p>}
+              {grupos.map((g) => (
+                <div key={g.id} role="group" aria-label={g.titulo}>
+                  <button type="button" className="menu-grupo" aria-expanded={estaAbierto(g)} onClick={() => setPlegados({ ...plegados, [g.id]: !estaAbierto(g) })}>
+                    <span>{estaAbierto(g) ? '▾' : '▸'} {g.titulo}</span>
+                    <small>{g.columnas.filter((c) => c.visible).length}/{g.columnas.length}</small>
+                  </button>
+                  {estaAbierto(g) && g.columnas.map((c) => (
+                    <label key={c.id} className="menu-opcion" role="menuitemcheckbox" aria-checked={c.visible} title={c.propia ? 'Columna tuya' : c.def.ayuda}>
+                      <input type="checkbox" checked={c.visible} disabled={ocupado || (!c.propia && !c.def.ocultable)} onChange={(e) => onAlternar(c.id, e.target.checked)} />
+                      <span>{tituloDe(c)}</span>
+                    </label>
+                  ))}
+                </div>
+              ))}
+              <p className="menu-nota">Vale para este proyecto. Tus columnas son auxiliares: no cambian ningún precio y no salen en el Formulario B-1.</p>
+            </>
+          ) : (
+            <>
+              <p className="menu-nota">El orden de las columnas que se ven. También puedes arrastrar sus encabezados.</p>
+              {visibles.map((c, i) => (
+                <div key={c.id} className="menu-columna">
+                  <span className="menu-opcion">{tituloDe(c)}</span>
+                  <span className="menu-flechas">
+                    <button type="button" role="menuitem" aria-label={`Subir ${tituloDe(c)}`} title="Subir un lugar" disabled={ocupado || i === 0} onClick={() => onMover(c.id, 'izquierda')}>▲</button>
+                    <button type="button" role="menuitem" aria-label={`Bajar ${tituloDe(c)}`} title="Bajar un lugar" disabled={ocupado || i === visibles.length - 1} onClick={() => onMover(c.id, 'derecha')}>▼</button>
+                  </span>
+                </div>
+              ))}
+            </>
+          )}
+          <button type="button" role="menuitem" className="menu-opcion menu-nueva" disabled={ocupado} onClick={() => { cerrar(); onVistas(); }}>Vistas guardadas…</button>
+          <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado} onClick={() => { cerrar(); onNueva(); }}>＋ Nueva columna…</button>
           <button type="button" role="menuitem" className="menu-opcion" disabled={ocupado} onClick={() => { cerrar(); onConjuntos(); }}>Conjuntos guardados…</button>
         </MenuFlotante>
       )}

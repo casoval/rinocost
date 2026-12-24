@@ -135,6 +135,7 @@ export interface ItemOut {
   /** Costos del APU para las columnas de costos de la tabla; null si el ítem no tiene un APU completo (nunca se inventa un número). */
   costos_unitarios?: CostosItem | null; // por unidad del ítem
   costos_parciales?: CostosItem | null; // por unidad × cantidad (null también si falta la cantidad)
+  analisis?: Partial<Record<ClaveAnalisis, string>>; // incidencia (en %) y clase ABC
 }
 
 /** Valor de una celda de columna propia: texto (también número y fecha ISO, tal como los guarda la API), true (casilla marcada) o ausente. */
@@ -176,6 +177,9 @@ export interface CostosItem {
 }
 
 /** Una columna de la tabla en la vista del proyecto: su id (de las integradas, o «x:<clave>» de una propia) y si se ve. El orden de la lista es el de la tabla. */
+export type ClaveAnalisis = 'inc_modulo' | 'inc_proyecto' | 'inc_acumulada' | 'abc';
+export interface VistaGuardada { id: number; nombre: string }
+
 export interface VistaColumna { id: string; visible: boolean; /** Ancho en px elegido arrastrando el borde; sin él (o null al pedirlo) es automático. */ ancho?: number | null; }
 
 /** Columna propia del presupuesto: auxiliar, no entra en ningún precio ni total. */
@@ -215,6 +219,7 @@ export interface ModuloOut {
   editable: boolean; // ningún ítem viene del B-1: se puede renombrar y borrar
   totales_extras?: Record<string, TotalValor>; // suma o promedio por columna propia numérica o fórmula que lo pide
   totales_costos?: Partial<CostosItem>; // suma de los costos parciales de sus ítems (los que tienen APU completo)
+  incidencia?: string | null; // peso del módulo en el total del proyecto, en %
 }
 
 export interface AlertaOut {

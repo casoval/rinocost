@@ -22,7 +22,7 @@ from .apu import recursos_del_proyecto
 from .bibliotecas import costo_apu
 from . import columnas as columnas_srv
 from . import vista_columnas as vista_srv
-from ..costos import costos_item
+from ..costos import costos_item, incidencia
 from . import formulas as fm
 from . import costos as costos_srv
 from . import monedas as monedas_srv
@@ -309,6 +309,7 @@ def _a_proyecto_out(p: Proyecto) -> ProyectoOut:
     calc = columnas_srv.calcular(p, columnas, variables_item)  # resultados de las columnas fórmula ({} si no hay)
     conf = NumeracionIn(**(p.numeracion or {}))
     costos_proyecto: dict = {}
+    analisis, peso_modulo = incidencia.calcular([[total_item(it) for it in m.items] for m in p.modulos])
     for n_mod, m in enumerate(p.modulos, start=1):
         items, total_m, con_m = [], Decimal("0"), 0
         costos_m: dict = {}
@@ -319,6 +320,7 @@ def _a_proyecto_out(p: Proyecto) -> ProyectoOut:
             if it.precio_unitario is not None:
                 con_m += 1
             salida = a_item_out(it)
+            salida.analisis = analisis[n_mod - 1][n_it - 1]
             salida.etiqueta = f"{n_mod}.{n_it}" if conf.items == "por_modulo" else str(it.numero)
             salida.calculados = {clave: fm.a_json(v) for clave, v in calc.get(it.id, {}).items()}
             costos_item.sumar(costos_m, salida.costos_parciales)
@@ -327,7 +329,7 @@ def _a_proyecto_out(p: Proyecto) -> ProyectoOut:
             ModuloOut(nombre_original=m.nombre_original, id=m.id, codigo=codigo_de_modulo(conf.modulo, n_mod, m.codigo), nombre=m.nombre, orden=m.orden, items=items,
                       total=_dos(total_m) or "0.00", items_con_precio=con_m,
                       editable=not any(it.bloqueado for it in m.items),
-                      totales_extras=columnas_srv.totales(list(m.items), columnas, calc), totales_costos=_totales_costos(costos_m))
+                      totales_extras=columnas_srv.totales(list(m.items), columnas, calc), totales_costos=_totales_costos(costos_m), incidencia=peso_modulo[n_mod - 1])
         )
         for k, v in costos_m.items():
             costos_proyecto[k] = costos_proyecto.get(k, Decimal(0)) + v

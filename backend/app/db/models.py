@@ -432,6 +432,18 @@ class ConjuntoColumnas(Base):
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
 
 
+class VistaGuardada(Base):
+    """Una forma de ver la tabla (columnas visibles, orden y ancho) que la persona guarda para usarla en cualquier proyecto."""
+
+    __tablename__ = "vista_guardada"
+    __table_args__ = (UniqueConstraint("usuario_id", "nombre", name="uq_vista_guardada_usuario_nombre"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"), index=True)
+    nombre: Mapped[str] = mapped_column(String(80))
+    columnas: Mapped[list] = mapped_column(JSON)  # [{id, visible, ancho}] o, las propias, [{titulo, visible, ancho}]
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora)
+
+
 class PerfilEmpresa(Base):
     """Datos de la empresa y del profesional responsable (una fila por persona). Alimentan los encabezados, pies, marca de agua y
     firma de los formularios B-1 y B-2 (PDF y Excel). El logo se guarda aquí mismo (PNG o JPG, hasta 1 MB)."""

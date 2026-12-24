@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ColumnaOut, VistaColumna } from './types';
-import { ANCHO_MAX, ANCHO_MIN, ANCHO_MIN_PROPIA, acotarAncho, moverJunto, ponerAncho,
-  alternarVisible, CATALOGO, COMPOSICION_B2, COMPOSICION_B2_PARCIAL, columnasEnOrden, FIJAS, hayColumnasExtra, intercambiar, llevaTotal, moverVisible, mostrarIds, mostrarTodas, pegadas, repartoDelRotulo, soloVisibles, vistaCompleta,
+import { agrupar, ANCHO_MAX, ANCHO_MIN, ANCHO_MIN_PROPIA, acotarAncho, moverJunto, ponerAncho,
+  alternarVisible, CATALOGO, COMPOSICION_B2, COMPOSICION_B2_PARCIAL, columnasEnOrden, FIJAS, hayColumnasExtra, llevaTotal, moverVisible, mostrarIds, mostrarTodas, pegadas, repartoDelRotulo, soloVisibles, vistaCompleta,
 } from './vistaColumnas';
 
 const col = (clave: string, orden: number, config: ColumnaOut['config'] = {}): ColumnaOut =>
@@ -16,7 +16,7 @@ describe('vistaCompleta', () => {
     expect(ids(r).slice(0, 6)).toEqual(FIJAS);
     expect(r.filter((e) => e.visible).map((e) => e.id)).toEqual([...FIJAS, 'x:a', 'x:b']);
     expect(ids(r).slice(-2)).toEqual(['x:a', 'x:b']);
-    expect(r).toHaveLength(26 + 2);
+    expect(r).toHaveLength(30 + 2);
   });
 
   it('descarta ids desconocidos y repetidos, y agrega lo que falta', () => {
@@ -75,13 +75,6 @@ describe('moverVisible', () => {
 });
 
 describe('intercambiar y mostrarTodas', () => {
-  it('cambia de lugar con la de al lado, ocultas incluidas', () => {
-    const t = v(['a'], ['b', false], ['c']);
-    expect(ids(intercambiar(t, 'a', 'abajo'))).toEqual(['b', 'a', 'c']);
-    expect(ids(intercambiar(t, 'c', 'arriba'))).toEqual(['a', 'c', 'b']);
-    expect(intercambiar(t, 'a', 'arriba')).toBe(t);
-    expect(intercambiar(t, 'c', 'abajo')).toBe(t);
-  });
   it('mostrarTodas no deja ninguna oculta', () => {
     expect(mostrarTodas(v(['a', false], ['b'])).every((e) => e.visible)).toBe(true);
   });
@@ -154,7 +147,7 @@ describe('el catálogo coincide con el del servidor', () => {
   };
   it.skipIf(!hay)('mismos ids y en el mismo orden', () => {
     const py = readFileSync(ruta, 'utf-8');
-    const servidor = [...lista(py, 'FIJAS'), ...lista(py, 'COSTOS_UNIDAD'), ...lista(py, 'COSTOS_PARCIALES')];
+    const servidor = [...lista(py, 'FIJAS'), ...lista(py, 'COSTOS_UNIDAD'), ...lista(py, 'COSTOS_PARCIALES'), ...lista(py, 'ANALISIS')];
     expect(servidor.length).toBeGreaterThan(10);
     expect(CATALOGO.map((c) => c.id)).toEqual(servidor);
   });
@@ -214,5 +207,15 @@ describe('ancho y arrastre de columnas', () => {
     expect(moverJunto(base, 'n', 'unidad', false).slice(0, 3).map((e) => e.id)).toEqual(['descripcion', 'unidad', 'n']);
     expect(moverJunto(base, 'n', 'descripcion', true)).toBe(base);
     expect(moverJunto(base, 'n', 'n', true)).toBe(base);
+  });
+});
+
+describe('incidencia y menú agrupado', () => {
+  const todas = () => columnasEnOrden([], []);
+  it('agrupa, y busca sin importar tildes', () => {
+    expect(agrupar(todas()).map((g) => g.id)).toEqual(['presupuesto', 'analisis', 'costo_unitario', 'costo_parcial']);
+    expect(agrupar(todas(), 'numero')).toEqual([]);
+    expect(agrupar(todas(), 'INCIDENCIA').flatMap((g) => g.columnas.map((c) => c.id))).toEqual(['inc_modulo', 'inc_proyecto']);
+    expect(agrupar(todas(), 'descripcion')[0].columnas[0].id).toBe('descripcion');
   });
 });

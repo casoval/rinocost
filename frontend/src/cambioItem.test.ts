@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aplicarCambioItem } from './cambioItem';
+import { aplicarCambioItem, conIncidencia } from './cambioItem';
 
 const item = (id: number, total: string | null, semaforo: string | null) =>
   ({ id, total, semaforo, precio_unitario: total, descripcion: `i${id}`, unidad: 'm3', etiqueta: `1.${id}` });
@@ -69,5 +69,22 @@ describe('aplicarCambioItem con costos del APU', () => {
     const p = { ...proyecto, modulos: [{ id: 1, total: '0.20', items_con_precio: 2, items: [b2(1, '2.67'), b2(2, '1.00')], totales_costos: {} }] };
     const r = aplicarCambioItem(p as never, { parcial: true, item: { ...b2(1, '2.70'), etiqueta: null } as never, antes_semaforo: 'verde', antes_total: '0.10' }) as unknown as typeof p;
     expect(r.modulos[0].totales_costos).toMatchObject({ b2_mano_obra: '3.70', b2_equipo: '0.20', directo: '3.00' });
+  });
+});
+
+describe('incidencia al editar un ítem', () => {
+  const modulo = (...totales: (string | null)[]) => ({ items: totales.map((total, i) => ({ id: i + 1 + (totales.length === 2 ? 0 : 10), total })) });
+  it('da lo mismo que el servidor (mismas cifras que su prueba)', () => {
+    const r = conIncidencia([modulo('10.00', '80.00'), modulo('6.00', null, '4.00')] as never);
+    expect(r.map((m) => m.incidencia)).toEqual(['90.00', '10.00']);
+    expect(r[0].items[1].analisis).toEqual({ inc_modulo: '88.89', inc_proyecto: '80.00', inc_acumulada: '80.00', abc: 'A' });
+    expect(r[0].items[0].analisis).toMatchObject({ inc_acumulada: '90.00', abc: 'B' });
+    expect(r[1].items[0].analisis).toMatchObject({ inc_acumulada: '96.00', abc: 'B' });
+    expect(r[1].items[2].analisis).toMatchObject({ inc_acumulada: '100.00', abc: 'C' });
+    expect(r[1].items[1].analisis).toEqual({});
+  });
+  it('sin totales no divide por cero', () => {
+    const r = conIncidencia([modulo(null, null)] as never);
+    expect(r[0].incidencia).toBeNull();
   });
 });

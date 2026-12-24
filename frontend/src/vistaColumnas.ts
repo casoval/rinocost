@@ -1,12 +1,12 @@
 /** Vista de columnas de la tabla del presupuesto (sin pantalla): qué columnas hay, en qué orden y cuáles se ven. Es POR PROYECTO.
  *  El servidor (services/vista_columnas.py) es quien guarda y valida; aquí solo se acomoda la lista antes de mandarla y se la lee para dibujar la tabla. */
 import type { ValorCelda } from './reglas';
-import type { ColumnaOut, CostosItem, ItemOut, VistaColumna } from './types';
+import type { ClaveAnalisis, ColumnaOut, CostosItem, ItemOut, VistaColumna } from './types';
 
 export const PREFIJO_PROPIA = 'x:';
 export const idDePropia = (c: ColumnaOut) => PREFIJO_PROPIA + c.clave;
 
-export type GrupoColumna = 'presupuesto' | 'costo_unitario' | 'costo_parcial';
+export type GrupoColumna = 'presupuesto' | 'analisis' | 'costo_unitario' | 'costo_parcial';
 
 export interface Integrada {
   id: string;
@@ -17,6 +17,8 @@ export interface Integrada {
   ocultable: boolean;
   /** De dónde sale su valor: la clave en `costos_unitarios` / `costos_parciales` del ítem. Solo las de costos. */
   costo?: { clave: keyof CostosItem; parcial: boolean };
+  /** La clave en `analisis` del ítem. Solo las de incidencia y Pareto. */
+  analisis?: ClaveAnalisis;
 }
 
 const VACIO_DIRECTO = 'Vacío si el ítem no tiene un APU completo.';
@@ -43,6 +45,9 @@ export const COMPOSICION_B2_PARCIAL = COMPOSICION_B2.map((i) => 'parcial_' + i);
 const costo = (id: string, titulo: string, clave: keyof CostosItem, parcial: boolean): Integrada => ({
   id, titulo, ayuda: AYUDAS[clave] + (parcial ? NOTA_PARCIAL : ''), numerica: true, grupo: parcial ? 'costo_parcial' : 'costo_unitario', ocultable: true, costo: { clave, parcial },
 });
+
+const analisis = (id: ClaveAnalisis, titulo: string, ayuda: string): Integrada => ({ id, titulo, ayuda, numerica: id !== 'abc', grupo: 'analisis', ocultable: true, analisis: id });
+export const COLUMNAS_ANALISIS: ClaveAnalisis[] = ['inc_modulo', 'inc_proyecto', 'inc_acumulada', 'abc'];
 
 /** Las columnas que trae la aplicación, en el orden en que se ofrecen (el mismo del servidor). */
 export const CATALOGO: Integrada[] = [
@@ -72,6 +77,10 @@ export const CATALOGO: Integrada[] = [
   costo('parcial_gastos_generales', 'Gastos generales (parcial)', 'gastos_generales', true),
   costo('parcial_utilidad', 'Utilidad (parcial)', 'utilidad', true),
   costo('parcial_impuestos', 'Impuestos (parcial)', 'impuestos', true),
+  analisis('inc_modulo', 'Incidencia en el módulo', 'Cuánto pesa el total del ítem dentro de su módulo.'),
+  analisis('inc_proyecto', 'Incidencia en el proyecto', 'Cuánto pesa el total del ítem en todo el proyecto. En la fila del módulo: el peso del módulo.'),
+  analisis('inc_acumulada', 'Acumulado (Pareto)', 'Sumando los ítems del más caro al más barato, qué parte del proyecto va cubierta hasta este. Ordena por esta columna para ver el Pareto.'),
+  analisis('abc', 'Clase ABC', 'A: los ítems más caros que juntos llegan al 80 % del proyecto. B: los siguientes hasta el 95 %. C: el resto.'),
 ];
 export const INTEGRADAS = new Map(CATALOGO.map((c) => [c.id, c]));
 export const FIJAS = ['n', 'descripcion', 'unidad', 'cantidad', 'precio', 'total'];
@@ -151,16 +160,6 @@ export function moverVisible(vista: VistaColumna[], id: string, direccion: 'izqu
   return sig;
 }
 
-/** Cambia de lugar con la columna de al lado en la lista completa (para las flechas del menú «Columnas», que muestra también las ocultas). */
-export function intercambiar(vista: VistaColumna[], id: string, direccion: 'arriba' | 'abajo'): VistaColumna[] {
-  const i = vista.findIndex((e) => e.id === id);
-  const j = direccion === 'arriba' ? i - 1 : i + 1;
-  if (i < 0 || j < 0 || j >= vista.length) return vista;
-  const sig = vista.slice();
-  [sig[i], sig[j]] = [sig[j], sig[i]];
-  return sig;
-}
-
 // ---- Ancho y arrastre ----
 
 /** Los mismos límites que el servidor (vista_columnas.py): las propias no bajan de 60. */
@@ -204,7 +203,7 @@ export function pegadas(visibles: ColTabla[]): { izquierda: Map<string, number>;
 // ---- Módulo y pie: cuántas celdas ocupa el rótulo antes de la primera columna con total ----
 
 /** Las columnas que llevan total en la fila del módulo y al pie: las propias numéricas que lo piden y las de costos parciales. */
-export const llevaTotal = (c: ColTabla): boolean => (c.propia ? !!c.col.config.total && c.col.config.total !== 'ninguno' : c.def.grupo === 'costo_parcial');
+export const llevaTotal = (c: ColTabla): boolean => (c.propia ? !!c.col.config.total && c.col.config.total !== 'ninguno' : c.def.grupo === 'costo_parcial' || c.id === 'inc_proyecto');
 
 export interface RepartoRotulo {
   antes: ColTabla[]; // celdas sueltas a la izquierda del rótulo (solo si una columna con total quedó antes de la Descripción)
@@ -232,7 +231,7 @@ export const PREFIJO_VIRTUAL = '@';
 const TIPO_VIRTUAL: Record<string, ColumnaOut['tipo']> = { n: 'numero', descripcion: 'texto', unidad: 'texto', cantidad: 'numero', precio: 'moneda', total: 'moneda' };
 
 export function columnaFiltrable(def: Integrada): ColumnaOut {
-  return { id: -1, clave: PREFIJO_VIRTUAL + def.id, titulo: def.titulo, tipo: def.costo ? 'moneda' : TIPO_VIRTUAL[def.id], orden: 0, config: {}, en_uso: 0 };
+  return { id: -1, clave: PREFIJO_VIRTUAL + def.id, titulo: def.titulo, tipo: def.costo ? 'moneda' : def.analisis ? (def.numerica ? 'numero' : 'texto') : TIPO_VIRTUAL[def.id], orden: 0, config: {}, en_uso: 0 };
 }
 
 /** El valor de una columna integrada en un ítem (vacío si no hay dato: así «vacías» y el orden se portan como en las columnas propias). */
@@ -245,9 +244,29 @@ export function valorIntegrada(it: ItemOut, id: string): ValorCelda {
     case 'precio': return it.precio_unitario ?? null;
     case 'total': return it.total ?? null;
     default: {
-      const costo = INTEGRADAS.get(id)?.costo;
+      const def = INTEGRADAS.get(id);
+      if (def?.analisis) return it.analisis?.[def.analisis] ?? null;
+      const costo = def?.costo;
       if (!costo) return null;
       return (costo.parcial ? it.costos_parciales : it.costos_unitarios)?.[costo.clave] ?? null;
     }
   }
+}
+
+// ---- Menú «Columnas»: grupos y buscador ----
+
+export const GRUPOS_MENU: { id: GrupoColumna | 'propias'; titulo: string }[] = [
+  { id: 'presupuesto', titulo: 'Presupuesto' }, { id: 'analisis', titulo: 'Incidencia y Pareto' }, { id: 'costo_unitario', titulo: 'Costos por unidad' },
+  { id: 'costo_parcial', titulo: 'Costos parciales (× cantidad)' }, { id: 'propias', titulo: 'Mis columnas' },
+];
+
+const sinTildes = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/** Las columnas repartidas por grupo y filtradas por lo que se escribió (sin importar tildes ni mayúsculas). Los grupos vacíos no salen. */
+export function agrupar(todas: ColTabla[], busqueda = '') {
+  const q = sinTildes(busqueda.trim());
+  return GRUPOS_MENU.map((g) => ({
+    ...g,
+    columnas: todas.filter((c) => (c.propia ? 'propias' : c.def.grupo) === g.id && (!q || sinTildes(c.propia ? c.col.titulo : c.def.titulo).includes(q))),
+  })).filter((g) => g.columnas.length > 0);
 }

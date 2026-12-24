@@ -27,7 +27,7 @@ from ..importers.b1_parser import normalizar_unidad
 from ..matching import preparar
 from ..services.columnas import NUEVAS, SISTEMA
 from ..services.formulas import ErrorFormula, SinTraduccion, a_excel, leer_formula, referencias
-from ..services.vista_columnas import CLAVE_DE_COSTO, COSTOS_PARCIALES, FIJAS, INTEGRADAS, PREFIJO_PROPIA, TITULOS_COSTOS, vista_de_salida
+from ..services.vista_columnas import ANALISIS, TITULOS_ANALISIS, CLAVE_DE_COSTO, COSTOS_PARCIALES, FIJAS, INTEGRADAS, PREFIJO_PROPIA, TITULOS_COSTOS, vista_de_salida
 from .letras import numero_a_letras
 from .diseno import FUENTES, DisenoDef, contexto_texto, hex_sin_almohadilla, predefinido, rellenar
 from .papel import CODIGO_EXCEL, validar_excel
@@ -124,6 +124,9 @@ _COSTOS = ("Costo directo", "Materiales", "Mano de obra", "Equipo", "Gastos gene
 _TITULO_FIJA = {"n": "Ítem", "descripcion": "Descripción", "unidad": "Unidad", "cantidad": "Cantidad", "precio": "Precio Unitario", "total": "Precio Total"}
 _ANCHO_FIJA = {"n": 7, "descripcion": 48, "unidad": 10, "cantidad": 12, "precio": 16, "total": 16}
 _VARIABLE_FIJA = {"descripción": "descripcion", "descripcion": "descripcion", "unidad": "unidad", "cantidad": "cantidad", "precio unitario": "precio", "total": "total"}
+
+
+_PORCIENTO = '0.00" %"'  # en puntos, como en la aplicación
 
 
 def _hoja_propia(wb: Workbook, p: dict) -> None:
@@ -254,7 +257,7 @@ def _hoja_propia(wb: Workbook, p: dict) -> None:
             return f"{e['titulo']} (por unidad, auxiliar)"
         if i.startswith(PREFIJO_PROPIA):
             return por_clave[i[len(PREFIJO_PROPIA):]]["titulo"]
-        base = _TITULO_FIJA.get(i) or TITULOS_COSTOS[i]
+        base = _TITULO_FIJA.get(i) or TITULOS_ANALISIS.get(i) or TITULOS_COSTOS[i]
         return f"{base} (auxiliar)" if e["oculta"] else base
 
     _cabecera(ws, 5, [titulo_de(e) for e in hoja])
@@ -277,13 +280,13 @@ def _hoja_propia(wb: Workbook, p: dict) -> None:
         return {"suma": 9, "promedio": 1}.get(modo)
 
     # Las que se suman en el subtotal de cada módulo y en el total: el Total y los costos parciales (los «por unidad» no se suman)
-    con_suma = [e["id"] for e in hoja if e["id"] == "total" or e["id"] in COSTOS_PARCIALES]
+    con_suma = [e["id"] for e in hoja if e["id"] in ("total", "inc_proyecto") or e["id"] in COSTOS_PARCIALES]
 
     def fila_total(r: int, etiqueta: str, a: int, b: int) -> None:
         ws.cell(r, columna["descripcion"], etiqueta).font = Font(bold=True)
         for i in con_suma:
             ws[f"{letra[i]}{r}"] = f"=SUBTOTAL(9,{letra[i]}{a}:{letra[i]}{b})"
-            ws[f"{letra[i]}{r}"].number_format = _DINERO
+            ws[f"{letra[i]}{r}"].number_format = _PORCIENTO if i == "inc_proyecto" else _DINERO
         for c in propias_hoja:
             codigo = con_total(c)
             if codigo:
@@ -324,6 +327,14 @@ def _hoja_propia(wb: Workbook, p: dict) -> None:
             if v is not None:
                 celda_i.value = float(Decimal(v))
             celda_i.number_format = _DINERO
+        elif i in ANALISIS:  # lo que calculó la aplicación
+            v = (it.get("analisis") or {}).get(i)
+            if i == "abc":
+                celda_i.value = v
+                celda_i.alignment = Alignment(horizontal="center", vertical="top")
+            else:
+                celda_i.value = None if v is None else float(Decimal(v))
+                celda_i.number_format = _PORCIENTO
         elif i.startswith("aux:"):
             valor = (variables.get(str(it["id"])) or variables.get(it["id"]) or {}).get(i[4:])
             if valor is not None:

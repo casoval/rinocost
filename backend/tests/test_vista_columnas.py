@@ -23,6 +23,7 @@ if HAY:
 FIJAS = ["n", "descripcion", "unidad", "cantidad", "precio", "total"]
 UNIDAD = ["materiales", "mano_obra", "equipo", "costo_directo", "b2_materiales", "b2_mano_obra", "b2_equipo", "gastos_generales", "utilidad", "impuestos"]
 PARCIAL = ["parcial_" + i for i in ("materiales", "mano_obra", "equipo")] + ["parcial_directo"] + ["parcial_" + i for i in UNIDAD[4:]]
+ANALISIS = ["inc_modulo", "inc_proyecto", "inc_acumulada", "abc"]
 
 
 def propia(clave, orden, **config):
@@ -35,7 +36,7 @@ class Normalizar(unittest.TestCase):
 
     def test_sin_vista_guardada_es_la_de_siempre_con_los_costos_ocultos(self):
         v = vista.normalizar(None, [])
-        self.assertEqual([e["id"] for e in v], FIJAS + UNIDAD + PARCIAL)
+        self.assertEqual([e["id"] for e in v], FIJAS + UNIDAD + PARCIAL + ANALISIS)
         self.assertEqual([e["id"] for e in v if e["visible"]], FIJAS)
 
     def test_las_propias_van_despues_y_en_su_orden(self):
@@ -47,7 +48,7 @@ class Normalizar(unittest.TestCase):
         v = vista.normalizar([{"id": "total"}, {"id": "total"}, {"id": "no-existe"}, {"id": "x:borrada"}, 7, {"id": "n", "visible": False}], [])
         ids = [e["id"] for e in v]
         self.assertEqual(ids[:2], ["total", "n"])
-        self.assertEqual(sorted(ids), sorted(FIJAS + UNIDAD + PARCIAL))
+        self.assertEqual(sorted(ids), sorted(FIJAS + UNIDAD + PARCIAL + ANALISIS))
         self.assertEqual(len(ids), len(set(ids)))
         self.assertFalse({e["id"]: e["visible"] for e in v}["n"])
 
@@ -61,7 +62,7 @@ class Normalizar(unittest.TestCase):
         v = vista.normalizar(vieja, [propia("c1", 1)])
         ids = [e["id"] for e in v]
         self.assertEqual(ids[-1], "x:c1")
-        self.assertEqual(ids[:len(FIJAS + UNIDAD + PARCIAL)], FIJAS + UNIDAD + PARCIAL)
+        self.assertEqual(ids[:len(FIJAS + UNIDAD + PARCIAL + ANALISIS)], FIJAS + UNIDAD + PARCIAL + ANALISIS)
 
 
 class ConVista(Base_):
@@ -127,7 +128,7 @@ class VistaPorProyecto(ConVista):
     def test_ids_desconocidos_se_ignoran_sin_error(self):
         r = self.poner([{"id": "n"}, {"id": "x:borrada"}, {"id": "fantasma", "visible": True}])
         self.assertNotIn("fantasma", [e["id"] for e in r["vista_columnas"]])
-        self.assertEqual(sorted(e["id"] for e in r["vista_columnas"]), sorted(FIJAS + UNIDAD + PARCIAL))
+        self.assertEqual(sorted(e["id"] for e in r["vista_columnas"]), sorted(FIJAS + UNIDAD + PARCIAL + ANALISIS))
 
     def test_lista_vacia_restablece_las_integradas_y_deja_las_propias(self):
         nota = self.columna("Nota", "texto")

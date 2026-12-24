@@ -29,7 +29,11 @@ COSTOS_UNIDAD = ("materiales", "mano_obra", "equipo", "costo_directo", "b2_mater
 # Costos PARCIALES: lo anterior × la cantidad del ítem. Estos sí se suman por módulo y en todo el proyecto.
 COSTOS_PARCIALES = ("parcial_materiales", "parcial_mano_obra", "parcial_equipo", "parcial_directo", "parcial_b2_materiales", "parcial_b2_mano_obra",
                     "parcial_b2_equipo", "parcial_gastos_generales", "parcial_utilidad", "parcial_impuestos")
-INTEGRADAS = FIJAS + COSTOS_UNIDAD + COSTOS_PARCIALES
+# Incidencia y Pareto (costos/incidencia.py): salen de los totales, no del APU.
+ANALISIS = ("inc_modulo", "inc_proyecto", "inc_acumulada", "abc")
+INTEGRADAS = FIJAS + COSTOS_UNIDAD + COSTOS_PARCIALES + ANALISIS
+TITULOS_ANALISIS = {"inc_modulo": "Incidencia en el módulo", "inc_proyecto": "Incidencia en el proyecto",
+                    "inc_acumulada": "Acumulado (Pareto)", "abc": "Clase ABC"}
 
 # La descripción es el «asa» de la fila (ahí están ver detalle, editar, quitar…): sin ella no habría cómo operar un ítem.
 SIEMPRE_VISIBLES = frozenset({"descripcion"})
@@ -57,7 +61,7 @@ TITULOS_COSTOS = {
     "parcial_gastos_generales": "Gastos generales (parcial)", "parcial_utilidad": "Utilidad (parcial)", "parcial_impuestos": "Impuestos (parcial)",
 }
 
-MAX_ENTRADAS = 100
+MAX_ENTRADAS = 120
 # Ancho (px) que se puede pedir arrastrando el borde de un encabezado. Las propias no bajan de 60 (lo exige `columnas.py`).
 ANCHO_MIN, ANCHO_MAX, ANCHO_MIN_PROPIA = 40, 600, 60
 

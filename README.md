@@ -1019,6 +1019,9 @@ que puedan **bajarla completa**; el sistema debe poder retirar una biblioteca. N
 ---
 
 ## 17. Registro de cambios
+**23-dic-2026 — Incidencia y Pareto, menú de columnas agrupado y vistas guardadas**
+- Cuatro columnas de análisis, menú con grupos y buscador, vistas reutilizables entre proyectos. **Migración 0036.** Detalle en «Vista de columnas».
+
 **23-dic-2026 — Ancho ajustable, arrastrar encabezados y PDF según la vista**
 - Cada columna cambia de ancho desde su borde y de lugar arrastrando el título; nuevo PDF «Mi presupuesto». Se alinearon en el teléfono las columnas de costos y propias. Sin migración. Probado en Chromium (escritorio y teléfono emulado). Detalle en «Vista de columnas».
 
@@ -1507,3 +1510,6 @@ En «Columnas ▾», sobre la tabla, se agregan columnas auxiliares (texto, núm
 * **Excel:** la hoja «Mi presupuesto» sigue la vista del proyecto: las columnas que se ven y en su orden (también las de costos, con subtotal y total vivos en las parciales y en Precio Total). Con la vista de siempre y sin columnas propias visibles no hay hoja. Lo que una fórmula o el Precio Total necesitan pero la vista oculta va en una columna **oculta marcada «(auxiliar)»**. Las fórmulas leen siempre columnas auxiliares ocultas con el valor exacto del APU (no el redondeado que se muestra), para calcular lo mismo que la aplicación. N° y Descripción se inmovilizan solo si abren la hoja. En otra moneda, los costos se recalculan con el mismo motor (`moneda_doc`). El B-1 y el B-2 no cambian.
 * **Ancho y arrastre (pantallas anchas):** el borde derecho de cada encabezado cambia el ancho (doble clic o «Ancho automático» lo quita; con teclado, ← →) y el título se arrastra para cambiar la columna de lugar. El ancho de las integradas se guarda en `vista_columnas` (`ancho`, 40–600 px) y el de las propias en su `config.ancho` (60–600). Lógica: `vistaColumnas.ts` y `components/AjusteCabecera.tsx`. El contenido de una celda pone un mínimo: la columna no se angosta por debajo de él.
 * **PDF «Mi presupuesto»** (`GET /proyectos/{id}/pdf/tabla`, `exportadores/pdf_tabla.py`, menú «Descargar»): las columnas visibles y en su orden, con subtotales y total de lo que calculó la aplicación; horizontal si no se elige orientación; si no caben, sigue en otra sección que repite N° y Descripción. No es el B-1 y no aplica los filtros ni el orden de filas de la pantalla.
+* **Incidencia y Pareto** (`costos/incidencia.py`, grupo propio en el menú y atajo «Pareto»): incidencia del ítem en su módulo y en el proyecto, acumulado del más caro al más barato y clase ABC (A hasta el 80 %, B hasta el 95 %). Salen de los totales; un ítem sin total queda vacío. Van en la tabla, el Excel (como valores) y el PDF.
+* **Menú «Columnas»:** «Elegir» (grupos plegables y buscador) y «Ordenar» (solo las visibles). En el teléfono sale desde abajo.
+* **Vistas guardadas** (tabla `vista_guardada`, migración 0036, `services/vistas_guardadas.py`, `/vistas-columnas`): columnas visibles, orden y ancho con un nombre, por persona, para cualquier proyecto. Las propias se reconocen por su título; las que la vista no nombra quedan ocultas. No crea ni borra columnas (para eso, «Conjuntos»).
