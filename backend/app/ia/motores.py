@@ -14,7 +14,7 @@ from ..db.models import Item, Modulo
 from ..matching.estimacion import normalizar_unidad
 from ..services import apu as apu_srv, busqueda, equivalencias as equivalencias_srv
 
-CALCULADORAS = ("mezcla", "cobertura", "piezas", "muro", "lineal", "acero_cuantia")
+CALCULADORAS = ("mezcla", "cobertura", "piezas", "muro", "lineal", "acero_cuantia", "acero_planilla")
 
 
 def _txt(v) -> Optional[str]:
@@ -73,7 +73,8 @@ def calcular(calculadora: str, datos: dict) -> dict:
     if not isinstance(datos, dict):
         raise ValueError("«datos» debe ser un objeto.")
     modelo, fn = {"mezcla": (r.MezclaIn, r.mezcla), "cobertura": (r.CoberturaIn, r.cobertura), "piezas": (r.PiezasIn, r.piezas),
-                  "muro": (r.MuroIn, r.muro), "lineal": (r.LinealIn, r.lineal), "acero_cuantia": (r.CuantiaIn, r.desde_cuantia)}[calculadora]
+                  "muro": (r.MuroIn, r.muro), "lineal": (r.LinealIn, r.lineal), "acero_cuantia": (r.CuantiaIn, r.desde_cuantia),
+                  "acero_planilla": (r.PlanillaIn, r.planilla)}[calculadora]
     sobran = [k for k in datos if k not in modelo.model_fields]
     if sobran:
         raise ValueError(f"Datos no reconocidos: {', '.join(map(str, sobran))}. Se admiten: {', '.join(modelo.model_fields)}.")
@@ -86,16 +87,25 @@ def calcular(calculadora: str, datos: dict) -> dict:
         raise ValueError(str(e.detail)) from None
 
 
-def cantidad_para_linea(calculo: dict, unidad_linea: str) -> dict:
+def cantidad_para_linea(calculo: dict, unidad_linea: str, item: Optional[Item] = None) -> dict:
     """La cantidad que la calculadora da para una línea de APU, con su origen, fórmula y (si usó supuestos) su rango."""
     if not isinstance(calculo, dict):
         raise ValueError("«calculo» debe ser {calculadora, datos, resultado}.")
-    res = calcular(calculo.get("calculadora"), calculo.get("datos"))
+    nombre, datos = calculo.get("calculadora"), calculo.get("datos")
+    if item is not None and isinstance(datos, dict):  # la unidad y la cantidad del ítem salen del presupuesto, no de la IA
+        if nombre in ("mezcla", "cobertura", "acero_cuantia", "acero_planilla"):
+            datos = {**datos, "unidad_item": item.unidad}
+        if nombre == "acero_planilla":
+            datos = {**datos, "cantidad_item": None if item.cantidad is None else str(item.cantidad)}
+    res = calcular(nombre, datos)
     u = normalizar_unidad(unidad_linea)
-    if "lineas" not in res:  # acero por cuantía: una sola cantidad, en kg
+    if "lineas" not in res:  # acero: una sola cantidad, en kg
         if u != "kg":
             raise ValueError(f"El acero se calcula en kg y la línea está en «{unidad_linea}».")
-        return dict(cantidad=res["cantidad"], origen="calculado", formula=res["formula"], estimacion=None)
+        p = res.get("propuesta") if nombre == "acero_planilla" else res
+        if not p:
+            raise ValueError("La planilla no dio una cantidad por unidad del ítem.")
+        return _estimado(p["cantidad"], p["cantidad"], p["cantidad"], p["formula"])
     claves = [x["clave"] for x in res["lineas"]]
     linea = next((x for x in res["lineas"] if x["clave"] == calculo.get("resultado")), None)
     if linea is None:
@@ -103,8 +113,12 @@ def cantidad_para_linea(calculo: dict, unidad_linea: str) -> dict:
     unidad = next((k for k in linea["valores"] if normalizar_unidad(k) == u), None)
     if unidad is None:
         raise ValueError(f"La calculadora da {', '.join(linea['valores'])} y la línea está en «{unidad_linea}».")
-    estimacion, origen = None, "calculado"
-    if linea["rango"]:
-        minimo, maximo = linea["rango"][unidad]
-        estimacion, origen = dict(minimo=minimo, maximo=maximo, nota="Calculadora con supuestos por defecto"), "referencial"
-    return dict(cantidad=linea["valores"][unidad], origen=origen, formula=linea["formula"], estimacion=estimacion)
+    cant = linea["valores"][unidad]
+    minimo, maximo = linea["rango"][unidad] if linea["rango"] else (cant, cant)
+    return _estimado(cant, minimo, maximo, linea["formula"])
+
+
+def _estimado(cantidad: str, minimo: str, maximo: str, formula: str) -> dict:
+    """Los datos de entrada los eligió la IA: queda como estimación hasta que la persona la confirme."""
+    return dict(cantidad=cantidad, origen="referencial", formula=formula,
+                estimacion=dict(minimo=minimo, maximo=maximo, nota="Calculadora con datos elegidos por la IA: revísalos"))

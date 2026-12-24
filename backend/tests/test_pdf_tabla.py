@@ -6,7 +6,10 @@ from pypdf import PdfReader
 
 from app.exportadores.pdf_tabla import exportar_tabla_pdf
 
-from .test_vista_columnas import HAY, ConVista
+try:
+    from test_vista_columnas import HAY, ConVista
+except ImportError:
+    from tests.test_vista_columnas import HAY, ConVista
 
 
 

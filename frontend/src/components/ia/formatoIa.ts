@@ -98,7 +98,7 @@ export const OP_PROPUESTA: Record<string, string> = {
   crear_modulo: 'Módulo nuevo', agregar_item: 'Ítem nuevo', agregar_desde_biblioteca: 'Ítem con APU de tu biblioteca', editar_item: 'Cambio en un ítem',
   vincular_apu: 'Vincular APU de tu biblioteca', editar_rendimiento: 'Ajuste de rendimiento',
   fijar_precio_recurso: 'Precio desde tu biblioteca', redactar_especificacion: 'Borrador de especificación',
-  aplicar_modelo_calculo: 'Cambio de modelo de cálculo', crear_vinculo_bim: 'Vínculo con el modelo BIM',
+  aplicar_modelo_calculo: 'Cambio de modelo de cálculo', crear_vinculo_bim: 'Vínculo con el modelo BIM', aplicar_ajuste: 'Ajuste del presupuesto',
 };
 /** Un monto que manda el servidor (en bolivianos) tal como se ve en la moneda de la pantalla (la del proyecto, coma decimal). */
 export const bs = (v: string | null | undefined) => monto(v);

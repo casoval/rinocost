@@ -51,7 +51,7 @@ export interface ConsumoIaAdmin {
 // Propuestas: la IA propone, la persona aprueba, rechaza o deshace.
 export type EstadoPropuesta = 'pendiente' | 'aplicando' | 'aplicada' | 'rechazada' | 'deshaciendo' | 'deshecha';
 export interface LineaPrevia {
-  op: 'crear_modulo' | 'agregar_item' | 'agregar_desde_biblioteca' | 'editar_item' | 'vincular_apu' | 'editar_rendimiento' | 'fijar_precio_recurso' | 'redactar_especificacion' | 'aplicar_modelo_calculo' | 'crear_vinculo_bim';
+  op: 'crear_modulo' | 'agregar_item' | 'agregar_desde_biblioteca' | 'editar_item' | 'vincular_apu' | 'editar_rendimiento' | 'fijar_precio_recurso' | 'redactar_especificacion' | 'aplicar_modelo_calculo' | 'crear_vinculo_bim' | 'aplicar_ajuste';
   texto: string; modulo?: string; unidad?: string | null; cantidad?: string | null; precio_unitario?: string | null; total?: string | null; nota?: string;
   cambios?: Record<string, { antes: string | null; despues: string | null }>;
 }

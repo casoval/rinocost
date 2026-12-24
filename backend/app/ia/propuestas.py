@@ -26,7 +26,8 @@ from sqlalchemy.orm import Session
 from ..db.models import Apu, ApuLinea, EspecificacionItem, Item, Modulo, Proyecto, PropuestaIa, Recurso, VinculoBim
 from ..importers.b1_parser import parse_cantidad
 from ..matching import LineaApuNueva
-from ..services import apu as apu_srv, bim_vinculos as bim_srv, costos as costos_srv, proyectos as srv
+from ..schemas import AjusteIn
+from ..services import ajuste as ajuste_srv, apu as apu_srv, bim_vinculos as bim_srv, costos as costos_srv, proyectos as srv
 from . import motores
 from .medicion import ErrorIa
 
@@ -37,10 +38,11 @@ OPERACIONES_MATERIALES = ("fijar_precio_recurso",)
 OPERACIONES_ESPECIFICACIONES = ("redactar_especificacion",)
 OPERACIONES_CALCULO = ("aplicar_modelo_calculo",)
 OPERACIONES_BIM = ("crear_vinculo_bim",)
-OPERACIONES = OPERACIONES_PRESUPUESTO + OPERACIONES_APU + OPERACIONES_MATERIALES + OPERACIONES_ESPECIFICACIONES + OPERACIONES_CALCULO + OPERACIONES_BIM
+OPERACIONES_AJUSTE = ("aplicar_ajuste",)
+OPERACIONES = OPERACIONES_AJUSTE + OPERACIONES_PRESUPUESTO + OPERACIONES_APU + OPERACIONES_MATERIALES + OPERACIONES_ESPECIFICACIONES + OPERACIONES_CALCULO + OPERACIONES_BIM
 # Qué puede proponer cada agente. El asistente libre puede todo; los agentes por tarea, solo lo suyo.
 OPERACIONES_POR_AGENTE = {"presupuesto": OPERACIONES_PRESUPUESTO, "apu": OPERACIONES_APU, "materiales": OPERACIONES_MATERIALES,
-                          "especificaciones": OPERACIONES_ESPECIFICACIONES, "calculo": OPERACIONES_CALCULO, "bim": OPERACIONES_BIM}
+                          "especificaciones": OPERACIONES_ESPECIFICACIONES, "calculo": OPERACIONES_CALCULO + OPERACIONES_AJUSTE, "bim": OPERACIONES_BIM}
 MARCA_BORRADOR_IA = "Borrador de IA"  # va en «archivo» de la especificación: así se ve de dónde viene y se puede reconocer al deshacer
 MAX_CARACTERISTICAS = 12
 
@@ -165,6 +167,7 @@ def validar(db: Session, proyecto: Proyecto, cambios, agente: str = "asistente")
     claves_precio: set[str] = set()
     modelo_nuevo = None
     cambio_modelo = None
+    ajuste_sim = None
     vinculos_bim: set[tuple] = set()
     con_especificacion: set[int] = set()
     por_item: dict[int, tuple] = {}  # id de ítem → (ítem, su APU, filas de la vista previa) para mostrar el efecto en su precio
@@ -251,18 +254,18 @@ def validar(db: Session, proyecto: Proyecto, cambios, agente: str = "asistente")
                     raise ErrorPropuesta(f"Operación {n}: la línea {lid} no existe en los APU de este proyecto. Consúltala con ver_apu_del_item.")
                 if lid in lineas_editadas:
                     raise ErrorPropuesta(f"Operación {n}: la línea {lid} ya se edita en otra operación; júntalas.")
+                it = db.scalar(select(Item).where(Item.apu_id == apu_ln.id))
+                if it is None:
+                    raise ErrorPropuesta(f"Operación {n}: la línea {lid} no pertenece a ningún ítem.")
                 calc = None
                 if op.get("calculo") is not None:  # la cantidad la pone la calculadora, no la IA
                     try:
-                        calc = motores.cantidad_para_linea(op["calculo"], ln.unidad)
+                        calc = motores.cantidad_para_linea(op["calculo"], ln.unidad, it)
                     except ValueError as e:
                         raise ErrorPropuesta(f"Operación {n}: {e}") from None
                 cant = _cantidad(op.get("cantidad")) if calc is None else calc["cantidad"].replace(".", ",")
                 if cant is None:
                     raise ErrorPropuesta(f"Operación {n}: falta la cantidad (el rendimiento o consumo nuevo).")
-                it = db.scalar(select(Item).where(Item.apu_id == apu_ln.id))
-                if it is None:
-                    raise ErrorPropuesta(f"Operación {n}: la línea {lid} no pertenece a ningún ítem.")
                 lineas_editadas[lid] = parse_cantidad(cant)
                 limpias.append(dict(op=tipo, linea_id=lid, cantidad=cant, **({} if calc is None else {"calculo": op["calculo"]})))
                 fila = dict(op=tipo, texto=f"Ítem {it.numero}: {it.descripcion} — {ln.descripcion}"[:200], unidad=ln.unidad,
@@ -270,7 +273,7 @@ def validar(db: Session, proyecto: Proyecto, cambios, agente: str = "asistente")
                 if calc is not None:
                     usados = ", ".join(f"{k}={v}" for k, v in op["calculo"]["datos"].items())
                     fila["nota"] = (f"Calculado por la app: {calc['formula']}. Datos que eligió la IA, revísalos: {usados}."
-                                    + (" Usa supuestos por defecto: queda como estimación." if calc["estimacion"] else ""))
+                                    + " Queda como estimación (naranja) hasta que la confirmes.")
                 lineas.append(fila)
                 por_item.setdefault(it.id, (it, apu_ln, []))[2].append(fila)
             elif tipo == "fijar_precio_recurso":
@@ -342,6 +345,23 @@ def validar(db: Session, proyecto: Proyecto, cambios, agente: str = "asistente")
                                             "total del presupuesto": dict(antes=_coma(ef["total_antes"]), despues=_coma(ef["total_despues"]))},
                                    nota=(f"Cambia el precio de {con_precio} {'ítem' if con_precio == 1 else 'ítems'} con APU; los de precio directo no cambian."
                                          + (f" {ef['items_sin_calcular']} sin cantidad o con APU incompleto no entran en la cifra." if ef["items_sin_calcular"] else ""))))
+            elif tipo == "aplicar_ajuste":
+                if len(cambios) > 1:
+                    raise ErrorPropuesta(f"Operación {n}: el ajuste del presupuesto va solo en su propuesta.")
+                if proyecto.es_plantilla:
+                    raise ErrorPropuesta(f"Operación {n}: el ajuste no está disponible en una plantilla.")
+                try:
+                    datos = AjusteIn(meta=op.get("meta") or {}, palancas=op.get("palancas") or {})
+                    sim = ajuste_sim = ajuste_srv.simular(proyecto, datos)
+                except ValueError as e:
+                    raise ErrorPropuesta(f"Operación {n}: {str(e)[:300]}") from None
+                if Decimal(sim.diferencia) == 0:
+                    raise ErrorPropuesta(f"Operación {n}: con esa meta y esas palancas el total no cambia. Revisa las palancas con simular_ajuste.")
+                limpias.append(dict(op=tipo, meta=datos.meta.model_dump(), palancas={k: v.model_dump() for k, v in datos.palancas.items()}))
+                usadas = [f"{p.etiqueta}: {p.pct} %" for p in sim.palancas if p.pct is not None and Decimal(p.pct) != 0]
+                lineas.append(dict(op=tipo, texto="Ajuste del presupuesto",
+                                   cambios={"total del presupuesto": dict(antes=_coma(sim.total_antes), despues=_coma(sim.total_despues))},
+                                   nota=" · ".join(usadas + [sim.meta.mensaje or ""] + list(sim.avisos[:3])).strip(" ·")[:600]))
             elif tipo == "crear_vinculo_bim":
                 iid = _entero(op.get("item_id"), "item_id")
                 it = db.get(Item, iid)
@@ -427,6 +447,9 @@ def validar(db: Session, proyecto: Proyecto, cambios, agente: str = "asistente")
     if cambio_modelo is not None:
         previa["cambio_total"] = str(cambio_modelo["cambio"])
         previa["aviso"] = "El precio de cada ítem con APU se recalcula con el mismo cálculo de la app. Los ítems con precio directo no cambian."
+    if ajuste_sim is not None:
+        previa["cambio_total"] = ajuste_sim.diferencia
+        previa["aviso"] = "Es el cálculo de la pantalla de ajuste. Cambia precios o rendimientos de varios ítems; se puede deshacer."
     if (lineas_editadas or lineas_con_precio) and not (hay_total or hay_cambio):
         previa["aviso"] = "Algún ítem no tiene cantidad o le faltan precios en su APU: el efecto en el total no se puede calcular todavía."
     return limpias, previa
@@ -446,6 +469,10 @@ def proponer(db: Session, usuario_id: int, sesion_id: Optional[int], proyecto: P
 def _instantanea(it: Item) -> dict:
     return dict(descripcion=it.descripcion, unidad=it.unidad, cantidad_texto=it.cantidad_texto, modo_precio=it.modo_precio,
                 precio_unitario=_num(it.precio_unitario), apu_id=it.apu_id)
+
+
+def _foto_directo(it: Item) -> dict:
+    return dict(precio_unitario=_num(it.precio_unitario), moneda_origen=it.moneda_origen, monto_origen=_num(it.monto_origen))
 
 
 def _propuesta(db: Session, propuesta_id: int) -> PropuestaIa:
@@ -501,7 +528,7 @@ def aplicar(db: Session, propuesta_id: int) -> PropuestaIa:
                 efectos.append(efecto)  # se anota ANTES de cambiar (ver fijar_precio_recurso)
                 cambios_l = {"cantidad": op["cantidad"]}
                 if op.get("calculo") is not None:
-                    calc = motores.cantidad_para_linea(op["calculo"], ln.unidad)
+                    calc = motores.cantidad_para_linea(op["calculo"], ln.unidad, db.scalar(select(Item).where(Item.apu_id == ln.apu_id)))
                     cambios_l.update(origen_rendimiento=calc["origen"], formula=calc["formula"], estimacion=calc["estimacion"])
                 apu_srv.editar_linea(db, ln.id, cambios_l)
                 db.refresh(ln)
@@ -522,6 +549,22 @@ def aplicar(db: Session, propuesta_id: int) -> PropuestaIa:
                 if problemas:
                     raise ValueError(" | ".join(problemas))
                 efecto["despues"] = copy.deepcopy(proyecto.modelo_costos)
+            elif t == "aplicar_ajuste":
+                lineas_antes = {l.id: apu_srv.instantanea_linea(l) for l in apu_srv._lineas_del_proyecto(db, proyecto.id)}
+                items = db.scalars(select(Item).join(Modulo, Item.modulo_id == Modulo.id).where(Modulo.proyecto_id == proyecto.id, Item.apu_id.is_(None))).all()
+                directos = {i.id: _foto_directo(i) for i in items}
+                modelo_antes = copy.deepcopy(proyecto.modelo_costos)
+                ajuste_srv.aplicar(db, proyecto, AjusteIn(meta=op["meta"], palancas=op["palancas"], copia_previa=False))  # «Deshacer» hace de copia
+                for l in apu_srv._lineas_del_proyecto(db, proyecto.id):
+                    despues = apu_srv.instantanea_linea(l)
+                    if l.id in lineas_antes and despues != lineas_antes[l.id]:
+                        efectos.append(dict(t="linea", id=l.id, antes=lineas_antes[l.id], despues=despues))
+                for iid, antes in directos.items():
+                    despues = _foto_directo(db.get(Item, iid))
+                    if despues != antes:
+                        efectos.append(dict(t="precio_directo", id=iid, antes=antes, despues=despues))
+                if proyecto.modelo_costos != modelo_antes:
+                    efectos.append(dict(t="modelo", proyecto_id=proyecto.id, antes=modelo_antes, despues=copy.deepcopy(proyecto.modelo_costos)))
             elif t == "crear_vinculo_bim":
                 v = bim_srv.crear_vinculo(db, proyecto.id, dict(item_id=op["item_id"], modelo_id=op["modelo_id"], filtro=op["filtro"], conjunto=op["conjunto"],
                                                                 nombre=op["nombre"], factor=op["factor"], nota=op["nota"]))
@@ -612,6 +655,18 @@ def _revertir(db: Session, efectos: list[dict], forzar: bool = False) -> dict:
                     apu_srv.restaurar_linea(db, ln.id, x["antes"])
                     hechas += 1
                 revertidos += 1 if hechas else 0
+            elif e["t"] == "precio_directo":
+                it = db.get(Item, e["id"])
+                if it is None:
+                    continue
+                if not forzar and _foto_directo(it) != e["despues"]:
+                    conservados.append(f"Ítem {it.numero}: cambiaste su precio después, se conserva.")
+                    continue
+                a = e["antes"]
+                it.precio_unitario = None if a["precio_unitario"] is None else Decimal(a["precio_unitario"])
+                it.moneda_origen, it.monto_origen = a["moneda_origen"], None if a["monto_origen"] is None else Decimal(a["monto_origen"])
+                db.commit()
+                revertidos += 1
             elif e["t"] == "modelo":
                 proyecto = db.get(Proyecto, e["proyecto_id"])
                 if proyecto is None:

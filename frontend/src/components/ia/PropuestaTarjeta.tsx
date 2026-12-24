@@ -21,7 +21,8 @@ export function PropuestaTarjeta({ propuesta: p, ocupado, onAplicar, onRechazar,
   const borradores = lineas.filter((l) => l.op === 'redactar_especificacion').length;
   const modelos = lineas.filter((l) => l.op === 'aplicar_modelo_calculo').length;
   const enlacesBim = lineas.filter((l) => l.op === 'crear_vinculo_bim').length;
-  const items = lineas.filter((l) => !['crear_modulo', 'vincular_apu', 'editar_rendimiento', 'fijar_precio_recurso', 'redactar_especificacion', 'aplicar_modelo_calculo', 'crear_vinculo_bim'].includes(l.op)).length;
+  const items = lineas.filter((l) => !['crear_modulo', 'vincular_apu', 'editar_rendimiento', 'fijar_precio_recurso', 'redactar_especificacion', 'aplicar_modelo_calculo', 'crear_vinculo_bim', 'aplicar_ajuste'].includes(l.op)).length;
+  const ajustes = lineas.filter((l) => l.op === 'aplicar_ajuste').length;
   const soloOp = (op: string) => lineas.length > 0 && lineas.every((l) => l.op === op);
   const resumen = [
     items > 0 && `${items} ${items === 1 ? 'ítem' : 'ítems'}`,
@@ -30,6 +31,7 @@ export function PropuestaTarjeta({ propuesta: p, ocupado, onAplicar, onRechazar,
     precios > 0 && `${precios} ${precios === 1 ? 'precio' : 'precios'}`,
     borradores > 0 && `${borradores} ${borradores === 1 ? 'borrador' : 'borradores'}`,
     modelos > 0 && 'cambio de modelo de cálculo',
+    ajustes > 0 && 'ajuste del presupuesto',
     enlacesBim > 0 && `${enlacesBim} ${enlacesBim === 1 ? 'vínculo BIM' : 'vínculos BIM'}`,
   ].filter(Boolean).join(' · ');
   const cambioTotal = p.vista_previa?.cambio_total;
@@ -88,7 +90,7 @@ export function PropuestaTarjeta({ propuesta: p, ocupado, onAplicar, onRechazar,
       <footer>
         {p.estado === 'pendiente' && (
           <>
-            <button type="button" className="boton primario" disabled={ocupado} onClick={() => onAplicar(p)}>{soloOp('redactar_especificacion') ? 'Aplicar los borradores' : soloOp('aplicar_modelo_calculo') ? 'Aplicar el modelo' : soloOp('crear_vinculo_bim') ? 'Aplicar los vínculos' : 'Aplicar al presupuesto'}</button>
+            <button type="button" className="boton primario" disabled={ocupado} onClick={() => onAplicar(p)}>{soloOp('redactar_especificacion') ? 'Aplicar los borradores' : soloOp('aplicar_modelo_calculo') ? 'Aplicar el modelo' : soloOp('crear_vinculo_bim') ? 'Aplicar los vínculos' : soloOp('aplicar_ajuste') ? 'Aplicar el ajuste' : 'Aplicar al presupuesto'}</button>
             <button type="button" className="boton" disabled={ocupado} onClick={() => onRechazar(p)}>Rechazar</button>
             <small className="tenue">Hasta que la apliques, no cambia nada.</small>
           </>

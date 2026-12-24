@@ -254,7 +254,7 @@ def _simular_ajuste(ctx: Contexto, meta: dict, palancas: Optional[dict] = None, 
     d = r.model_dump(mode="json")
     return {"total_antes": d["total_antes"], "total_despues": d["total_despues"], "diferencia": d["diferencia"], "diferencia_pct": d["diferencia_pct"],
             "meta": d["meta"], "palancas": d["palancas"][:20], "avisos": [_t(a, 200) for a in d["avisos"][:6]],
-            "items_sin_precio": d["items_sin_precio"], "nota": "Solo es una simulación. Para aplicarla, la persona usa la pantalla de ajuste del presupuesto."}
+            "items_sin_precio": d["items_sin_precio"], "nota": "Solo es una simulación. Si la persona quiere aplicarla, propón aplicar_ajuste con la misma meta y palancas."}
 
 
 def _ver_especificacion_del_item(ctx: Contexto, item_id: int, **_):
@@ -326,7 +326,7 @@ def _sugerir_cronograma(ctx: Contexto, titulo: str, parametros: dict, motivo: Op
 
 def _resumen_modelo_calculo(m) -> dict:
     return dict(nombre=_t(m.nombre, 80), descripcion=_t(m.descripcion, 200), nota=_t(m.nota, 200), origen=(m.origen or {}).get("clave"), secciones=[
-        dict(titulo=_t(sec.titulo, 80), activa=sec.activo, pasos=[dict(etiqueta=_t(p.etiqueta, 80), porcentaje=str(p.porcentaje), activo=p.activo, base=list(p.base)) for p in sec.pasos[:20]])
+        dict(titulo=_t(sec.titulo, 80), activa=sec.activo, pasos=[dict(codigo=p.codigo, etiqueta=_t(p.etiqueta, 80), porcentaje=str(p.porcentaje), activo=p.activo, base=list(p.base)) for p in sec.pasos[:20]])
         for sec in m.secciones[:6]])
 
 
@@ -478,9 +478,9 @@ HERRAMIENTAS: dict[str, Herramienta] = {h.nombre: h for h in (
         "proyecto_id": _PID, "desde": {"type": "integer"}, "limite": {"type": "integer", "description": "Máximo 15."}}), 2, _emparejar_items_sin_apu),
     Herramienta("sugerir_precios_recursos", "Recursos sin precio o con varios, con el recurso de la biblioteca que la app usaría (recurso_id, precio, tipo de coincidencia y si la unidad coincide).", _obj({
         "proyecto_id": _PID, "desde": {"type": "integer"}, "limite": {"type": "integer", "description": "Máximo 30."}}), 2, _sugerir_precios_recursos),
-    Herramienta("calcular_rendimiento", "Calculadoras de la app. calculadora: mezcla (tipo, dosificacion «1:2:3», unidad_item, espesor_m, seccion_m2, desperdicio_pct) · cobertura (tipo, unidad_item) · piezas (largo_mm, ancho_mm, junta_mm, colocacion) · muro (largo_mm, ancho_mm, alto_mm, junta_mm, aparejo, mezcla{dosificacion}) · lineal (separacion_m, direcciones) · acero_cuantia (kg_m3, unidad_item, espesor_m, seccion_m2). «params» fija supuestos.", _obj({
+    Herramienta("calcular_rendimiento", "Calculadoras de la app. calculadora: mezcla (tipo, dosificacion «1:2:3», unidad_item, espesor_m, seccion_m2, desperdicio_pct) · cobertura (tipo, unidad_item) · piezas (largo_mm, ancho_mm, junta_mm, colocacion) · muro (largo_mm, ancho_mm, alto_mm, junta_mm, aparejo, mezcla{dosificacion}) · lineal (separacion_m, direcciones) · acero_cuantia (kg_m3, unidad_item, espesor_m, seccion_m2) · acero_planilla (filas:[{elemento, diametro_mm, barras, longitud_m, piezas}], unidad_item, cantidad_item). «params» fija supuestos.", _obj({
         "calculadora": {"type": "string", "enum": list(motores.CALCULADORAS)}, "datos": {"type": "object"}}, ("calculadora", "datos")), 1, _calcular_rendimiento),
-    Herramienta("simular_ajuste", "Simula ajustar el total del presupuesto, sin guardar. meta={tipo: porcentaje|monto|total|referencial, direccion: bajar|subir, valor: \"5\"}. palancas={clave: {activa: true, pct?}}; sin palancas devuelve las disponibles.", _obj({
+    Herramienta("simular_ajuste", "Simula ajustar el total del presupuesto, sin guardar. meta={tipo: porcentaje|monto|total|referencial, direccion: bajar|subir, valor: \"5\"}. palancas={clave: {activa: true, pct?}}; claves: precio:material, precio:mano_obra, precio:equipo, precio:directo, rend:material, rend:mano_obra, rend:equipo, modelo:<codigo del paso, de modelo_de_calculo>. Sin pct la app calcula cuánto hace falta.", _obj({
         "meta": {"type": "object"}, "palancas": {"type": "object"}, "proyecto_id": _PID}, ("meta",)), 1, _simular_ajuste),
     Herramienta("ver_especificacion_del_item", "La especificación de un ítem, los recursos que pide y sus datos técnicos (del pliego o de una importación).", _obj({
         "item_id": {"type": "integer"}}, ("item_id",)), 1, _ver_especificacion_del_item),
@@ -502,12 +502,13 @@ HERRAMIENTAS: dict[str, Herramienta] = {h.nombre: h for h in (
                 "redactar_especificacion(item_id,titulo,caracteristicas[]) (borrador para un ítem SIN especificación; nunca reemplaza una existente). "
                 "aplicar_modelo_calculo(modelo) (cambia el proyecto a un modelo de cálculo que YA existe, con la «clave» de listar_modelos_de_calculo; un solo cambio por propuesta) · "
                 "crear_vinculo_bim(item_id,modelo_id,filtro,nombre,conjunto?,factor?,nota?) (une elementos del modelo IFC con un ítem; la cantidad la calcula la app y la del presupuesto no se cambia). "
+                "aplicar_ajuste(meta,palancas) (aplica un ajuste ya simulado con simular_ajuste; va solo en su propuesta) · "
                 "Cada agente solo puede usar las operaciones de su tarea. "
                 "«modulo» es la ref de un módulo creado antes en la misma propuesta, o el id de un módulo existente. No fijes precios: vienen de los APU.", _obj({
         "proyecto_id": _PID, "titulo": {"type": "string", "description": "Qué hace esta propuesta, corto."},
         "cambios": {"type": "array", "description": "Operaciones en orden (máximo 60).", "items": {"type": "object", "properties": {
             "op": {"type": "string", "enum": list(propuestas.OPERACIONES)}, "ref": {"type": "string"}, "nombre": {"type": "string"}, "codigo": {"type": "string"},
-            "modulo": {"type": "string"}, "descripcion": {"type": "string"}, "unidad": {"type": "string"}, "cantidad": {"type": "string"}, "calculo": {"type": "object"},
+            "modulo": {"type": "string"}, "descripcion": {"type": "string"}, "unidad": {"type": "string"}, "cantidad": {"type": "string"}, "calculo": {"type": "object"}, "meta": {"type": "object"}, "palancas": {"type": "object"},
             "apu_id": {"type": "integer"}, "item_id": {"type": "integer"}, "linea_id": {"type": "integer"}, "clave": {"type": "string"}, "recurso_id": {"type": "integer"}, "modelo": {"type": "string"}, "modelo_id": {"type": "integer"}, "filtro": {"type": "object"}, "nombre": {"type": "string"}, "conjunto": {"type": "string"}, "factor": {"type": "number"}, "nota": {"type": "string"}, "titulo": {"type": "string"}, "caracteristicas": {"type": "array", "items": {"type": "string"}}}, "required": ["op"]}}}, ("titulo", "cambios")), 1, _proponer_cambios, True),
     Herramienta("buscar_apus_biblioteca", "Busca APU en las bibliotecas de la persona por nombre (p. ej. «muro de ladrillo»).", _obj({
         "texto": {"type": "string"}, "limite": {"type": "integer", "description": "Máximo 30."}}, ("texto",)), 2, _buscar_apus_biblioteca),

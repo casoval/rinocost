@@ -10,7 +10,7 @@ except ImportError:
 
 if HAY_DEPS:
     from app.db import alcance
-    from app.db.models import ApuLinea
+    from app.db.models import ApuLinea, Item
     from app.ia import herramientas as herr, motores
 
 
@@ -58,6 +58,31 @@ class TestMotores(ApuBase):
             motores.cantidad_para_linea({"calculadora": "lineal", "resultado": "lineal", "datos": {"separacion_m": 1}}, "kg")
         with self.assertRaises(ValueError):
             motores.calcular("muro", {"precio": 1})
+
+    def test_ajuste_como_propuesta_se_aplica_y_se_deshace(self):
+        _, iid, lid = self.con_apu()
+        antes = (self.item(iid), self.linea(lid))
+        meta = {"tipo": "porcentaje", "direccion": "bajar", "valor": "5"}
+        self.assertNotEqual(*(self.herramienta("simular_ajuste", {"meta": meta, "palancas": {"precio:material": {"activa": True}}})[k] for k in ("total_antes", "total_despues")))
+        palancas = {"precio:material": {"activa": True}}
+        self.consentir()
+        self.falso.guion = [llamar("proponer_cambios", titulo="Bajar 5 %", cambios=[dict(op="aplicar_ajuste", meta=meta, palancas=palancas)]), texto("Propuesto.")]
+        pid = self.chat(proyecto_id=self.p1, agente="calculo")["propuestas"][0]
+        self.assertEqual((self.item(iid), self.linea(lid)), antes)
+        self.ok(self.ana.post(f"/ia/propuestas/{pid}/aplicar"))
+        self.assertLess(float(self.item(iid)["total"]), float(antes[0]["total"]))
+        r = self.ok(self.ana.post(f"/ia/propuestas/{pid}/deshacer"))
+        self.assertEqual(r["resultado"]["conservados"], [])
+        self.assertEqual((self.item(iid), self.linea(lid)), antes)
+
+    def test_planilla_de_fierros_y_resultado_como_estimacion(self):
+        calculo = {"calculadora": "acero_planilla", "datos": {"filas": [{"diametro_mm": 12, "barras": 4, "longitud_m": 3}]}}
+        _, iid, _ = self.con_apu()
+        with self.Sesion() as db:
+            alcance.fijar(db, self.ana_id)
+            r = motores.cantidad_para_linea(calculo, "kg", db.get(Item, iid))
+        self.assertEqual(r["origen"], "referencial")
+        self.assertGreater(float(r["cantidad"]), 0)
 
 
 if __name__ == "__main__":
