@@ -4,7 +4,7 @@
  * el dibujo lo hace movil-completo.css. Las tablas con celdas combinadas o con su propio diseño móvil se dejan como están.
  */
 // La tabla principal del presupuesto tiene su propio diseño móvil; las tablas ANIDADAS en el detalle de un ítem (el APU) sí se vuelven tarjetas.
-const EXCLUIDAS = '.tabla-presupuesto > table, table.tabla-lista, .adm-usuarios table, table.chica, table.no-tarjetas';
+const EXCLUIDAS = '.tabla-presupuesto > table, table.tabla-lista, .adm-usuarios table, table.chica, table.no-tarjetas, .fecha-panel table, table.b2-seccion, table.b2-generales, table.b2-cierre';
 
 function marcar(t: HTMLTableElement): void {
   if (t.matches(EXCLUIDAS)) return;

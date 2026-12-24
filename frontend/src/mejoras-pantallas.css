@@ -268,3 +268,98 @@ html .lat-panel .lat-check > span > small { display:block; }
   html .b2-ventana .b2-hoja :is(td, th)::before { content:none; display:none; }
   html .b2-ventana .b2-hoja .b2-banda th { color:#fff; }
 }
+
+/* ---------- 19. Ventanas y menús flotantes: «100vh» incluye la barra del navegador del móvil (se tapaban los botones de abajo);
+        se usa la altura dinámica «dvh», y los botones de «Publicar» quedan siempre a la vista ---------- */
+@supports (height:100dvh) {
+  html .pub-panel { max-height:calc(100dvh - 32px); }
+  html dialog.ventana { height:min(calc(88dvh / var(--escala)), 900px); }
+  html dialog.ventana.ajuste-ventana { height:min(calc(94dvh / var(--escala)), 980px); }
+  html dialog.av-dialogo { max-height:calc(100dvh / var(--escala) - 24px); }
+  html .av-informe .av-forma { max-height:calc(100dvh / var(--escala) - 48px); }
+  html .ia-ventana { height:min(680px, calc(100dvh - 100px)); }
+  html .acceso-fondo, html .sitio-publico { min-height:100dvh; }
+  @media (max-width:800px) { html dialog.av-dialogo { max-height:calc(92dvh / var(--escala)); } }
+}
+html .menu-flotante { max-width:calc(100vw - 16px); max-height:min(70vh, calc(100vh - 16px)); }
+@supports (height:100dvh) { html .menu-flotante { max-height:min(70dvh, calc(100dvh - 16px)); } }
+html .pub-panel .acciones { position:sticky; bottom:0; z-index:2; margin-top:12px; padding:10px 0 4px; background:var(--superficie); box-shadow:0 -10px 10px -10px rgba(0,0,0,.28); }
+@media (max-width:800px) {
+  html .pub-fondo { padding:8px 10px; }
+  html .pub-panel { max-width:100%; }
+  html .pub-panel .acciones .boton { min-height:40px; }
+}
+
+/* ---------- 20. Calendario (selector de fecha) en el teléfono: se dibujaba como una lista de tarjetas de 2277 px de alto.
+        Es una cuadrícula de 7 columnas, no una tabla de datos: se restablece ---------- */
+html .fecha-panel table.fecha-tabla { display:table; width:100%; table-layout:fixed; border-collapse:collapse; }
+html .fecha-panel table.fecha-tabla thead { display:table-header-group; position:static; clip:auto; width:auto; height:auto; overflow:visible; }
+html .fecha-panel table.fecha-tabla tbody { display:table-row-group; }
+html .fecha-panel table.fecha-tabla tr { display:table-row; padding:0; margin:0; border:0; border-radius:0; background:none; box-shadow:none; }
+html .fecha-panel table.fecha-tabla :is(td, th) { display:table-cell; border:0; text-align:center; }
+html .fecha-panel table.fecha-tabla :is(td, th)::before { content:none; display:none; }
+@media (max-width:800px) {
+  html .fecha-panel { width:min(330px, calc(100vw - 16px)); }
+  html .fecha-panel table.fecha-tabla td button, html .fecha-panel table.fecha-tabla td > * { min-width:36px; min-height:36px; }
+}
+
+/* ---------- 21. Menú de la cuenta dentro del cajón del teléfono: el botón está al pie de la pantalla; con el menú «arriba»
+        se abría hacia abajo, fuera de la pantalla (no se alcanzaba «Cerrar sesión»). Ahora se abre hacia arriba ---------- */
+@media (max-width:800px) {
+  html:root[data-menu-pos] .cuenta-menu { top:auto; bottom:calc(100% + 8px); left:0; right:auto; width:min(280px, 100%); max-height:60dvh; overflow-y:auto; }
+}
+
+/* ---------- 22. Rejillas de UNA columna: «1fr» equivale a minmax(auto, 1fr), así que cualquier contenido ancho (tabla, campo, nombre
+        largo) agrandaba la columna más allá de la pantalla (p. ej. el editor de biblioteca medía 407 px en 375). Con minmax(0, 1fr) se encoge.
+        Cada regla usa el mismo ancho de pantalla en el que la original pasa a una columna ---------- */
+@media (max-width:1100px) { html .bim-visor-cuerpo { grid-template-columns:minmax(0, 1fr); } }
+@media (max-width:980px)  { html .ajuste { grid-template-columns:minmax(0, 1fr); } }
+@media (max-width:900px)  { html :is(.bim-vincular, .modelos-rejilla) { grid-template-columns:minmax(0, 1fr); } }
+@media (max-width:800px)  { html :is(.app, .editor-rejilla, .tarjetas-bib, .ayuda-formula, .funcion, .ia-chat, .ia-escribir) { grid-template-columns:minmax(0, 1fr); } html .principal { min-width:0; } }
+@media (max-width:760px)  { html :is(.cmx .rejilla-pub, .editar-perfil, .fila-precios) { grid-template-columns:minmax(0, 1fr); } }
+@media (max-width:700px)  { html .adm-plan-edit { grid-template-columns:minmax(0, 1fr); } }
+@media (max-width:640px)  { html :is(.rejilla-pub, .nuevo-fila) { grid-template-columns:minmax(0, 1fr); } }
+@media (max-width:359px)  { html .acceso-cuadricula { grid-template-columns:minmax(0, 1fr); } }
+/* y sus hijos directos pueden encogerse (si no, un campo o una tabla impide que la columna baje de su ancho natural) */
+@media (max-width:1100px) {
+  html :is(.editor-rejilla, .ajuste, .bim-vincular, .bim-visor-cuerpo, .modelos-rejilla, .tarjetas-bib, .funcion, .ayuda-formula, .ia-chat, .ia-escribir, .editar-perfil, .fila-precios, .nuevo-fila, .adm-plan-edit) > * { min-width:0; }
+}
+@media (max-width:800px) {
+  html .editor-rejilla :is(.panel-grupos, .panel) { max-width:100%; }
+  html .editor-rejilla .tabla-caja { max-width:100%; }
+}
+@media (max-width:800px) {
+  html .barra-costo { min-width:0; max-width:100%; }
+  html .selector-costo { max-width:100%; min-width:0; }
+  html .selector-costo select { min-width:0; width:100%; max-width:100%; }
+}
+
+/* ---------- 23. «Ir a módulo» (barra inferior) y selectores de la Hoja B-2 en pantallas de 280–320 px ---------- */
+html .bi-menu ul { grid-template-columns:minmax(0, 1fr); }
+html .bi-menu li { min-width:0; }
+@media (max-width:800px) {
+  html .bi-menu { max-width:calc(100vw - 16px); box-sizing:border-box; }
+  html .bi-menu-tot { min-width:0; }
+  html .b2-acciones label { display:flex; align-items:center; gap:8px; width:100%; max-width:100%; min-width:0; }
+  html .b2-acciones label select { flex:1 1 0; min-width:0; max-width:100%; }
+}
+
+@media (max-width:800px) {
+  html .b2-acciones > .selector-papel { flex:1 1 100%; min-width:0; max-width:100%; flex-direction:column; align-items:stretch; gap:6px; }
+}
+
+/* ---------- 24. Selector de fecha y de país: se colocan con JavaScript justo debajo del campo; en pantallas bajas (teléfono de lado)
+        quedaban fuera de la pantalla. En teléfono o pantalla baja se centran, con altura máxima y desplazamiento ---------- */
+@media (max-width:800px), (max-height:600px) {
+  html .fecha-panel, html .pais-panel {
+    position:fixed; left:50% !important; top:50% !important; right:auto !important; bottom:auto !important; transform:translate(-50%, -50%);
+    max-height:calc(100vh - 16px); overflow-y:auto; overscroll-behavior:contain; z-index:2100;
+  }
+  @supports (height:100dvh) { html .fecha-panel, html .pais-panel { max-height:calc(100dvh - 16px); } }
+  html .pais-panel { width:min(340px, calc(100vw - 16px)); }
+}
+@media (max-width:800px) {
+  html .b2-barra > * { min-width:0; max-width:100%; }
+  html .b2-acciones { min-width:0; max-width:100%; flex-wrap:wrap; }
+  html .b2-acciones select { min-width:0; max-width:100%; width:100%; }
+}

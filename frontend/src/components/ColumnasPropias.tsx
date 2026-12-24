@@ -38,7 +38,11 @@ function MenuFlotante({ ancla, onCerrar, alinear = 'izquierda', children }: {
     const escala = el.getBoundingClientRect().left / 100 || 1;
     const ancho = el.getBoundingClientRect().width;
     const izq = alinear === 'derecha' ? r.right - ancho : r.left;
-    setPos({ top: (r.bottom + 4) / escala, left: Math.max(8, Math.min(izq, window.innerWidth - ancho - 8)) / escala });
+    // Normalmente va debajo del botón; si no cabe en la pantalla, va encima, o pegado al borde inferior (antes se salía por abajo).
+    const alto = el.getBoundingClientRect().height;
+    let arriba = r.bottom + 4;
+    if (arriba + alto > window.innerHeight - 8) arriba = r.top - 4 - alto >= 8 ? r.top - 4 - alto : Math.max(8, window.innerHeight - alto - 8);
+    setPos({ top: arriba / escala, left: Math.max(8, Math.min(izq, window.innerWidth - ancho - 8)) / escala });
   }, [ancla, alinear]);
 
   useEffect(() => {
