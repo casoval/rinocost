@@ -1,4 +1,6 @@
 """Registro, inicio y cierre de sesión. Es la única parte de la API que se puede usar sin haber iniciado sesión."""
+import os
+
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
 
@@ -18,7 +20,8 @@ def _error(e: servicio.ErrorCuenta) -> HTTPException:
 
 def _poner_cookie(resp: Response, token: str) -> None:
     resp.set_cookie(ajustes.NOMBRE_COOKIE, token, max_age=ajustes.dias_de_sesion() * 86400, httponly=True,
-                    samesite="lax", secure=ajustes.cookie_segura(), path="/")
+                    samesite="lax", secure=ajustes.cookie_segura(), path="/",
+                    domain=os.getenv("COOKIE_DOMINIO") or None)
 
 
 def _ip(request: Request) -> str | None:
@@ -127,7 +130,7 @@ def login(datos: LoginIn, request: Request, resp: Response, db: Session = Depend
 @router.post("/logout", status_code=204)
 def logout(request: Request, resp: Response, db: Session = Depends(get_db)):
     servicio.cerrar_sesion(db, token_de(request))
-    resp.delete_cookie(ajustes.NOMBRE_COOKIE, path="/")
+    resp.delete_cookie(ajustes.NOMBRE_COOKIE, path="/", domain=os.getenv("COOKIE_DOMINIO") or None)
     resp.status_code = 204
     return resp
 

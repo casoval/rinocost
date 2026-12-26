@@ -41,6 +41,7 @@ export default function MisApps({ alCerrar }: { alCerrar: () => void }) {
                 : <span>Disponible con su plan (pronto)</span>}
           </section>
         ))}
+        <p><a href="https://casoval.com/apps/">Ver todas mis apps</a></p>
         {error && <p role="alert">{error}</p>}
       </div>
     </div>,
