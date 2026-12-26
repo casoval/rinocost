@@ -38,11 +38,14 @@ async def ciclo_de_vida(_app: FastAPI):
     yield
 
 
+from .api import apps
+
 app = FastAPI(title="Presupuestos de Construcción", version="0.3.0", lifespan=ciclo_de_vida)
 # Las listas grandes (miles de recursos) pasan de megas a unos cientos de KB. No afecta a text/event-stream.
 app.add_middleware(GZipMiddleware, minimum_size=2000, compresslevel=5)
 app.add_middleware(RegistroLentas)  # el más externo: mide también la compresión (ver lentas.py)
 app.include_router(auth.router)  # la única parte pública (registro, inicio de sesión)
+app.include_router(apps.router)  # cada ruta pide sesión
 
 
 @app.exception_handler(RequestValidationError)

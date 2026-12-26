@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import MisApps from './MisApps';
 import { useSesion } from '../sesion';
 import type { Vista } from './MenuLateral';
 import './cuenta.css';
@@ -19,6 +20,7 @@ interface Props { vista: Vista; abierto: boolean; onAbrir: (a: boolean) => void;
 
 /** Botón con tu avatar y nombre. Reúne lo de la cuenta (Mi plan, Administración, Cerrar sesión) para que la barra de opciones tenga lugar. */
 export function MenuCuenta({ vista, abierto, onAbrir, onIr }: Props) {
+  const [apps, setApps] = useState(false);
   const { usuario, cerrarSesion } = useSesion();
   const caja = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -47,6 +49,7 @@ export function MenuCuenta({ vista, abierto, onAbrir, onIr }: Props) {
             <div><strong>{usuario.nombre}</strong><span>{usuario.correo}</span>{usuario.rol === 'admin' && <em>Administrador</em>}</div>
           </div>
           <button type="button" role="menuitem" className={vista === 'plan' ? 'activa' : undefined} onClick={() => ir('plan')}><Ico f="plan" /> Mi plan</button>
+          <button type="button" role="menuitem" onClick={() => { onAbrir(false); setApps(true); }}><Ico f="plan" /> Mis apps</button>
           {usuario.rol === 'admin' && (
             <button type="button" role="menuitem" className={vista === 'admin' ? 'activa' : undefined} onClick={() => ir('admin')}><Ico f="escudo" /> Administración</button>
           )}
@@ -54,6 +57,7 @@ export function MenuCuenta({ vista, abierto, onAbrir, onIr }: Props) {
           <button type="button" role="menuitem" className="salir" onClick={() => { onAbrir(false); void cerrarSesion(); }}><Ico f="salir" /> Cerrar sesión</button>
         </div>
       )}
+      {apps && <MisApps alCerrar={() => setApps(false)} />}
     </div>
   );
 }

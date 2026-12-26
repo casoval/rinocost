@@ -1,0 +1,7 @@
+.apps-velo { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / .5); }
+.apps-caja { width: min(460px, 100%); max-height: 100%; overflow: auto; padding: 20px; border-radius: 10px; background: Canvas; color: CanvasText; color-scheme: light dark; }
+.apps-caja header { display: flex; justify-content: space-between; align-items: center; }
+.apps-caja section { border: 1px solid #8886; border-radius: 8px; padding: 12px; margin-top: 12px; }
+.apps-caja section.elegida { border-color: #2563eb; border-width: 2px; }
+.apps-caja h3 { margin: 0 0 4px; }
+.apps-caja button { margin-right: 8px; }

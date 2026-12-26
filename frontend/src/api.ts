@@ -186,7 +186,15 @@ export interface CambioItem {
   antes_total: string | null;
 }
 
+export interface MisAppsOut {
+  apps: { app: 'rinocost' | 'rinogest'; nombre: string; gratuita: boolean }[];
+  gratuita: 'rinocost' | 'rinogest' | null;
+  cambios_restantes: number;
+}
+
 export const api = {
+  misApps: () => pedir<MisAppsOut>('/auth/apps'),
+  elegirApp: (app: string) => pedir<MisAppsOut>('/auth/apps/gratuita', J('PUT', { app })),
   cambiarItem: (id: number, cambios: { descripcion?: string; unidad?: string; cantidad?: string }, bloqueado: boolean) =>
     bloqueado ? pedir<CambioItem | ProyectoOut>(`/proyectos/items/${id}/corregir?parcial=true`, J('POST', cambios))
       : pedir<CambioItem | ProyectoOut>(`/proyectos/items/${id}?parcial=true`, J('PATCH', cambios)),

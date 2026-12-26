@@ -1126,3 +1126,12 @@ class PreferenciaMoneda(Base):
     secundaria: Mapped[Optional[str]] = mapped_column(String(3))
     ver_ambas: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")  # True: principal y secundaria, una al lado de la otra
     cambios_manuales: Mapped[Optional[dict]] = mapped_column(JSON)  # {"USD": "11.50"}: bolivianos por unidad
+
+
+class CuentaApp(Base):
+    """La app gratuita que eligió cada cuenta Casoval (se puede cambiar una sola vez)."""
+
+    __tablename__ = "cuenta_app"
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), primary_key=True)
+    gratuita: Mapped[str] = mapped_column(String(20))
+    cambios: Mapped[int] = mapped_column(default=0, server_default="0")
