@@ -14,3 +14,8 @@ class TestApps(_Base):
         self.assertEqual(elegir("rinocost").json()["cambios_restantes"], 1)  # repetir no gasta
         self.assertEqual(elegir("rinogest").json()["cambios_restantes"], 0)
         self.assertEqual(elegir("rinocost").status_code, 409)
+
+    def test_solo_el_admin_administra(self):
+        self.registrar()
+        self.assertEqual(self.c.get("/auth/apps/cuentas").status_code, 403)
+        self.assertEqual(self.c.put("/auth/apps/cuentas/1", json={"extras": ["rinogest"]}).status_code, 403)

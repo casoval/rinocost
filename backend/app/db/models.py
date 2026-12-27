@@ -1135,3 +1135,4 @@ class CuentaApp(Base):
     usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id", ondelete="CASCADE"), primary_key=True)
     gratuita: Mapped[str] = mapped_column(String(20))
     cambios: Mapped[int] = mapped_column(default=0, server_default="0")
+    extras: Mapped[str] = mapped_column(String(100), default="", server_default="")  # apps que habilitó el administrador
