@@ -847,6 +847,13 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                         const av = avisosPorItem.get(it.numero);
                         const clase = av ? (av.some((a) => a.error) ? 'marcado error' : 'marcado') : '';
                         const abierto = abiertos.has(it.id);
+                        // La flecha que despliega el detalle va junto al número; si la columna N° está oculta, junto a la descripción.
+                        const rotuloDetalle = `${abierto ? 'Ocultar' : 'Ver'} detalle del ítem ${it.numero}`
+                          + (it.tiene_especificacion ? ` (${it.requisitos.length} ${it.requisitos.length === 1 ? 'recurso' : 'recursos'} del pliego)` : '');
+                        const flecha = (
+                          <button type="button" className="flecha-detalle" aria-expanded={abierto} aria-label={rotuloDetalle} title={rotuloDetalle}
+                                  onClick={() => alternar(abiertos, setAbiertos, it.id)}>{abierto ? '▾' : '▸'}</button>
+                        );
                         // Una celda de la fila según la columna que toque en el orden de la vista (cada proyecto acomoda las suyas).
                         const celdaDe = (c: ColTabla): ReactNode => {
                           if (c.propia) {
@@ -865,13 +872,14 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                           switch (c.id) {
                             case 'n':
                               return (
-                              <td key={c.id} className={pegaDe(c.id, 'num tenue')} style={estiloPega(c.id)}>{it.etiqueta}{it.codigo_interno && <small title="Código en tu biblioteca" style={{ display: 'block' }}>{it.codigo_interno}</small>}{it.codigo && <small className="codigo-sicoes" title="Código del ítem en el SICOES" style={{ display: 'block' }}>{it.codigo}</small>}</td>
+                              <td key={c.id} className={pegaDe(c.id, 'num tenue')} style={estiloPega(c.id)}>{flecha}{it.etiqueta}{it.codigo_interno && <small title="Código en tu biblioteca" style={{ display: 'block' }}>{it.codigo_interno}</small>}{it.codigo && <small className="codigo-sicoes" title="Código del ítem en el SICOES" style={{ display: 'block' }}>{it.codigo}</small>}</td>
                               );
                             case 'descripcion':
                               return (
                               <td key={c.id} className={pegaDe(c.id)} style={estiloPega(c.id)}>
                                 <div className="fila-desc">
                                   <div className="fila-desc-texto">
+                                    {!vis.some((v) => v.id === 'n') && flecha}
                                     {campoItem(it, 'descripcion', true)}
                                     {it.apu && (
                                       <span className={`chip ${it.apu.estado}`}>APU {it.apu.estado}
@@ -882,13 +890,9 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                                     <ChipSemaforo valor={it.semaforo} />
                                   </div>
                                   <div className="fila-acciones">
-                                    <button type="button" className="enlace" aria-expanded={abierto} onClick={() => alternar(abiertos, setAbiertos, it.id)}>
-                                      {abierto ? 'Ocultar' : 'Ver'} detalle
-                                      {it.tiene_especificacion ? ` (${it.requisitos.length} ${it.requisitos.length === 1 ? 'recurso' : 'recursos'} del pliego)` : ''}
-                                    </button>
                                     {it.apu && it.apu.lineas.length > 0 && (
-                                      <button type="button" className="boton-hoja" title="Ver el análisis de precio unitario de este ítem (Formulario B-2)"
-                                              onClick={() => setHojaItem(it.id)}>Hoja B-2</button>
+                                      <button type="button" className="boton-hoja" title="Ver el análisis de precio unitario de este ítem (Formulario B-2)" aria-label={`Hoja B-2 del ítem ${it.numero}`}
+                                              onClick={() => setHojaItem(it.id)}>B-2</button>
                                     )}
                                     {it.original && (
                                       <button type="button" className="enlace" onClick={() => void mover(() => api.restaurarItem(it.id))}>Restaurar todo</button>
@@ -1086,7 +1090,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                 cuánto presupuesto dependen de la respuesta. Una respuesta sirve para todos los ítems afectados y se recuerda en tus
                 próximos proyectos. Al final puedes resolver el resto en automático.</>)}
               {forma === 'manual' && (<>
-                <strong>Manual:</strong> el sistema no decide nada. Abre cada ítem en «Presupuesto» → «Ver detalle»: allí puedes buscar un ítem
+                <strong>Manual:</strong> el sistema no decide nada. Abre cada ítem en «Presupuesto» → flecha ▸ del ítem: allí puedes buscar un ítem
                 parecido o materiales, mano de obra y equipo en tus bibliotecas, o escribir los tuyos.</>)}
               {bibliotecas.length === 0 && modo !== 'pliego' && ' Aún no tienes bibliotecas: créalas o impórtalas en el menú Bibliotecas.'}
             </p>
@@ -1101,7 +1105,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
 
       {pestana === 'precios' && (
         proyecto.recursos.length === 0 ? (
-          <p className="tenue">Aún no hay recursos. {esPlantilla ? 'Arma el APU de los ítems en «Presupuesto» → «Ver detalle» y aquí podrás ponerles precio.' : 'Vincula los APU primero (pestaña «Armar APU») y aquí podrás ponerles precio.'}</p>
+          <p className="tenue">Aún no hay recursos. {esPlantilla ? 'Arma el APU de los ítems en «Presupuesto» → flecha ▸ del ítem y aquí podrás ponerles precio.' : 'Vincula los APU primero (pestaña «Armar APU») y aquí podrás ponerles precio.'}</p>
         ) : (
           <section className="panel">
             <h3>Precios de los recursos ({proyecto.recursos.length}{sinPrecioRec ? ` · ${sinPrecioRec} sin precio completo` : ''})</h3>

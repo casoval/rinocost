@@ -72,3 +72,8 @@
 /* botón «Hoja B-2» en la fila del ítem */
 .boton-hoja { margin-left:8px; padding:1px 9px; border:1px solid var(--plano); border-radius:12px; background:transparent; color:var(--plano); font-size:.84rem; font-weight:600; cursor:pointer; }
 .boton-hoja:hover { background:var(--plano-suave); }
+
+/* Flecha que despliega el detalle del ítem (junto al N°). */
+.flecha-detalle { border:0; background:transparent; color:var(--plano); cursor:pointer; font:inherit; font-size:1.05rem; line-height:1; min-width:22px; min-height:22px; margin-right:2px; padding:0; vertical-align:middle; border-radius:4px; }
+.flecha-detalle:hover { background:var(--plano-suave); }
+@media (max-width:800px) { .flecha-detalle { display:block; min-width:100%; min-height:36px; } }
