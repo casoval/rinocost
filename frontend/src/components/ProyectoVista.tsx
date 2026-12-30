@@ -926,7 +926,10 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                                     )}
                                   </div>
                                 </div>
-                                {hojaItem === it.id && <HojaB2Modal itemId={it.id} onCerrar={() => setHojaItem(null)} />}
+                                {hojaItem === it.id && (
+                                  <HojaB2Modal itemId={it.id} onCerrar={() => setHojaItem(null)} version={JSON.stringify(it)}
+                                               editor={<DetalleItem item={it} modo={modo} bibliotecaIds={bibliotecaIds} onActualizar={onActualizar} onCambioLineas={onCambioItem} proyecto={proyecto} soloLectura={!!referencia} enHoja />} />
+                                )}
                               </td>
                               );
                             case 'unidad':

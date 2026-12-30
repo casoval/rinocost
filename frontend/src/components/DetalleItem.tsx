@@ -54,6 +54,8 @@ interface Props {
   proyecto?: ProyectoOut;
   /** Vista de referencia en otra moneda: los precios se ven pero no se editan. */
   soloLectura?: boolean;
+  /** El editor ya está dentro de la hoja B-2: no se ofrece abrirla otra vez. */
+  enHoja?: boolean;
 }
 
 interface NuevaLinea { descripcion: string; unidad: string; cantidad: string; precio: string }
@@ -95,7 +97,7 @@ function AgregarRecurso({ tipo, ocupado, onAgregar }: { tipo: LineaApuOut['tipo'
   );
 }
 
-export function DetalleItem({ item, modo, bibliotecaIds, onActualizar, onCambioLineas, proyecto, soloLectura = false }: Props) {
+export function DetalleItem({ item, modo, bibliotecaIds, onActualizar, onCambioLineas, proyecto, soloLectura = false, enHoja = false }: Props) {
   const [buscando, setBuscando] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState('');
@@ -170,7 +172,7 @@ export function DetalleItem({ item, modo, bibliotecaIds, onActualizar, onCambioL
             <span className="apu-precio">
               {item.apu.precio != null ? <>Precio unitario <strong>{importe(item.apu.precio)}</strong> por {item.unidad}</> : <span className="tenue">Precio pendiente</span>}
               {' '}
-              <button type="button" className="boton" onClick={() => setVerHoja(true)}>Ver hoja B-2</button>
+              {!enHoja && <button type="button" className="boton" onClick={() => setVerHoja(true)}>Ver hoja B-2</button>}
               {' '}
               <button type="button" className="boton" title="Calculadoras opcionales: acero, mezclas, pintura, piezas y muros, razón entre recursos y cuadrilla" onClick={() => setVerAcero(true)}>Calculadoras</button>
             </span>
@@ -364,7 +366,10 @@ export function DetalleItem({ item, modo, bibliotecaIds, onActualizar, onCambioL
           </div>
         </details>
       )}
-      {verHoja && <HojaB2Modal itemId={item.id} onCerrar={() => setVerHoja(false)} />}
+      {verHoja && (
+        <HojaB2Modal itemId={item.id} onCerrar={() => setVerHoja(false)} version={JSON.stringify(item)}
+                     editor={<DetalleItem item={item} modo={modo} bibliotecaIds={bibliotecaIds} onActualizar={onActualizar} onCambioLineas={onCambioLineas} proyecto={proyecto} soloLectura={soloLectura} enHoja />} />
+      )}
       {verAcero && <Calculadoras item={item} onActualizar={onActualizar} onCerrar={() => setVerAcero(false)} />}
     </div>
   );

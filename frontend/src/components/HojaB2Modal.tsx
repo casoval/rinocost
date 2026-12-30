@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { abrirPdf, api, mensajeDe } from '../api';
 import type { HojaB2Out } from '../types';
 import { SelectorPapel, usePapelFormularios } from './SelectorPapel';
@@ -9,20 +9,34 @@ const num = (v: string | null | undefined, dec = 2) =>
 
 const TIPOS = { material: 'Materiales', mano_obra: 'Mano de obra', equipo: 'Equipo' } as const;
 
+interface Props {
+  itemId: number;
+  onCerrar: () => void;
+  /** Editor de recursos del ítem (el mismo de la lista). Con él aparece la pestaña «Editar recursos». */
+  editor?: ReactNode;
+  /** Cambia cuando cambia el ítem o su APU: la hoja se vuelve a pedir al servidor. */
+  version?: string;
+}
+
 /** Ventana con la hoja unitaria del ítem, como el Formulario B-2. Los números vienen calculados del servidor. */
-export function HojaB2Modal({ itemId, onCerrar }: { itemId: number; onCerrar: () => void }) {
+export function HojaB2Modal({ itemId, onCerrar, editor, version }: Props) {
+  const [editando, setEditando] = useState(false);
   const [hoja, setHoja] = useState<HojaB2Out | null>(null);
   const [error, setError] = useState('');
   const [papel, setPapel] = usePapelFormularios();
 
   useEffect(() => {
     let vivo = true;
-    api.hojaB2(itemId).then((h) => vivo && setHoja(h)).catch((e) => vivo && setError(mensajeDe(e)));
+    api.hojaB2(itemId).then((h) => { if (vivo) { setHoja(h); setError(''); } }).catch((e) => vivo && setError(mensajeDe(e)));
     return () => { vivo = false; };
-  }, [itemId]);
+  }, [itemId, version]);
 
   useEffect(() => {
-    const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape') onCerrar(); };
+    const tecla = (e: KeyboardEvent) => { if (e.key !== 'Escape' || e.defaultPrevented) return;
+      // Si se está escribiendo o hay un cuadro encima (confirmación, calculadoras), Esc es para eso y no cierra la hoja.
+      if ((e.target as HTMLElement).closest?.('input, select, textarea, dialog') || document.querySelector('dialog[open]')) return;
+      onCerrar();
+    };
     document.addEventListener('keydown', tecla);
     const antes = document.body.style.overflow;
     document.body.style.overflow = 'hidden';  // el fondo no se desplaza mientras la hoja está abierta
@@ -33,15 +47,21 @@ export function HojaB2Modal({ itemId, onCerrar }: { itemId: number; onCerrar: ()
   const simb = hoja?.moneda?.simbolo ?? 'Bs'; // todas las cifras de la hoja vienen en la moneda del proyecto
 
   return (
-    <div className="b2-fondo" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onCerrar(); }}>
-      <div className="b2-ventana" role="dialog" aria-modal="true" aria-label="Hoja B-2 del ítem">
+    <div className="b2-fondo" role="presentation" onMouseDown={(e) => { if (!editando && e.target === e.currentTarget) onCerrar(); }}>
+      <div className={editando ? 'b2-ventana editando' : 'b2-ventana'} role="dialog" aria-modal="true" aria-label="Hoja B-2 del ítem">
         <header className="b2-barra">
           <div className="b2-titulo">
             <span className="b2-etiqueta">Formulario B-2 · Análisis de precio unitario</span>
             <strong title={hoja?.item.descripcion}>{hoja ? `${hoja.item.numero}. ${hoja.item.descripcion}` : 'Cargando…'}</strong>
           </div>
           <div className="b2-acciones">
-            <SelectorPapel opciones={papel} onCambiar={setPapel} />
+            {editor && (
+              <div className="b2-pestanas" role="group" aria-label="Qué mostrar">
+                <button type="button" className={editando ? 'boton' : 'boton primario'} aria-pressed={!editando} onClick={() => setEditando(false)}>Hoja</button>
+                <button type="button" className={editando ? 'boton primario' : 'boton'} aria-pressed={editando} onClick={() => setEditando(true)}>Editar recursos</button>
+              </div>
+            )}
+            {!editando && <SelectorPapel opciones={papel} onCambiar={setPapel} />}
             <button type="button" className="boton primario" onClick={() => abrirPdf(api.rutaPdfItem(itemId, papel))}>Abrir PDF</button>
             <button type="button" className="boton" onClick={onCerrar}>Cerrar ✕</button>
           </div>
@@ -51,7 +71,9 @@ export function HojaB2Modal({ itemId, onCerrar }: { itemId: number; onCerrar: ()
           {error && <p className="mensaje error" role="alert">{error}</p>}
           {!hoja && !error && <p className="tenue b2-cargando">Calculando la hoja…</p>}
 
-          {hoja && (
+          {editando && editor}
+
+          {!editando && hoja && (
             <>
               <div className="b2-resumen">
                 {(['material', 'mano_obra', 'equipo'] as const).map((t) => (

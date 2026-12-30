@@ -46,7 +46,10 @@ export function CeldaPrecio({ valor, onGuardar, etiqueta, grupo = 'precio', anch
   }
 
   function teclas(e: KeyboardEvent<HTMLInputElement>) {
-    const campos = Array.from(document.querySelectorAll<HTMLInputElement>(`input[data-grupo="${grupo}"]`));
+    // Solo las celdas de la misma zona: con la hoja B-2 abierta, las de la lista de atrás no cuentan.
+    const zona = e.currentTarget.closest('.b2-ventana');
+    const campos = Array.from(document.querySelectorAll<HTMLInputElement>(`input[data-grupo="${grupo}"]`))
+      .filter((c) => c.closest('.b2-ventana') === zona);
     const i = campos.indexOf(e.currentTarget);
     if (e.key === 'Enter' || e.key === 'ArrowDown') {
       e.preventDefault();

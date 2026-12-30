@@ -176,24 +176,24 @@ html .lat-panel .lat-check > span > small { display:block; }
 /* ---------- 13. APU del ítem (tabla anidada en el detalle): heredaba la cuadrícula de 5 columnas de las filas del presupuesto y
         quedaba aplastada (descripciones de 30 px, campo de precio de 22 px). Ahora cada recurso es una tarjeta con sus rótulos ---------- */
 @media (max-width:800px) {
-  html .tabla-presupuesto tr.detalle table[data-tarjetas] tr:not(.modulo):not(.detalle):not(.formulario-fila):not(:has(.fila-vacia)) { display:block; }
-  html .tabla-presupuesto tr.detalle table[data-tarjetas] td { grid-column:auto; grid-row:auto; }
-  html .tabla-presupuesto tr.detalle table[data-tarjetas] td input.precio { width:100%; min-height:38px; }
-  html .tabla-presupuesto tr.detalle table[data-tarjetas] td .quitar { min-width:44px; min-height:38px; text-align:center; border:1px solid var(--linea); border-radius:8px; }
+  html :is(.tabla-presupuesto tr.detalle, .b2-ventana.editando) table[data-tarjetas] tr:not(.modulo):not(.detalle):not(.formulario-fila):not(:has(.fila-vacia)) { display:block; }
+  html :is(.tabla-presupuesto tr.detalle, .b2-ventana.editando) table[data-tarjetas] td { grid-column:auto; grid-row:auto; }
+  html :is(.tabla-presupuesto tr.detalle, .b2-ventana.editando) table[data-tarjetas] td input.precio { width:100%; min-height:38px; }
+  html :is(.tabla-presupuesto tr.detalle, .b2-ventana.editando) table[data-tarjetas] td .quitar { min-width:44px; min-height:38px; text-align:center; border:1px solid var(--linea); border-radius:8px; }
 }
 
 /* ---------- 13b. APU del ítem más compacto: cada recurso en una tarjeta de 2 columnas ---------- */
 @media (max-width:800px) {
-  html .tabla-presupuesto tr.detalle table[data-tarjetas] tr:not(.modulo):not(.detalle):not(.formulario-fila):not(:has(.fila-vacia)) {
+  html :is(.tabla-presupuesto tr.detalle, .b2-ventana.editando) table[data-tarjetas] tr:not(.modulo):not(.detalle):not(.formulario-fila):not(:has(.fila-vacia)) {
     display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:2px 12px; padding:8px 10px;
   }
-  html .tabla-presupuesto tr.detalle table[data-tarjetas] td { display:block; padding:3px 0; border-bottom:0; min-width:0; }
-  html .tabla-presupuesto tr.detalle table[data-tarjetas] td::before { display:block; flex:none; max-width:none; margin-bottom:2px; }
-  html .tabla-presupuesto tr.detalle table[data-tarjetas] td:is([data-tm="Recurso"], [data-tm^="Origen"], [data-tm="Quitar"]) { grid-column:1 / -1; }
-  html .tabla-presupuesto tr.detalle table[data-tarjetas] td[data-tm="Quitar"] { text-align:right; }
-  html .tabla-presupuesto tr.detalle table[data-tarjetas] td[data-tm="Quitar"]::before { display:none; }
-  html .tabla-presupuesto tr.detalle table[data-tarjetas] td[data-tm="Importe (Bs)"] { text-align:right; align-self:end; font-weight:700; }
-  html .tabla-presupuesto tr.detalle table[data-tarjetas] td .quitar { min-width:0; width:auto; padding:0 14px; min-height:34px; }
+  html :is(.tabla-presupuesto tr.detalle, .b2-ventana.editando) table[data-tarjetas] td { display:block; padding:3px 0; border-bottom:0; min-width:0; }
+  html :is(.tabla-presupuesto tr.detalle, .b2-ventana.editando) table[data-tarjetas] td::before { display:block; flex:none; max-width:none; margin-bottom:2px; }
+  html :is(.tabla-presupuesto tr.detalle, .b2-ventana.editando) table[data-tarjetas] td:is([data-tm="Recurso"], [data-tm^="Origen"], [data-tm="Quitar"]) { grid-column:1 / -1; }
+  html :is(.tabla-presupuesto tr.detalle, .b2-ventana.editando) table[data-tarjetas] td[data-tm="Quitar"] { text-align:right; }
+  html :is(.tabla-presupuesto tr.detalle, .b2-ventana.editando) table[data-tarjetas] td[data-tm="Quitar"]::before { display:none; }
+  html :is(.tabla-presupuesto tr.detalle, .b2-ventana.editando) table[data-tarjetas] td[data-tm="Importe (Bs)"] { text-align:right; align-self:end; font-weight:700; }
+  html :is(.tabla-presupuesto tr.detalle, .b2-ventana.editando) table[data-tarjetas] td .quitar { min-width:0; width:auto; padding:0 14px; min-height:34px; }
 }
 
 /* ---------- 14. Barra inferior del proyecto: el chip «⚠ 2 avisos» empujaba el total fuera de la pantalla ---------- */
