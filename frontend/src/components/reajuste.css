@@ -1,0 +1,17 @@
+.reaj { width:min(940px,96vw); max-height:90vh; padding:0; border:1px solid var(--linea); border-radius:10px; background:var(--superficie); color:var(--tinta); }
+.reaj::backdrop { background:#0008; }
+.reaj header { position:sticky; top:0; display:flex; justify-content:space-between; gap:12px; align-items:start; padding:14px 20px; background:var(--plano-suave); border-bottom:3px solid var(--obra); }
+.reaj h2, .reaj header p { margin:0; }
+.reaj section { padding:14px 20px; border-bottom:1px solid var(--linea); }
+.reaj h3 { margin:0 0 8px; color:var(--plano); }
+.reaj label { display:block; margin:6px 0; }
+.reaj input:not([type=checkbox]) { width:100%; max-width:130px; padding:5px 8px; border:1px solid var(--linea); border-radius:5px; background:var(--papel); color:inherit; }
+.reaj-nota { color:var(--tinta-2); }
+.reaj-tabla { overflow:auto; max-height:40vh; }
+.reaj table { width:100%; border-collapse:collapse; }
+.reaj th, .reaj td { text-align:left; padding:5px 8px; border-bottom:1px solid var(--linea); }
+.reaj th { position:sticky; top:0; background:var(--info-fondo); }
+.reaj-aviso, .reaj-error { padding:8px 12px 8px 24px; border-radius:6px; background:var(--aviso-fondo); color:var(--aviso); }
+.reaj-error { margin:10px 20px; background:var(--error-fondo); color:var(--error); }
+.reaj-total { font-size:26px; font-weight:700; margin:8px 0; }
+.reaj-total small { display:block; font-size:12px; font-weight:400; color:var(--tinta-2); }
