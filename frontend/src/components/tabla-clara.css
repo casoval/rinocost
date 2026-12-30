@@ -33,3 +33,8 @@
   .tabla-presupuesto tr.fila-item .fila-desc-texto > .chip { font-weight:400; font-size:.76rem; opacity:.9; }
   :root[data-estilo="clasico"] .tabla-presupuesto tr.modulo td { background:color-mix(in srgb, var(--plano) 17%, var(--superficie)); border-top:2px solid var(--plano); }
 }
+
+/* El detalle desplegado no ensancha la tabla: ocupa lo que se ve y sus textos largos bajan de línea.
+   (Con anchos de columna propios la tabla mide «max-content» y un texto largo la estiraba hasta salirse de la pantalla.) */
+.tabla-presupuesto tr.detalle > td > .detalle-caja { contain:inline-size; max-width:calc(100vw / var(--escala) - 48px); white-space:normal; }
+.detalle-caja > * { min-width:0; }
