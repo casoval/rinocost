@@ -756,3 +756,9 @@ table { font-variant-numeric:tabular-nums; }   /* los dígitos de las columnas n
 }
 
 .lateral .proyecto strong { white-space:normal; overflow-wrap:anywhere; }
+
+/* Con una ventana abierta, la pantalla de atrás no se desplaza. Hace falta ponerlo en «html»: como responsive.css le fija «overflow-x»,
+   el «overflow:hidden» que las ventanas ponen en «body» ya no llega a la página. */
+html:has(.b2-fondo, .ia-panel-fondo, dialog:modal) { overflow:hidden; }
+/* Al llegar al final de una lista, el gesto no pasa a lo que hay detrás. */
+.b2-cuerpo, .ventana-cuerpo, .ia-mensajes, .menu-flotante { overscroll-behavior:contain; }
