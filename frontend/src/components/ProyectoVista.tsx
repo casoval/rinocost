@@ -93,6 +93,8 @@ function origenPrecioRecurso(r: RecursoProyectoOut): string {
   return `Un solo precio en ${r.usos} ${r.usos === 1 ? 'ítem' : 'ítems'}.${u?.origen_precio ? ` ${u.origen_precio}` : ''}`;
 }
 
+const MAX_DETALLES = 50;
+
 export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiaron, onActualizar, onCambioItem, onBorrar, onDuplicar, onGuardarPlantilla, onVolverPlantillas }: Props) {
   const [pestana, setPestana] = useState<Pestana>('presupuesto');
   const [sugerenciaCrono, setSugerenciaCrono] = useState<SugerenciaParaProbar | null>(null);  // una sugerencia de la IA para cargar en el cronograma
@@ -540,6 +542,15 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
     if (enPrecios) { setRecursosAbiertos(new Set(proyecto.recursos.map((r) => r.clave))); return; }
     setCerrados(new Set());
   }
+  /** Abre el APU de los ítems a la vista. Con un tope: cada detalle carga datos y cientos a la vez traban el navegador. */
+  function expandirDetalles() {
+    const enPantalla = proyecto.modulos
+      .filter((m) => !enPestanas || m.id === idActivo)
+      .flatMap((m) => enOrden(m.items.filter(coincide)).slice(0, limiteDe(m.id)).map((it) => ({ m: m.id, id: it.id })));
+    const elegidos = enPantalla.slice(0, MAX_DETALLES);
+    setCerrados((c) => { const n = new Set(c); elegidos.forEach((e) => n.delete(e.m)); return n; });
+    setAbiertos(new Set(elegidos.map((e) => e.id)));
+  }
   const puedeExpandir = enPrecios || (pestana === 'presupuesto' && !enPestanas);
   const ayudaExpandir = enPrecios ? 'Expandir todo: muestra los ítems de cada recurso'
     : enPestanas ? 'Con pestañas cada módulo ya se ve completo' : 'Expandir todo: abre todos los módulos';
@@ -731,11 +742,12 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
             {bibliotecas.length > 0 && <button type="button" className="boton" onClick={() => setLlevando(true)}>Guardar en biblioteca…</button>}
             {llevando && <LlevarABiblioteca proyecto={proyecto} bibliotecas={bibliotecas} onCerrar={() => setLlevando(false)}
                                            onGuardado={() => void api.obtener(proyecto.id).then(onActualizar)} />}
-            {abiertos.size > 0 && (
-              <button type="button" className="boton" onClick={() => setAbiertos(new Set())} title="Cerrar el detalle de todos los ítems que están abiertos">
-                Cerrar {abiertos.size} {abiertos.size === 1 ? 'detalle' : 'detalles'}
-              </button>
-            )}
+            <button type="button" className="boton" onClick={expandirDetalles} title={`Abre el APU de los ítems que están en pantalla (hasta ${MAX_DETALLES})`}>
+              Expandir detalles
+            </button>
+            <button type="button" className="boton" disabled={abiertos.size === 0} onClick={() => setAbiertos(new Set())} title="Cierra el APU de todos los ítems; los módulos quedan como están">
+              Contraer detalles{abiertos.size > 0 ? ` (${abiertos.size})` : ''}
+            </button>
           <div className="barra-columnas">
             {vistaActiva && (
               <p className="aviso-vista" role="status">
