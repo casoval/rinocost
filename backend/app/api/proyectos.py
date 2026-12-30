@@ -781,3 +781,16 @@ def guardar_opciones_cronograma(proyecto_id: int, datos: dict, db: Session = Dep
     _o_404(db, proyecto_id).cronograma_form = datos
     db.commit()
     return datos
+
+
+@router.post("/{proyecto_id}/reajuste")
+def reajuste_ds5775(proyecto_id: int, datos: dict = Body(...), excel: bool = False, db: Session = Depends(get_db)):
+    from ..services import reajuste
+    proyecto = _solo_proyecto(db, proyecto_id, "El reajuste de precios")
+    try:
+        r = reajuste.calcular(proyecto, datos)
+    except (ValueError, KeyError, TypeError, ArithmeticError) as e:
+        raise HTTPException(422, str(e)) from None
+    if not excel:
+        return r
+    return Response(reajuste.excel(proyecto.nombre, r), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")

@@ -22,6 +22,7 @@ import { VentanaVistas } from './VistasGuardadas';
 import { VentanaConjuntos } from './ConjuntosColumnas';
 import { ModeloProyecto } from './ModeloProyecto';
 import { AjustePresupuesto } from './AjustePresupuesto';
+import { ReajusteDS5775 } from './ReajusteDS5775';
 import { ConflictosRupe } from './ConflictosRupe';
 import { Cronograma, type SugerenciaParaProbar } from './Cronograma';
 import { ModeloBim } from './ModeloBim';
@@ -136,6 +137,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   fijarVistaProyecto(vistaProyecto); // sin avisar: este componente ya vuelve a dibujar a sus hijos
   useEffect(() => () => restaurarVistaUsuario(), []);
   useEffect(() => setReferencia(null), [proyecto.id]);
+  const [reajustando, setReajustando] = useState(false);
   const [ajustando, setAjustando] = useState(false); // ventana «Ajustar presupuesto»
   const [formModulo, setFormModulo] = useState<'nuevo' | number | null>(null); // 'nuevo' = módulo nuevo; número = renombrar ese módulo
   const [nombreModulo, setNombreModulo] = useState('');
@@ -647,6 +649,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                 <HacerConIa proyecto={proyecto} onActualizar={onActualizar} onSugerencia={probarSugerencia} />
                 <button type="button" className="boton primario btn-ajustar" onClick={() => setAjustando(true)} disabled={proyecto.items_con_precio === 0}
                         title={proyecto.items_con_precio === 0 ? 'Primero arma los precios de los ítems' : 'Bajar o subir el presupuesto hasta un precio referencial, probando qué cambiar'}>Ajustar presupuesto</button>
+                <button type="button" className="boton" onClick={() => setReajustando(true)}>Reajuste D.S. 5775</button>
                 <MenuMas items={[
                   { id: 'datos', titulo: 'Editar nombre y datos', ayuda: 'Cambiar el nombre y los datos del proyecto', onClick: () => setEditandoDatos((v) => !v) },
                   { id: 'plantilla', titulo: 'Guardar como plantilla', ayuda: 'Guardar una copia de este proyecto como plantilla para empezar otros', onClick: onGuardarPlantilla },
@@ -1250,6 +1253,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
         avisos={esPlantilla ? 0 : avisos.length} hayError={hayError} onAvisos={() => setPestana('avisos')}
         referencial={proyecto.precio_referencial ?? null} siguientePaso={actual >= 0 ? pasos[actual] : null} esPlantilla={esPlantilla}
       />}
+      {reajustando && <ReajusteDS5775 id={proyecto.id} onCerrar={() => setReajustando(false)} />}
       {ajustando && (
         <AjustePresupuesto proyecto={proyecto} onCerrar={() => setAjustando(false)} onActualizar={onActualizar}
                            onAplicado={(p, aviso) => { onActualizar(p); setAjustando(false); setError(''); setInfo(aviso); }} />
