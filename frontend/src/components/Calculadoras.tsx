@@ -24,6 +24,19 @@ const GRUPOS: { nombre: string; tabs: [Calc, string][] }[] = [
   { nombre: 'General', tabs: [['razon', 'Razón entre recursos']] },
 ];
 
+const PARA_QUE: Record<Calc, string> = {
+  mezclas: 'Cemento, arena, grava y agua de hormigones y morteros',
+  acero: 'Kilos de fierro según barras y diámetros',
+  encofrado: 'Madera o tableros y clavos del molde',
+  cobertura: 'Litros de pintura o impermeabilizante',
+  piezas: 'Ladrillos, cerámica, placas, calamina o teja',
+  capas: 'Cemento cola, yeso, estuco y otras capas',
+  estructuras: 'Perfiles de acero y madera en pies tablares',
+  tierras: 'Excavación, relleno, transporte y horas de equipo',
+  cuadrilla: 'Horas de mano de obra por unidad del ítem',
+  razon: 'Un recurso en proporción a otro (ej. alambre por kg de fierro)',
+};
+
 /** Elige la calculadora que parece corresponder al ítem; la persona puede cambiarla. */
 export function sugerida(d: string): Calc {
   if (/acero|fierro|armadura|barra/i.test(d)) return 'acero';
@@ -78,7 +91,7 @@ export function Calculadoras({ item, recurso, onActualizar, onCerrar }: { item: 
 
   return (
     <div className="b2-fondo" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onCerrar(); }}>
-      <div className="b2-ventana" role="dialog" aria-modal="true" aria-label="Calculadoras de rendimientos">
+      <div className="b2-ventana calc-ventana" role="dialog" aria-modal="true" aria-label="Calculadoras de rendimientos">
         <header className="b2-barra">
           <div className="b2-titulo">
             <span className="b2-etiqueta">Calculadoras de rendimientos · opcionales</span>
@@ -87,19 +100,25 @@ export function Calculadoras({ item, recurso, onActualizar, onCerrar }: { item: 
           <div className="b2-acciones"><button type="button" className="boton" onClick={onCerrar}>Cerrar ✕</button></div>
         </header>
         <div className="b2-cuerpo">
-          {recurso && <p role="status">Calculando para el recurso <strong>{recurso.descripcion}</strong>.</p>}
-          <RecursoInicial.Provider value={recurso ?? null}>
-          <p className="tenue calc-intro">Proponen una cantidad y muestran cómo la calcularon. Nada cambia en el APU hasta que pulses «Aplicar».{pliego && ' Lo que dice el pliego de este ítem aparece ya cargado, con su página.'} Para armar un ítem completo, aplica una calculadora tras otra (por ejemplo, mezcla + encofrado + acero + cuadrilla).</p>
-          <div className="calc-grupos" role="tablist">
+          <p className="calc-pasos">Elige qué quieres calcular, llena los datos y pulsa <strong>Calcular</strong>. El APU solo cambia cuando pulsas <strong>Aplicar</strong>.{pliego && ' Los datos del pliego ya vienen cargados.'}</p>
+          <div className="calc-diseno">
+          <nav className="calc-menu" aria-label="Qué quieres calcular">
             {GRUPOS.map((g) => (
-              <div key={g.nombre} className="calc-grupo">
-                <span className="calc-grupo-nombre">{g.nombre}</span>
-                <div className="calc-tabs">
-                  {g.tabs.map(([k, t]) => <button key={k} type="button" role="tab" aria-selected={activa === k} className={activa === k ? 'activa' : ''} onClick={() => setActiva(k)}>{t}</button>)}
-                </div>
+              <div key={g.nombre}>
+                <h4>{g.nombre}</h4>
+                {g.tabs.map(([k, t]) => (
+                  <button key={k} type="button" aria-current={activa === k} onClick={() => setActiva(k)}>
+                    <strong>{t}</strong><small>{PARA_QUE[k]}</small>
+                  </button>
+                ))}
               </div>
             ))}
-          </div>
+          </nav>
+          <div className="calc-panel">
+            <h3>{GRUPOS.flatMap((g) => g.tabs).find(([k]) => k === activa)?.[1]}</h3>
+            <p className="tenue">{PARA_QUE[activa]}.</p>
+          {recurso && <p role="status">Calculando para el recurso <strong>{recurso.descripcion}</strong>.</p>}
+          <RecursoInicial.Provider value={recurso ?? null}>
           {activa === 'acero' && <CuerpoAcero item={item} onActualizar={onActualizar} />}
           {activa === 'mezclas' && <Mezclas item={item} onActualizar={onActualizar} pliego={pliego} opciones={opciones} />}
           {activa === 'encofrado' && <Encofrado item={item} onActualizar={onActualizar} extra={extra} />}
@@ -111,6 +130,8 @@ export function Calculadoras({ item, recurso, onActualizar, onCerrar }: { item: 
           {activa === 'cuadrilla' && <Cuadrilla item={item} onActualizar={onActualizar} pliego={pliego} />}
           {activa === 'razon' && <Razon item={item} onActualizar={onActualizar} />}
           </RecursoInicial.Provider>
+          </div>
+          </div>
         </div>
       </div>
     </div>
