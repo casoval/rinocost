@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { api, mensajeDe } from '../../api';
 import type { AvisoNorma, ItemOut, LineaApuOut, LineaPropuestaOut, OrigenSupuesto, ProyectoOut, RangoBibliotecaOut, ResultadoCalculoOut } from '../../types';
@@ -173,6 +173,9 @@ function mejorLinea(p: LineaPropuestaOut, existentes: LineaApuOut[]): LineaApuOu
   return candidatas.find((l) => palabrasDe(l.descripcion).some((w) => mias.includes(w)));
 }
 
+/** El recurso desde el que se abrió la calculadora (null = se abrió con el botón general). */
+export const RecursoInicial = createContext<LineaApuOut | null>(null);
+
 /** Muestra las líneas propuestas y deja a la persona decidir, una por una, dónde se aplican (línea existente, línea nueva o ninguna). */
 export function AplicarLineas({ item, resultado, onActualizar, etiquetas }: {
   item: ItemOut; resultado: ResultadoCalculoOut; onActualizar: (p: ProyectoOut) => void; etiquetas?: Record<string, string>;
@@ -181,8 +184,16 @@ export function AplicarLineas({ item, resultado, onActualizar, etiquetas }: {
   const [destinos, setDestinos] = useState<Record<string, string>>({});
   const [aviso, setAviso] = useState(''); const [error, setError] = useState(''); const [ocupado, setOcupado] = useState(false);
 
+  const inicial = useContext(RecursoInicial);
+  const recurso = existentes.find((l) => l.id === inicial?.id);
+  // qué propuesta corresponde al recurso elegido: la que coincide por nombre o, si es la única genérica de su tipo, esa
+  const delTipo = resultado.lineas.filter((p) => p.tipo === recurso?.tipo);
+  const objetivo = recurso && (delTipo.find((p) => mejorLinea(p, [recurso])) ?? (delTipo.length === 1 && !PATRON[delTipo[0].clave] ? delTipo[0] : undefined));
+
   const filas = resultado.lineas.map((p) => {
-    const elegido = destinos[p.clave] ?? String(mejorLinea(p, existentes)?.id ?? 'nueva');
+    // abierta desde un recurso, por defecto solo se toca ese recurso: las demás quedan en «No aplicar»
+    const porDefecto = !recurso ? String(mejorLinea(p, existentes)?.id ?? 'nueva') : p === objetivo ? String(recurso.id) : 'ninguna';
+    const elegido = destinos[p.clave] ?? porDefecto;
     const linea = /^\d+$/.test(elegido) ? existentes.find((l) => l.id === Number(elegido)) : undefined;
     const claves = Object.keys(p.valores);
     const clave = linea ? claveDeUnidad(linea.unidad, claves) : p.unidad;
@@ -214,6 +225,11 @@ export function AplicarLineas({ item, resultado, onActualizar, etiquetas }: {
 
   return (
     <div className="calc-resultado">
+      {recurso && (
+        <p role="status">{objetivo
+          ? <>Ya está marcado <strong>{recurso.descripcion}</strong>. Las demás líneas quedan en «No aplicar»; cámbialas si también las quieres.</>
+          : <>Este cálculo no reconoce <strong>{recurso.descripcion}</strong>: elige a mano dónde aplicarlo.</>}</p>
+      )}
       <div className="calc-lineas">
         {filas.map(({ p, elegido, linea, clave, cantidad, incompatible }) => {
           const rango = clave ? p.rango?.[clave] : undefined;

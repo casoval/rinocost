@@ -27,6 +27,8 @@ interface Props {
   tareas?: TareaIa[];
   /** Qué hacer con una sugerencia de cronograma cuando la persona pulsa «Probar en el cronograma». */
   onSugerencia?: (s: SugerenciaCronograma) => void;
+  textoInicial?: string;
+  etiqueta?: string;
 }
 
 export const TAREAS: Record<TareaIa, { pestana: string; ayuda: string; placeholder: string; ejemplos: string[]; boton: string; esperando: string; enCurso: string; propone: boolean; bibliotecas?: boolean }> = {
@@ -115,23 +117,23 @@ export function textoParaItem(item: ItemRef, tarea: TareaIa = 'apu'): string {
 }
 
 /** «Agente IA»: el botón (del proyecto o de un ítem) y su panel. La persona elige hacerlo a mano o pedírselo a la IA; la IA solo deja propuestas que se aplican con un clic y se deshacen. */
-export function HacerConIa({ proyecto, onActualizar, tarea = 'presupuesto', item, tareas, onSugerencia }: Props) {
+export function HacerConIa({ proyecto, onActualizar, tarea = 'presupuesto', item, tareas, onSugerencia, textoInicial, etiqueta }: Props) {
   const [abierto, setAbierto] = useState(false);
   const [conversaciones, setConversaciones] = useState<Conversaciones>({});
   return (
     <>
       {item ? (
-        <button type="button" className="boton chico ia-boton" onClick={() => setAbierto(true)} title="Pídele a la IA que revise el APU, los rendimientos o la especificación de este ítem. Tú revisas y apruebas">✨ Agente IA</button>
+        <button type="button" className="boton chico ia-boton" onClick={() => setAbierto(true)} title="Pídele a la IA que revise el APU, los rendimientos o la especificación de este ítem. Tú revisas y apruebas">{etiqueta ?? <>✨ Agente IA</>}</button>
       ) : (
         <button type="button" className="boton ia-boton" onClick={() => setAbierto(true)} title="Pídele a la IA que arme el presupuesto, revise APU, ponga precio a los recursos, redacte especificaciones o calcule el cronograma. Tú revisas y apruebas">✨ Agente IA</button>
       )}
-      {abierto && <Panel proyecto={proyecto} onActualizar={onActualizar} tarea={tarea} item={item} tareas={tareas} onSugerencia={onSugerencia} onCerrar={() => setAbierto(false)}
+      {abierto && <Panel proyecto={proyecto} onActualizar={onActualizar} tarea={tarea} item={item} tareas={tareas} onSugerencia={onSugerencia} textoInicial={textoInicial} onCerrar={() => setAbierto(false)}
                         conversaciones={conversaciones} setConversaciones={setConversaciones} />}
     </>
   );
 }
 
-function Panel({ proyecto, onActualizar, tarea: tareaInicial = 'presupuesto', item, tareas, onSugerencia, onCerrar, conversaciones, setConversaciones }: Props & { onCerrar: () => void; conversaciones: Conversaciones; setConversaciones: Dispatch<SetStateAction<Conversaciones>> }) {
+function Panel({ proyecto, onActualizar, tarea: tareaInicial = 'presupuesto', item, tareas, onSugerencia, textoInicial, onCerrar, conversaciones, setConversaciones }: Props & { onCerrar: () => void; conversaciones: Conversaciones; setConversaciones: Dispatch<SetStateAction<Conversaciones>> }) {
   const ofrecidas: TareaIa[] = tareas ?? (item ? ['apu', 'especificaciones'] : TODAS_LAS_TAREAS);
   const [tarea, setTarea] = useState<TareaIa>(ofrecidas.includes(tareaInicial) ? tareaInicial : ofrecidas[0]);
   const cfg = TAREAS[tarea];
@@ -139,7 +141,7 @@ function Panel({ proyecto, onActualizar, tarea: tareaInicial = 'presupuesto', it
   const [saldo, setSaldo] = useState<SaldoIa | null>(null);
   const [consent, setConsent] = useState<ConsentimientoIa | null>(null);
   const [propuestas, setPropuestas] = useState<PropuestaIa[]>([]);
-  const [texto, setTexto] = useState(item ? textoParaItem(item, tarea) : '');
+  const [texto, setTexto] = useState(textoInicial ?? (item ? textoParaItem(item, tarea) : ''));
   const [nivel, setNivel] = useState<NivelElegido>(nivelGuardado);
   const elegirNivel = (n: NivelElegido) => { setNivel(n); guardarNivel(n); };
   const [estimacion, setEstimacion] = useState<EstimacionIa | null>(null);

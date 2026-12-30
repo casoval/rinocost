@@ -104,6 +104,7 @@ export function DetalleItem({ item, modo, bibliotecaIds, onActualizar, onCambioL
   const [aplicarPrecio, setAplicarPrecio] = useState(true);
   const [hoja, setHoja] = useState<HojaB2Out | null>(null);
   const [verHoja, setVerHoja] = useState(false);
+  const [recursoCalc, setRecursoCalc] = useState<LineaApuOut | null>(null);
   const [verAcero, setVerAcero] = useState(false);
 
   // Subtotales e importes vienen del servidor (mismo motor que el PDF y el Excel); se piden otra vez cuando cambia el APU.
@@ -174,7 +175,7 @@ export function DetalleItem({ item, modo, bibliotecaIds, onActualizar, onCambioL
               {' '}
               {!enHoja && <button type="button" className="boton" onClick={() => setVerHoja(true)}>Ver hoja B-2</button>}
               {' '}
-              <button type="button" className="boton" title="Calculadoras opcionales: acero, mezclas, pintura, piezas y muros, razón entre recursos y cuadrilla" onClick={() => setVerAcero(true)}>Calculadoras</button>
+              <button type="button" className="boton" title="Calculadoras opcionales: acero, mezclas, pintura, piezas y muros, razón entre recursos y cuadrilla" onClick={() => { setRecursoCalc(null); setVerAcero(true); }}>Calculadoras</button>
             </span>
           )}
         </div>
@@ -222,6 +223,14 @@ export function DetalleItem({ item, modo, bibliotecaIds, onActualizar, onCambioL
                             {l.requerido_por_pliego && <span className="chip req"> pliego</span>}
                             <ChipSemaforo valor={l.confianza ? l.semaforo : null} titulo={l.fuente ?? undefined} />
                             <div className="tenue origen-dato">{ORIGEN[l.origen_dato] ?? l.origen_dato}</div>
+                            <div style={{ display: 'flex', gap: 4, marginTop: 4 }}>
+                              <button type="button" className="boton chico" title={`Calculadora para ${l.descripcion}`} onClick={() => { setRecursoCalc(l); setVerAcero(true); }}>Calcular</button>
+                              {proyecto && !proyecto.es_plantilla && (
+                                <HacerConIa proyecto={proyecto} onActualizar={onActualizar} tarea="apu" tareas={['apu']} etiqueta="✨ IA"
+                                            item={{ id: item.id, numero: item.numero, descripcion: item.descripcion }}
+                                            textoInicial={`Calcula el rendimiento (cantidad por ${item.unidad}) del recurso «${l.descripcion}» (${l.unidad}) en el ítem ${item.numero} «${item.descripcion.slice(0, 120)}» (item_id ${item.id}). Cantidad actual: ${l.cantidad ?? 'sin dato'}. Muestra la fórmula y los supuestos, y pregúntame los datos que te falten.`} />
+                              )}
+                            </div>
                             {l.confianza && l.confianza !== 'exacta' && l.fuente && (
                               <div className="tenue origen-dato">{l.fuente}</div>
                             )}
@@ -370,7 +379,7 @@ export function DetalleItem({ item, modo, bibliotecaIds, onActualizar, onCambioL
         <HojaB2Modal itemId={item.id} onCerrar={() => setVerHoja(false)} version={JSON.stringify(item)}
                      editor={<DetalleItem item={item} modo={modo} bibliotecaIds={bibliotecaIds} onActualizar={onActualizar} onCambioLineas={onCambioLineas} proyecto={proyecto} soloLectura={soloLectura} enHoja />} />
       )}
-      {verAcero && <Calculadoras item={item} onActualizar={onActualizar} onCerrar={() => setVerAcero(false)} />}
+      {verAcero && <Calculadoras item={item} recurso={recursoCalc} onActualizar={onActualizar} onCerrar={() => setVerAcero(false)} />}
     </div>
   );
 }

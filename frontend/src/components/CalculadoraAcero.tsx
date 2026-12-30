@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { api, mensajeDe } from '../api';
 import type {
   CuantiaAceroOut, ItemOut, LineaApuOut, PlanillaAceroOut, ProyectoOut, PropuestaCantidad, ReferenciaAceroOut, VerificacionAceroOut,
 } from '../types';
-import { Avisos, RangoBiblioteca, fmt, limpio, num } from './calc/comun';
+import { Avisos, RangoBiblioteca, fmt, limpio, num , RecursoInicial } from './calc/comun';
 
 type Pestana = 'planilla' | 'cuantia' | 'norma';
 interface FilaForm { elemento: string; diametro: string; barras: string; longitud: string; piezas: string }
@@ -20,7 +20,8 @@ export function CuerpoAcero({ item, onActualizar }: { item: ItemOut; onActualiza
 
   // destino
   const lineas = useMemo(() => (item.apu?.lineas ?? []).filter((l) => l.tipo === 'material'), [item.apu]);
-  const [lineaId, setLineaId] = useState<number | null>(null);
+  const inicial = useContext(RecursoInicial);
+  const [lineaId, setLineaId] = useState<number | null>(inicial?.id ?? null);
   useEffect(() => {
     if (lineaId == null || !lineas.some((l) => l.id === lineaId)) setLineaId((lineas.find((l) => ES_ACERO.test(l.descripcion)) ?? lineas[0])?.id ?? null);
   }, [lineas, lineaId]);

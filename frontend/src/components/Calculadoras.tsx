@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
-import type { DatosPliegoOut, ItemOut, OpcionesCalculoOut, OpcionesExtraOut, ProyectoOut } from '../types';
+import type { DatosPliegoOut, ItemOut, LineaApuOut, OpcionesCalculoOut, OpcionesExtraOut, ProyectoOut } from '../types';
 import { CuerpoAcero } from './CalculadoraAcero';
 import { Capas } from './calc/Capas';
 import { Cobertura } from './calc/Cobertura';
@@ -11,6 +11,7 @@ import { Mezclas } from './calc/Mezclas';
 import { Piezas } from './calc/Piezas';
 import { Razon } from './calc/Razon';
 import { Tierras } from './calc/Tierras';
+import { RecursoInicial } from './calc/comun';
 import './hojab2.css';
 import './calculadora.css';
 
@@ -35,9 +36,27 @@ export function sugerida(d: string): Calc {
   return 'mezclas';
 }
 
+type Recurso = { descripcion: string; tipo: string };
+
+/** La calculadora que corresponde a un recurso; si su nombre no dice nada, razón entre recursos. */
+export function sugeridaRecurso(r: Recurso, item: string): Calc {
+  const d = r.descripcion;
+  if (r.tipo === 'mano_obra') return 'cuadrilla';
+  if (r.tipo === 'equipo') return 'tierras';
+  if (/alambre|clavo/i.test(d)) return 'razon';
+  if (/cemento cola|adhesivo|pegamento|yeso|estuco|cemento blanco/i.test(d)) return 'capas';
+  if (/cemento|arena|grava|ripio|piedra|cal\b|aditivo/i.test(d)) return 'mezclas';
+  if (/acero|fierro/i.test(d)) return 'acero';
+  if (/pintura|barniz|laca|esmalte|impermeabil|sellador/i.test(d) && !/cer[aá]mic/i.test(d)) return 'cobertura';
+  if (/ladrillo|bloque|cer[aá]mic|porcelanato|baldosa|azulejo|teja|calamina|placa/i.test(d)) return 'piezas';
+  if (/madera/i.test(d)) return /encofrado/i.test(item) ? 'encofrado' : 'estructuras';
+  if (/perfil|plancha/i.test(d)) return 'estructuras';
+  return 'razon';
+}
+
 /** Calculadoras de rendimientos. TODAS son opcionales: proponen cantidades y muestran cómo las calcularon; nada cambia en el APU hasta «Aplicar». */
-export function Calculadoras({ item, onActualizar, onCerrar }: { item: ItemOut; onActualizar: (p: ProyectoOut) => void; onCerrar: () => void }) {
-  const [activa, setActiva] = useState<Calc>(() => sugerida(item.descripcion));
+export function Calculadoras({ item, recurso, onActualizar, onCerrar }: { item: ItemOut; recurso?: LineaApuOut | null; onActualizar: (p: ProyectoOut) => void; onCerrar: () => void }) {
+  const [activa, setActiva] = useState<Calc>(() => (recurso ? sugeridaRecurso(recurso, item.descripcion) : sugerida(item.descripcion)));
   const [opciones, setOpciones] = useState<OpcionesCalculoOut | null>(null);
   const [extra, setExtra] = useState<OpcionesExtraOut | null>(null);
   const [pliego, setPliego] = useState<DatosPliegoOut | null>(null);
@@ -68,6 +87,8 @@ export function Calculadoras({ item, onActualizar, onCerrar }: { item: ItemOut; 
           <div className="b2-acciones"><button type="button" className="boton" onClick={onCerrar}>Cerrar ✕</button></div>
         </header>
         <div className="b2-cuerpo">
+          {recurso && <p role="status">Calculando para el recurso <strong>{recurso.descripcion}</strong>.</p>}
+          <RecursoInicial.Provider value={recurso ?? null}>
           <p className="tenue calc-intro">Proponen una cantidad y muestran cómo la calcularon. Nada cambia en el APU hasta que pulses «Aplicar».{pliego && ' Lo que dice el pliego de este ítem aparece ya cargado, con su página.'} Para armar un ítem completo, aplica una calculadora tras otra (por ejemplo, mezcla + encofrado + acero + cuadrilla).</p>
           <div className="calc-grupos" role="tablist">
             {GRUPOS.map((g) => (
@@ -89,6 +110,7 @@ export function Calculadoras({ item, onActualizar, onCerrar }: { item: ItemOut; 
           {activa === 'tierras' && <Tierras item={item} onActualizar={onActualizar} extra={extra} />}
           {activa === 'cuadrilla' && <Cuadrilla item={item} onActualizar={onActualizar} pliego={pliego} />}
           {activa === 'razon' && <Razon item={item} onActualizar={onActualizar} />}
+          </RecursoInicial.Provider>
         </div>
       </div>
     </div>

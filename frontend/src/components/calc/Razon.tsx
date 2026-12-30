@@ -1,14 +1,15 @@
-import { useMemo, useState } from 'react';
+import { useContext, useMemo, useState } from 'react';
 import type { ItemOut, ProyectoOut } from '../../types';
-import { AplicarLineas, Avisos, Campo, Resumen, num, useCalculadora } from './comun';
+import { AplicarLineas, Avisos, Campo, Resumen, num, useCalculadora, RecursoInicial } from './comun';
 
 /** La cantidad de un recurso como factor de otra ya conocida (alambre de amarre por kg de fierro, clavos por m² de encofrado...). El factor lo pones tú. */
 export function Razon({ item, onActualizar }: { item: ItemOut; onActualizar: (p: ProyectoOut) => void }) {
   const lineas = useMemo(() => (item.apu?.lineas ?? []).filter((l) => l.cantidad != null), [item.apu]);
+  const recurso = useContext(RecursoInicial);
   const [baseId, setBaseId] = useState<string>('');
   const [base, setBase] = useState(''); const [etiqueta, setEtiqueta] = useState('');
-  const [factor, setFactor] = useState(''); const [unidad, setUnidad] = useState(''); const [desc, setDesc] = useState('');
-  const [tipo, setTipo] = useState('material'); const [desp, setDesp] = useState('');
+  const [factor, setFactor] = useState(''); const [unidad, setUnidad] = useState(recurso?.unidad ?? ''); const [desc, setDesc] = useState(recurso?.descripcion ?? '');
+  const [tipo, setTipo] = useState<string>(recurso?.tipo ?? 'material'); const [desp, setDesp] = useState('');
   const calc = useCalculadora('razon');
 
   const elegirBase = (id: string) => {
