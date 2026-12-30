@@ -12,10 +12,11 @@ interface Props {
   bibliotecas: BibliotecaOut[];
   onCambio: () => void;                         // se trajo algo: recargar
   onMensaje: (texto: string, error?: boolean) => void;
+  onIr: (r: ResultadoBusqueda) => void;         // abrir el resultado donde está
 }
 
 /** Buscador chico de cada pestaña: busca ítems o recursos en todas las bibliotecas o en una, y permite traer el resultado. */
-export function BuscadorBiblioteca({ bid, tipo, bibliotecas, onCambio, onMensaje }: Props) {
+export function BuscadorBiblioteca({ bid, tipo, bibliotecas, onCambio, onMensaje, onIr }: Props) {
   const [q, setQ] = useState('');
   const [alcance, setAlcance] = useState('todas');
   const [resultados, setResultados] = useState<ResultadoBusqueda[]>([]);
@@ -79,6 +80,7 @@ export function BuscadorBiblioteca({ bid, tipo, bibliotecas, onCambio, onMensaje
                     <span className="tenue">{r.unidad || 'sin unidad'} · {bs(r.valor)} · {r.detalle}</span>
                   </span>
                   <span className="chip-biblioteca" title="Biblioteca donde está">{r.biblioteca_nombre}{r.es_de_esta ? ' (esta)' : ''}</span>
+                  <button type="button" className="boton chico" onClick={() => { onIr(r); setQ(''); }}>{r.tipo === 'item' ? 'Abrir ítem' : 'Ir al recurso'} →</button>
                   {r.es_de_esta
                     ? <span className="ya-esta">Ya es de esta biblioteca</span>
                     : r.ya_esta

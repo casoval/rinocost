@@ -1,3 +1,4 @@
+import type { Destino } from './components/EditorBiblioteca';
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { type CambioItem, type CambioLineas, api, mensajeDe } from './api';
 import { aplicarCambioItem } from './cambioItem';
@@ -41,6 +42,7 @@ export default function App() {
   const [actual, setActual] = useState<ProyectoOut | null>(null);
   const [mensaje, setMensaje] = useState<{ texto: string; error: boolean }>({ texto: '', error: false });
   const [bibAbierta, setBibAbierta] = useState<BibliotecaOut | null>(null);
+  const [destinoBib, setDestinoBib] = useState<Destino | null>(null);
   const [plantillas, setPlantillas] = useState<PlantillaOut[]>([]);
   const [bibTab, setBibTab] = useState<'bibliotecas' | 'plantillas'>('bibliotecas');
   const [plantillaElegida, setPlantillaElegida] = useState<number | null>(null);
@@ -342,6 +344,8 @@ export default function App() {
           <div hidden={vista !== 'bibliotecas'}>
             <EditorBiblioteca key={bibAbierta.id} biblioteca={bibAbierta} bibliotecas={bibliotecas} modelos={modelos} onVolver={() => setBibAbierta(null)}
               activo={vista === 'bibliotecas'}
+              destino={destinoBib} onDestinoUsado={() => setDestinoBib(null)}
+              onIrBiblioteca={(id, d) => { const b = bibliotecas.find((x) => x.id === id); if (b) { setDestinoBib(d); setBibAbierta(b); window.scrollTo(0, 0); } }}
               onCambio={() => void api.bibliotecas().then(setBibliotecas).catch((e) => setMensaje({ texto: mensajeDe(e), error: true }))} />
           </div>
         )}

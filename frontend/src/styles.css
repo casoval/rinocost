@@ -762,3 +762,17 @@ table { font-variant-numeric:tabular-nums; }   /* los dígitos de las columnas n
 html:has(.b2-fondo, .ia-panel-fondo, dialog:modal) { overflow:hidden; }
 /* Al llegar al final de una lista, el gesto no pasa a lo que hay detrás. */
 .b2-cuerpo, .ventana-cuerpo, .ia-mensajes, .menu-flotante { overscroll-behavior:contain; }
+
+/* APU desplegado: todos los bloques (materiales, mano de obra, equipo) comparten las mismas columnas */
+.cat .tabla-apu, .bloque-tipo .tabla-apu { table-layout:fixed; width:100%; border-collapse:collapse; }
+.cat .tabla-apu { min-width:900px; } .bloque-tipo .tabla-apu { min-width:860px; }
+.cat .tabla-apu :is(th,td), .bloque-tipo .tabla-apu :is(th,td) { vertical-align:top; overflow-wrap:anywhere; border-right:1px solid var(--linea); border-bottom:1px solid var(--linea); }
+.cat .tabla-apu :is(input,select), .bloque-tipo .tabla-apu :is(input,select) { max-width:100%; }
+.cat .tabla-apu th:nth-child(2) { width:100px; }
+.cat .tabla-apu th:nth-child(3), .cat .tabla-apu th:nth-child(4) { width:150px; }
+.cat .tabla-apu th:nth-child(5) { width:120px; } .cat .tabla-apu th:nth-child(6) { width:170px; } .cat .tabla-apu th:nth-child(7) { width:44px; }
+.bloque-tipo .tabla-apu th:nth-child(1) { width:44px; } .bloque-tipo .tabla-apu th:nth-child(3) { width:90px; }
+.bloque-tipo .tabla-apu th:nth-child(4), .bloque-tipo .tabla-apu th:nth-child(5) { width:130px; }
+.bloque-tipo .tabla-apu th:nth-child(6) { width:110px; } .bloque-tipo .tabla-apu th:nth-child(7) { width:150px; } .bloque-tipo .tabla-apu th:nth-child(8) { width:44px; }
+.grupos-recursos .lista-simple { max-height:70vh; overflow-y:auto; }
+.tabla-recursos input[list^="g-"] { width:14em !important; max-width:14em; }

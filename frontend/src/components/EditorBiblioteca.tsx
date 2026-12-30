@@ -3,7 +3,7 @@ import { CampoFecha } from './CampoFecha';
 import { meses } from '../fechas';
 import { Fragment, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { api, mensajeDe, urlExportarBiblioteca, URL_PLANTILLA } from '../api';
-import type { ApuBibDetalleOut, ApuResumenOut, BibliotecaOut, GrupoOut, ItemUsoOut, LineaBibOut, ModeloCostos, RecursoBibOut, TipoRecurso, UnidadOut } from '../types';
+import type { ApuBibDetalleOut, ApuResumenOut, BibliotecaOut, GrupoOut, ItemUsoOut, LineaBibOut, ModeloCostos, RecursoBibOut, ResultadoBusqueda, TipoBusqueda, TipoRecurso, UnidadOut } from '../types';
 import { CalculoItem } from './CalculoItem';
 import { BuscadorBiblioteca } from './BuscadorBiblioteca';
 import { IntercambioBiblioteca } from './IntercambioBiblioteca';
@@ -55,9 +55,12 @@ function Campo({ valor, onGuardar, etiqueta, num, ancho, lista, placeholder, lar
 
 interface Props { biblioteca: BibliotecaOut; bibliotecas: BibliotecaOut[]; modelos: ModeloCostos[]; onVolver: () => void; onCambio: () => void;
   /** false mientras se está en otra vista: el editor sigue montado (con sus ítems ya cargados) pero oculto. */
-  activo?: boolean }
+  activo?: boolean;
+  destino?: Destino | null; onDestinoUsado?: () => void; onIrBiblioteca?: (bibliotecaId: number, d: Destino) => void }
 
-export function EditorBiblioteca({ biblioteca, bibliotecas, modelos, onVolver, onCambio, activo = true }: Props) {
+export type Destino = { tipo: TipoBusqueda; id: number };
+
+export function EditorBiblioteca({ biblioteca, bibliotecas, modelos, onVolver, onCambio, activo = true, destino, onDestinoUsado, onIrBiblioteca }: Props) {
   const bid = biblioteca.id;
   const otras = bibliotecas.filter((b) => b.id !== bid);
   const opcionesModelo = modelos.filter((m) => m.clave && m.clave !== 'predefinido:costo_directo');
@@ -219,6 +222,16 @@ export function EditorBiblioteca({ biblioteca, bibliotecas, modelos, onVolver, o
 
   /** Desde la pestaña de recursos («Se usa en»): abre el ítem en la ventana ampliada, sin cambiar de pestaña ni recorrer la lista. */
   const irAItem = (id: number) => setVentanaId(id);
+  const [foco, setFoco] = useState<number | null>(null);  // recurso al que se llegó desde el buscador
+  const abrirDestino = (d: Destino) => {
+    if (d.tipo === 'item') { setPestana('items'); setVentanaId(d.id); }
+    else { setPestana(d.tipo); setFoco(d.id); }
+  };
+  useEffect(() => { if (destino) { abrirDestino(destino); onDestinoUsado?.(); } }, [destino]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const irResultado = (r: ResultadoBusqueda) => {
+    const d = { tipo: r.tipo as TipoBusqueda, id: r.id };
+    if (r.es_de_esta) abrirDestino(d); else onIrBiblioteca?.(r.biblioteca_id, d);
+  };
   const alternar = (id: number) => setAbiertos((a) => (a.includes(id) ? a.filter((x) => x !== id) : [...a, id]));
   const cerrarItem = (id: number) => { setAbiertos((a) => a.filter((x) => x !== id)); setVentanaId((v) => (v === id ? null : v)); };
   const posVentana = ventanaId == null ? -1 : visibles.findIndex((a) => a.id === ventanaId);
@@ -289,7 +302,7 @@ export function EditorBiblioteca({ biblioteca, bibliotecas, modelos, onVolver, o
           <span className="punto" aria-hidden="true" />Ítems <span className="cuenta">{apus.length}</span>
         </button>
         {TIPOS.map((t) => (
-          <button key={t.id} type="button" role="tab" aria-selected={pestana === t.id} className={pestana === t.id ? `pestana t-${t.id} activa` : `pestana t-${t.id}`} onClick={() => setPestana(t.id)}>
+          <button key={t.id} type="button" role="tab" aria-selected={pestana === t.id} className={pestana === t.id ? `pestana t-${t.id} activa` : `pestana t-${t.id}`} onClick={() => { setFoco(null); setPestana(t.id); }}>
             <span className="punto" aria-hidden="true" />{t.plural} <span className="cuenta">{conteo(t.id)}</span>
           </button>
         ))}
@@ -319,7 +332,7 @@ export function EditorBiblioteca({ biblioteca, bibliotecas, modelos, onVolver, o
           </aside>
 
           <div>
-            <BuscadorBiblioteca bid={bid} tipo="item" bibliotecas={bibliotecas} onMensaje={avisar} onCambio={() => { void recargar().then(onCambio); }} />
+            <BuscadorBiblioteca bid={bid} tipo="item" onIr={irResultado} bibliotecas={bibliotecas} onMensaje={avisar} onCambio={() => { void recargar().then(onCambio); }} />
             <div className="barra-costo">
               <label className="selector-costo">
                 <span>Ver el costo</span>
@@ -380,7 +393,7 @@ export function EditorBiblioteca({ biblioteca, bibliotecas, modelos, onVolver, o
           </div>
         </div>
       ) : (
-        <PestanaRecursos key={pestana} bid={bid} tipo={pestana} recursos={recursosDe[pestana]} unidades={unidadesDe[pestana] ?? []} otras={otras} bibliotecas={bibliotecas} numeros={numero} onIrAItem={irAItem}
+        <PestanaRecursos key={pestana} foco={foco} onQuitarFoco={() => setFoco(null)} onIr={irResultado} bid={bid} tipo={pestana} recursos={recursosDe[pestana]} unidades={unidadesDe[pestana] ?? []} otras={otras} bibliotecas={bibliotecas} numeros={numero} onIrAItem={irAItem}
           onCambio={() => { void recargar().then(onCambio); }} onCrear={crearRecurso} onCambiar={cambiarRecurso} onBorrar={borrarRecurso} onMensaje={avisar} onError={fallo} />
       )}
       {ventanaId != null && (
@@ -549,7 +562,8 @@ function NuevaLinea({ tipo, etiqueta, recursos, unidades, onAgregar }: {
   );
 }
 
-function PestanaRecursos({ bid, tipo, recursos, unidades, otras, bibliotecas, numeros, onIrAItem, onCambio, onCrear, onCambiar, onBorrar, onMensaje, onError }: {
+function PestanaRecursos({ bid, tipo, recursos, unidades, otras, bibliotecas, numeros, onIrAItem, onCambio, onCrear, onCambiar, onBorrar, onMensaje, onError, foco, onQuitarFoco, onIr }: {
+  foco: number | null; onQuitarFoco: () => void; onIr: (r: ResultadoBusqueda) => void;
   bid: number; tipo: TipoRecurso; recursos: RecursoBibOut[]; unidades: string[]; otras: BibliotecaOut[]; bibliotecas: BibliotecaOut[]; numeros: Map<number, number>; onIrAItem: (id: number) => void; onCambio: () => void; onMensaje: (t: string, error?: boolean) => void; onError: (e: unknown) => void;
   onCrear: (d: Parameters<typeof api.edCrearRecurso>[1]) => Promise<void>; onCambiar: (id: number, c: CambiosRecurso) => Promise<void>; onBorrar: (id: number, forzar: boolean) => Promise<void>;
 }) {
@@ -567,8 +581,19 @@ function PestanaRecursos({ bid, tipo, recursos, unidades, otras, bibliotecas, nu
   const ok = async (f: Promise<unknown>, texto?: string) => { try { await f; if (texto) onMensaje(texto); } catch (e) { onError(e); } };
   const f = useDeferredValue(filtro.trim().toLowerCase());
   const [antiguedad, setAntiguedad] = useState('');
-  const lista = useMemo(() => recursos.filter((r) => !f || `${r.nombre} ${r.codigo ?? ''} ${r.grupo ?? ''}`.toLowerCase().includes(f)
-    && (!antiguedad || (antiguedad === 'sin' ? !r.fecha_cotizacion : !!r.fecha_cotizacion && meses(r.fecha_cotizacion) >= Number(antiguedad)))), [recursos, f, antiguedad]);
+  const [grupo, setGrupo] = useState<string | null>(null);  // null = todos, '' = sin grupo
+  const [uni, setUni] = useState('');
+  const grupos = useMemo(() => {
+    const m = new Map<string, number>();
+    recursos.forEach((r) => m.set(r.grupo ?? '', (m.get(r.grupo ?? '') ?? 0) + 1));
+    return [...m].sort((a, b) => a[0].localeCompare(b[0], 'es'));
+  }, [recursos]);
+  const lista = useMemo(() => recursos.filter((r) => foco != null ? r.id === foco :
+    (!f || `${r.nombre} ${r.codigo ?? ''} ${r.grupo ?? ''}`.toLowerCase().includes(f))
+    && (grupo === null || (r.grupo ?? '') === grupo) && (!uni || r.unidad === uni)
+    && (!antiguedad || (antiguedad === 'sin' ? !r.fecha_cotizacion : !!r.fecha_cotizacion && meses(r.fecha_cotizacion) >= Number(antiguedad)))),
+    [recursos, f, antiguedad, grupo, uni, foco]);
+  useEffect(() => setLimite(LOTE_RECURSOS), [grupo, uni, antiguedad]);
   const alternar = (id: number) => setMarcados((m) => (m.includes(id) ? m.filter((x) => x !== id) : [...m, id]));
   async function llevar() {
     const b = otras.find((x) => String(x.id) === destino);
@@ -600,14 +625,30 @@ function PestanaRecursos({ bid, tipo, recursos, unidades, otras, bibliotecas, nu
           </button>
         </p>
       )}
-      <BuscadorBiblioteca bid={bid} tipo={tipo} bibliotecas={bibliotecas} onMensaje={onMensaje} onCambio={onCambio} />
+      <BuscadorBiblioteca bid={bid} tipo={tipo} onIr={onIr} bibliotecas={bibliotecas} onMensaje={onMensaje} onCambio={onCambio} />
       <form className="nueva-linea" onSubmit={(e) => { e.preventDefault(); if (nombre.trim() && unidad.trim()) { void ok(onCrear({ tipo, nombre: nombre.trim(), unidad: unidad.trim(), precio_referencia: precio || null, moneda: precio ? monedaDeEntrada() : undefined }), `«${nombre.trim()}» agregado.`); setNombre(''); setUnidad(''); setPrecio(''); } }}>
         <input className="campo" aria-label={`Nombre del ${t.singular}`} placeholder={`Nuevo ${t.singular}`} value={nombre} onChange={(e) => setNombre(e.target.value)} />
         <input className="campo" list={`u-${tipo}`} aria-label="Unidad" placeholder="Unidad (elige o escribe)" style={{ width: '14em' }} value={unidad} onChange={(e) => setUnidad(e.target.value)} />
         <input className="campo-num" inputMode="decimal" aria-label="Precio de referencia" placeholder="Precio (opcional)" style={{ width: '11em' }} value={precio} onChange={(e) => setPrecio(e.target.value.replace(',', '.'))} />
         <button type="submit" className="boton primario" disabled={!nombre.trim() || !unidad.trim()}>+ Agregar</button>
       </form>
+      <div className="editor-rejilla">
+      <aside className="panel-grupos grupos-recursos" aria-label={`Grupos de ${t.plural.toLowerCase()}`}>
+        <h3>Grupos</h3>
+        <ul className="lista-simple">
+          <li><button type="button" className={grupo === null ? 'opcion activa' : 'opcion'} onClick={() => { onQuitarFoco(); setGrupo(null); }}>Todos ({recursos.length})</button></li>
+          {grupos.map(([g, n]) => (
+            <li key={g}><button type="button" className={grupo === g ? 'opcion activa' : 'opcion'} onClick={() => { onQuitarFoco(); setGrupo(g); }}>{g || 'Sin grupo'} ({n})</button></li>
+          ))}
+        </ul>
+      </aside>
+      <div style={{ minWidth: 0 }}>
+      {foco != null && <p className="mensaje" role="status">Mostrando solo el recurso que buscaste. <button type="button" className="boton chico" onClick={onQuitarFoco}>Ver todos</button></p>}
       <div className="acciones barra-lista">
+        <select className="campo" aria-label="Filtrar por unidad" value={uni} onChange={(e) => setUni(e.target.value)}>
+          <option value="">Todas las unidades</option>
+          {[...new Set(recursos.map((r) => r.unidad))].sort().map((u) => <option key={u} value={u}>{u}</option>)}
+        </select>
         <input className="campo" aria-label="Filtrar" placeholder={`Filtrar ${t.plural.toLowerCase()}…`} value={filtro} onChange={(e) => setFiltro(e.target.value)} />
         {otras.length > 0 && (
           <span className="llevar-a">
@@ -632,7 +673,7 @@ function PestanaRecursos({ bid, tipo, recursos, unidades, otras, bibliotecas, nu
       <div className="tabla-caja"><table className="tabla-apu tabla-recursos">
         <thead><tr><th className="n" /><th className="n">N°</th><th>Código</th><th className="col-nombre">Nombre</th><th>Grupo</th><th>Unidad</th><th className="num">Precio ref.</th><th>Cotizado</th><th title="Los ítems de esta biblioteca donde se usa. Toca uno para abrirlo.">Se usa en (ítems)</th><th /></tr></thead>
         <tbody>
-          {lista.length === 0 && <tr><td colSpan={10} className="tenue">Aún no hay {t.plural.toLowerCase()} aquí.</td></tr>}
+          {lista.length === 0 && <tr><td colSpan={10} className="tenue">{recursos.length ? 'Ningún recurso coincide con los filtros.' : `Aún no hay ${t.plural.toLowerCase()} aquí.`}</td></tr>}
           {lista.slice(0, limite).map((r, i) => (
             <Fragment key={r.id}>
             <tr className={desplegado === r.id ? 'fila-abierta' : undefined}>
@@ -662,6 +703,8 @@ function PestanaRecursos({ bid, tipo, recursos, unidades, otras, bibliotecas, nu
           <button type="button" className="boton chico" onClick={() => setLimite((l) => l + PASO_MAS)}>Mostrar {Math.min(PASO_MAS, lista.length - limite)} más</button> Para encontrar uno, usa el buscador.
         </p>
       )}
+      </div>
+      </div>
     </div>
   );
 }
