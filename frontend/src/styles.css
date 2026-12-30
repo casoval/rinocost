@@ -2,7 +2,7 @@
 html { font-size:13px; }
 /* Escala global de la interfaz: 1.1 = 110 %. Cambia solo este valor para ajustar (1 = tamaño original).
    Se usa `zoom` y no `font-size`, porque el CSS está casi todo en px y así escala todo por igual. */
-:root { --escala:1.1; }
+:root { --escala:.95; }
 @media (max-width:800px) { :root { --escala:1; } }  /* en el teléfono se mantiene el tamaño normal */
 html { zoom:var(--escala); }
 :root {
