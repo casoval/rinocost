@@ -1,8 +1,8 @@
 /* RinoCost — diseño compacto. Tipografía de sistema a propósito: carga al instante aunque la conexión sea lenta. */
 html { font-size:13px; }
-/* Escala global de la interfaz: 0.85 = 85 %. Cambia solo este valor para ajustar (1 = tamaño original).
+/* Escala global de la interfaz: 1.1 = 110 %. Cambia solo este valor para ajustar (1 = tamaño original).
    Se usa `zoom` y no `font-size`, porque el CSS está casi todo en px y así escala todo por igual. */
-:root { --escala:.85; }
+:root { --escala:1.1; }
 @media (max-width:800px) { :root { --escala:1; } }  /* en el teléfono se mantiene el tamaño normal */
 html { zoom:var(--escala); }
 :root {

@@ -56,7 +56,7 @@ tfoot tr.pie-extras td { font-weight:650; background:var(--papel); border-top:2p
 tfoot tr.pie-extras td.num { font-variant-numeric:tabular-nums; }
 
 /* Menús desplegables (se dibujan en el <body>, con posición fija) */
-.menu-flotante { position:fixed; z-index:80; max-height:70vh; overflow:auto; min-width:230px; max-width:320px; padding:4px; background:var(--superficie); color:var(--tinta);
+.menu-flotante { position:fixed; z-index:80; max-height:calc(70vh / var(--escala)); overflow:auto; min-width:230px; max-width:320px; padding:4px; background:var(--superficie); color:var(--tinta);
   border:1px solid var(--linea); border-radius:8px; box-shadow:0 12px 32px -8px #00000055; display:grid; gap:1px; }
 .menu-flotante hr { border:0; border-top:1px solid var(--linea); margin:3px 0; width:100%; }
 .menu-nota { margin:2px 8px 4px; font-size:.82rem; color:var(--tinta-2); max-width:280px; }
@@ -90,7 +90,7 @@ tfoot tr.pie-extras td.num { font-variant-numeric:tabular-nums; }
   table.con-extras th.pega, table.con-extras td.pega,
   table.con-extras > tbody > tr.modulo > td.modulo-fijo { position:static; box-shadow:none; }
   table.con-extras > thead > tr > th.col-desc { min-width:220px; }
-  .menu-flotante { max-width:calc(100vw - 16px); }
+  .menu-flotante { max-width:calc(calc(100vw / var(--escala)) - 16px); }
 }
 
 /* ---- Columnas fórmula (calculadas) ---- */
@@ -194,7 +194,7 @@ td.celda-abc { text-align:center; }
 
 /* En el teléfono los menús salen desde abajo, como una hoja: debajo del botón casi no queda pantalla. !important: ganan a la posición calculada. */
 @media (max-width:800px) {
-  .menu-flotante { top:auto !important; left:8px !important; right:8px; bottom:8px; max-width:none; max-height:75vh; z-index:200; }
+  .menu-flotante { top:auto !important; left:8px !important; right:8px; bottom:8px; max-width:none; max-height:calc(75vh / var(--escala)); z-index:200; }
 }
 
 /* Sugerencias al escribir una fórmula */

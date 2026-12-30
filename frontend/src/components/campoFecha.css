@@ -11,7 +11,7 @@
 .fecha-campo input[aria-invalid="true"] { border-color:var(--error, #B3261E); }
 
 /* El calendario se dibuja fuera del formulario (en <body> o en la ventana modal), así que no hereda nada de él. */
-.fecha-panel { position:fixed; z-index:2000; box-sizing:border-box; max-width:calc(100vw - 16px); padding:10px; color:var(--tinta); background:var(--superficie); border:1px solid var(--linea); border-radius:10px; box-shadow:0 10px 30px rgba(0,0,0,.22); font-size:.9rem; line-height:1.2; }
+.fecha-panel { position:fixed; z-index:2000; box-sizing:border-box; max-width:calc(calc(100vw / var(--escala)) - 16px); padding:10px; color:var(--tinta); background:var(--superficie); border:1px solid var(--linea); border-radius:10px; box-shadow:0 10px 30px rgba(0,0,0,.22); font-size:.9rem; line-height:1.2; }
 .fecha-panel:focus { outline:none; }
 .fecha-cab { display:grid; grid-template-columns:auto 1fr auto auto; grid-template-areas:"ant mes anio sig"; gap:6px; align-items:center; margin-bottom:8px; }
 .fecha-cab > :nth-child(1) { grid-area:ant; } .fecha-cab > :nth-child(2) { grid-area:mes; } .fecha-cab > :nth-child(3) { grid-area:anio; } .fecha-cab > :nth-child(4) { grid-area:sig; }

@@ -1,5 +1,5 @@
 /* Sitio público: cabecera, portada y pie. Todo con las variables del tema. */
-.sitio-publico { min-height:100vh; display:flex; flex-direction:column; background:var(--papel); color:var(--tinta); }
+.sitio-publico { min-height:calc(100vh / var(--escala)); display:flex; flex-direction:column; background:var(--papel); color:var(--tinta); }
 .sitio-publico main { flex:1; outline:none; }
 .pt-contenedor { width:100%; max-width:1120px; margin:0 auto; padding:0 20px; box-sizing:border-box; }
 .sp-saltar { position:absolute; left:-9999px; top:0; background:var(--superficie); padding:8px 12px; z-index:50; }

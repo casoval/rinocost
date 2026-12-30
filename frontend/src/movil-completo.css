@@ -28,7 +28,7 @@
   html .barra-archivo .menu-archivo-btn { padding:0 9px; }
 
   /* ---------- Menú lateral compacto ---------- */
-  html .lateral.abierto { width:min(272px, 80vw); padding:calc(var(--barra-movil-h) + 6px) 8px 10px; gap:4px; }
+  html .lateral.abierto { width:min(272px, calc(80vw / var(--escala))); padding:calc(var(--barra-movil-h) + 6px) 8px 10px; gap:4px; }
   .lateral .marca { padding:0 4px 6px; }
   .lateral .marca h1 { max-width:128px; }
   .lateral .lat-nuevo { min-height:38px; padding:6px 10px; font-size:.95rem; }

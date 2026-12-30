@@ -168,7 +168,7 @@ html .lat-panel .lat-check > span > small { display:block; }
 @media (max-width:800px) {
   html .descargas-menu {
     position:fixed; left:10px; right:10px; top:auto; bottom:calc(10px + env(safe-area-inset-bottom, 0px));
-    width:auto; max-height:80vh; overflow-y:auto; overscroll-behavior:contain; z-index:60;
+    width:auto; max-height:calc(80vh / var(--escala)); overflow-y:auto; overscroll-behavior:contain; z-index:60;
   }
   @supports (height:100dvh) { html .descargas-menu { max-height:80dvh; } }
 }
@@ -229,7 +229,7 @@ html .lat-panel .lat-check > span > small { display:block; }
         controles, «Cerrar ✕» quedaba cortado y las tablas de ancho fijo se recortaban ---------- */
 @media (max-width:800px) {
   html .b2-fondo { align-items:flex-end; padding:0; }
-  html .b2-ventana { width:100%; max-height:94vh; border-radius:16px 16px 0 0; }
+  html .b2-ventana { width:100%; max-height:calc(94vh / var(--escala)); border-radius:16px 16px 0 0; }
   @supports (height:100dvh) { html .b2-ventana { max-height:94dvh; } }
   html .b2-barra { flex-wrap:wrap; align-items:flex-start; gap:8px; padding:10px 12px; }
   html .b2-titulo { flex:1 1 100%; order:1; }
@@ -272,16 +272,16 @@ html .lat-panel .lat-check > span > small { display:block; }
 /* ---------- 19. Ventanas y menús flotantes: «100vh» incluye la barra del navegador del móvil (se tapaban los botones de abajo);
         se usa la altura dinámica «dvh», y los botones de «Publicar» quedan siempre a la vista ---------- */
 @supports (height:100dvh) {
-  html .pub-panel { max-height:calc(100dvh - 32px); }
+  html .pub-panel { max-height:calc(calc(100dvh / var(--escala)) - 32px); }
   html dialog.ventana { height:min(calc(88dvh / var(--escala)), 900px); }
   html dialog.ventana.ajuste-ventana { height:min(calc(94dvh / var(--escala)), 980px); }
   html dialog.av-dialogo { max-height:calc(100dvh / var(--escala) - 24px); }
   html .av-informe .av-forma { max-height:calc(100dvh / var(--escala) - 48px); }
-  html .ia-ventana { height:min(680px, calc(100dvh - 100px)); }
-  html .acceso-fondo, html .sitio-publico { min-height:100dvh; }
+  html .ia-ventana { height:min(680px, calc(calc(100dvh / var(--escala)) - 100px)); }
+  html .acceso-fondo, html .sitio-publico { min-height:calc(100dvh / var(--escala)); }
   @media (max-width:800px) { html dialog.av-dialogo { max-height:calc(92dvh / var(--escala)); } }
 }
-html .menu-flotante { max-width:calc(100vw - 16px); max-height:min(70vh, calc(100vh - 16px)); }
+html .menu-flotante { max-width:calc(calc(100vw / var(--escala)) - 16px); max-height:min(calc(70vh / var(--escala)), calc(calc(100vh / var(--escala)) - 16px)); }
 @supports (height:100dvh) { html .menu-flotante { max-height:min(70dvh, calc(100dvh - 16px)); } }
 html .pub-panel .acciones { position:sticky; bottom:0; z-index:2; margin-top:12px; padding:10px 0 4px; background:var(--superficie); box-shadow:0 -10px 10px -10px rgba(0,0,0,.28); }
 @media (max-width:800px) {
@@ -299,14 +299,14 @@ html .fecha-panel table.fecha-tabla tr { display:table-row; padding:0; margin:0;
 html .fecha-panel table.fecha-tabla :is(td, th) { display:table-cell; border:0; text-align:center; }
 html .fecha-panel table.fecha-tabla :is(td, th)::before { content:none; display:none; }
 @media (max-width:800px) {
-  html .fecha-panel { width:min(330px, calc(100vw - 16px)); }
+  html .fecha-panel { width:min(330px, calc(calc(100vw / var(--escala)) - 16px)); }
   html .fecha-panel table.fecha-tabla td button, html .fecha-panel table.fecha-tabla td > * { min-width:36px; min-height:36px; }
 }
 
 /* ---------- 21. Menú de la cuenta dentro del cajón del teléfono: el botón está al pie de la pantalla; con el menú «arriba»
         se abría hacia abajo, fuera de la pantalla (no se alcanzaba «Cerrar sesión»). Ahora se abre hacia arriba ---------- */
 @media (max-width:800px) {
-  html:root[data-menu-pos] .cuenta-menu { top:auto; bottom:calc(100% + 8px); left:0; right:auto; width:min(280px, 100%); max-height:60dvh; overflow-y:auto; }
+  html:root[data-menu-pos] .cuenta-menu { top:auto; bottom:calc(100% + 8px); left:0; right:auto; width:min(280px, 100%); max-height:calc(60dvh / var(--escala)); overflow-y:auto; }
 }
 
 /* ---------- 22. Rejillas de UNA columna: «1fr» equivale a minmax(auto, 1fr), así que cualquier contenido ancho (tabla, campo, nombre
@@ -338,7 +338,7 @@ html .fecha-panel table.fecha-tabla :is(td, th)::before { content:none; display:
 html .bi-menu ul { grid-template-columns:minmax(0, 1fr); }
 html .bi-menu li { min-width:0; }
 @media (max-width:800px) {
-  html .bi-menu { max-width:calc(100vw - 16px); box-sizing:border-box; }
+  html .bi-menu { max-width:calc(calc(100vw / var(--escala)) - 16px); box-sizing:border-box; }
   html .bi-menu-tot { min-width:0; }
   html .b2-acciones label { display:flex; align-items:center; gap:8px; width:100%; max-width:100%; min-width:0; }
   html .b2-acciones label select { flex:1 1 0; min-width:0; max-width:100%; }
@@ -353,10 +353,10 @@ html .bi-menu li { min-width:0; }
 @media (max-width:800px), (max-height:600px) {
   html .fecha-panel, html .pais-panel {
     position:fixed; left:50% !important; top:50% !important; right:auto !important; bottom:auto !important; transform:translate(-50%, -50%);
-    max-height:calc(100vh - 16px); overflow-y:auto; overscroll-behavior:contain; z-index:2100;
+    max-height:calc(calc(100vh / var(--escala)) - 16px); overflow-y:auto; overscroll-behavior:contain; z-index:2100;
   }
   @supports (height:100dvh) { html .fecha-panel, html .pais-panel { max-height:calc(100dvh - 16px); } }
-  html .pais-panel { width:min(340px, calc(100vw - 16px)); }
+  html .pais-panel { width:min(340px, calc(calc(100vw / var(--escala)) - 16px)); }
 }
 @media (max-width:800px) {
   html .b2-barra > * { min-width:0; max-width:100%; }

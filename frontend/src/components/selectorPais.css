@@ -11,10 +11,10 @@
 .pais-bandera { flex:none; width:24px; height:18px; border-radius:2px; object-fit:cover; box-shadow:0 0 0 1px var(--linea); background:var(--papel); }
 
 /* La lista se dibuja fuera de la tarjeta (en <body> o en la ventana modal) con posición fija: ver useFlotante. */
-.pais-panel { position:fixed; z-index:2000; box-sizing:border-box; max-width:calc(100vw - 16px); color:var(--tinta); display:grid; gap:6px; padding:8px; background:var(--superficie); border:1px solid var(--linea); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.18); }
+.pais-panel { position:fixed; z-index:2000; box-sizing:border-box; max-width:calc(calc(100vw / var(--escala)) - 16px); color:var(--tinta); display:grid; gap:6px; padding:8px; background:var(--superficie); border:1px solid var(--linea); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.18); }
 .pais-panel .pais-buscar { width:100%; box-sizing:border-box; height:38px; padding:8px 10px; font:inherit; color:var(--tinta); background:var(--superficie); border:1px solid var(--linea); border-radius:6px; }
 .pais-panel .pais-buscar:focus-visible { outline:2px solid var(--plano); outline-offset:1px; }
-.pais-lista { list-style:none; margin:0; padding:0; max-height:min(280px, 45vh); overflow-y:auto; overscroll-behavior:contain; }
+.pais-lista { list-style:none; margin:0; padding:0; max-height:min(280px, calc(45vh / var(--escala))); overflow-y:auto; overscroll-behavior:contain; }
 .pais-grupo { position:sticky; top:0; padding:6px 8px 4px; font-size:.72rem; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--tinta-2); background:var(--superficie); }
 .pais-opcion { display:flex; align-items:center; gap:10px; padding:7px 8px; border-radius:6px; cursor:pointer; color:var(--tinta); }
 .pais-opcion.activa { background:var(--plano-suave); }

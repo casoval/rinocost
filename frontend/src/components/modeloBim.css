@@ -79,8 +79,8 @@
 .bim-visor-lado { display:grid; gap:8px; align-content:start; min-width:0; }
 .bim-visor-lado h4, .bim-visor-lado h5 { margin:4px 0; }
 .bim-visor-lienzo-caja { position:relative; min-width:0; }
-.bim-visor-lienzo { height:62vh; min-height:420px; border:1px solid var(--linea); border-radius:8px; overflow:hidden; background:var(--papel); position:relative; }
-.bim-visor-vacio { position:absolute; inset:0 0 auto 0; height:62vh; min-height:420px; display:flex; align-items:center; justify-content:center; pointer-events:none; color:var(--tinta-2); }
+.bim-visor-lienzo { height:calc(62vh / var(--escala)); min-height:420px; border:1px solid var(--linea); border-radius:8px; overflow:hidden; background:var(--papel); position:relative; }
+.bim-visor-vacio { position:absolute; inset:0 0 auto 0; height:calc(62vh / var(--escala)); min-height:420px; display:flex; align-items:center; justify-content:center; pointer-events:none; color:var(--tinta-2); }
 .bim-ayuda { margin:4px 0 0; font-size:.85rem; }
 .bim-muestra { display:inline-block; width:.8em; height:.8em; border-radius:2px; margin-right:.4em; border:1px solid rgba(0,0,0,.25); vertical-align:-1px; }
 .bim-sel-lista { list-style:none; margin:6px 0; padding:0; display:grid; gap:4px; max-height:200px; overflow:auto; font-size:.9rem; }
