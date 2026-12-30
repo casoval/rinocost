@@ -763,6 +763,7 @@ html:has(.b2-fondo, .ia-panel-fondo, dialog:modal) { overflow:hidden; }
 /* Al llegar al final de una lista, el gesto no pasa a lo que hay detrás. */
 .b2-cuerpo, .ventana-cuerpo, .ia-mensajes, .menu-flotante { overscroll-behavior:contain; }
 
+@media (min-width:801px) {
 /* APU desplegado: todos los bloques (materiales, mano de obra, equipo) comparten las mismas columnas */
 .cat .tabla-apu, .bloque-tipo .tabla-apu { table-layout:fixed; width:100%; border-collapse:collapse; }
 .cat .tabla-apu { min-width:900px; } .bloque-tipo .tabla-apu { min-width:860px; }
@@ -775,4 +776,27 @@ html:has(.b2-fondo, .ia-panel-fondo, dialog:modal) { overflow:hidden; }
 .bloque-tipo .tabla-apu th:nth-child(4), .bloque-tipo .tabla-apu th:nth-child(5) { width:130px; }
 .bloque-tipo .tabla-apu th:nth-child(6) { width:110px; } .bloque-tipo .tabla-apu th:nth-child(7) { width:150px; } .bloque-tipo .tabla-apu th:nth-child(8) { width:44px; }
 .grupos-recursos .lista-simple { max-height:70vh; overflow-y:auto; }
-.tabla-recursos input[list^="g-"] { width:14em !important; max-width:14em; }
+
+/* Recursos de la biblioteca: las diez columnas entran en pantalla; el nombre usa lo que sobra */
+.pantalla-bib .tabla-recursos { table-layout:fixed; width:100%; min-width:1040px; }
+.pantalla-bib .tabla-recursos thead th { padding:4px 5px; }
+.pantalla-bib .tabla-recursos tbody td { padding:4px; }
+.pantalla-bib .tabla-recursos thead th:nth-child(1) { width:30px; }
+.pantalla-bib .tabla-recursos thead th:nth-child(2) { width:42px; }
+.pantalla-bib .tabla-recursos thead th:nth-child(3) { width:92px; }
+.pantalla-bib .tabla-recursos thead th.col-nombre { width:auto; min-width:0; }
+.pantalla-bib .tabla-recursos thead th:nth-child(5) { width:150px; }
+.pantalla-bib .tabla-recursos thead th:nth-child(6) { width:72px; }
+.pantalla-bib .tabla-recursos thead th:nth-child(7) { width:92px; }
+.pantalla-bib .tabla-recursos thead th:nth-child(8) { width:134px; }
+.pantalla-bib .tabla-recursos thead th:nth-child(9) { width:170px; }
+.pantalla-bib .tabla-recursos thead th:nth-child(10) { width:30px; }
+.pantalla-bib .tabla-recursos tbody :is(input:not([type=checkbox]), textarea.area-nombre) { width:100% !important; min-width:0; max-width:100%; box-sizing:border-box; }
+.pantalla-bib .tabla-recursos .col-usos { width:auto; max-width:none; min-width:0; }
+.pantalla-bib .tabla-recursos .col-usos .chip-item { max-width:100%; }
+
+/* Lista de ítems del presupuesto: divisiones de columna suaves */
+.tabla-presupuesto > table > thead > tr > th,
+.tabla-presupuesto > table > tbody > tr:not(.modulo):not(.detalle):not(.formulario-fila) > td { border-right:1px solid color-mix(in srgb, var(--linea) 55%, transparent); }
+.tabla-presupuesto > table > * > tr > :last-child { border-right:0; }
+}
