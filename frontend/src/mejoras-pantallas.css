@@ -84,7 +84,7 @@
   /* los rótulos largos («Precio unit. (Bs)») se parten en vez de montarse sobre la columna vecina */
   html .tabla-presupuesto td[data-et]::before { white-space:normal; line-height:1.15; overflow-wrap:normal; }
   html .tabla-presupuesto td[data-et] { min-width:0; }
-  html .tabla-presupuesto input.precio { max-width:100%; }
+  html :is(.tabla-presupuesto, .b2-ventana.editando) input.precio { max-width:100%; }
 }
 @media (max-width:480px) {
   /* Cifras en dos filas de dos: [Unidad][Cantidad] / [Precio][Total] */

@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { abrirPdf, api, mensajeDe } from '../api';
 import type { HojaB2Out } from '../types';
 import { SelectorPapel, usePapelFormularios } from './SelectorPapel';
@@ -46,7 +47,8 @@ export function HojaB2Modal({ itemId, onCerrar, editor, version }: Props) {
   const dec = hoja?.modelo.decimales ?? 2;
   const simb = hoja?.moneda?.simbolo ?? 'Bs'; // todas las cifras de la hoja vienen en la moneda del proyecto
 
-  return (
+  // Se dibuja en <body>: dentro de la celda fija «Descripción», las filas siguientes de la tabla la tapaban.
+  return createPortal(
     <div className="b2-fondo" role="presentation" onMouseDown={(e) => { if (!editando && e.target === e.currentTarget) onCerrar(); }}>
       <div className={editando ? 'b2-ventana editando' : 'b2-ventana'} role="dialog" aria-modal="true" aria-label="Hoja B-2 del ítem">
         <header className="b2-barra">
@@ -165,6 +167,7 @@ export function HojaB2Modal({ itemId, onCerrar, editor, version }: Props) {
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
