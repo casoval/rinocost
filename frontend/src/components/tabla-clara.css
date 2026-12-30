@@ -1,0 +1,35 @@
+/* Lo de arriba, compacto: la tabla de ítems es lo principal. */
+.franja-resumen { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 14px; margin:0 0 6px; }
+.franja-botones { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-left:auto; }
+.franja-resumen .semaforo-resumen { margin:0; gap:6px; }
+.franja-resumen:not(.abierta) .tarjeta-sem { flex-direction:row; align-items:baseline; gap:6px; min-width:0; padding:3px 9px; font-size:.84rem; }
+.franja-resumen:not(.abierta) .tarjeta-sem strong { font-size:.9rem; }
+.franja-resumen:not(.abierta) .tarjeta-sem > span:last-child:not(:first-child) { display:none; }
+.franja-avisos { background:var(--aviso-fondo); color:var(--aviso); }
+.barra.barra-tabla { justify-content:flex-start; margin-bottom:6px; }
+.barra-tabla .barra-columnas { margin:0 0 0 auto; }
+
+/* Mientras se edita, solo el campo y «Aceptar / Cancelar»: lo demás estorba. */
+.tabla-presupuesto tr.editando :is(.fila-desc-texto > .chip, .boton-hoja, .quitar-fila, .fila-extra) { display:none; }
+@media (min-width:801px) { .tabla-presupuesto tr.editando > td { background:var(--plano-suave); border-top:2px solid var(--plano); border-bottom:2px solid var(--plano); } }
+.tabla-presupuesto tr.editando .celda-editable, .tabla-presupuesto tr.editando .celda-editable > span { display:block; min-width:0; }
+.tabla-presupuesto tr.editando .celda-editable .campo { width:100%; min-width:0; box-sizing:border-box; }
+@media (max-width:800px) {
+  .tabla-presupuesto tr.editando { outline:2px solid var(--plano); outline-offset:-2px; }
+  html .tabla-presupuesto .modulo-linea:has(.celda-editable input) .modulo-nombre { flex:1 1 70%; }
+  html .tabla-presupuesto .modulo-linea:has(.celda-editable input) > .boton.chico { order:6; flex:1 1 40%; }
+}
+.tabla-presupuesto .modulo-linea [hidden] { display:none !important; }
+
+/* Tabla más clara (en el teléfono las filas son tarjetas y se dejan como están). */
+@media (min-width:801px) {
+  main .cabecera { margin-bottom:6px; }
+  .tabla-presupuesto thead th { color:var(--tinta); font-weight:700; border-bottom:2px solid var(--plano); }
+  .tabla-presupuesto table tbody tr.fila-item > td { padding-top:7px; padding-bottom:7px; }
+  .tabla-presupuesto table tbody tr.fila-item.par:not(.editando) > td { background:color-mix(in srgb, var(--plano-suave) 38%, var(--superficie)); }
+  .tabla-presupuesto table tbody tr.fila-item:not(.editando):hover > td { background:var(--plano-suave); }
+  .tabla-presupuesto tr.fila-item td[data-col="total"] { font-weight:700; }
+  .tabla-presupuesto tr.fila-item .fila-desc-texto { font-weight:500; }
+  .tabla-presupuesto tr.fila-item .fila-desc-texto > .chip { font-weight:400; font-size:.76rem; opacity:.9; }
+  :root[data-estilo="clasico"] .tabla-presupuesto tr.modulo td { background:color-mix(in srgb, var(--plano) 17%, var(--superficie)); border-top:2px solid var(--plano); }
+}

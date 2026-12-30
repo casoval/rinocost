@@ -24,11 +24,11 @@ export function CeldaEditable({ valor, etiqueta, largo, nuevo, onCambiar, onAcep
     onChange: (e: { target: { value: string } }) => onCambiar(e.target.value) };
   return (
     <span className="celda-editable">
-      <span>{valor || '—'}
+      {nuevo === undefined && <span>{valor || '—'}
         {original != null && original !== valor && onRestaurar && (
           <button type="button" className="restaurar" title={`Restaurar: ${original}`} aria-label={`Restaurar ${etiqueta.toLowerCase()}`} onClick={onRestaurar}>↺</button>
         )}
-      </span>
+      </span>}
       {nuevo !== undefined && (
         <span onKeyDown={(e) => { if (e.key === 'Escape') onCancelar(); else if (e.key === 'Enter') { e.preventDefault(); onAceptar(); } }}>
           {largo ? <AreaNombre {...props} /> : <input {...props} />}

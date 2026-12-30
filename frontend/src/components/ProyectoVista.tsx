@@ -28,6 +28,7 @@ import { ModeloBim } from './ModeloBim';
 import { DetalleItem } from './DetalleItem';
 import { HojaB2Modal } from './HojaB2Modal';
 import './hojab2.css';
+import './tabla-clara.css';
 import { DescargasFormularios } from './DescargasFormularios';
 import { MenuMas } from './MenuMas';
 import { HacerConIa } from './ia/HacerConIa';
@@ -103,6 +104,9 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   const { cerrados, setCerrados, limiteDe, mostrarMas } = useTandas(proyecto);  // proyectos grandes: módulos cerrados y filas por tandas
   const [abiertos, setAbiertos] = useState<Set<number>>(new Set());
   const [hojaItem, setHojaItem] = useState<number | null>(null);
+  // Lo que va sobre la tabla (moneda, avance, avisos) se pliega para dar el espacio a los ítems; se recuerda en este navegador.
+  const [verResumen, setVerResumen] = useState(() => { try { return localStorage.getItem('rinocost.resumen') === 'si'; } catch { return false; } });
+  const alternarResumen = () => setVerResumen((v) => { try { localStorage.setItem('rinocost.resumen', v ? 'no' : 'si'); } catch { /* sin almacenamiento */ } return !v; });
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [ocupado, setOcupado] = useState(false);
@@ -659,7 +663,11 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
         </div>
       </header>
 
-      {!esPlantilla && <MonedaProyecto proyecto={proyecto} referencia={referencia} onReferencia={setReferencia} onActualizar={onActualizar} />}
+      {!esPlantilla && (
+        <div hidden={!verResumen && !referencia}>
+          <MonedaProyecto proyecto={proyecto} referencia={referencia} onReferencia={setReferencia} onActualizar={onActualizar} />
+        </div>
+      )}
 
       {editandoDatos && (
         <DatosProyecto proyecto={proyecto} guardando={ocupado} onGuardar={(c) => void guardarDatos(c)} onCancelar={() => setEditandoDatos(false)} />
@@ -667,9 +675,16 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
 
       {proyecto.modalidad === 'virtual' && !esPlantilla && <ConflictosRupe proyecto={proyecto} onActualizar={onActualizar} />}
 
-      {!esPlantilla && <ResumenConfianza resumen={proyecto.resumen_confianza} />}
+      <div className={verResumen ? 'franja-resumen abierta' : 'franja-resumen'}>
+        {!esPlantilla && <ResumenConfianza resumen={proyecto.resumen_confianza} />}
+        <div className="franja-botones">
+          {!verResumen && pasos[actual] && <button type="button" className="boton chico" onClick={pasos[actual].ir}>Siguiente: {pasos[actual].titulo}</button>}
+          {!verResumen && avisos.length > 0 && <button type="button" className="boton chico franja-avisos" onClick={() => setPestana('avisos')}>⚠ {avisos.length} {avisos.length === 1 ? 'aviso' : 'avisos'}</button>}
+          <button type="button" className="enlace" aria-expanded={verResumen} onClick={alternarResumen}>{verResumen ? 'Ocultar resumen ▴' : 'Ver resumen ▾'}</button>
+        </div>
+      </div>
 
-      <ol className="pasos" aria-label="Avance del presupuesto">
+      {verResumen && <ol className="pasos" aria-label="Avance del presupuesto">
         {pasos.map((p, i) => (
           <li key={p.titulo}>
             <button type="button" className={`paso${p.hecho ? ' hecho' : ''}${i === actual ? ' actual' : ''}`}
@@ -680,7 +695,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
             </button>
           </li>
         ))}
-      </ol>
+      </ol>}
 
       {error && <p className="mensaje error" role="alert">{error}</p>}
       {info && <p className="mensaje" role="status">{info}</p>}
@@ -697,13 +712,14 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
 
       {pestana === 'presupuesto' && (
         <>
-          {avisos.length > 0 && (
+          {verResumen && avisos.length > 0 && (
             <p className="resumen-avisos" role="status">
               Hay {avisos.length} {avisos.length === 1 ? 'aviso' : 'avisos'} de la lectura de los PDF; los ítems afectados están marcados con una barra de color.{' '}
               <button type="button" onClick={() => setPestana('avisos')}>Ver avisos</button>
             </p>
           )}
-          <div className="barra">
+          {verResumen && <p className="tenue nota">Escribe el precio unitario directo en la columna «Precio unitario»; con APU se calcula solo.</p>}
+          <div className="barra barra-tabla">
             <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
                    placeholder="Buscar por número o descripción" aria-label="Buscar ítems" />
             <button type="button" className="boton" onClick={() => setNumerando(true)}>Numeración…</button>
@@ -717,7 +733,18 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                 Cerrar {abiertos.size} {abiertos.size === 1 ? 'detalle' : 'detalles'}
               </button>
             )}
-            <span className="tenue">Escribe el precio unitario directo en la columna «Precio unitario»; con APU se calcula solo.</span>
+          <div className="barra-columnas">
+            {vistaActiva && (
+              <p className="aviso-vista" role="status">
+                Mostrando {proyecto.total_items - ocultos.size} de {proyecto.total_items} ítems{rango.size > 0 && columnaOrden ? `, ordenados por «${columnaOrden.titulo}»` : ''}. Los totales incluyen todos.{' '}
+                <button type="button" className="enlace" onClick={() => setVista({ proyecto: proyecto.id, orden: null, filtros: {} })}>Quitar filtros y orden</button>
+              </p>
+            )}
+            <MenuColumnas todas={todas} ocupado={ocupado} comodidad={comodidad} onComodidad={cambiarComodidad} onNueva={() => { setInsercion(null); setVentanaColumna('nueva'); }} onConjuntos={() => setVerConjuntos(true)} onVistas={() => setVerVistas(true)}
+                          onAlternar={(id, v) => void alternarColumna(id, v)} onMover={(id, d) => void moverColumna(id, d)}
+                          onMostrarTodas={() => void guardarVista(mostrarTodas(listaVista))} onMostrarGrupo={(ids) => void guardarVista(mostrarIds(listaVista, ids))}
+                          onRestablecer={() => void guardarVista([])} />
+          </div>
           </div>
           {formModulo !== null && (
             <form className="panel acciones" onSubmit={(e) => { e.preventDefault(); if (nombreModulo.trim()) void guardarModulo(); }}>
@@ -740,18 +767,6 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
               })}>Trabajar sin módulos</button>
             </div>
           )}
-          <div className="barra-columnas">
-            {vistaActiva && (
-              <p className="aviso-vista" role="status">
-                Mostrando {proyecto.total_items - ocultos.size} de {proyecto.total_items} ítems{rango.size > 0 && columnaOrden ? `, ordenados por «${columnaOrden.titulo}»` : ''}. Los totales incluyen todos.{' '}
-                <button type="button" className="enlace" onClick={() => setVista({ proyecto: proyecto.id, orden: null, filtros: {} })}>Quitar filtros y orden</button>
-              </p>
-            )}
-            <MenuColumnas todas={todas} ocupado={ocupado} comodidad={comodidad} onComodidad={cambiarComodidad} onNueva={() => { setInsercion(null); setVentanaColumna('nueva'); }} onConjuntos={() => setVerConjuntos(true)} onVistas={() => setVerVistas(true)}
-                          onAlternar={(id, v) => void alternarColumna(id, v)} onMover={(id, d) => void moverColumna(id, d)}
-                          onMostrarTodas={() => void guardarVista(mostrarTodas(listaVista))} onMostrarGrupo={(ids) => void guardarVista(mostrarIds(listaVista, ids))}
-                          onRestablecer={() => void guardarVista([])} />
-          </div>
           {estiloInmovil && <style>{estiloInmovil}</style>}
           <div className="tabla-caja tabla-presupuesto">
             <table ref={tabla} className={[conExtras || vis.some((c) => !c.propia && c.ancho) ? 'con-extras' : '', estiloInmovil ? 'tabla-inmovil' : '', `densidad-${comodidad.densidad}`].filter(Boolean).join(' ')}>
@@ -813,8 +828,8 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                             ) : !sinModulos && (
                               <button type="button" className="boton chico" onClick={() => setBorradorMod({ id: m.id, nombre: m.nombre })}>Editar</button>
                             )}
-                            <span className="resumen-modulo">{m.items_con_precio}/{m.items.length} con precio · {importe(m.total)}</span>
-                            <div className="modulo-acciones">
+                            <span className="resumen-modulo" hidden={borradorMod?.id === m.id}>{m.items_con_precio}/{m.items.length} con precio · {importe(m.total)}</span>
+                            <div className="modulo-acciones" hidden={borradorMod?.id === m.id}>
                               <button type="button" className="boton chico" title="Agregar un ítem escrito por ti a este módulo"
                                       onClick={() => { setFormModulo(null); setFormItem({ moduloId: m.id }); setCerrados((c) => { const n = new Set(c); n.delete(m.id); return n; }); }}>＋ Ítem</button>
                               <button type="button" className="boton chico" title="Traer ítems de tus bibliotecas, con su análisis de precios"
@@ -843,7 +858,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                       {!cerrado && m.items.length === 0 && !q && (
                         <tr><td colSpan={nCols} className="tenue fila-vacia">Módulo vacío: usa «＋ Ítem» o «＋ Biblioteca».</td></tr>
                       )}
-                      {!cerrado && items.slice(0, limiteDe(m.id)).map((it) => {
+                      {!cerrado && items.slice(0, limiteDe(m.id)).map((it, fila) => {
                         const av = avisosPorItem.get(it.numero);
                         const clase = av ? (av.some((a) => a.error) ? 'marcado error' : 'marcado') : '';
                         const abierto = abiertos.has(it.id);
@@ -965,7 +980,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                         };
                         return (
                           <Fragment key={it.id}>
-                            <tr className={clase} title={av?.map((a) => a.texto).join('\n')}>
+                            <tr className={`fila-item${fila % 2 ? ' par' : ''}${borrador?.id === it.id ? ' editando' : ''}${clase ? ` ${clase}` : ''}`} title={av?.map((a) => a.texto).join('\n')}>
                               {vis.map((c) => celdaDe(c))}
                             </tr>
                             {formItem && 'itemId' in formItem && formItem.itemId === it.id && (
