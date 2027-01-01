@@ -507,7 +507,15 @@ def aplicar_licitacion(db: Session, proyecto: Proyecto, leido) -> Proyecto:
     avisos = [("info", "documentos", "Reconocido: " + "; ".join(f"{d.nombre} → {tipos[d.tipo]}" for d in leido.documentos))]
     # Al agregar una parte a un proyecto con ítems, los avisos sobre el DBC que no se subió esta vez no aplican.
     avisos += [(a.nivel, a.codigo, a.mensaje) for a in leido.recomendaciones
-               if not (tenia_items and a.codigo in ("falta_dbc", "items_sin_especificacion"))]
+               if not (tenia_items and a.codigo in ("falta_dbc", "items_sin_especificacion", "faltan_especificaciones", "especificaciones_no_reconocidas")
+                       and any(it.especificacion for m in proyecto.modulos for it in m.items))]
+    # Ficha del proyecto: lo que dice el DBC, para la pantalla y para la IA.
+    for clave, etiqueta in (("entidad", "Entidad"), ("objeto", "Objeto"), ("ubicacion", "Ubicación"), ("modalidad", "Modalidad"),
+                            ("adjudicacion", "Adjudicación"), ("precio_referencial", "Precio referencial"), ("plazo_dias", "Plazo de obra")):
+        if clave in leido.datos:
+            valor = leido.datos[clave]["valor"]
+            valor = f"Bs {valor}" if clave == "precio_referencial" else f"{valor} días calendario" if clave == "plazo_dias" else valor
+            avisos.append(("info", f"dbc_{clave}", f"{etiqueta}: {valor}"))
     for clave, etiqueta in (("precio_referencial", "Precio referencial"), ("plazo_dias", "Plazo de obra")):
         if clave in leido.datos:
             avisos.append(("info", f"origen_{clave}", f"{etiqueta} tomado de: «{leido.datos[clave]['frase'][:200]}»"))

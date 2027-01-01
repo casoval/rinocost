@@ -1,0 +1,18 @@
+.doc-subida { display:grid; gap:10px; margin:8px 0 10px; min-width:0; }
+.doc-subida .modos { margin-bottom:0; }
+.doc-pregunta { font-weight:600; font-size:.95rem; }
+.doc-zona { display:grid; gap:6px; min-width:0; }
+.doc-titulo { display:flex; flex-wrap:wrap; gap:4px 8px; align-items:baseline; }
+.doc-soltar { position:relative; display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; padding:10px 12px; border:1.5px dashed var(--linea); border-radius:8px; cursor:pointer; }
+.doc-soltar:hover, .doc-soltar.encima { border-color:var(--plano); background:var(--plano-suave); }
+.doc-soltar:focus-within { outline:2px solid var(--plano); outline-offset:2px; }
+.doc-soltar input { position:absolute; width:1px; height:1px; opacity:0; }
+.doc-elegir { padding:4px 12px; border:1px solid var(--plano); border-radius:6px; color:var(--plano); font-weight:600; }
+.doc-lista { list-style:none; margin:0; padding:0; display:grid; gap:4px; }
+.doc-lista li { display:flex; gap:8px; align-items:center; padding:5px 8px; border:1px solid var(--linea); border-radius:6px; min-width:0; }
+.doc-tipo { font-size:.7rem; font-weight:700; padding:1px 5px; border-radius:4px; background:var(--plano-suave); }
+.doc-nombre { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.doc-ficha { display:grid; grid-template-columns:auto 1fr; gap:3px 12px; margin:8px 0; padding:8px 12px; border:1px solid var(--linea); border-left:3px solid var(--plano); border-radius:6px; }
+.doc-ficha h4 { grid-column:1 / -1; margin:0 0 2px; }
+.doc-ficha dt { font-weight:600; }
+.doc-ficha dd { margin:0; min-width:0; overflow-wrap:anywhere; }

@@ -79,7 +79,7 @@ def leer_licitacion_subida(archivos: list[UploadFile], propia=None) -> lic.Licit
     res = lic.analizar(documentos, propia)
     if res.lista is None:
         raise HTTPException(status_code=422, detail="No se encontraron los volúmenes de obra ni especificaciones en lo que subiste.")
-    if propia and res.especificaciones is None:
+    if propia and res.especificaciones is None and not any(d.tipo.startswith("dbc") for d in documentos):
         raise HTTPException(status_code=422, detail="No encontré especificaciones que pueda separar por ítem en lo que subiste. El proyecto no cambió.")
     return res
 

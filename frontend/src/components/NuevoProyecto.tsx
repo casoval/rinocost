@@ -1,7 +1,7 @@
 import { useCinta, type IconoCinta } from '../cintaContexto';
 import { useRef, useState, type FormEvent } from 'react';
 import type { ModeloCostos, PlantillaOut, ProyectoNuevo } from '../types';
-import { DocumentosLicitacion, type Seleccion } from './DocumentosLicitacion';
+import { DocumentosLicitacion, SIN_SELECCION, type Seleccion } from './DocumentosLicitacion';
 import './nuevo.css';
 
 type Como = 'blanco' | 'b1' | 'virtual' | 'plantilla' | 'licitacion';
@@ -67,7 +67,7 @@ export function NuevoProyecto({ modelos, ocupado, onCrearBlanco, onImportarB1, o
   const [virtual, setVirtual] = useState(false);
   const [cuce, setCuce] = useState('');
   const [archivo, setArchivo] = useState<File | null>(null);
-  const [seleccion, setSeleccion] = useState<Seleccion>({ archivos: [], separados: false, completa: false });
+  const [seleccion, setSeleccion] = useState<Seleccion>(SIN_SELECCION);
   const entrada = useRef<HTMLInputElement>(null);
 
   const puedeEnviar = !ocupado && (como === 'blanco' ? nombre.trim() !== '' : como === 'plantilla' ? nombre.trim() !== '' && !!elegida : como === 'licitacion' ? seleccion.completa : archivo !== null);

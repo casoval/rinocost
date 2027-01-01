@@ -1,5 +1,5 @@
 import './plantillas.css';
-import { DocumentosLicitacion, type Seleccion } from './DocumentosLicitacion';
+import { DocumentosLicitacion, SIN_SELECCION, type Seleccion } from './DocumentosLicitacion';
 import { useCinta, type GrupoCinta, type IconoCinta } from '../cintaContexto';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode, useLayoutEffect } from 'react';
 import { type CambioItem, type CambioLineas, api, mensajeDe } from '../api';
@@ -125,7 +125,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   const [confianzaMin, setConfianzaMin] = useState<'alta' | 'media'>('alta');
   const [forma, setForma] = useState<Forma>('automatico'); // cómo se arma el presupuesto
   const estimar = forma === 'automatico'; // solo el automático estima; el semi pregunta y el manual lo haces tú
-  const [documentos, setDocumentos] = useState<Seleccion>({ archivos: [], separados: false, completa: false });
+  const [documentos, setDocumentos] = useState<Seleccion>(SIN_SELECCION);
   const [cargas, setCargas] = useState(0);
   const [editandoDatos, setEditandoDatos] = useState(false);
   // Moneda: el proyecto se ve en la suya, con el cambio que quedó congelado. `referencia` = otra moneda solo para mirar (no se guarda nada).
@@ -342,9 +342,9 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
     ejecutar(async () => {
       const { archivos } = documentos;
       // Un solo PDF sobre un proyecto sin especificaciones: el lector de siempre, por número de ítem.
-      const unSoloPdf = total > 0 && !proyecto.items_con_especificacion && archivos.length === 1 && /\.pdf$/i.test(archivos[0].name);
+      const unSoloPdf = total > 0 && !documentos.conDbc && !proyecto.items_con_especificacion && archivos.length === 1 && /\.pdf$/i.test(archivos[0].name);
       onActualizar(unSoloPdf ? await api.importarEspecificaciones(proyecto.id, archivos[0]) : await api.cargarLicitacion(proyecto.id, archivos));
-      setDocumentos({ archivos: [], separados: false, completa: false });
+      setDocumentos(SIN_SELECCION);
       setCargas((n) => n + 1);
     });
 
@@ -1062,6 +1062,15 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
               Se asignan a cada ítem por su número. Dicen qué recursos pide el pliego, no cuánto; las cantidades quedan pendientes.
               {proyecto.items_con_especificacion > 0 && ` Ya hay ${proyecto.items_con_especificacion} de ${total} ítems con especificación.`}
             </p>
+            {proyecto.alertas.some((a) => a.codigo.startsWith('dbc_')) && (
+              <dl className="doc-ficha">
+                <h4>Datos del proyecto (tomados del DBC)</h4>
+                {proyecto.alertas.filter((a) => a.codigo.startsWith('dbc_')).map((a) => {
+                  const corte = a.mensaje.indexOf(': ');
+                  return <Fragment key={a.codigo}><dt>{a.mensaje.slice(0, corte)}</dt><dd>{a.mensaje.slice(corte + 2)}</dd></Fragment>;
+                })}
+              </dl>
+            )}
             <DocumentosLicitacion key={`${proyecto.id}-${cargas}`} pideDbc={total === 0} onCambio={setDocumentos} />
             {total === 0 && <p className="tenue nota">El proyecto todavía no tiene ítems: se toman de los volúmenes de obra del DBC.</p>}
             <button type="button" className="boton primario" disabled={ocupado || !documentos.completa} onClick={() => void subirDocumentos()}>

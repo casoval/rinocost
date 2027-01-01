@@ -73,6 +73,13 @@ class TestLicitacion(unittest.TestCase):
         self.assertEqual(d.tipo, "dbc_completo")
         self.assertEqual(sorted(L.analizar([d]).especificaciones.por_numero()), [1, 2, 3])
 
+    def test_ficha_del_proyecto_desde_el_dbc(self):
+        filas = [["Nombre de la Entidad", "GOBIERNO MUNICIPAL DE PRUEBA", "", ""], ["Objeto de la contratación", "CONSTRUCCION DE AULA", "", ""],
+                 ["Forma de Adjudicación", "X", "Por el Total", "Por Tramos"]]
+        datos = L.analizar([self.leer("f.docx", DBC, [("DATOS", filas)])]).datos
+        self.assertEqual((datos["entidad"]["valor"], datos["objeto"]["valor"], datos["adjudicacion"]["valor"]),
+                         ("GOBIERNO MUNICIPAL DE PRUEBA", "CONSTRUCCION DE AULA", "Por el Total"))
+
     def test_si_falta_algo_se_avisa_y_no_se_inventa(self):
         solo_dbc = L.analizar([self.leer("d.docx", DBC[:2], [("VOLÚMENES DE OBRA", LISTA)])])
         self.assertIn("faltan_especificaciones", [a.codigo for a in solo_dbc.recomendaciones])

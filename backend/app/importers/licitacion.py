@@ -370,6 +370,20 @@ def leer_datos(lineas: list[tuple[int, str]]) -> dict[str, dict]:
         if hallado:
             datos["plazo_dias"] = dict(valor=hallado[0].group(1), pagina=hallado[1], frase=hallado[2][:300])
             break
+    # Filas «| Etiqueta | valor» de los datos del proceso; las casillas marcadas con X van antes de su rótulo.
+    for clave, etiqueta in (("entidad", r"nombre de la entidad|entidad convocante"), ("objeto", r"objeto de la contrataci[oó]n"),
+                            ("ubicacion", r"localizaci[oó]n de la obra"), ("modalidad", r"modalidad de contrataci[oó]n"),
+                            ("adjudicacion", r"forma de adjudicaci[oó]n")):
+        for pagina, t in lineas:
+            celdas = [c.strip() for c in t.split("|")][1:]
+            if len(celdas) < 2 or not re.fullmatch(rf"(?i)(?:{etiqueta})\s*:?", celdas[0]):
+                continue
+            resto = [c for c in celdas[1:] if c and c != ":"]
+            if clave == "adjudicacion":
+                resto = resto[resto.index("X") + 1:] if "X" in resto else []
+            if resto and len(resto[0]) > 3 and not resto[0].startswith("("):  # «(Indicar…)» es el modelo en blanco
+                datos[clave] = dict(valor=resto[0][:300], pagina=pagina, frase=t[:300])
+                break
     for clave, patron in (("garantia_adicional_85", r"ochenta y cinco por ciento|85\s*%"), ("error_aritmetico_2", r"dos por ciento \(2%\)|mayor o menor al 2\s*%")):
         hallado = next(((p, t) for p, t in lineas if re.search(patron, t, re.IGNORECASE)), None)
         if hallado:
