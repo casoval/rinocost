@@ -33,6 +33,7 @@ const ETIQUETAS: [RegExp, [string, string | null, string[]?]][] = [
   [/\/vincular-auto/, ['Vinculando con tus bibliotecas', 'Vinculación terminada', ['Comparando cada ítem con tus APU', 'Buscando las mejores coincidencias', 'Revisando unidades y precios']]],
   [/\/unificar-recursos/, ['Unificando los precios de los recursos', 'Precios unificados', ['Agrupando los recursos repetidos', 'Recalculando los análisis de precios']]],
   [/\/completar-con-estimaciones/, ['Calculando las estimaciones', 'Estimaciones aplicadas', ['Buscando referencias de precio', 'Estimando cantidades faltantes', 'Recalculando el presupuesto']]],
+  [/\/(importar-)?licitacion/, ['Leyendo la licitación', 'Documentos importados', ['Reconociendo DBC y especificaciones', 'Buscando los volúmenes de obra', 'Uniendo cada especificación con su ítem']]],
   [/\/importar-b1/, ['Leyendo el B-1', 'B-1 importado', ['Abriendo el PDF', 'Reconociendo módulos e ítems', 'Leyendo cantidades y unidades']]],
   [/\/importar-form100/, ['Leyendo el formulario', 'Formulario importado', ['Abriendo el archivo', 'Reconociendo los ítems', 'Leyendo cantidades y unidades']]],
   [/\/importar-excel/, ['Importando la biblioteca', 'Biblioteca importada', ['Leyendo las filas del Excel', 'Armando los análisis de precios', 'Revisando que todo cuadre']]],

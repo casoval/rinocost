@@ -7,6 +7,7 @@ from fastapi import HTTPException, UploadFile
 from ..importers import ResultadoB1, ResultadoEspecificaciones, parse_b1, parse_especificaciones
 from ..importers.biblioteca_excel import ResultadoBiblioteca, leer_biblioteca_excel
 from ..importers.form100_parser import ResultadoForm100, parse_form100
+from ..importers import licitacion as lic
 
 TAMANO_MAXIMO_MB = 25
 T = TypeVar("T")
@@ -50,6 +51,37 @@ def leer_especificaciones_subidas(archivo: UploadFile) -> ResultadoEspecificacio
             detail="No se encontraron ítems con especificación. ¿Es el PDF de especificaciones técnicas?",
         )
     return resultado
+
+
+def leer_licitacion_subida(archivos: list[UploadFile], propia=None) -> lic.Licitacion:
+    """DBC, especificaciones o ambos (Word o PDF). Reconoce qué es cada archivo y los combina."""
+    if not archivos or len(archivos) > 10:
+        raise HTTPException(status_code=400, detail="Sube entre 1 y 10 archivos.")
+    limite = TAMANO_MAXIMO_MB * 1024 * 1024
+    documentos = []
+    for archivo in archivos:
+        nombre = archivo.filename or "documento"
+        if not nombre.lower().endswith((".docx", ".pdf")):
+            raise HTTPException(status_code=400, detail=f"«{nombre}»: sube Word (.docx) o PDF. Si es .doc, guárdalo como .docx.")
+        contenido = archivo.file.read(limite + 1)
+        if len(contenido) > limite:
+            raise HTTPException(status_code=413, detail=f"«{nombre}» supera {TAMANO_MAXIMO_MB} MB.")
+        with tempfile.TemporaryDirectory() as carpeta:  # compatible con Windows
+            ruta = os.path.join(carpeta, "documento" + os.path.splitext(nombre)[1].lower())
+            with open(ruta, "wb") as f:
+                f.write(contenido)
+            try:
+                documentos.append(lic.leer_documento(ruta, nombre))
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            except Exception as exc:  # archivo dañado o protegido
+                raise HTTPException(status_code=422, detail=f"No se pudo leer «{nombre}»: {exc}") from exc
+    res = lic.analizar(documentos, propia)
+    if res.lista is None:
+        raise HTTPException(status_code=422, detail="No se encontraron los volúmenes de obra ni especificaciones en lo que subiste.")
+    if propia and res.especificaciones is None:
+        raise HTTPException(status_code=422, detail="No encontré especificaciones que pueda separar por ítem en lo que subiste. El proyecto no cambió.")
+    return res
 
 
 def leer_biblioteca_subida(archivo: UploadFile) -> ResultadoBiblioteca:

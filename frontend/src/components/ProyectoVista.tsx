@@ -1,4 +1,5 @@
 import './plantillas.css';
+import { DocumentosLicitacion, type Seleccion } from './DocumentosLicitacion';
 import { useCinta, type GrupoCinta, type IconoCinta } from '../cintaContexto';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode, useLayoutEffect } from 'react';
 import { type CambioItem, type CambioLineas, api, mensajeDe } from '../api';
@@ -124,7 +125,8 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   const [confianzaMin, setConfianzaMin] = useState<'alta' | 'media'>('alta');
   const [forma, setForma] = useState<Forma>('automatico'); // cómo se arma el presupuesto
   const estimar = forma === 'automatico'; // solo el automático estima; el semi pregunta y el manual lo haces tú
-  const entradaEsp = useRef<HTMLInputElement>(null);
+  const [documentos, setDocumentos] = useState<Seleccion>({ archivos: [], separados: false, completa: false });
+  const [cargas, setCargas] = useState(0);
   const [editandoDatos, setEditandoDatos] = useState(false);
   // Moneda: el proyecto se ve en la suya, con el cambio que quedó congelado. `referencia` = otra moneda solo para mirar (no se guarda nada).
   const { defs, pref, cotizaciones, vistaUsuario } = useMonedas();
@@ -336,8 +338,15 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
     await ejecutar(async () => onActualizar(await api.borrarItem(id)));
   };
 
-  const subirEspecificaciones = (archivo: File) =>
-    ejecutar(async () => onActualizar(await api.importarEspecificaciones(proyecto.id, archivo)));
+  const subirDocumentos = () =>
+    ejecutar(async () => {
+      const { archivos } = documentos;
+      // Un solo PDF sobre un proyecto sin especificaciones: el lector de siempre, por número de ítem.
+      const unSoloPdf = total > 0 && !proyecto.items_con_especificacion && archivos.length === 1 && /\.pdf$/i.test(archivos[0].name);
+      onActualizar(unSoloPdf ? await api.importarEspecificaciones(proyecto.id, archivos[0]) : await api.cargarLicitacion(proyecto.id, archivos));
+      setDocumentos({ archivos: [], separados: false, completa: false });
+      setCargas((n) => n + 1);
+    });
 
   const vincularAuto = () =>
     ejecutar(async () => {
@@ -1053,11 +1062,11 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
               Se asignan a cada ítem por su número. Dicen qué recursos pide el pliego, no cuánto; las cantidades quedan pendientes.
               {proyecto.items_con_especificacion > 0 && ` Ya hay ${proyecto.items_con_especificacion} de ${total} ítems con especificación.`}
             </p>
-            <button type="button" className="boton" disabled={ocupado} onClick={() => entradaEsp.current?.click()}>
-              {proyecto.items_con_especificacion ? 'Reemplazar especificaciones (PDF)' : 'Importar especificaciones (PDF)'}
+            <DocumentosLicitacion key={`${proyecto.id}-${cargas}`} pideDbc={total === 0} onCambio={setDocumentos} />
+            {total === 0 && <p className="tenue nota">El proyecto todavía no tiene ítems: se toman de los volúmenes de obra del DBC.</p>}
+            <button type="button" className="boton primario" disabled={ocupado || !documentos.completa} onClick={() => void subirDocumentos()}>
+              Cargar documentos
             </button>
-            <input ref={entradaEsp} type="file" accept="application/pdf,.pdf" hidden
-                   onChange={(e) => { const f = e.target.files?.[0]; if (f) void subirEspecificaciones(f); e.target.value = ''; }} />
           </section>
           <fieldset className="panel-vinculo" disabled={ocupado}>
             <legend>2. Armar los APU</legend>

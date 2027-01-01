@@ -25,3 +25,4 @@ google-genai>=2.8
 # Cuentas con verificación de correo por código (registro público)
 phonenumbers>=8.13
 dnspython>=2.4
+python-docx==1.2.0

@@ -175,6 +175,19 @@ export default function App() {
     }
   }
 
+  async function importarLicitacion(archivos: File[], nombre: string, modelo: string) {
+    try {
+      setCreando(true);
+      setMensaje({ texto: 'Leyendo los documentos…', error: false });
+      await mostrarNuevo(await api.importarLicitacion(archivos, modelo, nombre));
+      setMensaje({ texto: 'Presupuesto armado. Revisa las alertas del proyecto: ahí están las recomendaciones.', error: false });
+    } catch (e) {
+      setMensaje({ texto: mensajeDe(e), error: true });
+    } finally {
+      setCreando(false);
+    }
+  }
+
   async function crearEnBlanco(datos: ProyectoNuevo) {
     try {
       setCreando(true);
@@ -364,6 +377,7 @@ export default function App() {
           <NuevoProyecto modelos={modelos} ocupado={creando} onCrearBlanco={(d) => void crearEnBlanco(d)}
                          onImportarB1={(f, n, m) => void importar(f, n, m)}
                          onImportarVirtual={(f, n, m) => void importarVirtual(f, n, m)}
+                         onImportarLicitacion={(f, n, m) => void importarLicitacion(f, n, m)}
                          plantillas={plantillas} plantillaInicial={plantillaElegida} onAplicarPlantilla={(id, d) => void aplicarPlantilla(id, d)} />
         )}
         {vista === 'proyectos' &&

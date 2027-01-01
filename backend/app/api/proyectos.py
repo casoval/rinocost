@@ -36,7 +36,7 @@ from ..services import cronograma as crono_srv
 from ..services import proyectos as srv
 from ..services.hoja_b2 import construir_hoja_b2
 from ..exportadores import rupe as rupe_exp
-from .subida import leer_b1_subido, leer_especificaciones_subidas, leer_form100_subido
+from .subida import leer_b1_subido, leer_especificaciones_subidas, leer_form100_subido, leer_licitacion_subida
 
 router = APIRouter(prefix="/proyectos", tags=["proyectos"])
 
@@ -220,6 +220,21 @@ def importar_form100(
                                                  modalidad="virtual", cuce=resultado.cuce))
 
 
+@router.post("/importar-licitacion", response_model=ProyectoOut, status_code=201)
+def importar_licitacion(
+    archivos: list[UploadFile] = File(...), nombre: Optional[str] = Form(None), modelo: Optional[str] = Form(None),
+    db: Session = Depends(get_db),
+):
+    """DBC y/o especificaciones técnicas: arma el proyecto y deja las recomendaciones como alertas."""
+    try:
+        definicion = costos_srv.resolver_modelo(db, modelo).a_dict()
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    leido = leer_licitacion_subida(archivos)
+    titulo = (nombre or "").strip() or Path(archivos[0].filename or "licitacion").stem
+    return srv.a_proyecto_out(srv.crear_desde_licitacion(db, leido, titulo, definicion))
+
+
 @router.get("/{proyecto_id}/rupe/verificacion")
 def rupe_verificacion(proyecto_id: int, db: Session = Depends(get_db)):
     """Qué faltaría o estaría mal al subir este presupuesto al RUPE (códigos, APU completos, precios repetidos…)."""
@@ -259,6 +274,14 @@ def importar_especificaciones(proyecto_id: int, archivo: UploadFile = File(...),
     esp = leer_especificaciones_subidas(archivo)
     srv.guardar_especificaciones(db, proyecto, esp, archivo.filename)
     return srv.a_proyecto_out(proyecto)
+
+
+@router.post("/{proyecto_id}/licitacion", response_model=ProyectoOut)
+def cargar_licitacion(proyecto_id: int, archivos: list[UploadFile] = File(...), db: Session = Depends(get_db)):
+    """DBC y/o especificaciones (Word o PDF, una o varias partes) sobre un proyecto que ya existe."""
+    proyecto = _solo_proyecto(db, proyecto_id, "Importar especificaciones")
+    leido = leer_licitacion_subida(archivos, srv.lista_del_proyecto(proyecto))
+    return srv.a_proyecto_out(srv.aplicar_licitacion(db, proyecto, leido))
 
 
 @router.delete("/{proyecto_id}", status_code=204)

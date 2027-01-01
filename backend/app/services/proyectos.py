@@ -12,7 +12,7 @@ from ..costos import obtener_predefinido, obra
 from ..db.models import (
     Apu, ApuLinea, AlertaImportacion, DatoTecnicoItem, EspecificacionItem, Item, Modulo, PreguntaOmitida, Proyecto, RequisitoRecurso,
 )
-from ..importers.b1_parser import ResultadoB1, normalizar_unidad, parse_cantidad
+from ..importers.b1_parser import ItemB1, ModuloB1, ResultadoB1, normalizar_unidad, parse_cantidad
 from ..importers.spec_parser import ResultadoEspecificaciones, cruzar_con_b1
 from ..schemas import (CambioItemOut, NumeracionIn, 
     AlertaOut, ApuProyectoOut, ColumnaOut, DatoTecnicoOut, DesgloseOut, ItemOut, LineaApuOut, ModuloOut, ProyectoOut, ProyectoResumen,
@@ -106,6 +106,15 @@ def crear_desde_b1(
     para el Excel del Formulario 100 del SICOES, cuyos ítems traen además su código."""
     proyecto = Proyecto(nombre=nombre, archivo_b1=archivo, modelo_costos=modelo or obtener_predefinido("bolivia_b2").a_dict(),
                         modalidad=modalidad, cuce=cuce, entidad=entidad)
+    _agregar_lista(proyecto, resultado)
+    db.add(proyecto)
+    db.commit()
+    db.refresh(proyecto)
+    return proyecto
+
+
+def _agregar_lista(proyecto: Proyecto, resultado: ResultadoB1) -> None:
+    """Pone en el proyecto los módulos, ítems y avisos que leyó el lector."""
     for m in resultado.modulos:
         modulo = Modulo(codigo=m.codigo, nombre=m.nombre, orden=m.orden)
         for it in m.items:
@@ -128,10 +137,6 @@ def crear_desde_b1(
         proyecto.alertas.append(
             AlertaImportacion(nivel=a.nivel, codigo=a.codigo, mensaje=a.mensaje, item_numero=a.item_numero)
         )
-    db.add(proyecto)
-    db.commit()
-    db.refresh(proyecto)
-    return proyecto
 
 
 def _semaforo_linea(l) -> Optional[str]:
@@ -425,7 +430,7 @@ def actualizar_precio(db: Session, item_id: int, texto: Optional[str], moneda: O
 
 
 def guardar_especificaciones(
-    db: Session, proyecto: Proyecto, esp: ResultadoEspecificaciones, archivo: Optional[str]
+    db: Session, proyecto: Proyecto, esp: ResultadoEspecificaciones, archivo: Optional[str], conservar: bool = False
 ) -> Proyecto:
     """Asigna cada especificación a su ítem por NÚMERO. El B-1 manda: no se toca nombre, unidad ni cantidad.
     Volver a importar reemplaza lo anterior (la especificación nueva es la vigente)."""
@@ -434,7 +439,10 @@ def guardar_especificaciones(
     for it in items:
         por_numero.setdefault(it.numero, it)
 
-    for it in items:  # limpiar lo importado antes
+    nuevos = {x.numero for x in esp.items}
+    for it in items:  # limpiar lo importado antes (con `conservar`, solo lo que llega de nuevo)
+        if conservar and it.numero not in nuevos:
+            continue
         it.especificacion = None
         it.requisitos.clear()
         it.datos_tecnicos.clear()
@@ -459,10 +467,65 @@ def guardar_especificaciones(
             item.datos_tecnicos.append(DatoTecnicoItem(tipo=d.tipo, valor=d.valor, fragmento=d.fragmento, pagina=d.pagina))
 
     for a in list(esp.alertas) + cruzar_con_b1(esp, items):
+        if conservar and a.codigo == "item_sin_especificacion" and por_numero[a.item_numero].especificacion is not None:
+            continue  # ya la tenía por una parte subida antes
         proyecto.alertas.append(AlertaImportacion(
             origen="especificaciones", nivel=a.nivel, codigo=a.codigo, mensaje=a.mensaje, item_numero=a.item_numero))
     db.commit()
     return proyecto
+
+
+def lista_del_proyecto(proyecto: Proyecto) -> Optional[ResultadoB1]:
+    """Los ítems que ya tiene el proyecto, en la forma que entiende el lector de la licitación."""
+    modulos = [ModuloB1(codigo=m.codigo, nombre=m.nombre, orden=m.orden, items=[
+        ItemB1(numero=i.numero, descripcion=i.descripcion, descripcion_original=i.descripcion, unidad=i.unidad,
+               unidad_normalizada=i.unidad_normalizada, cantidad=i.cantidad, cantidad_texto=i.cantidad_texto or "",
+               orden=i.orden, pagina=i.pagina or 1, modulo_codigo=m.codigo) for i in m.items]) for m in proyecto.modulos]
+    res = ResultadoB1(modulos=modulos)
+    return res if res.total_items else None
+
+
+def aplicar_licitacion(db: Session, proyecto: Proyecto, leido) -> Proyecto:
+    """Lleva al proyecto lo leído del DBC y las especificaciones. Si ya tiene ítems, no los toca."""
+    archivos = ", ".join(d.nombre for d in leido.documentos)[:200]
+    tenia_items = any(m.items for m in proyecto.modulos)
+    if not tenia_items:
+        for vacio in list(proyecto.modulos):
+            proyecto.modulos.remove(vacio)
+        db.flush()
+        _agregar_lista(proyecto, leido.lista)
+        proyecto.archivo_b1 = archivos
+        db.commit()
+        db.refresh(proyecto)
+    if leido.especificaciones:
+        guardar_especificaciones(db, proyecto, leido.especificaciones, archivos, conservar=tenia_items)
+    pr = leido.datos.get("precio_referencial")
+    if pr and proyecto.precio_referencial is None:
+        proyecto.precio_referencial = _redondear(Decimal(pr["valor"]))
+    tipos = {"dbc_completo": "DBC con especificaciones", "dbc": "DBC sin especificaciones", "especificaciones": "especificaciones técnicas",
+             "lista": "lista de cantidades", "desconocido": "no reconocido"}
+    avisos = [("info", "documentos", "Reconocido: " + "; ".join(f"{d.nombre} → {tipos[d.tipo]}" for d in leido.documentos))]
+    # Al agregar una parte a un proyecto con ítems, los avisos sobre el DBC que no se subió esta vez no aplican.
+    avisos += [(a.nivel, a.codigo, a.mensaje) for a in leido.recomendaciones
+               if not (tenia_items and a.codigo in ("falta_dbc", "items_sin_especificacion"))]
+    for clave, etiqueta in (("precio_referencial", "Precio referencial"), ("plazo_dias", "Plazo de obra")):
+        if clave in leido.datos:
+            avisos.append(("info", f"origen_{clave}", f"{etiqueta} tomado de: «{leido.datos[clave]['frase'][:200]}»"))
+    nuevos = {codigo for _, codigo, _ in avisos}
+    for vieja in [a for a in proyecto.alertas if a.origen == "licitacion" and a.codigo in nuevos]:
+        proyecto.alertas.remove(vieja)
+    for nivel, codigo, mensaje in avisos:
+        proyecto.alertas.append(AlertaImportacion(origen="licitacion", nivel=nivel, codigo=codigo, mensaje=mensaje))
+    db.commit()
+    return proyecto
+
+
+def crear_desde_licitacion(db: Session, leido, nombre: str, modelo: Optional[dict] = None) -> Proyecto:
+    """Proyecto nuevo desde el DBC y las especificaciones (ver `importers/licitacion.py`)."""
+    proyecto = Proyecto(nombre=nombre[:200], modelo_costos=modelo or obtener_predefinido("bolivia_b2").a_dict(), modalidad="fisica")
+    db.add(proyecto)
+    db.commit()
+    return aplicar_licitacion(db, proyecto, leido)
 
 
 # ---------------------------------------------------------------- proyectos en blanco y su edición

@@ -127,7 +127,7 @@ def _resumen_proyecto(ctx: Contexto, proyecto_id: Optional[int] = None, **_):
         items_con_especificacion=o.items_con_especificacion,
         confianza=dict(items=o.resumen_confianza.items, montos=o.resumen_confianza.montos),
         modulos=[dict(id=m.id, codigo=m.codigo, nombre=_t(m.nombre, 120), items=len(m.items), total=m.total) for m in o.modulos][:60],
-        alertas=[_t(a.mensaje, 200) for a in o.alertas][:10])}
+        alertas=[_t(a.mensaje, 250) for a in sorted(p.alertas, key=lambda a: a.origen != "licitacion")][:15])}
 
 
 def _listar_items(ctx: Contexto, proyecto_id: Optional[int] = None, texto: Optional[str] = None, modulo_id: Optional[int] = None,

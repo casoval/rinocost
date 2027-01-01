@@ -521,6 +521,19 @@ export const api = {
     if (nombre?.trim()) form.append('nombre', nombre.trim());
     return pedir<ProyectoOut>('/proyectos/importar-form100', { method: 'POST', body: form });
   },
+  /** DBC y/o especificaciones técnicas (Word o PDF): el servidor reconoce cada archivo y arma el proyecto. */
+  importarLicitacion: (archivos: File[], modelo?: string, nombre?: string) => {
+    const form = new FormData();
+    archivos.forEach((a) => form.append('archivos', a));
+    if (modelo) form.append('modelo', modelo);
+    if (nombre?.trim()) form.append('nombre', nombre.trim());
+    return pedir<ProyectoOut>('/proyectos/importar-licitacion', { method: 'POST', body: form });
+  },
+  cargarLicitacion: (proyectoId: number, archivos: File[]) => {
+    const form = new FormData();
+    archivos.forEach((a) => form.append('archivos', a));
+    return pedir<ProyectoOut>(`/proyectos/${proyectoId}/licitacion`, { method: 'POST', body: form });
+  },
   rupeVerificacion: (proyectoId: number) => pedir<RupeVerificacion>(`/proyectos/${proyectoId}/rupe/verificacion`),
   /** Archivo del RUPE: b3_materiales | b3_mano_obra | b3_equipo | cantidades | control | todo (ZIP). */
   rupeDescargar: (proyectoId: number, archivo: string, forzar = false): Promise<Blob> =>
