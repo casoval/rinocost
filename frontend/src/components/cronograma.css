@@ -179,3 +179,4 @@
 .crono-resumen > div { padding-block: 4px; }
 .crono-campo.falta input { border-color: var(--error, #B3261E); box-shadow: 0 0 0 1px var(--error, #B3261E); }
 .crono-tabla { min-width: 1200px; } /* el diagrama conserva ancho en pantallas angostas */
+.crono > * { min-width: 0; max-width: 100%; } /* la tabla no ensancha la página */

@@ -417,6 +417,7 @@ export interface CronogramaIn {
   duraciones?: Record<number, number>;
   esperas?: Record<number, number>;
   usar_esperas_pliego?: boolean;
+  plazo_exacto?: boolean;
   inicios?: Record<number, string>;
   horas_hombre?: Record<number, number>;
   fecha_inicio: string | null;

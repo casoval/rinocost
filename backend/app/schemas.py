@@ -846,6 +846,7 @@ class CronogramaIn(BaseModel):
     duraciones: dict[int, Annotated[int, Field(ge=1, le=5000)]] = {}  # días de trabajo fijados
     inicios: dict[int, date] = {}  # «no empezar antes de»
     esperas: dict[int, Annotated[int, Field(ge=0, le=365)]] = {}  # días corridos de espera al terminar (0 = sin espera)
+    plazo_exacto: bool = False  # True: si el plan termina antes, se alarga hasta durar justo el plazo
     usar_esperas_pliego: bool = True  # False: no se aplican las esperas (curado, fraguado) leídas del pliego
     horas_hombre: dict[int, Annotated[float, Field(gt=0, le=10_000_000)]] = {}
     # Plazo máximo de la obra y objetivo de la optimización

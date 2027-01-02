@@ -52,7 +52,7 @@ type Cambios = Partial<{
   personas: Record<number, number>; predecesoras: Record<number, number[]>; hitos: Record<number, string>;
   objetivo: ObjetivoCrono; secuencia: Secuencia; frentes: number; rendimiento: number; plazo: string;
   duraciones: Record<number, number>; inicios: Record<number, string>; horasHombre: Record<number, number>;
-  esperas: Record<number, number>; usarEsperas: boolean;
+  esperas: Record<number, number>; usarEsperas: boolean; plazoExacto: boolean;
 }>;
 
 const bs = (t: string) => <Monto v={t} />; // montos en la moneda del proyecto
@@ -172,6 +172,7 @@ function PanelCronograma({ proyecto, sugerencia, onSugerencia }: PropsCrono) {
   const [horasHombre, setHorasHombre] = useEstadoCrono<Record<number, number>>(proyecto.id, 'horasHombre', {});
   const [esperas, setEsperas] = useEstadoCrono<Record<number, number>>(proyecto.id, 'esperas', {});
   const [usarEsperas, setUsarEsperas] = useEstadoCrono(proyecto.id, 'usarEsperas', true);
+  const [plazoExacto, setPlazoExacto] = useEstadoCrono(proyecto.id, 'plazoExacto', false);
   const [frentes, setFrentes] = useEstadoCrono(proyecto.id, 'frentes', '2');
   const [costoDia, setCostoDia] = useEstadoCrono(proyecto.id, 'costoDia', '');
   const [costoPersona, setCostoPersona] = useEstadoCrono(proyecto.id, 'costoPersona', '');
@@ -275,6 +276,7 @@ function PanelCronograma({ proyecto, sugerencia, onSugerencia }: PropsCrono) {
       horas_hombre: cambios?.horasHombre ?? horasHombre,
       esperas: cambios?.esperas ?? esperas,
       usar_esperas_pliego: cambios?.usarEsperas ?? usarEsperas,
+      plazo_exacto: cambios?.plazoExacto ?? plazoExacto,
       hitos: Object.fromEntries(Object.entries(hitosUsados).filter(([, f]) => f)) as Record<number, string>,
     };
   }
@@ -309,6 +311,7 @@ function PanelCronograma({ proyecto, sugerencia, onSugerencia }: PropsCrono) {
       if (cambios?.horasHombre) setHorasHombre(cambios.horasHombre);
       if (cambios?.esperas) setEsperas(cambios.esperas);
       if (cambios?.usarEsperas !== undefined) setUsarEsperas(cambios.usarEsperas);
+      if (cambios?.plazoExacto !== undefined) setPlazoExacto(cambios.plazoExacto);
       setResultado(nuevo);
       setDeLaIa('');
       setFirmaCalculada(firmaProyecto);
@@ -474,9 +477,19 @@ function PanelCronograma({ proyecto, sugerencia, onSugerencia }: PropsCrono) {
           Aplicar las esperas del pliego (curado, fraguado). Puedes cambiarlas por ítem en la columna «Espera».
         </label>
         <label className={metodo.plazo === 'requerido' && !plazo.trim() ? 'crono-campo falta' : 'crono-campo'}>
-          <span>Plazo máximo de la obra <small>({unidadPlazo}, {metodo.plazo === 'requerido' ? 'obligatorio' : 'opcional: solo avisa si cumple'})</small></span>
+          <span>Plazo de la obra <small>({unidadPlazo}, {metodo.plazo === 'requerido' ? 'obligatorio' : 'opcional: solo avisa si cumple'})</small></span>
           <input inputMode="numeric" value={plazo} placeholder="Ej.: 33" onChange={(e) => setPlazo(e.target.value)} />
         </label>
+        <div className="crono-campo" role="radiogroup" aria-label="Cómo se usa el plazo">
+          <span>¿Qué significa ese plazo?</span>
+          {[false, true].map((exacto) => (
+            <label key={String(exacto)} className="crono-repetir">
+              <input type="radio" name="plazo-exacto" checked={plazoExacto === exacto}
+                     onChange={() => { if (resultado) void calcular({ plazoExacto: exacto }); else setPlazoExacto(exacto); }} />
+              {exacto ? 'Exacto: la obra debe durar justo eso' : 'Máximo: puede terminar antes'}
+            </label>
+          ))}
+        </div>
         <label className="crono-campo">
           <span>Rendimiento de la mano de obra <small>(%, 100 = como dice el APU; bájalo para alargar la obra)</small></span>
           <input inputMode="decimal" value={rendimiento} placeholder="100" onChange={(e) => setRendimiento(e.target.value)} />
@@ -561,7 +574,7 @@ function PanelCronograma({ proyecto, sugerencia, onSugerencia }: PropsCrono) {
               <div><span>Actividades</span><strong>{resultado.actividades.length}</strong></div>
               {resultado.plazo_maximo !== null && resultado.cumple_plazo !== null && (
                 <div className={resultado.cumple_plazo ? 'crono-plazo bien' : 'crono-plazo mal'}>
-                  <span>Plazo máximo</span>
+                  <span>{plazoExacto ? 'Plazo exacto' : 'Plazo máximo'}</span>
                   <strong>{resultado.cumple_plazo ? 'Cumple' : 'No cumple'}</strong>
                   <small>{resultado.plazo_maximo} {resultado.tipo_plazo === 'habiles' ? 'días hábiles' : 'días calendario'}</small>
                 </div>
@@ -719,7 +732,7 @@ function PanelCronograma({ proyecto, sugerencia, onSugerencia }: PropsCrono) {
                 no baja de <strong>{resultado.plazo_info.mas_corto}</strong> ni sube de <strong>{resultado.plazo_info.mas_largo}</strong> {resultado.plazo_info.unidad}:
                 el mínimo es con el tope de personas por actividad y el máximo con una sola persona por actividad.
               </p>
-              {resultado.plazo_maximo !== null && resultado.plazo_maximo > resultado.plazo_info.mas_largo && (
+              {!plazoExacto && resultado.plazo_maximo !== null && resultado.plazo_maximo > resultado.plazo_info.mas_largo && (
                 <p>
                   Tu plazo ({resultado.plazo_maximo} {resultado.plazo_info.unidad}) es mayor que lo que dura la obra con la gente mínima, así que la obra termina antes.
                   {resultado.plazo_info.rendimiento_sugerido !== null

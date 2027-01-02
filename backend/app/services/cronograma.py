@@ -4,8 +4,8 @@ from decimal import Decimal
 from typing import Optional
 
 from ..cronograma import FASES, Parametros, actividades_del_proyecto
-from ..cronograma.motor import personas_necesarias
-from ..cronograma.optimizador import Costos, Escenario, Optimizador, Plazo, dias_del_plazo, tope_automatico
+from ..cronograma.motor import calcular, personas_necesarias
+from ..cronograma.optimizador import Costos, Escenario, Optimizador, Plazo, dias_del_plazo, pico_de_personas, tope_automatico
 from ..db.models import Proyecto
 from ..matching import estimacion as estimacion_mod
 from .cronograma_forzado import construir_forzado, costo_mano_de_obra
@@ -119,6 +119,52 @@ def _ajustada(a, datos: CronogramaIn, horas: Decimal):
     return replace(a, espera_calendario=espera, nota=nota, horas_hombre=hh, duracion_fija=dias, personas=max(1, personas), desde=datos.inicios.get(a.id))
 
 
+def _estirar(res, datos: CronogramaIn, params, modulos_orden, manuales, horas: Decimal, frentes: bool):
+    """Plazo exacto: alarga todas las actividades en la misma proporción y completa lo que falte en la ruta crítica.
+    Las horas-hombre no cambian. Nunca se pasa del plazo ni toca los días que la persona fijó a mano."""
+    acts = {c.actividad.id: c.actividad for c in res.actividades}
+    base = {c.actividad.id: c.duracion for c in res.actividades}
+    bloqueadas: set[int] = set(datos.duraciones)
+    alargadas: set[int] = set()
+    paso_uno = False
+
+    def con_dias(a, dias: int):
+        gente = a.personas if frentes or a.id in datos.personas else min(a.personas, max(1, personas_necesarias(a.horas_hombre, dias, horas)))
+        return replace(a, duracion_fija=dias, personas=gente)
+
+    # 1) todas en la misma proporción: así una obra larga no deja una sola actividad enorme y el resto igual
+    usado = dias_del_plazo(res, datos.fecha_inicio, datos.tipo_plazo)
+    factor = datos.plazo_maximo / usado if usado else 1
+    for _ in range(25):
+        prueba = {i: a if i in bloqueadas else con_dias(a, max(base[i], int(base[i] * factor))) for i, a in acts.items()}
+        nuevo = calcular(list(prueba.values()), modulos_orden, params, datos.hitos, manuales)
+        if dias_del_plazo(nuevo, datos.fecha_inicio, datos.tipo_plazo) <= datos.plazo_maximo:
+            alargadas.update(i for i, a in prueba.items() if i not in bloqueadas and int(base[i] * factor) > base[i])
+            acts, res = prueba, nuevo
+            break
+        factor = 1 + (factor - 1) * 0.85  # las esperas y los redondeos pueden pasarse: se afloja un poco
+
+    # 2) los días que todavía falten, en la ruta crítica
+    for _ in range(600):
+        falta = datos.plazo_maximo - dias_del_plazo(res, datos.fecha_inicio, datos.tipo_plazo)
+        criticas = [c for c in res.actividades if c.critica and c.actividad.id not in bloqueadas]
+        if falta <= 0 or not criticas:
+            break
+        c = min(criticas, key=lambda x: (x.duracion / base[x.actividad.id], x.actividad.numero))
+        a = c.actividad
+        dias = c.duracion + (1 if paso_uno else max(1, falta // 10))
+        prueba = {**acts, a.id: con_dias(a, dias)}
+        nuevo = calcular(list(prueba.values()), modulos_orden, params, datos.hitos, manuales)
+        if dias_del_plazo(nuevo, datos.fecha_inicio, datos.tipo_plazo) > datos.plazo_maximo:
+            if paso_uno:
+                bloqueadas.add(a.id)
+            paso_uno = True
+            continue
+        acts, res = prueba, nuevo
+        alargadas.add(a.id)
+    return res, len(alargadas)
+
+
 def calcular_cronograma(proyecto: Proyecto, datos: CronogramaIn) -> CronogramaOut:
     """Cronograma a partir de la mano de obra de los APU del proyecto (no se guarda: se calcula al pedirlo).
 
@@ -187,6 +233,18 @@ def calcular_cronograma(proyecto: Proyecto, datos: CronogramaIn) -> CronogramaOu
             return None
         return dias_del_plazo(e.resultado, datos.fecha_inicio, datos.tipo_plazo) <= datos.plazo_maximo
 
+    alargadas = 0
+    if datos.plazo_exacto and datos.plazo_maximo is not None and res.actividades and dias_del_plazo(res, datos.fecha_inicio, datos.tipo_plazo) < datos.plazo_maximo:
+        res, alargadas = _estirar(res, datos, replace(params, secuencia=elegido.secuencia or params.secuencia), modulos_orden,
+                                  manuales if elegido.secuencia == "logica_constructiva" else None, horas, bool(elegido.frentes))
+        elegido.resultado = res  # el mismo escenario: sigue marcado como «en uso»
+        elegido.dias_calendario = dias_del_plazo(res, datos.fecha_inicio, "calendario")
+        elegido.dias_habiles = res.dias_habiles
+        elegido.pico_personas = pico_de_personas(res)
+        if not elegido.frentes:
+            elegido.personal_total = elegido.pico_personas
+        elegido.costo_plazo = costos.indirecto_dia * elegido.dias_calendario
+
     nombre_modulo = {m.id: m for m in proyecto.modulos}
     from .proyectos import codigo_de_modulo  # numeración configurada: la misma que en el presupuesto
     conf = getattr(proyecto, "numeracion", None) or {}
@@ -208,7 +266,13 @@ def calcular_cronograma(proyecto: Proyecto, datos: CronogramaIn) -> CronogramaOu
         usado = dias_del_plazo(res, datos.fecha_inicio, datos.tipo_plazo)
         if cumple(elegido):
             avisos.append(f"Cumple el plazo: {usado} {unidad} de {datos.plazo_maximo} permitidos.")
-            if plazo_info is not None and datos.plazo_maximo > plazo_info.mas_largo:
+            if alargadas:
+                avisos.append(f"Plazo exacto: se alargaron {alargadas} actividades para ocupar los {datos.plazo_maximo} "
+                              f"{unidad}. Las horas-hombre no cambian: es más tiempo para el mismo trabajo.")
+            elif datos.plazo_exacto and usado < datos.plazo_maximo:
+                avisos.append(f"No se pudo llegar exactamente a {datos.plazo_maximo} {unidad}: queda en {usado}. "
+                              "Revisa los días que fijaste a mano en la tabla.")
+            if not datos.plazo_exacto and plazo_info is not None and datos.plazo_maximo > plazo_info.mas_largo:
                 sug = plazo_info.rendimiento_sugerido
                 avisos.append(
                     f"La obra no se puede alargar más: aun con 1 persona por actividad (lo mínimo) dura {plazo_info.mas_largo} {unidad}, "
