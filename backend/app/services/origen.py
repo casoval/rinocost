@@ -149,12 +149,12 @@ def origen_precio(l: ApuLinea, apu_origen: Optional[str] = None, bib_origen: Opt
 
 def _origen_precio(l: ApuLinea, apu_origen: Optional[str], bib_origen: Optional[str]) -> str:
     if l.precio_unitario is None:
-        return "Sin precio: ponlo en la pestaña «Precios» y se aplica a todos los ítems que usan este recurso."
+        return "Sin precio: ponlo en la pestaña «Recursos y precios» y se aplica a todos los ítems que usan este recurso."
     est = estimacion_mod.cargar(l.estimacion)
     if "precio" in est:
         return "Estimado por el método automático: " + str(est["precio"].get("nota") or "mediana de tus bibliotecas.")
     if precio_de_la_persona(l):
-        return "Lo escribiste tú (o lo fijaste en «Precios»)."
+        return "Lo escribiste tú (o lo fijaste en «Recursos y precios»)."
     notas = [t for t in _notas(l.fuente) if not t.startswith(("Especificaciones, p.", "Cantidad tomada"))]
     recurso = getattr(l, "recurso", None)
     if recurso is not None and recurso.nombre:

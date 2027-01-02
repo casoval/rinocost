@@ -79,7 +79,8 @@ def editar(db: Session, proyecto: Proyecto, claves: list[str], nombre: Optional[
             if nombre is not None:
                 l.descripcion = nombre
             if unidad is not None:
-                l.unidad = unidades.resolver(db, l.tipo, unidad)
+                unidades.registrar(db, l.tipo, unidad)
+                l.unidad = unidad.strip()  # tal como se escribió: sin pasarla a la forma del catálogo
             apu_srv._estado_linea(l)
 
     db.flush()

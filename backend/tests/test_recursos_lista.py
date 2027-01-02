@@ -38,3 +38,7 @@ class TestRecursosLista(unittest.TestCase):
     def test_quitar(self):
         recursos_proyecto.editar(self.db, self.p, self.claves[1:], quitar=True)
         self.assertEqual(len(self.apu.lineas), 1)
+
+    def test_la_unidad_queda_como_se_escribe(self):
+        recursos_proyecto.editar(self.db, self.p, self.claves[:1], unidad="pza")
+        self.assertEqual(self.apu.lineas[0].unidad, "pza")

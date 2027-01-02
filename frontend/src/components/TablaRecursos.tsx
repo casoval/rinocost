@@ -7,6 +7,8 @@ import { Ventana } from './Ventana';
 import './tabla-recursos.css';
 
 const TIPOS = { material: 'Materiales', mano_obra: 'Mano de obra', equipo: 'Equipo' } as const;
+const RIESGO_TIPO = 'Pasa a otra sección del análisis de precios y se le aplican otros porcentajes, así que pueden cambiar los precios unitarios, el total del proyecto y el cronograma.';
+const nombreTipo = (t: string) => TIPOS[t as keyof typeof TIPOS] ?? t;
 
 interface Props {
   recursos: Recurso[];
@@ -64,6 +66,13 @@ export function TablaRecursos({ recursos, abiertos, onAlternar, ocupado, tituloP
     }
   };
 
+  const mover = async (tipo: string) => {
+    const cambian = marcados.filter((r) => r.tipo !== tipo);
+    if (cambian.length === 0) return;
+    const lista = cambian.map((r) => `«${r.nombre}» (${nombreTipo(r.tipo)}, ${r.usos} ${r.usos === 1 ? 'ítem' : 'ítems'})`).join(', ');
+    if (await confirmar(`¿Mover a «${nombreTipo(tipo)}»: ${lista}? ${RIESGO_TIPO}`)) await aplicar({ claves, tipo });
+  };
+
   const q = texto.trim().toLowerCase();
   const visibles = recursos.filter((r) => r.nombre.toLowerCase().includes(q) && (!soloSinPrecio || r.estado !== 'completo'));
 
@@ -96,7 +105,7 @@ export function TablaRecursos({ recursos, abiertos, onAlternar, ocupado, tituloP
             <input value={unidad} onChange={(e) => setUnidad(e.target.value)} placeholder="Nueva unidad" aria-label="Nueva unidad para los marcados" maxLength={20} />
             <button type="button" className="boton" disabled={ocupado || !unidad.trim()} onClick={() => void aplicar({ claves, unidad: unidad.trim() })}>Cambiar unidad</button>
           </span>
-          <select value="" disabled={ocupado} aria-label="Cambiar el tipo de los marcados" onChange={(e) => void aplicar({ claves, tipo: e.target.value })}>
+          <select value="" disabled={ocupado} aria-label="Cambiar el tipo de los marcados" onChange={(e) => void mover(e.target.value)}>
             <option value="" disabled>Mover a…</option>
             {Object.entries(TIPOS).map(([id, t]) => <option key={id} value={id}>{t}</option>)}
           </select>
@@ -161,6 +170,8 @@ function Unificar({ recursos, ocupado, onCerrar, onAceptar }: { recursos: Recurs
   const [tipo, setTipo] = useState<string>(base.tipo);
   const [precioDe, setPrecioDe] = useState(base.precio != null ? base.clave : '');
   const [factores, setFactores] = useState<Record<string, string>>({});
+  const [acepta, setAcepta] = useState(false);
+  const cambianTipo = recursos.filter((r) => r.tipo !== tipo);
   const distintas = recursos.filter((r) => r.unidad.trim().toLowerCase() !== unidad.trim().toLowerCase());
   return (
     <Ventana titulo={`Unificar ${recursos.length} recursos`} navegar={false} onCerrar={onCerrar}>
@@ -171,7 +182,7 @@ function Unificar({ recursos, ocupado, onCerrar, onAceptar }: { recursos: Recurs
         </label>
         <label>Unidad<input value={unidad} onChange={(e) => setUnidad(e.target.value)} maxLength={20} /></label>
         <label>Tipo
-          <select value={tipo} onChange={(e) => setTipo(e.target.value)}>
+          <select value={tipo} onChange={(e) => { setTipo(e.target.value); setAcepta(false); }}>
             {Object.entries(TIPOS).map(([id, t]) => <option key={id} value={id}>{t}</option>)}
           </select>
         </label>
@@ -193,8 +204,14 @@ function Unificar({ recursos, ocupado, onCerrar, onAceptar }: { recursos: Recurs
             <p className="tenue">Si lo dejas vacío, las cantidades no se convierten.</p>
           </fieldset>
         )}
+        {cambianTipo.length > 0 && (
+          <div className="mensaje error" role="alert">
+            <p>Cambia de tipo a «{nombreTipo(tipo)}»: {cambianTipo.map((r) => `${r.nombre} (${nombreTipo(r.tipo)})`).join(', ')}. {RIESGO_TIPO}</p>
+            <label><input type="checkbox" checked={acepta} onChange={(e) => setAcepta(e.target.checked)} /> Entiendo y quiero cambiar el tipo</label>
+          </div>
+        )}
         <p>
-          <button type="button" className="boton primario" disabled={ocupado || !nombre.trim()}
+          <button type="button" className="boton primario" disabled={ocupado || !nombre.trim() || (cambianTipo.length > 0 && !acepta)}
                   onClick={() => onAceptar({
                     claves: recursos.map((r) => r.clave), nombre: nombre.trim(), unidad: unidad.trim(), tipo, precio_de: precioDe || undefined,
                     factores: Object.fromEntries(distintas.filter((r) => factores[r.clave]?.trim()).map((r) => [r.clave, factores[r.clave]])),

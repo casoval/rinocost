@@ -840,7 +840,7 @@ def unificar_precios_recursos(db: Session, proyecto: Proyecto, biblioteca_ids: O
             proyecto.alertas.append(AlertaImportacion(
                 origen="apu", nivel="advertencia", codigo="recurso_unificado",
                 mensaje=f"«{nombre}» tiene precios que escribiste distintos ({', '.join(str(p.normalize()) for p in sorted(propios))}); "
-                        "no se unificó. Fija uno solo en «Precios»."))
+                        "no se unificó. Fija uno solo en «Recursos y precios»."))
             continue
         if propios:
             if not inconsistente:
@@ -864,7 +864,7 @@ def unificar_precios_recursos(db: Session, proyecto: Proyecto, biblioteca_ids: O
                     resumen["sin_base"] += 1
                     proyecto.alertas.append(AlertaImportacion(
                         origen="apu", nivel="advertencia", codigo="recurso_unificado",
-                        mensaje=f"«{nombre}» sigue con precios distintos y la biblioteca no tiene una línea con ese nombre: fija el precio en «Precios»."))
+                        mensaje=f"«{nombre}» sigue con precios distintos y la biblioteca no tiene una línea con ese nombre: fija el precio en «Recursos y precios»."))
                     continue
                 precio, origen_txt = next(iter(del_mejor)), "es el de la línea más confiable ya armada"
         cambiados = []

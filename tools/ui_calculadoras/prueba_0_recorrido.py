@@ -12,7 +12,7 @@ with sync_playwright() as p:
     pg.goto("http://127.0.0.1:5173/"); pg.wait_for_timeout(900)
     ok("Prueba calculadoras" in pg.inner_text("body"), "carga la lista de proyectos")
     pg.get_by_text("Prueba calculadoras").first.click(); pg.wait_for_timeout(800)
-    for tab in ("Presupuesto", "Armar APU", "Precios", "Cálculo", "Cronograma", "Avisos"):
+    for tab in ("Presupuesto", "Armar APU", "Recursos y precios", "Cálculo", "Cronograma", "Avisos"):
         t = pg.get_by_role("tab", name=tab)
         if t.count():
             t.first.click(); pg.wait_for_timeout(500)

@@ -589,7 +589,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   const TODAS_PESTANAS: { id: Pestana; titulo: string; insignia?: number }[] = [
     { id: 'presupuesto', titulo: 'Presupuesto' },
     { id: 'apu', titulo: 'Armar APU' },
-    { id: 'precios', titulo: 'Precios', insignia: sinPrecioRec || undefined },
+    { id: 'precios', titulo: 'Recursos y precios', insignia: sinPrecioRec || undefined },
     { id: 'calculo', titulo: 'Cálculo' },
     { id: 'cronograma', titulo: 'Cronograma' },
     { id: 'bim', titulo: 'Modelo BIM' },
