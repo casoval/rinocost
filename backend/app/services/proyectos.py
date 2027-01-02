@@ -12,6 +12,7 @@ from ..costos import obtener_predefinido, obra
 from ..db.models import (
     Apu, ApuLinea, AlertaImportacion, DatoTecnicoItem, EspecificacionItem, Item, Modulo, PreguntaOmitida, Proyecto, RequisitoRecurso,
 )
+from . import estructura as estructura_srv
 from ..importers.b1_parser import ItemB1, ModuloB1, ResultadoB1, normalizar_unidad, parse_cantidad
 from ..importers.spec_parser import ResultadoEspecificaciones, cruzar_con_b1
 from ..schemas import (CambioItemOut, NumeracionIn, 
@@ -336,7 +337,7 @@ def _a_proyecto_out(p: Proyecto) -> ProyectoOut:
         modulos.append(
             ModuloOut(nombre_original=m.nombre_original, id=m.id, codigo=codigo_de_modulo(conf.modulo, n_mod, m.codigo), nombre=m.nombre, orden=m.orden, items=items,
                       total=_dos(total_m) or "0.00", items_con_precio=con_m,
-                      editable=not any(it.bloqueado for it in m.items),
+                      editable=p.estructura is not None or not any(it.bloqueado for it in m.items),
                       totales_extras=columnas_srv.totales(list(m.items), columnas, calc), totales_costos=_totales_costos(costos_m), incidencia=peso_modulo[n_mod - 1],
                       horas_hombre=obra.sumar_horas(i.horas_hombre_parcial for i in items))
         )
@@ -347,6 +348,7 @@ def _a_proyecto_out(p: Proyecto) -> ProyectoOut:
         con_precio += con_m
     return ProyectoOut(
         numeracion=conf,
+        estructura_libre=p.estructura is not None, estructura_fija=p.estructura is None and estructura_srv.importado(p),
         id=p.id, nombre=p.nombre, entidad=p.entidad, ubicacion=p.ubicacion, notas=p.notas,
         archivo_b1=p.archivo_b1, creado_en=p.creado_en, modulos=modulos,
         alertas=[AlertaOut(id=a.id, item_numero=a.item_numero, origen=a.origen, nivel=a.nivel, codigo=a.codigo,
@@ -614,7 +616,7 @@ def _item(db: Session, item_id: int) -> Item:
 
 
 def _solo_manual(items) -> None:
-    if any(it.bloqueado for it in items):
+    if any(it.bloqueado and it.modulo.proyecto.estructura is None for it in items):
         raise ValueError("Esto viene del Formulario B-1 y no se modifica. Solo se editan los módulos e ítems creados aquí.")
 
 
@@ -654,7 +656,9 @@ def borrar_modulo(db: Session, modulo_id: int) -> int:
     modulo = _modulo(db, modulo_id)
     _solo_manual(modulo.items)
     proyecto_id = modulo.proyecto_id
+    estructura_srv.al_borrar_modulo(modulo)
     for it in list(modulo.items):
+        estructura_srv.al_borrar_item(db, it)
         _quitar_apu(db, it)
     db.delete(modulo)
     db.flush()
@@ -669,7 +673,8 @@ def _quitar_apu(db: Session, item: Item) -> None:
     apu = db.get(Apu, item.apu_id)
     item.apu_id = None
     db.flush()
-    if apu is not None and apu.proyecto_id == item.modulo.proyecto_id:
+    if (apu is not None and apu.proyecto_id == item.modulo.proyecto_id
+            and db.scalars(select(Item.id).where(Item.apu_id == apu.id)).first() is None):  # otro ítem puede compartirlo
         db.delete(apu)
 
 
@@ -781,7 +786,7 @@ def pegar_en_items(db: Session, proyecto: Proyecto, campo: str, celdas: list[tup
 def fijar_codigo(db: Session, item_id: int, codigo: Optional[str]) -> Item:
     """Código SICOES escrito a mano: en ítems propios, o en importados que llegaron sin código."""
     item = _item(db, item_id)
-    if item.bloqueado and item.codigo:
+    if item.bloqueado and item.codigo and item.modulo.proyecto.estructura is None:
         raise ValueError("El código de este ítem viene del documento importado y no se cambia.")
     if item.modulo.proyecto.modalidad != "virtual":
         raise ValueError("El código SICOES solo se usa en propuestas virtuales.")
@@ -845,6 +850,7 @@ def borrar_item(db: Session, item_id: int) -> int:
     item = _item(db, item_id)
     _solo_manual([item])
     proyecto_id = item.modulo.proyecto_id
+    estructura_srv.al_borrar_item(db, item)
     _quitar_apu(db, item)
     db.delete(item)
     db.flush()
@@ -893,6 +899,10 @@ def _renumerar_si_manual(db: Session, proyecto_id: int) -> None:
     modulos = _modulos_en_orden(db, proyecto_id)
     por_modulo = [_items_en_orden(db, m.id) for m in modulos]
     items = [it for lista in por_modulo for it in lista]
+    proyecto = db.get(Proyecto, proyecto_id)
+    if proyecto.estructura is not None:
+        estructura_srv.renumerar(proyecto, items)
+        return
     if any(it.bloqueado for it in items):
         return
     if db.scalars(select(EspecificacionItem.id).where(EspecificacionItem.item_id.in_([it.id for it in items]))).first() is not None:
@@ -921,7 +931,7 @@ def mover_modulo(db: Session, modulo_id: int, direccion: str) -> int:
     for orden, m in enumerate(lista, start=1):
         m.orden = orden
     # los códigos automáticos (M01, M02…) siguen el nuevo orden; los puestos a mano y los proyectos con ítems del B-1 no se tocan
-    if all(re.match(r"^M\d+$", m.codigo or "") for m in lista) and not any(it.bloqueado for m in lista for it in m.items):
+    if all(re.match(r"^M\d+$", m.codigo or "") for m in lista) and (modulo.proyecto.estructura is not None or not any(it.bloqueado for m in lista for it in m.items)):
         for orden, m in enumerate(lista, start=1):
             m.codigo = f"M{orden:02d}"
     db.flush()
@@ -971,7 +981,7 @@ def duplicar(db: Session, origen: Proyecto, nombre: Optional[str] = None, ajusta
     """Copia completa e independiente: módulos, ítems (con lo que traen del pliego), APU con todas sus líneas y marcas de confianza,
     modelo de cálculo, columnas propias con sus valores, avisos y preguntas omitidas. Cambiar la copia no toca el original y viceversa."""
     titulo = _limpio(nombre, 200) or _limpio(f"{origen.nombre} (copia)", 200)
-    nuevo = Proyecto(**_columnas(origen, {"id", "nombre", "creado_en", "modelo_costos"}), nombre=titulo,
+    nuevo = Proyecto(**_columnas(origen, {"id", "nombre", "creado_en", "modelo_costos", "estructura"}), nombre=titulo,
                      modelo_costos=copy.deepcopy(origen.modelo_costos))
     db.add(nuevo)
     db.flush()
@@ -985,8 +995,10 @@ def duplicar(db: Session, origen: Proyecto, nombre: Optional[str] = None, ajusta
         apus[apu.id] = copia
     db.flush()
 
+    copias_mod, copias_item, copias_alerta = [], [], []
     for m in origen.modulos:
         modulo = Modulo(**_columnas(m, {"id", "proyecto_id"}))
+        copias_mod.append((m, modulo))
         for it in m.items:
             item = Item(**_columnas(it, {"id", "modulo_id", "apu_id", "extras"}), extras=copy.deepcopy(it.extras),
                         apu_id=apus[it.apu_id].id if it.apu_id in apus else it.apu_id)
@@ -995,9 +1007,16 @@ def duplicar(db: Session, origen: Proyecto, nombre: Optional[str] = None, ajusta
             item.requisitos = [RequisitoRecurso(**_columnas(r, {"id", "item_id"})) for r in it.requisitos]
             item.datos_tecnicos = [DatoTecnicoItem(**_columnas(d, {"id", "item_id"})) for d in it.datos_tecnicos]
             modulo.items.append(item)
+            copias_item.append((it, item))
         nuevo.modulos.append(modulo)
     for a in origen.alertas:
-        nuevo.alertas.append(AlertaImportacion(**_columnas(a, {"id", "proyecto_id"})))
+        copia_alerta = AlertaImportacion(**_columnas(a, {"id", "proyecto_id"}))
+        nuevo.alertas.append(copia_alerta)
+        copias_alerta.append((a, copia_alerta))
+    if origen.estructura is not None:
+        db.flush()
+        ids = lambda pares: {viejo.id: copia.id for viejo, copia in pares}
+        nuevo.estructura = estructura_srv.para_copia(origen.estructura, ids(copias_mod), ids(copias_item), ids(copias_alerta))
     columnas_srv.copiar(origen, nuevo)
     for clave in db.scalars(select(PreguntaOmitida.clave).where(PreguntaOmitida.proyecto_id == origen.id)).all():
         db.add(PreguntaOmitida(proyecto_id=nuevo.id, clave=clave))

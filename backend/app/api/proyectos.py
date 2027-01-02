@@ -5,6 +5,7 @@ from typing import Literal, Optional, Union
 from fastapi import Body, APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from sqlalchemy.orm import Session
 
+from ..services import estructura as estructura_srv
 from ..services import llevar
 from ..services import monedas as monedas_srv
 from ..db import alcance
@@ -282,6 +283,14 @@ def cargar_licitacion(proyecto_id: int, archivos: list[UploadFile] = File(...), 
     proyecto = _solo_proyecto(db, proyecto_id, "Importar especificaciones")
     leido = leer_licitacion_subida(archivos, srv.lista_del_proyecto(proyecto))
     return srv.a_proyecto_out(srv.aplicar_licitacion(db, proyecto, leido))
+
+
+@router.post("/{proyecto_id}/estructura/{accion}", response_model=ProyectoOut)
+def estructura(proyecto_id: int, accion: Literal["liberar", "restaurar"], db: Session = Depends(get_db)):
+    """«liberar»: permite mover, renumerar y borrar lo importado. «restaurar»: vuelve a la configuración inicial."""
+    proyecto = _o_404(db, proyecto_id)
+    _convertir_errores(lambda: (estructura_srv.liberar if accion == "liberar" else estructura_srv.restaurar)(db, proyecto))
+    return srv.a_proyecto_out(_o_404(db, proyecto_id))
 
 
 @router.delete("/{proyecto_id}", status_code=204)

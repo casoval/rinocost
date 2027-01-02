@@ -286,6 +286,8 @@ class ResumenConfianzaOut(BaseModel):
 
 class ProyectoOut(BaseModel):
     numeracion: NumeracionIn = NumeracionIn()
+    estructura_libre: bool = False  # se desbloqueó lo importado; se puede volver a la configuración inicial
+    estructura_fija: bool = False  # viene de un documento y todavía no se desbloqueó
     id: int
     nombre: str
     entidad: Optional[str]

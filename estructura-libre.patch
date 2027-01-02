@@ -1,0 +1,570 @@
+diff --git a/backend/alembic/versions/0039_estructura_libre.py b/backend/alembic/versions/0039_estructura_libre.py
+new file mode 100644
+index 0000000..708ccaa
+--- /dev/null
++++ b/backend/alembic/versions/0039_estructura_libre.py
+@@ -0,0 +1,22 @@
++"""Edición libre de proyectos importados: foto de la configuración inicial para poder volver.
++
++Revision ID: 0039
++Revises: 0038
++"""
++from alembic import context, op
++import sqlalchemy as sa
++
++revision = '0039'
++down_revision = '0038'
++branch_labels = None
++depends_on = None
++
++
++def upgrade() -> None:
++    if not context.is_offline_mode() and any(c['name'] == 'estructura' for c in sa.inspect(op.get_bind()).get_columns('proyecto')):
++        return
++    op.add_column('proyecto', sa.Column('estructura', sa.JSON(), nullable=True))
++
++
++def downgrade() -> None:
++    raise NotImplementedError('Las migraciones de RinoCost no se deshacen: restaura el respaldo.')
+diff --git a/backend/app/api/proyectos.py b/backend/app/api/proyectos.py
+index 3823157..b4916e9 100644
+--- a/backend/app/api/proyectos.py
++++ b/backend/app/api/proyectos.py
+@@ -5,6 +5,7 @@ from typing import Literal, Optional, Union
+ from fastapi import Body, APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
+ from sqlalchemy.orm import Session
+ 
++from ..services import estructura as estructura_srv
+ from ..services import llevar
+ from ..services import monedas as monedas_srv
+ from ..db import alcance
+@@ -284,6 +285,14 @@ def cargar_licitacion(proyecto_id: int, archivos: list[UploadFile] = File(...),
+     return srv.a_proyecto_out(srv.aplicar_licitacion(db, proyecto, leido))
+ 
+ 
++@router.post("/{proyecto_id}/estructura/{accion}", response_model=ProyectoOut)
++def estructura(proyecto_id: int, accion: Literal["liberar", "restaurar"], db: Session = Depends(get_db)):
++    """«liberar»: permite mover, renumerar y borrar lo importado. «restaurar»: vuelve a la configuración inicial."""
++    proyecto = _o_404(db, proyecto_id)
++    _convertir_errores(lambda: (estructura_srv.liberar if accion == "liberar" else estructura_srv.restaurar)(db, proyecto))
++    return srv.a_proyecto_out(_o_404(db, proyecto_id))
++
++
+ @router.delete("/{proyecto_id}", status_code=204)
+ def borrar(proyecto_id: int, db: Session = Depends(get_db)):
+     db.delete(_o_404(db, proyecto_id))
+diff --git a/backend/app/db/models.py b/backend/app/db/models.py
+index 8817e94..0befebc 100644
+--- a/backend/app/db/models.py
++++ b/backend/app/db/models.py
+@@ -37,6 +37,7 @@ class Proyecto(Base):
+     __tablename__ = "proyecto"
+     cronograma_form: Mapped[Optional[dict]] = mapped_column(JSON)  # opciones del último cronograma calculado
+     numeracion: Mapped[Optional[dict]] = mapped_column(JSON)  # None = estándar (M01, ítems corridos)
++    estructura: Mapped[Optional[dict]] = mapped_column(JSON)  # None = lo importado está fijo; si no, edición libre (ver services/estructura.py)
+     vista_columnas: Mapped[Optional[list]] = mapped_column(JSON)  # orden y visibilidad de las columnas de la tabla: [{id, visible}]; None = la de siempre
+     id: Mapped[int] = mapped_column(primary_key=True)
+     usuario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"), index=True)  # dueño; None = sin dueño (aún no asignado)
+diff --git a/backend/app/schemas.py b/backend/app/schemas.py
+index 483f666..286c7c8 100644
+--- a/backend/app/schemas.py
++++ b/backend/app/schemas.py
+@@ -286,6 +286,8 @@ class ResumenConfianzaOut(BaseModel):
+ 
+ class ProyectoOut(BaseModel):
+     numeracion: NumeracionIn = NumeracionIn()
++    estructura_libre: bool = False  # se desbloqueó lo importado; se puede volver a la configuración inicial
++    estructura_fija: bool = False  # viene de un documento y todavía no se desbloqueó
+     id: int
+     nombre: str
+     entidad: Optional[str]
+diff --git a/backend/app/services/estructura.py b/backend/app/services/estructura.py
+new file mode 100644
+index 0000000..946532f
+--- /dev/null
++++ b/backend/app/services/estructura.py
+@@ -0,0 +1,194 @@
++"""Edición libre de la estructura de un proyecto importado (B-1, propuesta virtual, DBC) con vuelta a la configuración inicial.
++
++Por defecto lo importado no se mueve ni se borra. Si la persona decide «Editar estructura» (con advertencia) se guarda en
++`Proyecto.estructura` una foto de cómo estaba, y al borrar un ítem se guarda además cómo quedó (con su APU). «Volver a la
++inicial» repone módulos, orden, numeración, textos y cantidades, devuelve lo borrado y quita lo agregado después. Los precios
++y APU de los ítems que siguen en el proyecto NO se tocan.
++"""
++from __future__ import annotations
++
++import copy
++from datetime import date, datetime
++from decimal import Decimal
++
++from sqlalchemy import inspect as sa_inspect, select
++from sqlalchemy.orm import Session
++
++from ..db.models import Apu, ApuLinea, DatoTecnicoItem, EspecificacionItem, Item, Modulo, Proyecto, RequisitoRecurso
++
++# Lo que define la estructura: se repone desde la foto. El resto (precio, APU, columnas propias) es trabajo de la persona.
++_ESTRUCTURALES = ("numero", "orden", "codigo", "descripcion", "descripcion_original", "unidad", "unidad_normalizada",
++                  "cantidad", "cantidad_texto", "pagina", "bloqueado", "original", "origen")
++
++
++def _a_dict(obj, excluir: set[str] = frozenset()) -> dict:
++    out = {}
++    for a in sa_inspect(type(obj)).mapper.column_attrs:
++        if a.key in excluir:
++            continue
++        v = getattr(obj, a.key)
++        out[a.key] = str(v) if isinstance(v, Decimal) else v.isoformat() if isinstance(v, (date, datetime)) else copy.deepcopy(v)
++    return out
++
++
++def _valor(cls, clave: str, v):
++    """De JSON al tipo de la columna."""
++    if v is None:
++        return None
++    try:
++        tipo = sa_inspect(cls).mapper.column_attrs[clave].columns[0].type.python_type
++    except NotImplementedError:
++        return v
++    if tipo is Decimal or (tipo is float and isinstance(v, str)):
++        return Decimal(v)
++    if tipo in (date, datetime) and isinstance(v, str):
++        return tipo.fromisoformat(v)
++    return v
++
++
++def _nuevo(cls, datos: dict, **extra):
++    campos = {k: _valor(cls, k, v) for k, v in datos.items() if k not in {"id", *extra}}
++    return cls(**campos, **extra)
++
++
++def _ficha(it: Item) -> dict:
++    return dict(item=_a_dict(it), modulo=it.modulo_id,
++                especificacion=None if it.especificacion is None else _a_dict(it.especificacion, {"id", "item_id"}),
++                requisitos=[_a_dict(r, {"id", "item_id"}) for r in it.requisitos],
++                datos=[_a_dict(d, {"id", "item_id"}) for d in it.datos_tecnicos])
++
++
++def importado(p: Proyecto) -> bool:
++    return any(it.bloqueado for m in p.modulos for it in m.items)
++
++
++def liberar(db: Session, p: Proyecto) -> None:
++    if p.estructura is not None:
++        return
++    if not importado(p):
++        raise ValueError("Este proyecto no viene de un documento importado: ya se puede editar libremente.")
++    p.estructura = dict(
++        modulos=[_a_dict(m) for m in p.modulos], items=[_ficha(it) for m in p.modulos for it in m.items],
++        alertas={str(a.id): a.item_numero for a in p.alertas if a.item_numero is not None},
++        numeracion=copy.deepcopy(p.numeracion), borrados={}, modulos_borrados=[])
++    db.commit()
++
++
++def al_borrar_item(db: Session, it: Item) -> None:
++    """Antes de borrar: cómo estaba el ítem y su APU, para devolverlos con la configuración inicial."""
++    p = it.modulo.proyecto
++    if p.estructura is None:
++        return
++    apu = db.get(Apu, it.apu_id) if it.apu_id else None
++    ficha = _ficha(it)
++    if apu is not None and apu.proyecto_id == p.id:
++        ficha["apu"] = dict(apu=_a_dict(apu, {"id", "proyecto_id"}), lineas=[_a_dict(l, {"id", "apu_id"}) for l in apu.lineas])
++    e = copy.deepcopy(p.estructura)
++    e["borrados"][str(it.id)] = ficha
++    p.estructura = e
++
++
++def al_borrar_modulo(m: Modulo) -> None:
++    p = m.proyecto
++    if p.estructura is not None:
++        e = copy.deepcopy(p.estructura)
++        e["modulos_borrados"].append(m.id)
++        p.estructura = e
++
++
++def renumerar(p: Proyecto, items: list[Item]) -> None:
++    """En edición libre el N° sigue el orden en pantalla; los avisos que apuntan a un ítem lo siguen."""
++    cambios = {it.numero: n for n, it in enumerate(items, start=1)}
++    for a in p.alertas:
++        if a.item_numero is not None:
++            a.item_numero = cambios.get(a.item_numero)
++    for n, it in enumerate(items, start=1):
++        it.numero = n
++
++
++def restaurar(db: Session, p: Proyecto) -> None:
++    e = p.estructura
++    if e is None:
++        raise ValueError("El proyecto ya está en su configuración inicial.")
++    idos = set(e["borrados"])
++    actuales = {it.id: it for m in p.modulos for it in m.items if str(it.id) not in idos}  # un id borrado puede reutilizarse
++    existentes = {m.id: m for m in p.modulos if m.id not in e["modulos_borrados"]}
++    modulos: dict[int, Modulo] = {}
++    for datos in e["modulos"]:
++        m = existentes.get(datos["id"])
++        if m is None:
++            m = _nuevo(Modulo, {k: v for k, v in datos.items() if k != "proyecto_id"})
++            p.modulos.append(m)
++        else:
++            for k in ("codigo", "nombre", "nombre_original", "orden"):
++                setattr(m, k, datos[k])
++        modulos[datos["id"]] = m
++    db.flush()
++
++    conservados: set[int] = set()
++    for ficha in e["items"]:
++        inicial = ficha["item"]
++        destino = modulos[ficha["modulo"]]
++        it = actuales.get(inicial["id"])
++        if it is None:
++            guardado = e["borrados"].get(str(inicial["id"])) or ficha
++            it = _nuevo(Item, {k: v for k, v in guardado["item"].items() if k not in ("modulo_id", "apu_id")})
++            if guardado["especificacion"]:
++                it.especificacion = _nuevo(EspecificacionItem, guardado["especificacion"])
++            it.requisitos = [_nuevo(RequisitoRecurso, r) for r in guardado["requisitos"]]
++            it.datos_tecnicos = [_nuevo(DatoTecnicoItem, d) for d in guardado["datos"]]
++            if guardado.get("apu"):
++                apu = _nuevo(Apu, guardado["apu"]["apu"], proyecto_id=p.id)
++                apu.lineas = [_nuevo(ApuLinea, l) for l in guardado["apu"]["lineas"]]
++                p.apus.append(apu)
++                db.flush()
++                it.apu_id = apu.id
++            else:
++                compartido = db.get(Apu, guardado["item"]["apu_id"]) if guardado["item"].get("apu_id") else None
++                if compartido is not None and compartido.proyecto_id == p.id:
++                    it.apu_id = compartido.id
++                elif it.modo_precio == "apu":
++                    it.modo_precio, it.precio_unitario = "pendiente", None
++            destino.items.append(it)
++        else:
++            it.modulo = destino
++        for k in _ESTRUCTURALES:
++            setattr(it, k, _valor(Item, k, inicial[k]))
++        db.flush()
++        conservados.add(it.id)
++
++    for m in list(p.modulos):  # lo agregado después de liberar
++        for it in list(m.items):
++            if it.id not in conservados:
++                apu = db.get(Apu, it.apu_id) if it.apu_id else None
++                it.apu_id = None
++                m.items.remove(it)
++                db.flush()
++                if apu is not None and apu.proyecto_id == p.id and db.scalars(select(Item.id).where(Item.apu_id == apu.id)).first() is None:
++                    db.delete(apu)
++    for m in list(p.modulos):
++        if m not in modulos.values():
++            p.modulos.remove(m)
++    for a in p.alertas:
++        if str(a.id) in e["alertas"]:
++            a.item_numero = e["alertas"][str(a.id)]
++    p.numeracion = e["numeracion"]
++    p.estructura = None
++    db.commit()
++    db.expire(p)
++
++
++def para_copia(e: dict | None, modulos: dict[int, int], items: dict[int, int], alertas: dict[int, int]) -> dict | None:
++    """La foto de un proyecto duplicado apunta a los ids de la copia; lo que no se copió queda con un id imposible."""
++    if e is None:
++        return None
++    e = copy.deepcopy(e)
++    de = lambda mapa, i: mapa.get(i, -abs(i))
++    for m in e["modulos"]:
++        m["id"] = de(modulos, m["id"])
++    for f in e["items"]:
++        f["modulo"], f["item"]["id"] = de(modulos, f["modulo"]), de(items, f["item"]["id"])
++    e["borrados"] = {str(de(items, int(k))): v for k, v in e["borrados"].items()}
++    e["modulos_borrados"] = [de(modulos, i) for i in e["modulos_borrados"]]
++    e["alertas"] = {str(de(alertas, int(k))): v for k, v in e["alertas"].items()}
++    return e
+diff --git a/backend/app/services/proyectos.py b/backend/app/services/proyectos.py
+index 05a2c52..a9d2fb9 100644
+--- a/backend/app/services/proyectos.py
++++ b/backend/app/services/proyectos.py
+@@ -12,6 +12,7 @@ from ..costos import obtener_predefinido, obra
+ from ..db.models import (
+     Apu, ApuLinea, AlertaImportacion, DatoTecnicoItem, EspecificacionItem, Item, Modulo, PreguntaOmitida, Proyecto, RequisitoRecurso,
+ )
++from . import estructura as estructura_srv
+ from ..importers.b1_parser import ItemB1, ModuloB1, ResultadoB1, normalizar_unidad, parse_cantidad
+ from ..importers.spec_parser import ResultadoEspecificaciones, cruzar_con_b1
+ from ..schemas import (CambioItemOut, NumeracionIn, 
+@@ -336,7 +337,7 @@ def _a_proyecto_out(p: Proyecto) -> ProyectoOut:
+         modulos.append(
+             ModuloOut(nombre_original=m.nombre_original, id=m.id, codigo=codigo_de_modulo(conf.modulo, n_mod, m.codigo), nombre=m.nombre, orden=m.orden, items=items,
+                       total=_dos(total_m) or "0.00", items_con_precio=con_m,
+-                      editable=not any(it.bloqueado for it in m.items),
++                      editable=p.estructura is not None or not any(it.bloqueado for it in m.items),
+                       totales_extras=columnas_srv.totales(list(m.items), columnas, calc), totales_costos=_totales_costos(costos_m), incidencia=peso_modulo[n_mod - 1],
+                       horas_hombre=obra.sumar_horas(i.horas_hombre_parcial for i in items))
+         )
+@@ -347,6 +348,7 @@ def _a_proyecto_out(p: Proyecto) -> ProyectoOut:
+         con_precio += con_m
+     return ProyectoOut(
+         numeracion=conf,
++        estructura_libre=p.estructura is not None, estructura_fija=p.estructura is None and estructura_srv.importado(p),
+         id=p.id, nombre=p.nombre, entidad=p.entidad, ubicacion=p.ubicacion, notas=p.notas,
+         archivo_b1=p.archivo_b1, creado_en=p.creado_en, modulos=modulos,
+         alertas=[AlertaOut(id=a.id, item_numero=a.item_numero, origen=a.origen, nivel=a.nivel, codigo=a.codigo,
+@@ -614,7 +616,7 @@ def _item(db: Session, item_id: int) -> Item:
+ 
+ 
+ def _solo_manual(items) -> None:
+-    if any(it.bloqueado for it in items):
++    if any(it.bloqueado and it.modulo.proyecto.estructura is None for it in items):
+         raise ValueError("Esto viene del Formulario B-1 y no se modifica. Solo se editan los módulos e ítems creados aquí.")
+ 
+ 
+@@ -654,7 +656,9 @@ def borrar_modulo(db: Session, modulo_id: int) -> int:
+     modulo = _modulo(db, modulo_id)
+     _solo_manual(modulo.items)
+     proyecto_id = modulo.proyecto_id
++    estructura_srv.al_borrar_modulo(modulo)
+     for it in list(modulo.items):
++        estructura_srv.al_borrar_item(db, it)
+         _quitar_apu(db, it)
+     db.delete(modulo)
+     db.flush()
+@@ -669,7 +673,8 @@ def _quitar_apu(db: Session, item: Item) -> None:
+     apu = db.get(Apu, item.apu_id)
+     item.apu_id = None
+     db.flush()
+-    if apu is not None and apu.proyecto_id == item.modulo.proyecto_id:
++    if (apu is not None and apu.proyecto_id == item.modulo.proyecto_id
++            and db.scalars(select(Item.id).where(Item.apu_id == apu.id)).first() is None):  # otro ítem puede compartirlo
+         db.delete(apu)
+ 
+ 
+@@ -781,7 +786,7 @@ def pegar_en_items(db: Session, proyecto: Proyecto, campo: str, celdas: list[tup
+ def fijar_codigo(db: Session, item_id: int, codigo: Optional[str]) -> Item:
+     """Código SICOES escrito a mano: en ítems propios, o en importados que llegaron sin código."""
+     item = _item(db, item_id)
+-    if item.bloqueado and item.codigo:
++    if item.bloqueado and item.codigo and item.modulo.proyecto.estructura is None:
+         raise ValueError("El código de este ítem viene del documento importado y no se cambia.")
+     if item.modulo.proyecto.modalidad != "virtual":
+         raise ValueError("El código SICOES solo se usa en propuestas virtuales.")
+@@ -845,6 +850,7 @@ def borrar_item(db: Session, item_id: int) -> int:
+     item = _item(db, item_id)
+     _solo_manual([item])
+     proyecto_id = item.modulo.proyecto_id
++    estructura_srv.al_borrar_item(db, item)
+     _quitar_apu(db, item)
+     db.delete(item)
+     db.flush()
+@@ -893,6 +899,10 @@ def _renumerar_si_manual(db: Session, proyecto_id: int) -> None:
+     modulos = _modulos_en_orden(db, proyecto_id)
+     por_modulo = [_items_en_orden(db, m.id) for m in modulos]
+     items = [it for lista in por_modulo for it in lista]
++    proyecto = db.get(Proyecto, proyecto_id)
++    if proyecto.estructura is not None:
++        estructura_srv.renumerar(proyecto, items)
++        return
+     if any(it.bloqueado for it in items):
+         return
+     if db.scalars(select(EspecificacionItem.id).where(EspecificacionItem.item_id.in_([it.id for it in items]))).first() is not None:
+@@ -921,7 +931,7 @@ def mover_modulo(db: Session, modulo_id: int, direccion: str) -> int:
+     for orden, m in enumerate(lista, start=1):
+         m.orden = orden
+     # los códigos automáticos (M01, M02…) siguen el nuevo orden; los puestos a mano y los proyectos con ítems del B-1 no se tocan
+-    if all(re.match(r"^M\d+$", m.codigo or "") for m in lista) and not any(it.bloqueado for m in lista for it in m.items):
++    if all(re.match(r"^M\d+$", m.codigo or "") for m in lista) and (modulo.proyecto.estructura is not None or not any(it.bloqueado for m in lista for it in m.items)):
+         for orden, m in enumerate(lista, start=1):
+             m.codigo = f"M{orden:02d}"
+     db.flush()
+@@ -971,7 +981,7 @@ def duplicar(db: Session, origen: Proyecto, nombre: Optional[str] = None, ajusta
+     """Copia completa e independiente: módulos, ítems (con lo que traen del pliego), APU con todas sus líneas y marcas de confianza,
+     modelo de cálculo, columnas propias con sus valores, avisos y preguntas omitidas. Cambiar la copia no toca el original y viceversa."""
+     titulo = _limpio(nombre, 200) or _limpio(f"{origen.nombre} (copia)", 200)
+-    nuevo = Proyecto(**_columnas(origen, {"id", "nombre", "creado_en", "modelo_costos"}), nombre=titulo,
++    nuevo = Proyecto(**_columnas(origen, {"id", "nombre", "creado_en", "modelo_costos", "estructura"}), nombre=titulo,
+                      modelo_costos=copy.deepcopy(origen.modelo_costos))
+     db.add(nuevo)
+     db.flush()
+@@ -985,8 +995,10 @@ def duplicar(db: Session, origen: Proyecto, nombre: Optional[str] = None, ajusta
+         apus[apu.id] = copia
+     db.flush()
+ 
++    copias_mod, copias_item, copias_alerta = [], [], []
+     for m in origen.modulos:
+         modulo = Modulo(**_columnas(m, {"id", "proyecto_id"}))
++        copias_mod.append((m, modulo))
+         for it in m.items:
+             item = Item(**_columnas(it, {"id", "modulo_id", "apu_id", "extras"}), extras=copy.deepcopy(it.extras),
+                         apu_id=apus[it.apu_id].id if it.apu_id in apus else it.apu_id)
+@@ -995,9 +1007,16 @@ def duplicar(db: Session, origen: Proyecto, nombre: Optional[str] = None, ajusta
+             item.requisitos = [RequisitoRecurso(**_columnas(r, {"id", "item_id"})) for r in it.requisitos]
+             item.datos_tecnicos = [DatoTecnicoItem(**_columnas(d, {"id", "item_id"})) for d in it.datos_tecnicos]
+             modulo.items.append(item)
++            copias_item.append((it, item))
+         nuevo.modulos.append(modulo)
+     for a in origen.alertas:
+-        nuevo.alertas.append(AlertaImportacion(**_columnas(a, {"id", "proyecto_id"})))
++        copia_alerta = AlertaImportacion(**_columnas(a, {"id", "proyecto_id"}))
++        nuevo.alertas.append(copia_alerta)
++        copias_alerta.append((a, copia_alerta))
++    if origen.estructura is not None:
++        db.flush()
++        ids = lambda pares: {viejo.id: copia.id for viejo, copia in pares}
++        nuevo.estructura = estructura_srv.para_copia(origen.estructura, ids(copias_mod), ids(copias_item), ids(copias_alerta))
+     columnas_srv.copiar(origen, nuevo)
+     for clave in db.scalars(select(PreguntaOmitida.clave).where(PreguntaOmitida.proyecto_id == origen.id)).all():
+         db.add(PreguntaOmitida(proyecto_id=nuevo.id, clave=clave))
+diff --git a/backend/tests/test_estructura_libre.py b/backend/tests/test_estructura_libre.py
+new file mode 100644
+index 0000000..4072671
+--- /dev/null
++++ b/backend/tests/test_estructura_libre.py
+@@ -0,0 +1,65 @@
++"""Edición libre de un proyecto importado y vuelta a la configuración inicial."""
++import unittest
++
++try:
++    from test_ia_apu import ApuBase
++    from test_ia_propuestas import HAY_DEPS
++except ImportError:
++    from tests.test_ia_apu import ApuBase
++    from tests.test_ia_propuestas import HAY_DEPS
++
++
++def _foto(p):
++    return [(m["nombre"], [(i["numero"], i["descripcion"], i["unidad"], i["cantidad"], i["total"], i["bloqueado"],
++                            len((i["apu"] or {}).get("lineas", []))) for i in m["items"]]) for m in p["modulos"]]
++
++
++@unittest.skipUnless(HAY_DEPS, "Faltan dependencias.")
++class TestEstructuraLibre(ApuBase):
++    def importado(self):
++        from app.db import alcance
++        from app.db.models import Item
++        self.con_apu()
++        p = self.ok(self.ana.get(f"/proyectos/{self.p1}"))
++        with self.Sesion() as db:
++            alcance.fijar(db, self.ana_id)
++            for m in p["modulos"]:
++                for i in m["items"]:
++                    db.get(Item, i["id"]).bloqueado = True  # como si viniera del B-1
++            db.commit()
++        return self.ok(self.ana.get(f"/proyectos/{self.p1}"))
++
++    def test_bloqueado_hasta_que_se_desbloquea_y_vuelve_igual(self):
++        p = self.importado()
++        inicial = _foto(p)
++        items = [i for m in p["modulos"] for i in m["items"]]
++        con_apu = next(i for i in items if i["apu"])
++        self.assertTrue(p["estructura_fija"])
++        self.assertEqual(self.ana.delete(f"/proyectos/items/{con_apu['id']}").status_code, 422)
++
++        p = self.ok(self.ana.post(f"/proyectos/{self.p1}/estructura/liberar", json={}))
++        self.assertTrue(p["estructura_libre"])
++        mid = p["modulos"][-1]["id"]
++        self.assertIn(self.ana.post(f"/proyectos/modulos/{mid}/items", json={"descripcion": "Nuevo", "unidad": "glb", "cantidad": "1"}).status_code, (200, 201))
++        p = self.ok(self.ana.delete(f"/proyectos/items/{con_apu['id']}"))
++        numeros = [i["numero"] for m in p["modulos"] for i in m["items"]]
++        self.assertEqual(numeros, list(range(1, len(numeros) + 1)))
++
++        p = self.ok(self.ana.post(f"/proyectos/{self.p1}/estructura/restaurar", json={}))
++        self.assertEqual(_foto(p), inicial)
++        self.assertTrue(p["estructura_fija"])
++
++    def test_se_puede_borrar_un_modulo_entero_y_recuperarlo_tambien_en_una_copia(self):
++        p = self.importado()
++        inicial = _foto(p)
++        self.ok(self.ana.post(f"/proyectos/{self.p1}/estructura/liberar", json={}))
++        for m in p["modulos"]:
++            self.ok(self.ana.delete(f"/proyectos/modulos/{m['id']}"))
++        r = self.ana.post(f"/proyectos/{self.p1}/duplicar", json={})
++        self.assertEqual(r.status_code, 201, r.text)
++        for pid in (r.json()["id"], self.p1):
++            self.assertEqual(_foto(self.ok(self.ana.post(f"/proyectos/{pid}/estructura/restaurar", json={}))), inicial)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/frontend/src/api.ts b/frontend/src/api.ts
+index 345aada..44fd835 100644
+--- a/frontend/src/api.ts
++++ b/frontend/src/api.ts
+@@ -529,6 +529,7 @@ export const api = {
+     if (nombre?.trim()) form.append('nombre', nombre.trim());
+     return pedir<ProyectoOut>('/proyectos/importar-licitacion', { method: 'POST', body: form });
+   },
++  estructura: (proyectoId: number, accion: 'liberar' | 'restaurar') => pedir<ProyectoOut>(`/proyectos/${proyectoId}/estructura/${accion}`, J('POST', {})),
+   cargarLicitacion: (proyectoId: number, archivos: File[]) => {
+     const form = new FormData();
+     archivos.forEach((a) => form.append('archivos', a));
+diff --git a/frontend/src/components/ProyectoVista.tsx b/frontend/src/components/ProyectoVista.tsx
+index b7bd8b4..4732833 100644
+--- a/frontend/src/components/ProyectoVista.tsx
++++ b/frontend/src/components/ProyectoVista.tsx
+@@ -277,8 +277,23 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
+       setNombreModulo('');
+     });
+ 
++  const liberarEstructura = async () => {
++    if (!(await confirmar({
++      titulo: 'Editar la estructura del pliego', peligro: true, aceptar: 'Entiendo, permitir',
++      mensaje: 'Estos ítems vienen del documento de la convocatoria. Si cambias su orden, numeración o módulos, o quitas ítems, tu propuesta puede no coincidir con el pliego y ser descalificada. Se guarda la configuración actual para que puedas volver.',
++    }))) return;
++    await ejecutar(async () => onActualizar(await api.estructura(proyecto.id, 'liberar')));
++  };
++  const restaurarEstructura = async () => {
++    if (!(await confirmar({
++      titulo: 'Volver a la configuración inicial', peligro: true, aceptar: 'Volver',
++      mensaje: 'Se reponen módulos, orden, numeración, descripciones, unidades, cantidades y lo que quitaste. Los ítems y módulos que agregaste después se eliminan. Los precios de los ítems que siguen no cambian.',
++    }))) return;
++    await ejecutar(async () => onActualizar(await api.estructura(proyecto.id, 'restaurar')));
++  };
++
+   const borrarModulo = async (id: number, nombre: string, n: number) => {
+-    if (!(await confirmar({ titulo: 'Eliminar el módulo', mensaje: `¿Eliminar el módulo “${nombre}”${n ? ` con sus ${n} ítems` : ''}? No se puede deshacer.`, peligro: true, aceptar: 'Eliminar' }))) return;
++    if (!(await confirmar({ titulo: 'Eliminar el módulo', mensaje: `¿Eliminar el módulo “${nombre}”${n ? ` con sus ${n} ítems` : ''}? ${proyecto.estructura_libre ? 'Puedes recuperarlo con «Volver a la configuración inicial».' : 'No se puede deshacer.'}`, peligro: true, aceptar: 'Eliminar' }))) return;
+     await ejecutar(async () => onActualizar(await api.borrarModulo(id)));
+   };
+ 
+@@ -746,6 +761,10 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
+             <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
+                    placeholder="Buscar por número o descripción" aria-label="Buscar ítems" />
+             <button type="button" className="boton" onClick={() => setNumerando(true)}>Numeración…</button>
++            {proyecto.estructura_fija && (
++              <button type="button" className="boton" disabled={ocupado} onClick={() => void liberarEstructura()}
++                      title="Permite mover, renumerar y quitar los ítems que vienen del documento">🔒 Editar estructura</button>
++            )}
+             {numerando && <ConfigNumeracion proyecto={proyecto} onCerrar={() => setNumerando(false)}
+                                             onGuardar={(c) => { setNumerando(false); void mover(() => api.numeracion(proyecto.id, c)); }} />}
+             {bibliotecas.length > 0 && <button type="button" className="boton" onClick={() => setLlevando(true)}>Guardar en biblioteca…</button>}
+@@ -770,6 +789,12 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
+                           onRestablecer={() => void guardarVista([])} />
+           </div>
+           </div>
++          {proyecto.estructura_libre && (
++            <p className="resumen-avisos" role="status">
++              <strong>Estructura desbloqueada.</strong> Puedes mover, renumerar y quitar ítems; comprueba que coincida con el pliego antes de presentar.{' '}
++              <button type="button" disabled={ocupado} onClick={() => void restaurarEstructura()}>Volver a la configuración inicial</button>
++            </p>
++          )}
+           {formModulo !== null && (
+             <form className="panel acciones" onSubmit={(e) => { e.preventDefault(); if (nombreModulo.trim()) void guardarModulo(); }}>
+               <input className="campo" style={{ flex: '1 1 260px' }} value={nombreModulo} onChange={(e) => setNombreModulo(e.target.value)}
+@@ -949,7 +974,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
+                                     ) : (
+                                       <button type="button" className="enlace" onClick={() => editarEnLinea(it)}>Editar</button>
+                                     )}
+-                                    {!it.bloqueado && (
++                                    {(!it.bloqueado || proyecto.estructura_libre) && (
+                                       <>
+                                         <button type="button" className="enlace quitar-fila" onClick={() => void borrarItem(it.id, it.numero)}>Quitar</button>
+                                         <span className="fila-extra">
+diff --git a/frontend/src/types.ts b/frontend/src/types.ts
+index e60be38..2ff571f 100644
+--- a/frontend/src/types.ts
++++ b/frontend/src/types.ts
+@@ -240,6 +240,7 @@ export interface AlertaOut {
+ }
+ 
+ export interface ProyectoOut {
++  estructura_libre?: boolean; estructura_fija?: boolean;
+   horas_hombre?: string | null;
+   numeracion: Numeracion;
+   id: number;

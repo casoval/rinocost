@@ -37,6 +37,7 @@ class Proyecto(Base):
     __tablename__ = "proyecto"
     cronograma_form: Mapped[Optional[dict]] = mapped_column(JSON)  # opciones del último cronograma calculado
     numeracion: Mapped[Optional[dict]] = mapped_column(JSON)  # None = estándar (M01, ítems corridos)
+    estructura: Mapped[Optional[dict]] = mapped_column(JSON)  # None = lo importado está fijo; si no, edición libre (ver services/estructura.py)
     vista_columnas: Mapped[Optional[list]] = mapped_column(JSON)  # orden y visibilidad de las columnas de la tabla: [{id, visible}]; None = la de siempre
     id: Mapped[int] = mapped_column(primary_key=True)
     usuario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"), index=True)  # dueño; None = sin dueño (aún no asignado)

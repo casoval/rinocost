@@ -529,6 +529,7 @@ export const api = {
     if (nombre?.trim()) form.append('nombre', nombre.trim());
     return pedir<ProyectoOut>('/proyectos/importar-licitacion', { method: 'POST', body: form });
   },
+  estructura: (proyectoId: number, accion: 'liberar' | 'restaurar') => pedir<ProyectoOut>(`/proyectos/${proyectoId}/estructura/${accion}`, J('POST', {})),
   cargarLicitacion: (proyectoId: number, archivos: File[]) => {
     const form = new FormData();
     archivos.forEach((a) => form.append('archivos', a));

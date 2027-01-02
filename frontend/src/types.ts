@@ -240,6 +240,7 @@ export interface AlertaOut {
 }
 
 export interface ProyectoOut {
+  estructura_libre?: boolean; estructura_fija?: boolean;
   horas_hombre?: string | null;
   numeracion: Numeracion;
   id: number;

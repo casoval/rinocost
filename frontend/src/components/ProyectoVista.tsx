@@ -277,8 +277,23 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
       setNombreModulo('');
     });
 
+  const liberarEstructura = async () => {
+    if (!(await confirmar({
+      titulo: 'Editar la estructura del pliego', peligro: true, aceptar: 'Entiendo, permitir',
+      mensaje: 'Estos ítems vienen del documento de la convocatoria. Si cambias su orden, numeración o módulos, o quitas ítems, tu propuesta puede no coincidir con el pliego y ser descalificada. Se guarda la configuración actual para que puedas volver.',
+    }))) return;
+    await ejecutar(async () => onActualizar(await api.estructura(proyecto.id, 'liberar')));
+  };
+  const restaurarEstructura = async () => {
+    if (!(await confirmar({
+      titulo: 'Volver a la configuración inicial', peligro: true, aceptar: 'Volver',
+      mensaje: 'Se reponen módulos, orden, numeración, descripciones, unidades, cantidades y lo que quitaste. Los ítems y módulos que agregaste después se eliminan. Los precios de los ítems que siguen no cambian.',
+    }))) return;
+    await ejecutar(async () => onActualizar(await api.estructura(proyecto.id, 'restaurar')));
+  };
+
   const borrarModulo = async (id: number, nombre: string, n: number) => {
-    if (!(await confirmar({ titulo: 'Eliminar el módulo', mensaje: `¿Eliminar el módulo “${nombre}”${n ? ` con sus ${n} ítems` : ''}? No se puede deshacer.`, peligro: true, aceptar: 'Eliminar' }))) return;
+    if (!(await confirmar({ titulo: 'Eliminar el módulo', mensaje: `¿Eliminar el módulo “${nombre}”${n ? ` con sus ${n} ítems` : ''}? ${proyecto.estructura_libre ? 'Puedes recuperarlo con «Volver a la configuración inicial».' : 'No se puede deshacer.'}`, peligro: true, aceptar: 'Eliminar' }))) return;
     await ejecutar(async () => onActualizar(await api.borrarModulo(id)));
   };
 
@@ -746,6 +761,10 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
             <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
                    placeholder="Buscar por número o descripción" aria-label="Buscar ítems" />
             <button type="button" className="boton" onClick={() => setNumerando(true)}>Numeración…</button>
+            {proyecto.estructura_fija && (
+              <button type="button" className="boton" disabled={ocupado} onClick={() => void liberarEstructura()}
+                      title="Permite mover, renumerar y quitar los ítems que vienen del documento">🔒 Editar estructura</button>
+            )}
             {numerando && <ConfigNumeracion proyecto={proyecto} onCerrar={() => setNumerando(false)}
                                             onGuardar={(c) => { setNumerando(false); void mover(() => api.numeracion(proyecto.id, c)); }} />}
             {bibliotecas.length > 0 && <button type="button" className="boton" onClick={() => setLlevando(true)}>Guardar en biblioteca…</button>}
@@ -770,6 +789,12 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                           onRestablecer={() => void guardarVista([])} />
           </div>
           </div>
+          {proyecto.estructura_libre && (
+            <p className="resumen-avisos" role="status">
+              <strong>Estructura desbloqueada.</strong> Puedes mover, renumerar y quitar ítems; comprueba que coincida con el pliego antes de presentar.{' '}
+              <button type="button" disabled={ocupado} onClick={() => void restaurarEstructura()}>Volver a la configuración inicial</button>
+            </p>
+          )}
           {formModulo !== null && (
             <form className="panel acciones" onSubmit={(e) => { e.preventDefault(); if (nombreModulo.trim()) void guardarModulo(); }}>
               <input className="campo" style={{ flex: '1 1 260px' }} value={nombreModulo} onChange={(e) => setNombreModulo(e.target.value)}
@@ -949,7 +974,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                                     ) : (
                                       <button type="button" className="enlace" onClick={() => editarEnLinea(it)}>Editar</button>
                                     )}
-                                    {!it.bloqueado && (
+                                    {(!it.bloqueado || proyecto.estructura_libre) && (
                                       <>
                                         <button type="button" className="enlace quitar-fila" onClick={() => void borrarItem(it.id, it.numero)}>Quitar</button>
                                         <span className="fila-extra">
