@@ -112,7 +112,11 @@ def _ajustada(a, datos: CronogramaIn, horas: Decimal):
     hh = Decimal(str(datos.horas_hombre[a.id])) if a.id in datos.horas_hombre else a.horas_hombre
     dias = datos.duraciones.get(a.id)
     personas = personas_necesarias(hh, dias, horas) if dias else a.personas
-    return replace(a, horas_hombre=hh, duracion_fija=dias, personas=max(1, personas), desde=datos.inicios.get(a.id))
+    espera = datos.esperas.get(a.id, a.espera_calendario if datos.usar_esperas_pliego else 0)
+    nota = a.nota
+    if espera != a.espera_calendario:  # la nota ya no debe anunciar la espera del pliego
+        nota = "; ".join(t for t in nota.split("; ") if not (t.startswith("espera de ") and t.endswith("días (pliego)")))
+    return replace(a, espera_calendario=espera, nota=nota, horas_hombre=hh, duracion_fija=dias, personas=max(1, personas), desde=datos.inicios.get(a.id))
 
 
 def calcular_cronograma(proyecto: Proyecto, datos: CronogramaIn) -> CronogramaOut:

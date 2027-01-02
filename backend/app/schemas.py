@@ -845,6 +845,8 @@ class CronogramaIn(BaseModel):
     # Ajustes escritos en la tabla del cronograma (por id de ítem). Solo afectan al cronograma, no al presupuesto.
     duraciones: dict[int, Annotated[int, Field(ge=1, le=5000)]] = {}  # días de trabajo fijados
     inicios: dict[int, date] = {}  # «no empezar antes de»
+    esperas: dict[int, Annotated[int, Field(ge=0, le=365)]] = {}  # días corridos de espera al terminar (0 = sin espera)
+    usar_esperas_pliego: bool = True  # False: no se aplican las esperas (curado, fraguado) leídas del pliego
     horas_hombre: dict[int, Annotated[float, Field(gt=0, le=10_000_000)]] = {}
     # Plazo máximo de la obra y objetivo de la optimización
     plazo_maximo: Optional[int] = Field(None, ge=1, le=5000)  # días máximos de ejecución; None = sin plazo

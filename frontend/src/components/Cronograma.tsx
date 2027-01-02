@@ -36,16 +36,6 @@ const METODOS: Metodo[] = [
     plazo: 'opcional', personas: 'tu', tope: 'no', secuencia: 'tu', costos: 'opcional' },
 ];
 
-function repartoDe(m: Metodo): { tu: string[]; auto: string[]; no: string[] } {
-  const r = { tu: [] as string[], auto: [] as string[], no: [] as string[] };
-  r.tu.push(m.plazo === 'requerido' ? 'Plazo máximo (obligatorio)' : 'Plazo máximo (opcional: solo avisa si se cumple)');
-  const campos: [string, Quien][] = [['Personas por actividad', m.personas], ['Máx. personas por actividad', m.tope], ['Secuencia', m.secuencia]];
-  for (const [nombre, q] of campos) r[q].push(nombre);
-  if (m.secuencia === 'auto') r.auto.push('Predecesoras (propuestas; las puedes editar en la tabla)');
-  r.tu.push(m.costos === 'requerido' ? 'Costo por día de obra (obligatorio)' : 'Costos (opcional: para comparar el costo)');
-  return r;
-}
-
 /** Días de la semana (0 = lunes … 6 = domingo) y jornadas habituales en obra. */
 const SEMANA = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 const JORNADAS: { horas: string; titulo: string }[] = [
@@ -62,6 +52,7 @@ type Cambios = Partial<{
   personas: Record<number, number>; predecesoras: Record<number, number[]>; hitos: Record<number, string>;
   objetivo: ObjetivoCrono; secuencia: Secuencia; frentes: number; rendimiento: number; plazo: string;
   duraciones: Record<number, number>; inicios: Record<number, string>; horasHombre: Record<number, number>;
+  esperas: Record<number, number>; usarEsperas: boolean;
 }>;
 
 const bs = (t: string) => <Monto v={t} />; // montos en la moneda del proyecto
@@ -179,6 +170,8 @@ function PanelCronograma({ proyecto, sugerencia, onSugerencia }: PropsCrono) {
   const [duraciones, setDuraciones] = useEstadoCrono<Record<number, number>>(proyecto.id, 'duraciones', {});
   const [inicios, setInicios] = useEstadoCrono<Record<number, string>>(proyecto.id, 'inicios', {});
   const [horasHombre, setHorasHombre] = useEstadoCrono<Record<number, number>>(proyecto.id, 'horasHombre', {});
+  const [esperas, setEsperas] = useEstadoCrono<Record<number, number>>(proyecto.id, 'esperas', {});
+  const [usarEsperas, setUsarEsperas] = useEstadoCrono(proyecto.id, 'usarEsperas', true);
   const [frentes, setFrentes] = useEstadoCrono(proyecto.id, 'frentes', '2');
   const [costoDia, setCostoDia] = useEstadoCrono(proyecto.id, 'costoDia', '');
   const [costoPersona, setCostoPersona] = useEstadoCrono(proyecto.id, 'costoPersona', '');
@@ -280,6 +273,8 @@ function PanelCronograma({ proyecto, sugerencia, onSugerencia }: PropsCrono) {
       duraciones: cambios?.duraciones ?? duraciones,
       inicios: cambios?.inicios ?? inicios,
       horas_hombre: cambios?.horasHombre ?? horasHombre,
+      esperas: cambios?.esperas ?? esperas,
+      usar_esperas_pliego: cambios?.usarEsperas ?? usarEsperas,
       hitos: Object.fromEntries(Object.entries(hitosUsados).filter(([, f]) => f)) as Record<number, string>,
     };
   }
@@ -312,6 +307,8 @@ function PanelCronograma({ proyecto, sugerencia, onSugerencia }: PropsCrono) {
       if (cambios?.duraciones) setDuraciones(cambios.duraciones);
       if (cambios?.inicios) setInicios(cambios.inicios);
       if (cambios?.horasHombre) setHorasHombre(cambios.horasHombre);
+      if (cambios?.esperas) setEsperas(cambios.esperas);
+      if (cambios?.usarEsperas !== undefined) setUsarEsperas(cambios.usarEsperas);
       setResultado(nuevo);
       setDeLaIa('');
       setFirmaCalculada(firmaProyecto);
@@ -417,10 +414,9 @@ function PanelCronograma({ proyecto, sugerencia, onSugerencia }: PropsCrono) {
   const unidadPlazo = calendario === 'corridos' ? 'días calendario' : 'días hábiles';
   const metodo = METODOS.find((x) => x.valor === objetivo) ?? METODOS[METODOS.length - 1];
   const auto = metodo.personas === 'auto';
-  const reparto = repartoDe(metodo);
   const numeroDe = new Map((resultado?.actividades ?? []).map((x) => [x.item_id, x.numero]));
   const hayEditadas = (resultado?.actividades ?? []).some((x) => x.predecesora_manual);
-  const hayAjustes = [duraciones, inicios, horasHombre].some((m) => Object.keys(m).length > 0);
+  const hayAjustes = [duraciones, inicios, horasHombre, esperas].some((m) => Object.keys(m).length > 0);
   /** Celda de fecha: calendario si la obra tiene fecha; si no, el número de día. */
   const celdaFecha = (a: ActividadCronoOut, etiqueta: string, iso: string, fijada: boolean, guardar: (v: string) => void) => (
     <div className={fijada ? 'crono-fijada' : undefined}>
@@ -448,7 +444,6 @@ function PanelCronograma({ proyecto, sugerencia, onSugerencia }: PropsCrono) {
             {METODOS.map((m) => <option key={m.valor} value={m.valor}>{m.titulo}</option>)}
           </select>
         </label>
-        <label>Plazo ({unidadPlazo}){' '}<input className="crono-mini" inputMode="numeric" value={plazo} onChange={(e) => setPlazo(e.target.value)} /></label>
         <button type="button" className="boton primario" disabled={ocupado} onClick={() => void calcular()}>
           {ocupado ? 'Calculando…' : 'Calcular cronograma'}
         </button>
@@ -459,8 +454,8 @@ function PanelCronograma({ proyecto, sugerencia, onSugerencia }: PropsCrono) {
           </button>
         )}
         {hayAjustes && (
-          <button type="button" className="boton" disabled={ocupado} onClick={() => void calcular({ duraciones: {}, inicios: {}, horasHombre: {} })}>
-            Quitar mis cambios de días, fechas y horas
+          <button type="button" className="boton" disabled={ocupado} onClick={() => void calcular({ duraciones: {}, inicios: {}, horasHombre: {}, esperas: {} })}>
+            Quitar mis cambios de la tabla
           </button>
         )}
         <button type="button" className="boton" disabled={ocupado} onClick={() => void descargarExcel()}>
@@ -470,6 +465,77 @@ function PanelCronograma({ proyecto, sugerencia, onSugerencia }: PropsCrono) {
           Abrir PDF (diseño Project)
         </button>
       </div>
+      <fieldset className="crono-params" disabled={ocupado}>
+        <legend>Datos del método «{metodo.titulo}»</legend>
+        <p className="crono-nota crono-ancho-total">{metodo.para}</p>
+        <label className="crono-repetir crono-ancho-total">
+          <input type="checkbox" checked={usarEsperas}
+                 onChange={(e) => { if (resultado) void calcular({ usarEsperas: e.target.checked }); else setUsarEsperas(e.target.checked); }} />
+          Aplicar las esperas del pliego (curado, fraguado). Puedes cambiarlas por ítem en la columna «Espera».
+        </label>
+        <label className={metodo.plazo === 'requerido' && !plazo.trim() ? 'crono-campo falta' : 'crono-campo'}>
+          <span>Plazo máximo de la obra <small>({unidadPlazo}, {metodo.plazo === 'requerido' ? 'obligatorio' : 'opcional: solo avisa si cumple'})</small></span>
+          <input inputMode="numeric" value={plazo} placeholder="Ej.: 33" onChange={(e) => setPlazo(e.target.value)} />
+        </label>
+        <label className="crono-campo">
+          <span>Rendimiento de la mano de obra <small>(%, 100 = como dice el APU; bájalo para alargar la obra)</small></span>
+          <input inputMode="decimal" value={rendimiento} placeholder="100" onChange={(e) => setRendimiento(e.target.value)} />
+        </label>
+        <label className={metodo.personas === 'auto' ? 'crono-campo bloqueado' : 'crono-campo'}>
+          <span>Personas por actividad{metodo.personas === 'auto' && <span className="crono-auto">automático</span>}
+            {metodo.personas === 'tu' && metodo.valor !== 'manual' && <small> (punto de partida)</small>}</span>
+          <input inputMode="numeric" value={auto ? (resultado?.automatico ? 'calculadas (ver tabla)' : 'se calculan') : personasDef}
+                 disabled={auto} readOnly={auto} onChange={(e) => setPersonasDef(e.target.value)} />
+        </label>
+        {metodo.tope !== 'no' && (
+          <label className={metodo.tope === 'auto' ? 'crono-campo bloqueado' : 'crono-campo'}>
+            <span>Máx. personas por actividad{metodo.tope === 'auto' && <span className="crono-auto">automático</span>}</span>
+            <input inputMode="numeric"
+                   value={metodo.tope === 'auto' ? (resultado?.automatico ? String(resultado.max_personas_usado) : 'se calcula') : maxPersonas}
+                   disabled={metodo.tope === 'auto'} readOnly={metodo.tope === 'auto'} onChange={(e) => setMaxPersonas(e.target.value)} />
+          </label>
+        )}
+        <label className={metodo.secuencia === 'auto' ? 'crono-campo crono-ancho bloqueado' : 'crono-campo crono-ancho'}>
+          <span>Secuencia{metodo.secuencia === 'auto' && <span className="crono-auto">automático: lógica constructiva</span>}</span>
+          <select value={metodo.secuencia === 'auto' ? 'logica_constructiva' : secuencia} disabled={metodo.secuencia === 'auto'}
+                  onChange={(e) => setSecuencia(e.target.value as Secuencia)}>
+            {SECUENCIAS.map((x) => <option key={x.valor} value={x.valor}>{x.titulo}</option>)}
+          </select>
+        </label>
+        {metodo.secuencia === 'tu' && secuencia === 'frentes_de_trabajo' && (
+          <label className="crono-campo">
+            <span>Número de frentes</span>
+            <input inputMode="numeric" value={frentes} onChange={(e) => setFrentes(e.target.value)} />
+          </label>
+        )}
+        {metodo.costos === 'requerido' ? (
+          <>
+            <label className={!(numero(costoDia || '0') > 0) ? 'crono-campo falta' : 'crono-campo'}>
+              <span>Costo por día de obra <small>({simbolo()}, gastos generales; obligatorio)</small></span>
+              <input inputMode="decimal" value={costoDia} placeholder="Ej.: 1500" onChange={(e) => setCostoDia(e.target.value)} />
+            </label>
+            <label className="crono-campo">
+              <span>Costo por persona adicional <small>({simbolo()}, opcional)</small></span>
+              <input inputMode="decimal" value={costoPersona} placeholder="Ej.: 300" onChange={(e) => setCostoPersona(e.target.value)} />
+            </label>
+          </>
+        ) : (
+          <details className="crono-ancho-total crono-costos-op">
+            <summary>Costos (opcional): para comparar el costo de cada opción</summary>
+            <div className="crono-params-int">
+              <label className="crono-campo">
+                <span>Costo por día de obra <small>({simbolo()}, gastos generales)</small></span>
+                <input inputMode="decimal" value={costoDia} placeholder="Ej.: 1500" onChange={(e) => setCostoDia(e.target.value)} />
+              </label>
+              <label className="crono-campo">
+                <span>Costo por persona adicional <small>({simbolo()})</small></span>
+                <input inputMode="decimal" value={costoPersona} placeholder="Ej.: 300" onChange={(e) => setCostoPersona(e.target.value)} />
+              </label>
+            </div>
+          </details>
+        )}
+      </fieldset>
+
       {error && <p className="mensaje error" role="alert">{error}</p>}
 
       {resultado && firmaCalculada !== firmaProyecto && (
@@ -515,7 +581,7 @@ function PanelCronograma({ proyecto, sugerencia, onSugerencia }: PropsCrono) {
               <div className="crono-caja">
                 <table className="crono-tabla">
                   <colgroup>
-                    {[40, 240, 76, 100, 80, 100, 140, 140, 70].map((w, i) => <col key={i} style={{ width: w }} />)}<col />
+                    {[40, 240, 76, 100, 70, 70, 100, 125, 125, 70].map((w, i) => <col key={i} style={{ width: w }} />)}<col />
                   </colgroup>
                   <thead>
                     <tr>
@@ -524,6 +590,7 @@ function PanelCronograma({ proyecto, sugerencia, onSugerencia }: PropsCrono) {
                       <th className="c-der">Personas</th>
                       <th className="c-der">Horas-hombre</th>
                       <th className="c-der" title="Incluye la espera de curado o fraguado">{enCalendario ? 'Días' : 'Días háb.'}</th>
+                      <th className="c-der" title="Días corridos de curado o fraguado después de terminar. 0 = sin espera">Espera (días)</th>
                       <th title="N° de los ítems que deben terminar antes, separados por coma">Predecesoras</th>
                       <th>Inicio</th>
                       <th>Fin</th>
@@ -542,7 +609,7 @@ function PanelCronograma({ proyecto, sugerencia, onSugerencia }: PropsCrono) {
                       return (
                         <FilasModulo key={m.id}>
                           <tr className="crono-modulo">
-                            <td colSpan={10}>
+                            <td colSpan={11}>
                               <div className="crono-modulo-info">
                                 <strong>{m.codigo}</strong> <span>{m.nombre}</span>
                                 <span className="tenue"> · {fd(m.inicio)} – {fd(m.fin)}</span>
@@ -561,7 +628,6 @@ function PanelCronograma({ proyecto, sugerencia, onSugerencia }: PropsCrono) {
                               <td className="c-act">
                                 {a.nombre}
                                 {resultado.frentes > 1 && a.frente > 0 && <span className="crono-chip frente"> F{a.frente}</span>}
-                                {a.espera_dias > 0 && <span className="crono-chip espera"> espera {a.espera_dias} d</span>}
                                 {a.fase && <span className="crono-chip fase">{a.fase}</span>}
                               </td>
                               <td><Celda etiqueta={`Personas en ${a.nombre}`} valor={String(a.personas)} fijada={a.item_id in personas && !resultado.automatico}
@@ -571,8 +637,13 @@ function PanelCronograma({ proyecto, sugerencia, onSugerencia }: PropsCrono) {
                               <td title={a.espera_dias > 0 ? `${a.duracion_dias} de trabajo + ${a.duracion_total - a.duracion_dias} de espera (curado/fraguado)` : undefined}>
                                 <Celda etiqueta={`Días de trabajo de ${a.nombre}`} valor={String(a.duracion_dias)} fijada={a.item_id in duraciones}
                                        guardar={(t) => cambiarNumero(a, 'dias', t)} />
-                                {a.duracion_total > a.duracion_dias && <small className="tenue">+{a.duracion_total - a.duracion_dias} espera</small>}
                               </td>
+                              <td><Celda etiqueta={`Días de espera de ${a.nombre}`} valor={String(a.espera_dias)} fijada={a.item_id in esperas}
+                                         guardar={(t) => {
+                                           const n = t.trim() === '' ? null : numero(t);
+                                           if (n !== null && !(Number.isInteger(n) && n >= 0 && n <= 365)) { setError('La espera va de 0 a 365 días.'); return; }
+                                           void calcular({ esperas: con(esperas, a.item_id, n) });
+                                         }} /></td>
                               <td className="crono-celda-pred">
                                 <input className={a.predecesora_manual ? 'crono-pred editada' : 'crono-pred'}
                                        style={{ width: a.predecesora_manual ? 'calc(100% - 30px)' : '100%' }}
@@ -775,88 +846,7 @@ function PanelCronograma({ proyecto, sugerencia, onSugerencia }: PropsCrono) {
 
 
       <fieldset className="crono-params crono-metodos" disabled={ocupado}>
-        <legend><span className="crono-paso">1</span> ¿Cómo quieres calcular?</legend>
-        {METODOS.map((m) => (
-          <label key={m.valor} className={objetivo === m.valor ? 'crono-metodo sel' : 'crono-metodo'}>
-            <input type="radio" name="metodo-crono" checked={objetivo === m.valor} onChange={() => setObjetivo(m.valor)} />
-            <strong>{m.titulo}</strong>
-            <span>{m.para}</span>
-          </label>
-        ))}
-        <div className="crono-reparto crono-ancho-total">
-          <div><b>Tú indicas</b><ul>{reparto.tu.map((t) => <li key={t}>{t}</li>)}</ul></div>
-          <div><b>Lo calcula el programa</b><ul>{reparto.auto.length ? reparto.auto.map((t) => <li key={t}>{t}</li>) : <li className="tenue">Nada: usa lo que indicas</li>}</ul></div>
-          <div><b>No se usa</b><ul>{reparto.no.length ? reparto.no.map((t) => <li key={t}>{t}</li>) : <li className="tenue">—</li>}</ul></div>
-        </div>
-      </fieldset>
-
-      <fieldset className="crono-params" disabled={ocupado}>
-        <legend><span className="crono-paso">2</span> Datos del método «{metodo.titulo}»</legend>
-        <label className="crono-campo">
-          <span>Plazo máximo de la obra <small>({unidadPlazo}, {metodo.plazo === 'requerido' ? 'obligatorio' : 'opcional: solo avisa si cumple'})</small></span>
-          <input inputMode="numeric" value={plazo} placeholder="Ej.: 33" onChange={(e) => setPlazo(e.target.value)} />
-        </label>
-        <label className="crono-campo">
-          <span>Rendimiento de la mano de obra <small>(%, 100 = como dice el APU; bájalo para alargar la obra)</small></span>
-          <input inputMode="decimal" value={rendimiento} placeholder="100" onChange={(e) => setRendimiento(e.target.value)} />
-        </label>
-        <label className={metodo.personas === 'auto' ? 'crono-campo bloqueado' : 'crono-campo'}>
-          <span>Personas por actividad{metodo.personas === 'auto' && <span className="crono-auto">automático</span>}
-            {metodo.personas === 'tu' && metodo.valor !== 'manual' && <small> (punto de partida)</small>}</span>
-          <input inputMode="numeric" value={auto ? (resultado?.automatico ? 'calculadas (ver tabla)' : 'se calculan') : personasDef}
-                 disabled={auto} readOnly={auto} onChange={(e) => setPersonasDef(e.target.value)} />
-        </label>
-        {metodo.tope !== 'no' && (
-          <label className={metodo.tope === 'auto' ? 'crono-campo bloqueado' : 'crono-campo'}>
-            <span>Máx. personas por actividad{metodo.tope === 'auto' && <span className="crono-auto">automático</span>}</span>
-            <input inputMode="numeric"
-                   value={metodo.tope === 'auto' ? (resultado?.automatico ? String(resultado.max_personas_usado) : 'se calcula') : maxPersonas}
-                   disabled={metodo.tope === 'auto'} readOnly={metodo.tope === 'auto'} onChange={(e) => setMaxPersonas(e.target.value)} />
-          </label>
-        )}
-        <label className={metodo.secuencia === 'auto' ? 'crono-campo crono-ancho bloqueado' : 'crono-campo crono-ancho'}>
-          <span>Secuencia{metodo.secuencia === 'auto' && <span className="crono-auto">automático: lógica constructiva</span>}</span>
-          <select value={metodo.secuencia === 'auto' ? 'logica_constructiva' : secuencia} disabled={metodo.secuencia === 'auto'}
-                  onChange={(e) => setSecuencia(e.target.value as Secuencia)}>
-            {SECUENCIAS.map((x) => <option key={x.valor} value={x.valor}>{x.titulo}</option>)}
-          </select>
-        </label>
-        {metodo.secuencia === 'tu' && secuencia === 'frentes_de_trabajo' && (
-          <label className="crono-campo">
-            <span>Número de frentes</span>
-            <input inputMode="numeric" value={frentes} onChange={(e) => setFrentes(e.target.value)} />
-          </label>
-        )}
-        {metodo.costos === 'requerido' ? (
-          <>
-            <label className="crono-campo">
-              <span>Costo por día de obra <small>({simbolo()}, gastos generales; obligatorio)</small></span>
-              <input inputMode="decimal" value={costoDia} placeholder="Ej.: 1500" onChange={(e) => setCostoDia(e.target.value)} />
-            </label>
-            <label className="crono-campo">
-              <span>Costo por persona adicional <small>({simbolo()}, opcional)</small></span>
-              <input inputMode="decimal" value={costoPersona} placeholder="Ej.: 300" onChange={(e) => setCostoPersona(e.target.value)} />
-            </label>
-          </>
-        ) : (
-          <details className="crono-ancho-total crono-costos-op">
-            <summary>Costos (opcional): para comparar el costo de cada opción</summary>
-            <div className="crono-params-int">
-              <label className="crono-campo">
-                <span>Costo por día de obra <small>({simbolo()}, gastos generales)</small></span>
-                <input inputMode="decimal" value={costoDia} placeholder="Ej.: 1500" onChange={(e) => setCostoDia(e.target.value)} />
-              </label>
-              <label className="crono-campo">
-                <span>Costo por persona adicional <small>({simbolo()})</small></span>
-                <input inputMode="decimal" value={costoPersona} placeholder="Ej.: 300" onChange={(e) => setCostoPersona(e.target.value)} />
-              </label>
-            </div>
-          </details>
-        )}
-      </fieldset>
-
-      <fieldset className="crono-params crono-metodos" disabled={ocupado}>
-        <legend><span className="crono-paso">3</span> Calendario y jornada de trabajo</legend>
+        <legend>Calendario y jornada de trabajo</legend>
         <label className={calendario === 'corridos' ? 'crono-metodo sel' : 'crono-metodo'}>
           <input type="radio" name="calendario-crono" checked={calendario === 'corridos'} onChange={() => setCalendario('corridos')} />
           <strong>Días calendario</strong>

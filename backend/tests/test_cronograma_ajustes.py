@@ -13,3 +13,13 @@ class TestAjustesDeTabla(unittest.TestCase):
         a, b = r.actividades
         self.assertEqual((a.duracion, a.fin), (3, date(2027, 1, 6)))
         self.assertEqual(b.inicio, date(2027, 1, 18))
+
+    def test_espera_editable_y_opcional(self):
+        from app.schemas import CronogramaIn
+        from app.services.cronograma import _ajustada
+        a = Actividad(1, 1, 1, "Hormigón", Decimal(8), 1, espera_calendario=21, nota="espera de 21 días (pliego)")
+        h = Decimal(8)
+        self.assertEqual(_ajustada(a, CronogramaIn(), h).espera_calendario, 21)
+        sin = _ajustada(a, CronogramaIn(usar_esperas_pliego=False), h)
+        self.assertEqual((sin.espera_calendario, sin.nota), (0, ""))
+        self.assertEqual(_ajustada(a, CronogramaIn(usar_esperas_pliego=False, esperas={1: 7}), h).espera_calendario, 7)

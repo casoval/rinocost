@@ -415,6 +415,8 @@ export type ObjetivoCrono = 'manual' | 'cumplir_plazo' | 'equilibrado' | 'mas_ra
 
 export interface CronogramaIn {
   duraciones?: Record<number, number>;
+  esperas?: Record<number, number>;
+  usar_esperas_pliego?: boolean;
   inicios?: Record<number, string>;
   horas_hombre?: Record<number, number>;
   fecha_inicio: string | null;
