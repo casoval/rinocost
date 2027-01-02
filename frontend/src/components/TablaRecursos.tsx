@@ -93,8 +93,8 @@ export function TablaRecursos({ recursos, abiertos, onAlternar, ocupado, tituloP
           <strong>{marcados.length} {marcados.length === 1 ? 'marcado' : 'marcados'}</strong>
           <button type="button" className="boton primario" disabled={ocupado || marcados.length < 2} onClick={() => setUnir(marcados)}>Unificar…</button>
           <span>
-            <input value={unidad} onChange={(e) => setUnidad(e.target.value)} placeholder="Unidad" aria-label="Unidad para los marcados" maxLength={20} />
-            <button type="button" className="boton" disabled={ocupado || !unidad.trim()} onClick={() => void aplicar({ claves, unidad: unidad.trim() })}>Poner unidad</button>
+            <input value={unidad} onChange={(e) => setUnidad(e.target.value)} placeholder="Nueva unidad" aria-label="Nueva unidad para los marcados" maxLength={20} />
+            <button type="button" className="boton" disabled={ocupado || !unidad.trim()} onClick={() => void aplicar({ claves, unidad: unidad.trim() })}>Cambiar unidad</button>
           </span>
           <select value="" disabled={ocupado} aria-label="Cambiar el tipo de los marcados" onChange={(e) => void aplicar({ claves, tipo: e.target.value })}>
             <option value="" disabled>Mover a…</option>

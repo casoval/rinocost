@@ -15,7 +15,7 @@ from ..schemas import (
     CambioItemOut, CambioLineasOut,
     ApuLibreOut, ItemMoverIn, MoverIn, ProyectoDuplicarIn, ItemEditIn, ItemNuevoIn, ItemsDeBibliotecaIn, ModuloEditIn, ModuloIn, ProyectoDatosIn, ProyectoNuevoIn,
     ColumnaEditIn, ColumnaMoverIn, ColumnaNuevaIn, ExtrasIn, FormulaAyudaOut, FormulaProbarIn, FormulaProbarOut, PegarExtrasIn, PegarItemsIn,
-    AjusteAplicadoOut, AjusteIn, AjusteOut, PlanPdfOut, AgregarDesdeApuIn, AgregarOut, CompletarOut, OmitirIn, PreguntasOut, RespuestaIn, RespuestaOut, AgregarRecursoIn, ApuBusquedaOut, CandidatoOut, RecursoBusquedaOut, CronogramaIn, CronogramaOut, CronogramaPdfIn, ExportarIn, LineaEditIn, LineaNuevaIn, LineaRestablecerIn, PrecioIn, EditarRecursosIn, PrecioRecursoIn, ProyectoOut, CodigoSicoesIn, NumeracionIn, LlevarABibliotecaIn, ProyectoResumen, VincularAutoIn,
+    AjusteAplicadoOut, AjusteIn, AjusteOut, PlanPdfOut, AgregarDesdeApuIn, AgregarOut, CompletarOut, OmitirIn, PreguntasOut, RespuestaIn, RespuestaOut, AgregarRecursoIn, ApuBusquedaOut, CandidatoOut, RecursoBusquedaOut, CronogramaIn, CronogramaOut, CronogramaPdfIn, ExportarIn, LineaEditIn, LineaNuevaIn, LineaRestablecerIn, PrecioIn, AprobarPreciosIn, EditarRecursosIn, PrecioRecursoIn, ProyectoOut, CodigoSicoesIn, NumeracionIn, LlevarABibliotecaIn, ProyectoResumen, VincularAutoIn,
     VincularAutoOut, VincularIn, VistaColumnaOut, VistaColumnasIn, VistaColumnasOut,
 )
 from ..exportadores.excel import exportar_xlsx
@@ -31,6 +31,8 @@ from ..services import columnas as columnas_srv
 from ..services import vista_columnas as vista_srv
 from ..services import costos as costos_srv
 from ..services import apu as apu_srv
+from ..services import recursos_proyecto as recursos_srv
+from ..services import recursos_proyecto as recursos_srv
 from ..services import busqueda as busqueda_srv
 from ..services import preguntas as preguntas_srv
 from ..services import cronograma as crono_srv
@@ -629,6 +631,19 @@ def editar_recursos(proyecto_id: int, datos: EditarRecursosIn, db: Session = Dep
     """Lista de recursos: renombrar, cambiar unidad o tipo, unificar los elegidos o quitarlos de todos los APU."""
     proyecto = _o_404(db, proyecto_id)
     _convertir_errores(lambda: recursos_srv.editar(db, proyecto, **datos.model_dump()))
+    return _proyecto_actualizado(db, proyecto_id)
+
+
+@router.get("/{proyecto_id}/unificar-recursos/propuesta")
+def proponer_precios(proyecto_id: int, db: Session = Depends(get_db)):
+    """Vista previa de la unificación de precios (no guarda nada)."""
+    return recursos_srv.proponer_precios(db, _o_404(db, proyecto_id))
+
+
+@router.post("/{proyecto_id}/unificar-recursos/aprobar", response_model=ProyectoOut)
+def aprobar_precios(proyecto_id: int, datos: AprobarPreciosIn, db: Session = Depends(get_db)):
+    proyecto = _o_404(db, proyecto_id)
+    _convertir_errores(lambda: recursos_srv.aplicar_precios(db, proyecto, datos.precios))
     return _proyecto_actualizado(db, proyecto_id)
 
 

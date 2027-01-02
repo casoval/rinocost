@@ -41,6 +41,7 @@ import { TraerDeBiblioteca } from './TraerDeBiblioteca';
 import './nuevo.css';
 import { CeldaEditable } from './CeldaEditable';
 import { MAS_FILAS, useTandas } from './useTandas';
+import { PropuestaPrecios } from './PropuestaPrecios';
 import { TablaRecursos } from './TablaRecursos';
 import { ConfigNumeracion } from './ConfigNumeracion';
 import { LlevarABiblioteca } from './LlevarABiblioteca';
@@ -151,6 +152,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
   const [llevando, setLlevando] = useState(false);
   const [traerModulo, setTraerModulo] = useState<number | null>(null); // módulo al que se traen ítems de las bibliotecas
   const [vistaMod, setVistaMod] = useVistaModulos(); // módulos en lista o en pestañas (barra inferior)
+  const [proponiendo, setProponiendo] = useState(false);
   const [barraInf, setBarraInf] = useBarraInferior(); // se puede ocultar desde «Apariencia y menú»
   const [moduloActivo, setModuloActivo] = useState<number | null>(proyecto.modulos[0]?.id ?? null);
 
@@ -241,18 +243,6 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
     }
   }
 
-  const unificarRecursos = () =>
-    ejecutar(async () => {
-      const antes = proyecto.recursos.filter((r) => r.estado === 'varios').length;
-      const nuevo = await api.unificarRecursos(proyecto.id);
-      onActualizar(nuevo);
-      const despues = nuevo.recursos.filter((r) => r.estado === 'varios').length;
-      setInfo(
-        antes === 0
-          ? 'Ningún recurso tenía precios distintos; se revisó que cada uno use la línea de biblioteca de nombre más completo.'
-          : `Recursos con precios distintos: antes ${antes}, ahora ${despues}. El detalle de cada cambio está en los avisos del proyecto.`,
-      );
-    });
 
   const guardarDatos = (cambios: ProyectoDatos) =>
     ejecutar(async () => {
@@ -1194,10 +1184,11 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
               Cada recurso se usa en varios ítems. Escribe su precio una sola vez (sin IVA) y se aplica en todos los APU del proyecto donde aparezca.
             </p>
             <p className="nota">
-              <button type="button" className="boton" onClick={() => void unificarRecursos()}>Unificar precios de recursos repetidos</button>{' '}
+              <button type="button" className="boton" onClick={() => setProponiendo(true)}>Unificar precios de recursos repetidos…</button>{' '}
               {!esPlantilla && <><HacerConIa proyecto={proyecto} onActualizar={onActualizar} tarea="materiales" tareas={['materiales']} />{' '}</>}
               <span className="tenue">Un mismo recurso (p. ej. «Plomero») toma una sola línea de tu biblioteca, la de nombre más completo, y su precio vale en todos los ítems. Lo que escribiste tú no se cambia.</span>
             </p>
+            {proponiendo && <PropuestaPrecios proyectoId={proyecto.id} onActualizar={onActualizar} onCerrar={() => setProponiendo(false)} />}
             <TablaRecursos recursos={proyecto.recursos} abiertos={recursosAbiertos} onAlternar={alternarRecurso} ocupado={ocupado}
               tituloPrecio={`Precio (${simbolo()})`} tituloDePrecio={origenPrecioRecurso}
               onCambiar={async (c) => { let bien = false; await ejecutar(async () => { onActualizar(await api.editarRecursos(proyecto.id, c)); bien = true; }); return bien; }}
@@ -1281,7 +1272,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
           )}
         </ul>
       )}
-      {barraInf && <BarraInferior
+      {barraInf && pestana === 'presupuesto' && <BarraInferior
         modulos={modulosBarra} vista={vistaMod} onVista={setVistaMod} moduloActivo={idActivo} onModulo={irAModulo}
         onNuevoModulo={() => { setPestana('presupuesto'); abrirFormModulo('nuevo'); }}
         onContraer={contraerTodo} onExpandir={expandirTodo} contraerHabilitado={puedePlegar} expandirHabilitado={puedeExpandir} expandirAyuda={ayudaExpandir}

@@ -8,8 +8,8 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
-from app.db.models import Proyecto
-from app.services import apu as apu_srv, unidades
+from ..db.models import Proyecto
+from . import apu as apu_srv, unidades
 
 _SEIS, _CUATRO = Decimal("0.000001"), Decimal("0.0001")
 
@@ -84,4 +84,50 @@ def editar(db: Session, proyecto: Proyecto, claves: list[str], nombre: Optional[
 
     db.flush()
     apu_srv._recalcular_apus(db, apu_ids)
+    db.commit()
+
+
+def proponer_precios(db: Session, proyecto: Proyecto) -> list[dict]:
+    """Vista previa de «Unificar precios»: qué precio quedaría en cada recurso. No guarda nada."""
+    def leer() -> dict[str, list]:
+        grupos: dict[str, list] = {}
+        for l in apu_srv._lineas_del_proyecto(db, proyecto.id):
+            grupos.setdefault(apu_srv.clave_recurso(l.tipo, l.descripcion), []).append(l)
+        return grupos
+
+    def precio(l):
+        return None if l.precio_unitario is None else Decimal(l.precio_unitario)
+
+    def texto(v: Decimal) -> str:
+        return format(v.normalize(), "f")
+
+    grupos = leer()
+    antes = {l.id: precio(l) for lineas in grupos.values() for l in lineas}
+    salida = []
+    try:
+        apu_srv.unificar_precios_recursos(db, proyecto, confirmar=False)
+        for clave, lineas in grupos.items():
+            actuales = {antes[l.id] for l in lineas}
+            cambiadas = [l for l in lineas if antes[l.id] != precio(l)]
+            if len(actuales) == 1 and None not in actuales and not cambiadas:
+                continue
+            despues = {precio(l) for l in lineas} - {None}
+            nota = next((t for l in cambiadas for t in (l.fuente or "").split(" · ") if t.startswith("Precio unificado")), "")
+            salida.append({
+                "clave": clave, "nombre": lineas[0].descripcion, "unidad": lineas[0].unidad or "",
+                "actuales": [texto(v) for v in sorted(actuales - {None})], "faltan": None in actuales,
+                "propuesto": texto(next(iter(despues))) if len(despues) == 1 else None,
+                "motivo": nota or "Sin propuesta segura: escribe el precio.",
+            })
+    finally:
+        db.rollback()
+    return salida
+
+
+def aplicar_precios(db: Session, proyecto: Proyecto, precios: dict[str, str]) -> None:
+    """Guarda solo los precios que la persona aprobó (en Bs). Todo o nada."""
+    for clave, valor in precios.items():
+        if not valor.strip():
+            raise ValueError("Hay un precio vacío.")
+        apu_srv.fijar_precio_recurso(db, proyecto, clave, valor, confirmar=False)
     db.commit()

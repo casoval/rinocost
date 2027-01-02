@@ -10,8 +10,16 @@
 .celda-recurso { width:100%; padding:3px 6px; border:1px solid transparent; border-radius:4px; background:transparent; color:inherit; }
 .celda-recurso:hover { border-color:var(--linea); }
 .celda-recurso:focus { border-color:var(--plano); background:var(--superficie); }
-.col-nombre { width:55%; min-width:200px; }
-.col-unidad { width:100px; min-width:70px; }
+.grupo-recursos > .tabla-caja > .tabla-apu > thead th:nth-child(1) { width:34px; }
+.grupo-recursos > .tabla-caja > .tabla-apu > thead th:nth-child(2) { width:auto; }
+.grupo-recursos > .tabla-caja > .tabla-apu > thead th:nth-child(3) { width:90px; }
+.grupo-recursos > .tabla-caja > .tabla-apu > thead th:nth-child(4) { width:120px; }
+.grupo-recursos > .tabla-caja > .tabla-apu > thead th:nth-child(5) { width:170px; }
+.grupo-recursos input[type=checkbox] { width:15px; height:15px; margin:0; vertical-align:middle; }
+.col-nombre { min-width:260px; }
+.propuesta td, .propuesta th { padding:4px 8px; text-align:left; vertical-align:top; }
+.propuesta input:not([type=checkbox]) { width:90px; padding:4px 6px; border:1px solid var(--linea); border-radius:4px; background:var(--superficie); color:var(--tinta); }
+.propuesta-caja { max-height:60vh; overflow:auto; }
 .unificar { display:grid; gap:10px; }
 .unificar > label { display:grid; gap:3px; }
 .unificar fieldset { border:1px solid var(--linea); border-radius:6px; }

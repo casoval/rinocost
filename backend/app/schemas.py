@@ -823,6 +823,10 @@ class EditarRecursosIn(BaseModel):
     quitar: bool = False
 
 
+class AprobarPreciosIn(BaseModel):
+    precios: dict[str, str]  # clave del recurso -> precio aprobado en Bs
+
+
 class CronogramaIn(BaseModel):
     fecha_inicio: Optional[date] = None  # None = sin fecha (la mayoría de las propuestas): el plazo se cuenta en días, «Día 1» = inicio de obra
     horas_jornada: float = Field(8, gt=0, le=24)

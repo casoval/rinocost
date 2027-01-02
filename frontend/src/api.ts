@@ -192,6 +192,10 @@ export interface MisAppsOut {
   cambios_restantes: number;
 }
 
+export interface PropuestaPrecio {
+  clave: string; nombre: string; unidad: string; actuales: string[]; faltan: boolean; propuesto: string | null; motivo: string;
+}
+
 export interface CambioRecursos {
   claves: string[]; nombre?: string; unidad?: string; tipo?: string; precio_de?: string; factores?: Record<string, string>; quitar?: boolean;
 }
@@ -610,6 +614,9 @@ export const api = {
     }),
   editarRecursos: (proyectoId: number, cuerpo: CambioRecursos) =>
     pedir<ProyectoOut>(`/proyectos/${proyectoId}/editar-recursos`, J('POST', cuerpo)),
+  proponerPrecios: (proyectoId: number) => pedir<PropuestaPrecio[]>(`/proyectos/${proyectoId}/unificar-recursos/propuesta`),
+  aprobarPrecios: (proyectoId: number, precios: Record<string, string>) =>
+    pedir<ProyectoOut>(`/proyectos/${proyectoId}/unificar-recursos/aprobar`, J('POST', { precios })),
   unificarRecursos: (proyectoId: number) =>
     pedir<ProyectoOut>(`/proyectos/${proyectoId}/unificar-recursos`, { method: 'POST' }),
   opcionesCronograma: (proyectoId: number) => pedir<Record<string, unknown>>(`/proyectos/${proyectoId}/cronograma/opciones`),

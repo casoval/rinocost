@@ -754,7 +754,7 @@ def restablecer_precio_recurso(db: Session, proyecto: Proyecto, clave: str) -> N
     db.commit()
 
 
-def fijar_precio_recurso(db: Session, proyecto: Proyecto, clave: str, texto: Optional[str], moneda: Optional[str] = None) -> None:
+def fijar_precio_recurso(db: Session, proyecto: Proyecto, clave: str, texto: Optional[str], moneda: Optional[str] = None, confirmar: bool = True) -> None:
     """Pone (o quita) el precio de UN recurso en todas las líneas del proyecto que lo usan. Con `moneda` el precio se escribió en esa moneda."""
     precio = _num(texto, _CUATRO, "El precio")
     precio, moneda_origen, monto_origen = monedas_srv.convertir_entrada(db, proyecto, precio, moneda)
@@ -768,7 +768,8 @@ def fijar_precio_recurso(db: Session, proyecto: Proyecto, clave: str, texto: Opt
         _estado_linea(l)
         _dato_de_la_persona(l, "precio")
     _recalcular_apus(db, {l.apu_id for l in lineas})
-    db.commit()
+    if confirmar:
+        db.commit()
 
 
 # ======================================================================================================
@@ -805,7 +806,7 @@ def _canonico_del_catalogo(nombre: str, tipo: str, cat: Sequence[RecursoCat], eq
     return (cat[m.ref.clave], m.clase, m.nota) if m is not None else None
 
 
-def unificar_precios_recursos(db: Session, proyecto: Proyecto, biblioteca_ids: Optional[Sequence[int]] = None) -> dict:
+def unificar_precios_recursos(db: Session, proyecto: Proyecto, biblioteca_ids: Optional[Sequence[int]] = None, confirmar: bool = True) -> dict:
     """Deja UN solo precio por recurso en todo el proyecto. Cada ítem arma su APU por separado y puede emparejar el mismo recurso
     con líneas distintas de la biblioteca («Plomero» → «Especialista plomero» en un ítem, «Especialista» en otro, «Plomero certificado»
     en un tercero): aquí se elige una sola línea y su precio vale para todos.
@@ -896,8 +897,9 @@ def unificar_precios_recursos(db: Session, proyecto: Proyecto, biblioteca_ids: O
                 mensaje=f"«{nombre}»: un solo precio ({precio.normalize():f}); {origen_txt}. Se igualó en los ítems {nums}."))
         else:
             resumen["sin_cambio"] += 1
-    _recalcular_apus(db, afectados)
-    db.commit()
+    if confirmar:  # sin confirmar es una vista previa: quien llama deshace con rollback
+        _recalcular_apus(db, afectados)
+        db.commit()
     return resumen
 
 
