@@ -114,3 +114,4 @@ tr.modulo .modulo-toggle.fijo { cursor:default; padding-left:12px; }
 .lat-panel .lat-check input { margin:2px 0 0; accent-color:var(--obra); }
 .lat-panel .lat-check span { display:grid; }
 .lat-panel .lat-check small { color:var(--lat-tenue); font-size:.82rem; }
+.bi-nuevo { white-space:nowrap; }

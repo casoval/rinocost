@@ -18,7 +18,9 @@
 @media (min-width:801px) { :root[data-menu-pos="arriba"][data-menu-cinta="si"] .barra-archivo { display:none; } }
 
 /* Nada debe ensanchar la página: lo que no cabe se envuelve o se desliza dentro de su propia caja */
-html, body { max-width:100%; overflow-x:hidden; }
+html, body { max-width:100%; }
+html { overflow-x:hidden; }
+body { overflow-x:clip; }  /* «hidden» en los dos convertía al body en contenedor de desplazamiento y el menú fijo se iba con la página */
 img, svg, video, canvas { max-width:100%; }
 .principal, .principal > * { min-width:0; }
 
