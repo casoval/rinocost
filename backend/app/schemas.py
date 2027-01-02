@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_serializer
 
@@ -842,6 +842,10 @@ class CronogramaIn(BaseModel):
     predecesoras: dict[int, list[int]] = {}  # «logica_constructiva»: id del ítem -> ids de sus predecesoras (reemplazan a las propuestas)
     personas: dict[int, int] = {}  # id del ítem -> personas (anula el valor por defecto)
     hitos: dict[int, date] = {}  # id del módulo -> fecha límite
+    # Ajustes escritos en la tabla del cronograma (por id de ítem). Solo afectan al cronograma, no al presupuesto.
+    duraciones: dict[int, Annotated[int, Field(ge=1, le=5000)]] = {}  # días de trabajo fijados
+    inicios: dict[int, date] = {}  # «no empezar antes de»
+    horas_hombre: dict[int, Annotated[float, Field(gt=0, le=10_000_000)]] = {}
     # Plazo máximo de la obra y objetivo de la optimización
     plazo_maximo: Optional[int] = Field(None, ge=1, le=5000)  # días máximos de ejecución; None = sin plazo
     tipo_plazo: Literal["calendario", "habiles"] = "calendario"  # en qué días se cuenta el plazo máximo

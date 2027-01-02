@@ -4,6 +4,7 @@ from decimal import Decimal
 from typing import Optional
 
 from ..cronograma import FASES, Parametros, actividades_del_proyecto
+from ..cronograma.motor import personas_necesarias
 from ..cronograma.optimizador import Costos, Escenario, Optimizador, Plazo, dias_del_plazo, tope_automatico
 from ..db.models import Proyecto
 from ..matching import estimacion as estimacion_mod
@@ -106,6 +107,14 @@ def _detalle_frentes(e: Escenario) -> list[FrenteCronoOut]:
     return out
 
 
+def _ajustada(a, datos: CronogramaIn, horas: Decimal):
+    """Aplica lo que la persona escribió en la tabla para esa actividad."""
+    hh = Decimal(str(datos.horas_hombre[a.id])) if a.id in datos.horas_hombre else a.horas_hombre
+    dias = datos.duraciones.get(a.id)
+    personas = personas_necesarias(hh, dias, horas) if dias else a.personas
+    return replace(a, horas_hombre=hh, duracion_fija=dias, personas=max(1, personas), desde=datos.inicios.get(a.id))
+
+
 def calcular_cronograma(proyecto: Proyecto, datos: CronogramaIn) -> CronogramaOut:
     """Cronograma a partir de la mano de obra de los APU del proyecto (no se guarda: se calcula al pedirlo).
 
@@ -128,6 +137,7 @@ def calcular_cronograma(proyecto: Proyecto, datos: CronogramaIn) -> CronogramaOu
     # Plan del usuario: sus personas, su tope y su secuencia (si la secuencia es la constructiva, con sus predecesoras)
     rendimiento = Decimal(str(datos.rendimiento_pct)) / 100
     actividades, sin = actividades_del_proyecto(proyecto, datos.personas_por_defecto, {} if auto else datos.personas, horas, rendimiento)
+    actividades = [_ajustada(a, datos, horas) for a in actividades]
     semana, feriados = calendario_de(datos)
     params = Parametros(datos.fecha_inicio, horas, datos.trabaja_sabados, feriados, datos.secuencia, datos.frentes, semana)
     opt = Optimizador(

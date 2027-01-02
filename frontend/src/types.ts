@@ -414,6 +414,9 @@ export type TipoCalendario = 'corridos' | 'habiles';
 export type ObjetivoCrono = 'manual' | 'cumplir_plazo' | 'equilibrado' | 'mas_rapido' | 'menor_costo';
 
 export interface CronogramaIn {
+  duraciones?: Record<number, number>;
+  inicios?: Record<number, string>;
+  horas_hombre?: Record<number, number>;
   fecha_inicio: string | null;
   horas_jornada: number;
   personas_por_defecto: number;

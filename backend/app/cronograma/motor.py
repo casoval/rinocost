@@ -45,6 +45,8 @@ class Actividad:
     espera_calendario: int = 0  # días corridos de espera obligatoria al terminar
     duracion_minima: int = 1  # días hábiles (p. ej. una espera de 48 horas obliga a 2)
     nota: str = ""
+    duracion_fija: Optional[int] = None  # días de trabajo puestos por la persona
+    desde: Optional[date] = None  # no empezar antes de esta fecha
     grupo: str = ""  # nombre del módulo: ayuda a deducir la etapa cuando el nombre del ítem no la dice
 
 
@@ -130,6 +132,8 @@ class _Nodo:
 
 
 def duracion_dias(a: Actividad, horas_jornada: Decimal) -> int:
+    if a.duracion_fija:
+        return max(a.duracion_fija, a.duracion_minima)
     personas = Decimal(max(1, a.personas))
     por_trabajo = int((a.horas_hombre / (personas * horas_jornada)).to_integral_value(rounding=ROUND_CEILING))
     return max(1, a.duracion_minima, por_trabajo)
@@ -268,6 +272,9 @@ def calcular(
     ef: dict[str, int] = {}
     for k, n in nodos.items():  # el orden de inserción ya es topológico
         es[k] = max((ef[pk] + lag for pk, lag in n.preds), default=0)
+        desde = n.actividad.desde if n.actividad is not None else None
+        if desde is not None and p.fecha_inicio is not None and desde > p.fecha_inicio:
+            es[k] = max(es[k], cal.habiles_entre(p.fecha_inicio - timedelta(days=1), desde - timedelta(days=1)))
         ef[k] = es[k] + n.dur
     # Con «logica_constructiva» la obra no se entrega hasta que terminen las esperas (curado) que quedan al final.
     cola_fin = p.secuencia == "logica_constructiva"

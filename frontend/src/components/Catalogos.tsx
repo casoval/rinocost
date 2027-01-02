@@ -39,7 +39,7 @@ function Unidades() {
   const hacer = async (accion: () => Promise<unknown>) => {
     try { setError(''); await accion(); limpiar(); await cargar(); } catch (e) { setError(mensajeDe(e)); }
   };
-  const guardar = () => simbolo.trim() && void hacer(() => (editando === null
+  const guardar = () => simbolo.trim() && void hacer(() => (editando === null || editando < 0  // sin registro todavía: al guardar se crea
     ? api.edCrearUnidad({ tipo, simbolo, nombre }) : api.edCambiarUnidad(editando, { tipo, simbolo, nombre })));
 
   return (
@@ -66,7 +66,7 @@ function Unidades() {
               <td>{u.predefinida ? 'De la aplicación' : 'Tuya'}</td>
               <td>{u.usos ? `En uso (${u.usos})` : '—'}</td>
               <td className="num">
-                {!u.predefinida && u.id > 0 && (
+                {!u.predefinida && (
                   <>
                     <button type="button" className="boton chico" onClick={() => { setEditando(u.id); setSimbolo(u.simbolo); setNombre(u.nombre ?? ''); }}>Editar</button>{' '}
                     <button type="button" className="boton chico peligro" disabled={!!u.usos} title={u.usos ? 'Está en uso: no se puede borrar' : undefined} onClick={async () => {

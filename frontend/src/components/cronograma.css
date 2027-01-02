@@ -170,3 +170,13 @@
 .crono-acciones .boton.primario { padding:10px 22px; font-size:1rem; }
 .crono-titulo { margin:8px 0 0; font-size:1.2rem; padding-bottom:6px; border-bottom:2px solid var(--plano, #1D4F91); }
 .crono-leyenda { padding:8px 12px; border-radius:6px; background:var(--papel, #F5F7F8); }
+
+/* Barra compacta y celdas editables */
+.crono-barra-herramientas { align-items: center; }
+.crono-caja { max-height: 70vh; overflow: auto; }
+.crono-tabla { min-width: 1250px; }
+.crono-tabla thead th { position: sticky; top: 0; z-index: 2; background: var(--plano-suave, #E4ECF6); }
+.crono-tabla .c-act { white-space: normal; }
+.crono-celda { width: 100%; box-sizing: border-box; text-align: right; font: inherit; padding: 3px 6px; border: 1px solid var(--linea, #D3DCE1); border-radius: 4px; background: var(--papel, #F5F7F8); color: var(--tinta, #17252E); }
+.crono-celda.fijada, .crono-fijada input { border-color: #d99a1c; background: rgba(217, 154, 28, 0.18); }
+.crono-resumen > div { padding-block: 4px; }
