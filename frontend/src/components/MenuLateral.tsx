@@ -8,7 +8,7 @@ import logoClaro from '../assets/logo-claro.png';
 import logoOscuro from '../assets/logo-oscuro.png';
 import logoModerno from '../assets/logo-alt-oscuro.png';
 
-export type Vista = 'proyectos' | 'nuevo' | 'bibliotecas' | 'modelos' | 'diseno' | 'configuracion' | 'monedas' | 'plan' | 'comunidad' | 'admin' | 'asistente';
+export type Vista = 'proyectos' | 'nuevo' | 'bibliotecas' | 'modelos' | 'diseno' | 'configuracion' | 'monedas' | 'catalogos' | 'plan' | 'comunidad' | 'admin' | 'asistente';
 
 type Dibujo = 'carpeta' | 'libro' | 'calculo' | 'pincel' | 'engranaje' | 'mas' | 'sol' | 'luna' | 'auto' | 'pantalla'
   | 'izquierda' | 'arriba' | 'fijo' | 'iconos' | 'ocultar' | 'ajustes' | 'expandida' | 'simple' | 'cinta' | 'plan' | 'escudo' | 'comunidad' | 'chispa' | 'externo' | 'moneda';
@@ -69,6 +69,7 @@ const SECCIONES: Seccion[] = [
     titulo: 'Ajustes',
     opciones: [
       { id: 'diseno', titulo: 'Diseño de formularios', corto: 'Diseño', ayuda: 'Letras, colores y encabezados', icono: 'pincel' },
+      { id: 'catalogos', titulo: 'Catálogos', ayuda: 'Unidades, categorías y equivalencias', icono: 'libro' },
       { id: 'monedas', titulo: 'Monedas', ayuda: 'Dólares, euros… y cotizaciones', icono: 'moneda' },
       { id: 'configuracion', titulo: 'Configuración', ayuda: 'Datos de tu empresa y logo', icono: 'engranaje' },
     ],
@@ -114,6 +115,7 @@ const PESTANAS: (PestanaCinta & { id: Vista })[] = [
   { id: 'modelos', texto: 'Modelos', icono: 'calculo' },
   { id: 'asistente', texto: 'Asistente', icono: 'chispa' },
   { id: 'diseno', texto: 'Diseño', icono: 'pincel' },
+  { id: 'catalogos', texto: 'Catálogos', icono: 'libro' },
   { id: 'monedas', texto: 'Monedas', icono: 'moneda' },
   { id: 'configuracion', texto: 'Configuración', icono: 'engranaje' },
 ];

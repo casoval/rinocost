@@ -1,0 +1,6 @@
+.catalogos-pestanas, .catalogos-fila { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0; }
+.catalogos-pestanas [aria-selected=true] { background:var(--btn-prim); border-color:var(--btn-prim); color:#fff; }
+.catalogos-fila input, .catalogos-fila select { padding:6px 9px; border:1px solid var(--linea); border-radius:5px; background:var(--superficie); color:var(--tinta); }
+.catalogos table { width:100%; }
+.catalogos-nombre { width:100%; padding:3px 6px; border:1px solid transparent; border-radius:4px; background:transparent; color:inherit; }
+.catalogos-nombre:hover, .catalogos-nombre:focus { border-color:var(--linea); }

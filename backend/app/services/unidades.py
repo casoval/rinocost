@@ -102,6 +102,22 @@ def agregar(db: Session, tipo: str, simbolo: str, nombre: Optional[str] = None) 
     return u
 
 
+def cambiar(db: Session, unidad_id: int, simbolo: str, nombre: Optional[str] = None) -> Unidad:
+    """Corrige una unidad propia. No reescribe los ítems ni recursos que ya la usan."""
+    u = db.get(Unidad, unidad_id)
+    if u is None:
+        raise LookupError("Esa unidad ya no existe.")
+    if u.predefinida:
+        raise ValueError("Las unidades predefinidas no se pueden editar.")
+    simbolo = _validar(u.tipo, simbolo)
+    otra = _buscar(db, u.tipo, simbolo)
+    if otra is not None and otra.id != u.id:
+        raise ValueError(f"La unidad «{simbolo}» ya existe.")
+    u.simbolo, u.clave, u.nombre = simbolo, clave(simbolo), (nombre or "").strip()[:60] or None
+    db.commit()
+    return u
+
+
 def borrar(db: Session, unidad_id: int) -> None:
     u = db.get(Unidad, unidad_id)
     if u is None:

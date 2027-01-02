@@ -31,6 +31,7 @@ const Administracion = lazy(() => import('./components/Administracion').then((m)
 const MiPlan = lazy(() => import('./components/MiPlan').then((m) => ({ default: m.MiPlan })).catch(alFallarCarga));
 const Asistente = lazy(() => import('./components/Asistente').then((m) => ({ default: m.Asistente })).catch(alFallarCarga));
 const VentanaAsistente = lazy(() => import('./components/VentanaAsistente').then((m) => ({ default: m.VentanaAsistente })).catch(alFallarCarga));
+const Catalogos = lazy(() => import('./components/Catalogos').then((m) => ({ default: m.Catalogos })).catch(alFallarCarga));
 const PanelMonedas = lazy(() => import('./components/PanelMonedas').then((m) => ({ default: m.PanelMonedas })).catch(alFallarCarga));
 
 
@@ -365,6 +366,7 @@ export default function App() {
         {vista === 'modelos' && <Modelos modelos={modelos} onCambio={() => void recargarModelos()} />}
         {vista === 'diseno' && <DisenoFormularios proyectos={lista} onIrAConfiguracion={() => cambiarVista('configuracion')} />}
         {vista === 'configuracion' && <Configuracion onIrADiseno={() => cambiarVista('diseno')} />}
+        {vista === 'catalogos' && <Catalogos bibliotecas={bibliotecas} />}
         {vista === 'monedas' && <PanelMonedas />}
         {vista === 'plan' && <MiPlan />}
         {vista === 'asistente' && <Asistente proyectos={lista} />}

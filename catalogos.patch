@@ -1,0 +1,282 @@
+diff --git a/backend/app/api/unidades.py b/backend/app/api/unidades.py
+index dfdbce9..b4cf266 100644
+--- a/backend/app/api/unidades.py
++++ b/backend/app/api/unidades.py
+@@ -29,6 +29,16 @@ def agregar(datos: UnidadIn, db: Session = Depends(get_db)):
+         raise HTTPException(status_code=422, detail=str(e)) from e
+ 
+ 
++@router.patch("/{unidad_id}", response_model=UnidadOut)
++def cambiar(unidad_id: int, datos: UnidadIn, db: Session = Depends(get_db)):
++    try:
++        return _out(srv.cambiar(db, unidad_id, datos.simbolo, datos.nombre))
++    except LookupError as e:
++        raise HTTPException(status_code=404, detail=str(e)) from e
++    except ValueError as e:
++        raise HTTPException(status_code=422, detail=str(e)) from e
++
++
+ @router.delete("/{unidad_id}", status_code=204)
+ def borrar(unidad_id: int, db: Session = Depends(get_db)):
+     try:
+diff --git a/backend/app/services/unidades.py b/backend/app/services/unidades.py
+index bd1d634..0d5a9c4 100644
+--- a/backend/app/services/unidades.py
++++ b/backend/app/services/unidades.py
+@@ -102,6 +102,22 @@ def agregar(db: Session, tipo: str, simbolo: str, nombre: Optional[str] = None)
+     return u
+ 
+ 
++def cambiar(db: Session, unidad_id: int, simbolo: str, nombre: Optional[str] = None) -> Unidad:
++    """Corrige una unidad propia. No reescribe los ítems ni recursos que ya la usan."""
++    u = db.get(Unidad, unidad_id)
++    if u is None:
++        raise LookupError("Esa unidad ya no existe.")
++    if u.predefinida:
++        raise ValueError("Las unidades predefinidas no se pueden editar.")
++    simbolo = _validar(u.tipo, simbolo)
++    otra = _buscar(db, u.tipo, simbolo)
++    if otra is not None and otra.id != u.id:
++        raise ValueError(f"La unidad «{simbolo}» ya existe.")
++    u.simbolo, u.clave, u.nombre = simbolo, clave(simbolo), (nombre or "").strip()[:60] or None
++    db.commit()
++    return u
++
++
+ def borrar(db: Session, unidad_id: int) -> None:
+     u = db.get(Unidad, unidad_id)
+     if u is None:
+diff --git a/backend/tests/test_unidades_editar.py b/backend/tests/test_unidades_editar.py
+new file mode 100644
+index 0000000..4600dfa
+--- /dev/null
++++ b/backend/tests/test_unidades_editar.py
+@@ -0,0 +1,10 @@
++from tests.test_editor_biblioteca_db import Base_
++
++
++class TestEditarUnidad(Base_):
++    def test_editar_la_propia_y_no_la_predefinida(self):
++        u = self.c.post("/unidades", json={"tipo": "material", "simbolo": "rolo"}).json()
++        r = self.c.patch(f"/unidades/{u['id']}", json={"tipo": "material", "simbolo": "rolo grande", "nombre": "Rollo"})
++        self.assertEqual((r.status_code, r.json()["simbolo"]), (200, "rolo grande"))
++        fija = next(x for x in self.c.get("/unidades").json() if x["predefinida"])
++        self.assertEqual(self.c.patch(f"/unidades/{fija['id']}", json={"tipo": fija["tipo"], "simbolo": "zz"}).status_code, 422)
+diff --git a/frontend/src/App.tsx b/frontend/src/App.tsx
+index 1fdd691..4be2890 100644
+--- a/frontend/src/App.tsx
++++ b/frontend/src/App.tsx
+@@ -31,6 +31,7 @@ const Administracion = lazy(() => import('./components/Administracion').then((m)
+ const MiPlan = lazy(() => import('./components/MiPlan').then((m) => ({ default: m.MiPlan })).catch(alFallarCarga));
+ const Asistente = lazy(() => import('./components/Asistente').then((m) => ({ default: m.Asistente })).catch(alFallarCarga));
+ const VentanaAsistente = lazy(() => import('./components/VentanaAsistente').then((m) => ({ default: m.VentanaAsistente })).catch(alFallarCarga));
++const Catalogos = lazy(() => import('./components/Catalogos').then((m) => ({ default: m.Catalogos })).catch(alFallarCarga));
+ const PanelMonedas = lazy(() => import('./components/PanelMonedas').then((m) => ({ default: m.PanelMonedas })).catch(alFallarCarga));
+ 
+ 
+@@ -365,6 +366,7 @@ export default function App() {
+         {vista === 'modelos' && <Modelos modelos={modelos} onCambio={() => void recargarModelos()} />}
+         {vista === 'diseno' && <DisenoFormularios proyectos={lista} onIrAConfiguracion={() => cambiarVista('configuracion')} />}
+         {vista === 'configuracion' && <Configuracion onIrADiseno={() => cambiarVista('diseno')} />}
++        {vista === 'catalogos' && <Catalogos bibliotecas={bibliotecas} />}
+         {vista === 'monedas' && <PanelMonedas />}
+         {vista === 'plan' && <MiPlan />}
+         {vista === 'asistente' && <Asistente proyectos={lista} />}
+diff --git a/frontend/src/api.ts b/frontend/src/api.ts
+index 21f7f26..992eb51 100644
+--- a/frontend/src/api.ts
++++ b/frontend/src/api.ts
+@@ -374,6 +374,9 @@ export const api = {
+   borrarEquivalencia: (id: number) => pedir<void>(`/equivalencias-recursos/${id}`, J('DELETE')),
+   // --- editor de bibliotecas
+   edUnidades: () => pedir<UnidadOut[]>('/unidades'),
++  edCrearUnidad: (u: { tipo: string; simbolo: string; nombre: string }) => pedir<UnidadOut>('/unidades', J('POST', u)),
++  edCambiarUnidad: (id: number, u: { tipo: string; simbolo: string; nombre: string }) => pedir<UnidadOut>(`/unidades/${id}`, J('PATCH', u)),
++  edBorrarUnidad: (id: number) => pedir<void>(`/unidades/${id}`, { method: 'DELETE' }),
+   edCrearBiblioteca: (nombre: string) => pedir<BibliotecaOut>('/bibliotecas', J('POST', { nombre })),
+   edRenombrarBiblioteca: (id: number, nombre: string) => pedir<BibliotecaOut>(`/bibliotecas/${id}`, J('PATCH', { nombre })),
+   edPrioridadBiblioteca: (id: number, prioridad: number) => pedir<BibliotecaOut>(`/bibliotecas/${id}`, J('PATCH', { prioridad })),
+diff --git a/frontend/src/components/Catalogos.tsx b/frontend/src/components/Catalogos.tsx
+new file mode 100644
+index 0000000..ed76bb8
+--- /dev/null
++++ b/frontend/src/components/Catalogos.tsx
+@@ -0,0 +1,137 @@
++import { useEffect, useState } from 'react';
++import { api, mensajeDe } from '../api';
++import type { BibliotecaOut, GrupoOut, UnidadOut } from '../types';
++import { confirmar } from '../avisos';
++import { EquivalenciasRecursos } from './EquivalenciasRecursos';
++import './catalogos.css';
++
++const TIPOS: Record<string, string> = { item: 'Ítems', material: 'Materiales', mano_obra: 'Mano de obra', equipo: 'Equipo' };
++const SECCIONES = { unidades: 'Unidades', categorias: 'Categorías', equivalencias: 'Equivalencias' } as const;
++
++export function Catalogos({ bibliotecas }: { bibliotecas: BibliotecaOut[] }) {
++  const [seccion, setSeccion] = useState<keyof typeof SECCIONES>('unidades');
++  return (
++    <section className="catalogos">
++      <h2>Catálogos</h2>
++      <div className="catalogos-pestanas" role="tablist">
++        {(Object.keys(SECCIONES) as (keyof typeof SECCIONES)[]).map((id) => (
++          <button key={id} type="button" role="tab" aria-selected={seccion === id} className="boton" onClick={() => setSeccion(id)}>{SECCIONES[id]}</button>
++        ))}
++      </div>
++      {seccion === 'unidades' && <Unidades />}
++      {seccion === 'categorias' && <Categorias bibliotecas={bibliotecas} />}
++      {seccion === 'equivalencias' && <EquivalenciasRecursos />}
++    </section>
++  );
++}
++
++function Unidades() {
++  const [lista, setLista] = useState<UnidadOut[]>([]);
++  const [tipo, setTipo] = useState('material');
++  const [editando, setEditando] = useState<number | null>(null);
++  const [simbolo, setSimbolo] = useState('');
++  const [nombre, setNombre] = useState('');
++  const [error, setError] = useState('');
++  const cargar = () => api.edUnidades().then(setLista).catch((e) => setError(mensajeDe(e)));
++  useEffect(() => { void cargar(); }, []);
++
++  const limpiar = () => { setEditando(null); setSimbolo(''); setNombre(''); };
++  const hacer = async (accion: () => Promise<unknown>) => {
++    try { setError(''); await accion(); limpiar(); await cargar(); } catch (e) { setError(mensajeDe(e)); }
++  };
++  const guardar = () => simbolo.trim() && void hacer(() => (editando === null
++    ? api.edCrearUnidad({ tipo, simbolo, nombre }) : api.edCambiarUnidad(editando, { tipo, simbolo, nombre })));
++
++  return (
++    <div className="panel">
++      <div className="catalogos-fila">
++        <select value={tipo} aria-label="Tipo" onChange={(e) => { setTipo(e.target.value); limpiar(); }}>
++          {Object.entries(TIPOS).map(([id, t]) => <option key={id} value={id}>{t}</option>)}
++        </select>
++        <input value={simbolo} onChange={(e) => setSimbolo(e.target.value)} placeholder="Símbolo (m2)" aria-label="Símbolo" maxLength={20} />
++        <input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Descripción" aria-label="Descripción" maxLength={60} />
++        <button type="button" className="boton primario" disabled={!simbolo.trim()} onClick={guardar}>{editando === null ? 'Agregar unidad' : 'Guardar cambios'}</button>
++        {editando !== null && <button type="button" className="boton" onClick={limpiar}>Cancelar</button>}
++      </div>
++      {error && <p className="mensaje error" role="alert">{error}</p>}
++      <p className="tenue">Las de la aplicación son fijas. Las tuyas se pueden editar o borrar; los ítems y recursos que ya las usan conservan su texto.</p>
++      <table className="tabla-apu">
++        <thead><tr><th>Símbolo</th><th>Descripción</th><th>Origen</th><th /></tr></thead>
++        <tbody>
++          {lista.filter((u) => u.tipo === tipo).map((u) => (
++            <tr key={u.id}>
++              <td>{u.simbolo}</td>
++              <td>{u.nombre ?? ''}</td>
++              <td>{u.predefinida ? 'De la aplicación' : 'Tuya'}</td>
++              <td className="num">
++                {!u.predefinida && (
++                  <>
++                    <button type="button" className="boton chico" onClick={() => { setEditando(u.id); setSimbolo(u.simbolo); setNombre(u.nombre ?? ''); }}>Editar</button>{' '}
++                    <button type="button" className="boton chico peligro" onClick={async () => {
++                      if (await confirmar(`¿Borrar la unidad «${u.simbolo}» del catálogo?`)) await hacer(() => api.edBorrarUnidad(u.id));
++                    }}>Borrar</button>
++                  </>
++                )}
++              </td>
++            </tr>
++          ))}
++        </tbody>
++      </table>
++    </div>
++  );
++}
++
++function Categorias({ bibliotecas }: { bibliotecas: BibliotecaOut[] }) {
++  const [bid, setBid] = useState<number | null>(bibliotecas[0]?.id ?? null);
++  const [grupos, setGrupos] = useState<GrupoOut[]>([]);
++  const [nuevo, setNuevo] = useState('');
++  const [error, setError] = useState('');
++  const actual = bid ?? bibliotecas[0]?.id ?? null;
++  const cargar = async () => { if (actual !== null) setGrupos(await api.edGrupos(actual)); };
++  useEffect(() => { setGrupos([]); cargar().catch((e) => setError(mensajeDe(e))); }, [actual]);
++  const hacer = async (accion: () => Promise<unknown>) => {
++    try { setError(''); await accion(); await cargar(); } catch (e) { setError(mensajeDe(e)); await cargar().catch(() => {}); }
++  };
++  if (actual === null) return <p className="tenue">Las categorías pertenecen a una biblioteca. Crea una en «Bibliotecas».</p>;
++
++  const filas = (padre: number | null, nivel: number): { g: GrupoOut; nivel: number }[] =>
++    grupos.filter((g) => g.padre_id === padre).flatMap((g) => [{ g, nivel }, ...filas(g.id, nivel + 1)]);
++
++  return (
++    <div className="panel">
++      <div className="catalogos-fila">
++        <select value={actual} aria-label="Biblioteca" onChange={(e) => setBid(Number(e.target.value))}>
++          {bibliotecas.map((b) => <option key={b.id} value={b.id}>{b.nombre}</option>)}
++        </select>
++        <input value={nuevo} onChange={(e) => setNuevo(e.target.value)} placeholder="Nueva categoría" aria-label="Nueva categoría" />
++        <button type="button" className="boton primario" disabled={!nuevo.trim()}
++                onClick={() => void hacer(async () => { await api.edCrearGrupo(actual, nuevo.trim(), null); setNuevo(''); })}>Agregar categoría</button>
++      </div>
++      {error && <p className="mensaje error" role="alert">{error}</p>}
++      {grupos.length === 0 && <p className="tenue">Esta biblioteca no tiene categorías.</p>}
++      <table className="tabla-apu">
++        <tbody>
++          {filas(null, 0).map(({ g, nivel }) => (
++            <tr key={g.id}>
++              <td style={{ paddingLeft: 8 + nivel * 20 }}>
++                <input key={g.nombre} className="catalogos-nombre" defaultValue={g.nombre} aria-label={`Nombre de ${g.nombre}`}
++                       onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
++                       onBlur={(e) => {
++                         const v = e.currentTarget.value.trim();
++                         if (v && v !== g.nombre) void hacer(() => api.edCambiarGrupo(g.id, { nombre: v }));
++                         else e.currentTarget.value = g.nombre;
++                       }} />
++              </td>
++              <td>{g.items} {g.items === 1 ? 'ítem' : 'ítems'}</td>
++              <td className="num">
++                <button type="button" className="boton chico peligro" onClick={async () => {
++                  if (await confirmar(`¿Borrar la categoría «${g.nombre}»? Los ítems no se borran.`)) await hacer(() => api.edBorrarGrupo(g.id));
++                }}>Borrar</button>
++              </td>
++            </tr>
++          ))}
++        </tbody>
++      </table>
++    </div>
++  );
++}
+diff --git a/frontend/src/components/MenuLateral.tsx b/frontend/src/components/MenuLateral.tsx
+index 3f17a02..15d178d 100644
+--- a/frontend/src/components/MenuLateral.tsx
++++ b/frontend/src/components/MenuLateral.tsx
+@@ -8,7 +8,7 @@ import logoClaro from '../assets/logo-claro.png';
+ import logoOscuro from '../assets/logo-oscuro.png';
+ import logoModerno from '../assets/logo-alt-oscuro.png';
+ 
+-export type Vista = 'proyectos' | 'nuevo' | 'bibliotecas' | 'modelos' | 'diseno' | 'configuracion' | 'monedas' | 'plan' | 'comunidad' | 'admin' | 'asistente';
++export type Vista = 'proyectos' | 'nuevo' | 'bibliotecas' | 'modelos' | 'diseno' | 'configuracion' | 'monedas' | 'catalogos' | 'plan' | 'comunidad' | 'admin' | 'asistente';
+ 
+ type Dibujo = 'carpeta' | 'libro' | 'calculo' | 'pincel' | 'engranaje' | 'mas' | 'sol' | 'luna' | 'auto' | 'pantalla'
+   | 'izquierda' | 'arriba' | 'fijo' | 'iconos' | 'ocultar' | 'ajustes' | 'expandida' | 'simple' | 'cinta' | 'plan' | 'escudo' | 'comunidad' | 'chispa' | 'externo' | 'moneda';
+@@ -69,6 +69,7 @@ const SECCIONES: Seccion[] = [
+     titulo: 'Ajustes',
+     opciones: [
+       { id: 'diseno', titulo: 'Diseño de formularios', corto: 'Diseño', ayuda: 'Letras, colores y encabezados', icono: 'pincel' },
++      { id: 'catalogos', titulo: 'Catálogos', ayuda: 'Unidades, categorías y equivalencias', icono: 'libro' },
+       { id: 'monedas', titulo: 'Monedas', ayuda: 'Dólares, euros… y cotizaciones', icono: 'moneda' },
+       { id: 'configuracion', titulo: 'Configuración', ayuda: 'Datos de tu empresa y logo', icono: 'engranaje' },
+     ],
+@@ -114,6 +115,7 @@ const PESTANAS: (PestanaCinta & { id: Vista })[] = [
+   { id: 'modelos', texto: 'Modelos', icono: 'calculo' },
+   { id: 'asistente', texto: 'Asistente', icono: 'chispa' },
+   { id: 'diseno', texto: 'Diseño', icono: 'pincel' },
++  { id: 'catalogos', texto: 'Catálogos', icono: 'libro' },
+   { id: 'monedas', texto: 'Monedas', icono: 'moneda' },
+   { id: 'configuracion', texto: 'Configuración', icono: 'engranaje' },
+ ];
+diff --git a/frontend/src/components/catalogos.css b/frontend/src/components/catalogos.css
+new file mode 100644
+index 0000000..b6ac050
+--- /dev/null
++++ b/frontend/src/components/catalogos.css
+@@ -0,0 +1,6 @@
++.catalogos-pestanas, .catalogos-fila { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0; }
++.catalogos-pestanas [aria-selected=true] { background:var(--btn-prim); border-color:var(--btn-prim); color:#fff; }
++.catalogos-fila input, .catalogos-fila select { padding:6px 9px; border:1px solid var(--linea); border-radius:5px; background:var(--superficie); color:var(--tinta); }
++.catalogos table { width:100%; }
++.catalogos-nombre { width:100%; padding:3px 6px; border:1px solid transparent; border-radius:4px; background:transparent; color:inherit; }
++.catalogos-nombre:hover, .catalogos-nombre:focus { border-color:var(--linea); }

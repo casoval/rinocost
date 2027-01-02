@@ -374,6 +374,9 @@ export const api = {
   borrarEquivalencia: (id: number) => pedir<void>(`/equivalencias-recursos/${id}`, J('DELETE')),
   // --- editor de bibliotecas
   edUnidades: () => pedir<UnidadOut[]>('/unidades'),
+  edCrearUnidad: (u: { tipo: string; simbolo: string; nombre: string }) => pedir<UnidadOut>('/unidades', J('POST', u)),
+  edCambiarUnidad: (id: number, u: { tipo: string; simbolo: string; nombre: string }) => pedir<UnidadOut>(`/unidades/${id}`, J('PATCH', u)),
+  edBorrarUnidad: (id: number) => pedir<void>(`/unidades/${id}`, { method: 'DELETE' }),
   edCrearBiblioteca: (nombre: string) => pedir<BibliotecaOut>('/bibliotecas', J('POST', { nombre })),
   edRenombrarBiblioteca: (id: number, nombre: string) => pedir<BibliotecaOut>(`/bibliotecas/${id}`, J('PATCH', { nombre })),
   edPrioridadBiblioteca: (id: number, prioridad: number) => pedir<BibliotecaOut>(`/bibliotecas/${id}`, J('PATCH', { prioridad })),

@@ -29,6 +29,16 @@ def agregar(datos: UnidadIn, db: Session = Depends(get_db)):
         raise HTTPException(status_code=422, detail=str(e)) from e
 
 
+@router.patch("/{unidad_id}", response_model=UnidadOut)
+def cambiar(unidad_id: int, datos: UnidadIn, db: Session = Depends(get_db)):
+    try:
+        return _out(srv.cambiar(db, unidad_id, datos.simbolo, datos.nombre))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+
 @router.delete("/{unidad_id}", status_code=204)
 def borrar(unidad_id: int, db: Session = Depends(get_db)):
     try:
