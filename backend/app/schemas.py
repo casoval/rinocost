@@ -813,6 +813,16 @@ class PrecioRecursoIn(BaseModel):
     moneda: Optional[str] = None  # moneda en la que se escribió el precio (vacío = bolivianos)
 
 
+class EditarRecursosIn(BaseModel):
+    claves: list[str]
+    nombre: Optional[str] = None
+    unidad: Optional[str] = None
+    tipo: Optional[str] = None
+    precio_de: Optional[str] = None  # clave del recurso cuyo precio queda para todos
+    factores: dict[str, str] = {}  # clave -> unidades nuevas por cada unidad anterior
+    quitar: bool = False
+
+
 class CronogramaIn(BaseModel):
     fecha_inicio: Optional[date] = None  # None = sin fecha (la mayoría de las propuestas): el plazo se cuenta en días, «Día 1» = inicio de obra
     horas_jornada: float = Field(8, gt=0, le=24)

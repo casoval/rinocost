@@ -192,6 +192,10 @@ export interface MisAppsOut {
   cambios_restantes: number;
 }
 
+export interface CambioRecursos {
+  claves: string[]; nombre?: string; unidad?: string; tipo?: string; precio_de?: string; factores?: Record<string, string>; quitar?: boolean;
+}
+
 export const api = {
   misApps: () => pedir<MisAppsOut>('/auth/apps'),
   elegirApp: (app: string) => pedir<MisAppsOut>('/auth/apps/gratuita', J('PUT', { app })),
@@ -604,6 +608,8 @@ export const api = {
     pedir<ProyectoOut>(`/proyectos/${proyectoId}/precio-recurso/restablecer`, {
       method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ clave }),
     }),
+  editarRecursos: (proyectoId: number, cuerpo: CambioRecursos) =>
+    pedir<ProyectoOut>(`/proyectos/${proyectoId}/editar-recursos`, J('POST', cuerpo)),
   unificarRecursos: (proyectoId: number) =>
     pedir<ProyectoOut>(`/proyectos/${proyectoId}/unificar-recursos`, { method: 'POST' }),
   opcionesCronograma: (proyectoId: number) => pedir<Record<string, unknown>>(`/proyectos/${proyectoId}/cronograma/opciones`),

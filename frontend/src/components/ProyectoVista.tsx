@@ -41,6 +41,7 @@ import { TraerDeBiblioteca } from './TraerDeBiblioteca';
 import './nuevo.css';
 import { CeldaEditable } from './CeldaEditable';
 import { MAS_FILAS, useTandas } from './useTandas';
+import { TablaRecursos } from './TablaRecursos';
 import { ConfigNumeracion } from './ConfigNumeracion';
 import { LlevarABiblioteca } from './LlevarABiblioteca';
 import { ChipSemaforo, ResumenConfianza } from './Semaforo';
@@ -49,7 +50,6 @@ import { useVistaModulos } from '../vistaModulos';
 import { useBarraInferior } from '../barraInferior';
 import { confirmar } from '../avisos';
 
-const TITULO_GRUPO = { material: 'Materiales', mano_obra: 'Mano de obra', equipo: 'Equipo' } as const;
 /** El número de una celda propia (llega como texto); un error o un Sí/No no tienen monto. */
 const textoDe = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 const formatoNum = new Intl.NumberFormat('es-BO', { maximumFractionDigits: 4 });
@@ -1198,31 +1198,11 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
               {!esPlantilla && <><HacerConIa proyecto={proyecto} onActualizar={onActualizar} tarea="materiales" tareas={['materiales']} />{' '}</>}
               <span className="tenue">Un mismo recurso (p. ej. «Plomero») toma una sola línea de tu biblioteca, la de nombre más completo, y su precio vale en todos los ítems. Lo que escribiste tú no se cambia.</span>
             </p>
-            {(['material', 'mano_obra', 'equipo'] as const).map((tipo) => {
-              const grupo = proyecto.recursos.filter((r) => r.tipo === tipo);
-              if (grupo.length === 0) return null;
-              return (
-                <div key={tipo} className="grupo-recursos">
-                  <h4>{TITULO_GRUPO[tipo]} <span className="tenue">({grupo.length})</span></h4>
-                  <div className="tabla-caja">
-                    <table className="tabla-apu">
-                      <thead>
-                        <tr><th>Recurso</th><th>Unidad</th><th>Usado en</th><th className="num">Precio ({simbolo()})</th></tr>
-                      </thead>
-                      <tbody>
-                        {grupo.map((r) => {
-                          const abierto = recursosAbiertos.has(r.clave);
-                          return (
-                            <Fragment key={r.clave}>
-                              <tr className={r.estado === 'completo' ? '' : 'pendiente'}>
-                                <td>{r.nombre}</td>
-                                <td>{r.unidad || '—'}</td>
-                                <td>
-                                  <button type="button" className="enlace" aria-expanded={abierto} onClick={() => alternarRecurso(r.clave)}>
-                                    {abierto ? '▾' : '▸'} {r.usos} {r.usos === 1 ? 'ítem' : 'ítems'}
-                                  </button>
-                                </td>
-                                <td className="num" title={origenPrecioRecurso(r)}>
+            <TablaRecursos recursos={proyecto.recursos} abiertos={recursosAbiertos} onAlternar={alternarRecurso} ocupado={ocupado}
+              tituloPrecio={`Precio (${simbolo()})`} tituloDePrecio={origenPrecioRecurso}
+              onCambiar={async (c) => { let bien = false; await ejecutar(async () => { onActualizar(await api.editarRecursos(proyecto.id, c)); bien = true; }); return bien; }}
+              precio={(r) => (
+                <>
                                   <CeldaPrecio valor={r.precio} grupo="recurso" ancho={104} etiqueta={`Precio de ${r.nombre}`} convertir soloLectura={!!referencia}
                                                onGuardar={(v) => fijarPrecioRecurso(r.clave, v)}
                                                valorBase={r.precio_base}
@@ -1231,9 +1211,10 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                                                  : undefined}
                                                onRestablecer={r.precio_restablecible ? () => restablecerPrecioRecurso(r.clave) : undefined} />
                                   {r.estado === 'varios' && <div className="tenue">precios distintos o incompletos</div>}
-                                </td>
-                              </tr>
-                              {abierto && (
+                </>
+              )}
+              detalle={(r) => (
+                              
                                 <tr className="uso-fila">
                                   <td colSpan={4}>
                                     <table className="tabla-apu uso-tabla">
@@ -1257,16 +1238,8 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
                                     </table>
                                   </td>
                                 </tr>
-                              )}
-                            </Fragment>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              );
-            })}
+                              
+              )} />
           </section>
         )
       )}

@@ -15,7 +15,7 @@ from ..schemas import (
     CambioItemOut, CambioLineasOut,
     ApuLibreOut, ItemMoverIn, MoverIn, ProyectoDuplicarIn, ItemEditIn, ItemNuevoIn, ItemsDeBibliotecaIn, ModuloEditIn, ModuloIn, ProyectoDatosIn, ProyectoNuevoIn,
     ColumnaEditIn, ColumnaMoverIn, ColumnaNuevaIn, ExtrasIn, FormulaAyudaOut, FormulaProbarIn, FormulaProbarOut, PegarExtrasIn, PegarItemsIn,
-    AjusteAplicadoOut, AjusteIn, AjusteOut, PlanPdfOut, AgregarDesdeApuIn, AgregarOut, CompletarOut, OmitirIn, PreguntasOut, RespuestaIn, RespuestaOut, AgregarRecursoIn, ApuBusquedaOut, CandidatoOut, RecursoBusquedaOut, CronogramaIn, CronogramaOut, CronogramaPdfIn, ExportarIn, LineaEditIn, LineaNuevaIn, LineaRestablecerIn, PrecioIn, PrecioRecursoIn, ProyectoOut, CodigoSicoesIn, NumeracionIn, LlevarABibliotecaIn, ProyectoResumen, VincularAutoIn,
+    AjusteAplicadoOut, AjusteIn, AjusteOut, PlanPdfOut, AgregarDesdeApuIn, AgregarOut, CompletarOut, OmitirIn, PreguntasOut, RespuestaIn, RespuestaOut, AgregarRecursoIn, ApuBusquedaOut, CandidatoOut, RecursoBusquedaOut, CronogramaIn, CronogramaOut, CronogramaPdfIn, ExportarIn, LineaEditIn, LineaNuevaIn, LineaRestablecerIn, PrecioIn, EditarRecursosIn, PrecioRecursoIn, ProyectoOut, CodigoSicoesIn, NumeracionIn, LlevarABibliotecaIn, ProyectoResumen, VincularAutoIn,
     VincularAutoOut, VincularIn, VistaColumnaOut, VistaColumnasIn, VistaColumnasOut,
 )
 from ..exportadores.excel import exportar_xlsx
@@ -621,6 +621,14 @@ def restablecer_precio_recurso(proyecto_id: int, datos: PrecioRecursoIn, db: Ses
     """Flecha circular de la lista de precios: el recurso vuelve a su precio por defecto en todas las líneas que lo cambiaron."""
     proyecto = _o_404(db, proyecto_id)
     _convertir_errores(lambda: apu_srv.restablecer_precio_recurso(db, proyecto, datos.clave))
+    return _proyecto_actualizado(db, proyecto_id)
+
+
+@router.post("/{proyecto_id}/editar-recursos", response_model=ProyectoOut)
+def editar_recursos(proyecto_id: int, datos: EditarRecursosIn, db: Session = Depends(get_db)):
+    """Lista de recursos: renombrar, cambiar unidad o tipo, unificar los elegidos o quitarlos de todos los APU."""
+    proyecto = _o_404(db, proyecto_id)
+    _convertir_errores(lambda: recursos_srv.editar(db, proyecto, **datos.model_dump()))
     return _proyecto_actualizado(db, proyecto_id)
 
 
