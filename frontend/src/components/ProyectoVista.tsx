@@ -1,6 +1,6 @@
 import './plantillas.css';
 import { DocumentosLicitacion, SIN_SELECCION, type Seleccion } from './DocumentosLicitacion';
-import { useCinta, type GrupoCinta, type IconoCinta } from '../cintaContexto';
+import { IconoC, useCinta, type GrupoCinta, type IconoCinta } from '../cintaContexto';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode, useLayoutEffect } from 'react';
 import { type CambioItem, type CambioLineas, api, mensajeDe } from '../api';
 import type { BibliotecaOut, ColumnaOut, ModoRecursos, ProyectoDatos, ProyectoOut, ModeloCostos, RecursoProyectoOut, ValorExtra, VistaColumna } from '../types';
@@ -742,6 +742,7 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
         {PESTANAS.map((t) => (
           <button key={t.id} type="button" role="tab" aria-selected={pestana === t.id}
                   className={pestana === t.id ? 'pestana activa' : 'pestana'} onClick={() => setPestana(t.id)}>
+            <IconoC forma={ICONO_PESTANA[t.id]} tam={16} />
             {t.titulo}
             {t.insignia !== undefined && <span className={t.id === 'avisos' && hayError ? 'insignia error' : 'insignia'}>{t.insignia}</span>}
           </button>
@@ -758,24 +759,31 @@ export function ProyectoVista({ proyecto, bibliotecas, modelos, onModelosCambiar
           )}
           {verResumen && <p className="tenue nota">Escribe el precio unitario directo en la columna «Precio unitario»; con APU se calcula solo.</p>}
           <div className="barra barra-tabla">
-            <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
-                   placeholder="Buscar por número o descripción" aria-label="Buscar ítems" />
-            <button type="button" className="boton" onClick={() => setNumerando(true)}>Numeración…</button>
-            {proyecto.estructura_fija && (
-              <button type="button" className="boton" disabled={ocupado} onClick={() => void liberarEstructura()}
-                      title="Permite mover, renumerar y quitar los ítems que vienen del documento">🔒 Editar estructura</button>
-            )}
+            <label className="buscador-items">
+              <IconoC forma="buscar" tam={16} />
+              <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
+                     placeholder="Buscar por número o descripción" aria-label="Buscar ítems" />
+            </label>
+            <div className="grupo-barra" role="group" aria-label="Estructura">
+              <button type="button" className="boton" onClick={() => setNumerando(true)}><IconoC forma="numeracion" tam={16} />Numeración…</button>
+              {proyecto.estructura_fija && (
+                <button type="button" className="boton" disabled={ocupado} onClick={() => void liberarEstructura()}
+                        title="Permite mover, renumerar y quitar los ítems que vienen del documento"><IconoC forma="candado" tam={16} />Editar estructura</button>
+              )}
+              {bibliotecas.length > 0 && <button type="button" className="boton" onClick={() => setLlevando(true)}><IconoC forma="libro" tam={16} />Guardar en biblioteca…</button>}
+            </div>
+            <div className="grupo-barra" role="group" aria-label="Detalles de los ítems">
+              <button type="button" className="boton" onClick={expandirDetalles} title={`Abre el APU de los ítems que están en pantalla (hasta ${MAX_DETALLES})`}>
+                <IconoC forma="desplegar" tam={16} />Expandir detalles
+              </button>
+              <button type="button" className="boton" disabled={abiertos.size === 0} onClick={() => setAbiertos(new Set())} title="Cierra el APU de todos los ítems; los módulos quedan como están">
+                <IconoC forma="plegar" tam={16} />Contraer detalles{abiertos.size > 0 ? ` (${abiertos.size})` : ''}
+              </button>
+            </div>
             {numerando && <ConfigNumeracion proyecto={proyecto} onCerrar={() => setNumerando(false)}
                                             onGuardar={(c) => { setNumerando(false); void mover(() => api.numeracion(proyecto.id, c)); }} />}
-            {bibliotecas.length > 0 && <button type="button" className="boton" onClick={() => setLlevando(true)}>Guardar en biblioteca…</button>}
             {llevando && <LlevarABiblioteca proyecto={proyecto} bibliotecas={bibliotecas} onCerrar={() => setLlevando(false)}
                                            onGuardado={() => void api.obtener(proyecto.id).then(onActualizar)} />}
-            <button type="button" className="boton" onClick={expandirDetalles} title={`Abre el APU de los ítems que están en pantalla (hasta ${MAX_DETALLES})`}>
-              Expandir detalles
-            </button>
-            <button type="button" className="boton" disabled={abiertos.size === 0} onClick={() => setAbiertos(new Set())} title="Cierra el APU de todos los ítems; los módulos quedan como están">
-              Contraer detalles{abiertos.size > 0 ? ` (${abiertos.size})` : ''}
-            </button>
           <div className="barra-columnas">
             {vistaActiva && (
               <p className="aviso-vista" role="status">

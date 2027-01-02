@@ -1,0 +1,29 @@
+/* Pestañas del proyecto y barra de herramientas del presupuesto. Se carga al final. */
+
+/* Pestañas tipo carpeta: todas tienen cuerpo y la elegida va rellena. */
+:root .principal .pestanas-proyecto { gap:4px; align-items:flex-end; border-bottom:3px solid var(--btn-prim); box-shadow:none; margin:8px 0 10px; }
+:root .principal .pestanas-proyecto .pestana {
+  display:inline-flex; align-items:center; gap:7px; margin:0; padding:8px 14px;
+  background:var(--superficie); color:var(--tinta-2); font-weight:600;
+  border:1px solid var(--linea); border-bottom:0; border-radius:8px 8px 0 0;
+}
+:root .principal .pestanas-proyecto .pestana:hover { background:var(--plano-suave); color:var(--tinta); }
+:root .principal .pestanas-proyecto .pestana.activa { background:var(--btn-prim); border-color:var(--btn-prim); color:#fff; font-weight:700; padding-block:10px 9px; }
+:root .principal .pestanas-proyecto .pestana:focus-visible { outline:2px solid var(--plano); outline-offset:2px; }
+.pestanas-proyecto .insignia { margin-left:0; }
+
+/* Barra: buscador | estructura | detalles ........ columnas */
+:root .principal .barra.barra-tabla { gap:8px; align-items:center; padding:8px; margin-bottom:8px; background:var(--superficie); border:1px solid var(--linea); border-radius:8px; }
+.buscador-items { display:flex; align-items:center; gap:7px; flex:1 1 230px; max-width:340px; padding:0 10px; min-height:36px; background:var(--papel); color:var(--tinta-2); border:1px solid var(--linea); border-radius:6px; }
+.buscador-items:focus-within { border-color:var(--plano); box-shadow:0 0 0 2px var(--plano-suave); }
+:root .principal .barra-tabla .buscador-items input { flex:1; min-width:0; max-width:none; border:0; outline:0; padding:0; background:transparent; color:var(--tinta); }
+.grupo-barra { display:flex; flex-wrap:wrap; gap:2px; padding:2px; border:1px solid var(--linea); border-radius:7px; }
+:root .principal .barra-tabla .grupo-barra .boton { display:inline-flex; align-items:center; gap:6px; min-height:30px; border-color:transparent; background:transparent; box-shadow:none; }
+:root .principal .barra-tabla .grupo-barra .boton:not(:disabled):hover { background:var(--plano-suave); }
+.grupo-barra .boton:disabled { opacity:.45; }
+
+@media (max-width:800px) {
+  .buscador-items { flex-basis:100%; max-width:none; }
+  .grupo-barra { flex:1 1 100%; }
+  :root .principal .barra-tabla .grupo-barra .boton { flex:1 1 auto; justify-content:center; }
+}
