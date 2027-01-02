@@ -602,7 +602,7 @@ export interface OrigenModelo { clave: string; nombre: string; valores: Record<s
 export interface ModeloCostos { clave?: string; propio?: boolean; id?: number | null; codigo: string; nombre: string; descripcion: string; nota: string; decimales: number; secciones: SeccionModelo[]; origen?: OrigenModelo | null }
 
 export type TipoRecurso = 'material' | 'mano_obra' | 'equipo';
-export interface UnidadOut { id: number; tipo: string; simbolo: string; nombre: string | null; predefinida: boolean }
+export interface UnidadOut { id: number; tipo: string; simbolo: string; nombre: string | null; predefinida: boolean; usos?: number }
 export interface GrupoOut { id: number; nombre: string; padre_id: number | null; orden: number; items: number }
 export interface ApuResumenOut { id: number; nombre: string; unidad: string; codigo: string | null; lineas: number; costo: string | null; grupo_id: number | null; precio: string | null }
 export interface ApuOtraOut { id: number; nombre: string; unidad: string; lineas: number; costo: string | null; biblioteca_id: number; biblioteca_nombre: string }

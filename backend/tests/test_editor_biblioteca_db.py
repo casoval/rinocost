@@ -62,17 +62,17 @@ class TestUnidades(Base_):
     def test_agregar_una_propia_sin_duplicar_ni_borrar_predefinidas(self):
         r = self.c.post("/unidades", json={"tipo": "mano_obra", "simbolo": "Turno"})
         self.assertEqual(r.status_code, 201)
-        self.assertEqual(self.c.post("/unidades", json={"tipo": "mano_obra", "simbolo": "turno"}).status_code, 422)
-        self.assertEqual(self.c.post("/unidades", json={"tipo": "mano_obra", "simbolo": "hr"}).status_code, 422)  # ya existe (Hr)
+        self.assertEqual(self.c.post("/unidades", json={"tipo": "mano_obra", "simbolo": "Turno"}).status_code, 422)
+        self.assertEqual(self.c.post("/unidades", json={"tipo": "mano_obra", "simbolo": "Hr"}).status_code, 422)  # ya existe, escrita igual
         self.assertEqual(self.c.post("/unidades", json={"tipo": "xx", "simbolo": "a"}).status_code, 422)
         predef = next(u for u in self.c.get("/unidades", params={"tipo": "material"}).json() if u["simbolo"] == "Kg")
         self.assertEqual(self.c.delete(f"/unidades/{predef['id']}").status_code, 422)
         self.assertEqual(self.c.delete(f"/unidades/{r.json()['id']}").status_code, 204)
 
-    def test_lo_que_se_escribe_se_unifica_o_se_agrega(self):
+    def test_lo_que_se_escribe_se_respeta_y_se_agrega(self):
         with self.S() as db:
-            self.assertEqual(unidades.resolver(db, "material", "kg"), "Kg")
-            self.assertEqual(unidades.resolver(db, "material", "pie2"), "P2")
+            self.assertEqual(unidades.resolver(db, "material", "kg"), "kg")
+            self.assertEqual(unidades.resolver(db, "material", "pie2"), "pie2")
             self.assertEqual(unidades.resolver(db, "material", "Bolsa 50 kg"), "Bolsa 50 kg")
             db.commit()
             self.assertIn("Bolsa 50 kg", [u.simbolo for u in unidades.listar(db, "material")])
@@ -112,7 +112,7 @@ class TestEditor(Base_):
     def test_item_con_unidad_unificada(self):
         bid = self.bib()
         a = self.item(bid, unidad="M2")
-        self.assertEqual(a["unidad"], "m2")
+        self.assertEqual(a["unidad"], "M2")  # tal como se escribió
         a2 = self.c.patch(f"/bibliotecas/apus/{a['id']}", json={"unidad": "m3", "nombre": "MURO DE LADRILLO 15"}).json()
         self.assertEqual((a2["unidad"], a2["nombre"]), ("m3", "MURO DE LADRILLO 15"))
         self.assertEqual(self.c.post(f"/bibliotecas/{bid}/apus", json={"nombre": ""}).status_code, 422)
@@ -124,10 +124,10 @@ class TestEditor(Base_):
         r = self.linea(a["id"], tipo="material", nombre="Ladrillo 6H", unidad="pza", cantidad=40, precio_unitario="1.2")
         self.assertEqual(r.status_code, 201)
         d = r.json()
-        self.assertEqual(d["lineas"][0]["unidad"], "Pza")  # unificada con el catálogo
+        self.assertEqual(d["lineas"][0]["unidad"], "pza")  # tal como se escribió
         self.assertTrue(any("Ladrillo 6H" in v for v in d["avisos"]))
         recursos = self.c.get(f"/bibliotecas/{bid}/recursos", params={"tipo": "material"}).json()
-        self.assertEqual([(x["nombre"], x["unidad"], x["usos"]) for x in recursos], [("Ladrillo 6H", "Pza", 1)])
+        self.assertEqual([(x["nombre"], x["unidad"], x["usos"]) for x in recursos], [("Ladrillo 6H", "pza", 1)])
         self.assertEqual(recursos[0]["precio_referencia"], "1.2")
         # una unidad inventada queda en «mis unidades»
         self.linea(a["id"], tipo="material", nombre="Pegamento", unidad="Cubeta 20L", cantidad=1, precio_unitario=100)

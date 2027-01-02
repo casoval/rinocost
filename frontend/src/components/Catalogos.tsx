@@ -48,26 +48,28 @@ function Unidades() {
         <select value={tipo} aria-label="Tipo" onChange={(e) => { setTipo(e.target.value); limpiar(); }}>
           {Object.entries(TIPOS).map(([id, t]) => <option key={id} value={id}>{t}</option>)}
         </select>
-        <input value={simbolo} onChange={(e) => setSimbolo(e.target.value)} placeholder="Símbolo (m2)" aria-label="Símbolo" maxLength={20} />
+        <input value={simbolo} onChange={(e) => setSimbolo(e.target.value)} placeholder="Símbolo (m2)" aria-label="Símbolo" maxLength={20}
+          disabled={lista.some((u) => u.id === editando && !!u.usos)} />
         <input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Descripción" aria-label="Descripción" maxLength={60} />
         <button type="button" className="boton primario" disabled={!simbolo.trim()} onClick={guardar}>{editando === null ? 'Agregar unidad' : 'Guardar cambios'}</button>
         {editando !== null && <button type="button" className="boton" onClick={limpiar}>Cancelar</button>}
       </div>
       {error && <p className="mensaje error" role="alert">{error}</p>}
-      <p className="tenue">Las de la aplicación son fijas. Las tuyas se pueden editar o borrar; los ítems y recursos que ya las usan conservan su texto.</p>
+      <p className="tenue">Cada forma de escribir es una unidad distinta. Las de la aplicación son fijas. Las tuyas en uso no se pueden borrar ni cambiar de símbolo (sí de descripción).</p>
       <table className="tabla-apu">
-        <thead><tr><th>Símbolo</th><th>Descripción</th><th>Origen</th><th /></tr></thead>
+        <thead><tr><th>Símbolo</th><th>Descripción</th><th>Origen</th><th>Uso</th><th /></tr></thead>
         <tbody>
           {lista.filter((u) => u.tipo === tipo).map((u) => (
             <tr key={u.id}>
               <td>{u.simbolo}</td>
               <td>{u.nombre ?? ''}</td>
               <td>{u.predefinida ? 'De la aplicación' : 'Tuya'}</td>
+              <td>{u.usos ? `En uso (${u.usos})` : '—'}</td>
               <td className="num">
-                {!u.predefinida && (
+                {!u.predefinida && u.id > 0 && (
                   <>
                     <button type="button" className="boton chico" onClick={() => { setEditando(u.id); setSimbolo(u.simbolo); setNombre(u.nombre ?? ''); }}>Editar</button>{' '}
-                    <button type="button" className="boton chico peligro" onClick={async () => {
+                    <button type="button" className="boton chico peligro" disabled={!!u.usos} title={u.usos ? 'Está en uso: no se puede borrar' : undefined} onClick={async () => {
                       if (await confirmar(`¿Borrar la unidad «${u.simbolo}» del catálogo?`)) await hacer(() => api.edBorrarUnidad(u.id));
                     }}>Borrar</button>
                   </>

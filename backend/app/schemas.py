@@ -386,6 +386,7 @@ class UnidadOut(BaseModel):
     simbolo: str
     nombre: Optional[str] = None
     predefinida: bool
+    usos: int = 0  # en cuántos datos de la persona está escrita; si es > 0 no se puede borrar ni renombrar
 
 
 class UnidadIn(BaseModel):
